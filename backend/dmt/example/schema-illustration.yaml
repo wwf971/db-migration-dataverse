@@ -1,0 +1,2032 @@
+# The items of the category /example of the illustration's migration schema (react-doc-db-migration,
+# frontend:w5k6yqs13fx, type db-migration.project), copied on 2026-11-09 as they were. The example of the
+# tool starts from them; dmt/example/build.py adds what the type db-migration.project-real needs on top
+# (real_enrich), so what the real type adds is written in one place. Not edited by hand.
+itemList:
+- key: ex.system
+  kind: system
+  name: 移行の概要
+  pathList:
+  - /example/system
+  data:
+    title: データベース移行（説明用データ）
+    source:
+      id: legacy
+      name: Legacy
+      description: 移行元 / D365 オンプレミス
+    target:
+      id: cloud
+      name: Cloud
+      description: 移行先 / D365 クラウド
+    tool:
+      name: データベース移行ツール
+      description: 構造・識別・記録を管理
+      stepList:
+      - id: plan
+        name: 収集と計画
+        report: plan
+      - id: run
+        name: 実行と再試行
+        report: run
+      - id: verify
+        name: 検証レポート
+        report: verify
+      - id: post
+        name: 移行後処理
+        report: post
+    labels:
+      viewDiagram: ER 図
+      viewLookupMatrix: Lookup マトリクス
+      lookupFrom: 参照元
+      lookupTo: 参照先
+      sourceDatabase: 移行元データベース
+      targetDatabase: 移行先データベース
+      migrationServer: 移行サーバー
+      artifacts: 成果物
+      overview: 全体像
+      tabs: レポートをタブ表示
+      mapping: スキーマ対応
+      columnMapping: 列の対応
+      choice: 選択肢の対応
+      plan: 移行計画
+      run: 実行レポート
+      verify: 検証レポート
+      planOrder: テーブルの取込順番
+      planBatch: バッチへの分割
+      runBatch: バッチの実行結果
+      runDlq: DLQ（再試行の上限）
+      verifySet: 対象集合と値の照合
+      verifyException: 未解決の例外
+      readSource: 構造・キー・対象データを読む
+      write: 同じ GUID で作成・更新
+      planMake: 収集・設計 → 計画を保存
+      runMake: 実行・再試行 → 結果を保存
+      verifyMake: 再読込・照合 → 判定を保存
+      planToRun: バッチ CSV
+      runToVerify: 成功・DLQ
+      planToVerify: キー対応・期待値
+      abandon: 破棄
+      defaultValue: 既定値
+      columnOrder: 順序
+      columnTable: テーブル
+      columnFile: ファイル
+      columnRange: 範囲
+      columnRows: 件数
+      columnStatus: 状態
+      columnTry: 試行
+      columnReason: 理由
+      columnKey: キー
+      columnCheck: 照合
+      columnResult: 結果
+      columnNote: 補足
+      columnValue: 値
+      columnLabel: ラベル
+      columnUnit: 列
+      tableUnit: テーブル
+      choiceUnit: 選択肢
+      source: 移行元
+      target: 対象
+      statSuccess: 成功
+      statDlq: DLQ
+      statTotal: 対象
+      statMatched: 整合
+      statException: 例外
+      rank: 順番
+      rankRoot: 参照先なし
+      rankNext: 参照先の後
+      cycle: '循環: 取込後に別パスで更新'
+      rankRule: テーブルの順番は、参照する（Lookup）テーブルの順番の最大値 + 1 で決まります。何も参照しないテーブルは順番 1 です。同じ順番のテーブルは並行して取り込めます。
+      runFlow: 実行の流れ
+      runResult: バッチごとの結果
+      verifyFlow: 検証の流れ
+      verifySample: 1 行の照合の例
+      verifyResult: 照合の結果
+      detailHint: クリックで詳細を表示
+      row: 行
+      rowOrder: GUID 順
+      batchUnit: バッチ
+      exceptionUnit: 例外
+      columnColumn: 列
+      columnSource: CSV の値
+      columnExpected: 変換後の期待値
+      columnActual: 移行先の値
+      verifyMatch: 移行先の行の特定
+      matchUnit: パターン
+      matchTable: 適用テーブル
+      matchName: パターン
+      post: 移行後処理計画
+      postMake: 参照の付け替え・更新
+      verifyToPost: 検証の後に実施
+      postServer: 移行後処理サーバー
+      postTarget: 更新する列
+- key: ex.legacy.table.systemuser
+  kind: schema-table
+  name: ユーザー
+  pathList:
+  - /example/schema/legacy/table/systemuser
+  data:
+    db: legacy
+    logical: systemuser
+    name: ユーザー
+    columnList:
+    - id: systemuserid
+      name: ユーザー
+      logical: systemuserid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: domainname
+      name: ユーザー名
+      logical: domainname
+      type: Text
+      isRequired: true
+      description: DOMAIN\user の形式
+    - id: fullname
+      name: 氏名
+      logical: fullname
+      type: Text
+    - id: internalemailaddress
+      name: メール
+      logical: internalemailaddress
+      type: Text
+- key: ex.legacy.table.new_area
+  kind: schema-table
+  name: エリア
+  pathList:
+  - /example/schema/legacy/table/new_area
+  data:
+    db: legacy
+    logical: new_area
+    name: エリア
+    columnList:
+    - id: new_areaid
+      name: エリア
+      logical: new_areaid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: new_name
+      name: エリア名
+      logical: new_name
+      type: Text
+      isRequired: true
+- key: ex.legacy.table.new_systemuser_new_area
+  kind: schema-table
+  name: 担当エリア（中間テーブル）
+  pathList:
+  - /example/schema/legacy/table/new_systemuser_new_area
+  data:
+    db: legacy
+    logical: new_systemuser_new_area
+    name: 担当エリア（中間テーブル）
+    columnList:
+    - id: systemuserid
+      name: ユーザー
+      logical: systemuserid
+      type: Unique identifier
+      key: FK
+      isRequired: true
+      lookup: ex.legacy.table.systemuser
+    - id: new_areaid
+      name: エリア
+      logical: new_areaid
+      type: Unique identifier
+      key: FK
+      isRequired: true
+      lookup: ex.legacy.table.new_area
+    - id: tableid
+      name: テーブル ID
+      logical: new_systemuser_new_areaid
+      type: Unique identifier
+      description: 照合に使わない
+- key: ex.legacy.table.new_propertymaster
+  kind: schema-table
+  name: 物件マスタ
+  pathList:
+  - /example/schema/legacy/table/new_propertymaster
+  data:
+    db: legacy
+    logical: new_propertymaster
+    name: 物件マスタ
+    isMaster: true
+    columnList:
+    - id: new_propertymasterid
+      name: 物件マスタ
+      logical: new_propertymasterid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: new_code
+      name: 物件コード
+      logical: new_code
+      type: Text
+      isRequired: true
+      description: GUID の代わりに行を対応づける列
+    - id: new_name
+      name: 物件名称
+      logical: new_name
+      type: Text
+- key: ex.legacy.table.new_memberbasic
+  kind: schema-table
+  name: 会員基本情報
+  pathList:
+  - /example/schema/legacy/table/new_memberbasic
+  data:
+    db: legacy
+    logical: new_memberbasic
+    name: 会員基本情報
+    columnList:
+    - id: new_memberbasicid
+      name: 会員基本情報
+      logical: new_memberbasicid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: createdby
+      name: 作成者
+      logical: createdby
+      type: Lookup
+      key: FK
+      lookup: ex.legacy.table.systemuser
+    - id: createdon
+      name: 作成日
+      logical: createdon
+      type: DateTime
+      description: 'Format: DateAndTime'
+    - id: modifiedby
+      name: 更新者
+      logical: modifiedby
+      type: Lookup
+      key: FK
+      lookup: ex.legacy.table.systemuser
+    - id: modifiedon
+      name: 更新日
+      logical: modifiedon
+      type: DateTime
+      description: 'Format: DateAndTime'
+    - id: new_desiredmasterid
+      name: 希望物件
+      logical: new_desiredmasterid
+      type: Lookup
+      key: FK
+      lookup: ex.legacy.table.new_propertymaster
+    - id: new_bonusplan
+      name: ボーナス支払予定
+      logical: new_bonusplan
+      type: Decimal
+    - id: new_street
+      name: 丁目・番地
+      logical: new_street
+      type: Text
+      description: 最大 75 文字
+    - id: new_town
+      name: 町村名
+      logical: new_town
+      type: Text
+      description: 最大 100 文字
+    - id: new_phone
+      name: 電話番号
+      logical: new_phone
+      type: Text
+      description: 最大 17 文字
+    - id: new_phonearea
+      name: 電話番号(市外)
+      logical: new_phonearea
+      type: Text
+      description: 最大 5 文字
+    - id: new_contactmethod
+      name: 連絡方法
+      logical: new_contactmethod
+      type: Choice
+      choice: ex.legacy.choice.new_contactmethod
+    - id: importsequencenumber
+      name: インポート シーケンス番号
+      logical: importsequencenumber
+      type: Whole number
+    - id: new_webjoin
+      name: 現場来場Web入会
+      logical: new_webjoin
+      type: Text
+      description: 最大 1 文字
+- key: ex.legacy.table.new_property
+  kind: schema-table
+  name: 物件基本
+  pathList:
+  - /example/schema/legacy/table/new_property
+  data:
+    db: legacy
+    logical: new_property
+    name: 物件基本
+    columnList:
+    - id: new_propertyid
+      name: 物件基本
+      logical: new_propertyid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: new_name
+      name: 物件名
+      logical: new_name
+      type: Text
+      isRequired: true
+    - id: createdby
+      name: 作成者
+      logical: createdby
+      type: Lookup
+      key: FK
+      lookup: ex.legacy.table.systemuser
+    - id: createdon
+      name: 作成日
+      logical: createdon
+      type: DateTime
+      description: 'Format: DateAndTime'
+    - id: modifiedby
+      name: 更新者
+      logical: modifiedby
+      type: Lookup
+      key: FK
+      lookup: ex.legacy.table.systemuser
+    - id: modifiedon
+      name: 更新日
+      logical: modifiedon
+      type: DateTime
+      description: 'Format: DateAndTime'
+    - id: new_propertymasterid
+      name: 物件マスタ
+      logical: new_propertymasterid
+      type: Lookup
+      key: FK
+      lookup: ex.legacy.table.new_propertymaster
+    - id: new_thirdareaid
+      name: 第三階層エリア
+      logical: new_thirdareaid
+      type: Lookup
+      key: FK
+      lookup: ex.legacy.table.new_area
+    - id: new_areamailcomment1
+      name: エリアメール用コメント 1
+      logical: new_areamailcomment1
+      type: Text
+      description: 最大 40 文字
+    - id: new_areamailstatus
+      name: エリアメール用ステータス
+      logical: new_areamailstatus
+      type: Choice
+      choice: ex.legacy.choice.new_areamailstatus
+    - id: new_address
+      name: 番地
+      logical: new_address
+      type: Text
+      description: 最大 100 文字 / 実データの最長 40 文字
+    - id: new_listingstatus
+      name: 掲載状況
+      logical: new_listingstatus
+      type: Choice
+      choice: ex.legacy.choice.new_listingstatus
+    - id: importsequencenumber
+      name: インポート シーケンス番号
+      logical: importsequencenumber
+      type: Whole number
+- key: ex.legacy.table.new_unit
+  kind: schema-table
+  name: 部屋
+  pathList:
+  - /example/schema/legacy/table/new_unit
+  data:
+    db: legacy
+    logical: new_unit
+    name: 部屋
+    columnList:
+    - id: new_unitid
+      name: 部屋
+      logical: new_unitid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: new_number
+      name: 部屋番号
+      logical: new_number
+      type: Text
+    - id: new_propertyid
+      name: 物件
+      logical: new_propertyid
+      type: Lookup
+      key: FK
+      lookup: ex.legacy.table.new_property
+    - id: new_layout
+      name: 間取り
+      logical: new_layout
+      type: Choice
+      choice: ex.legacy.choice.new_layout
+- key: ex.connect.table.systemuser
+  kind: schema-table
+  name: 担当ユーザー
+  pathList:
+  - /example/schema/cloud/table/systemuser
+  data:
+    db: cloud
+    logical: systemuser
+    name: 担当ユーザー
+    columnList:
+    - id: systemuserid
+      name: 担当ユーザー
+      logical: systemuserid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: domainname
+      name: ユーザー名
+      logical: domainname
+      type: Text
+      isRequired: true
+      description: UPN（user@example.com）の形式
+    - id: fullname
+      name: 氏名
+      logical: fullname
+      type: Text
+    - id: internalemailaddress
+      name: メール
+      logical: internalemailaddress
+      type: Text
+- key: ex.connect.table.new_area
+  kind: schema-table
+  name: エリア
+  pathList:
+  - /example/schema/cloud/table/new_area
+  data:
+    db: cloud
+    logical: new_area
+    name: エリア
+    columnList:
+    - id: new_areaid
+      name: エリア
+      logical: new_areaid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: new_name
+      name: エリア名
+      logical: new_name
+      type: Text
+      isRequired: true
+- key: ex.connect.table.new_systemuser_new_area
+  kind: schema-table
+  name: 担当エリア（中間テーブル）
+  pathList:
+  - /example/schema/cloud/table/new_systemuser_new_area
+  data:
+    db: cloud
+    logical: new_systemuser_new_area
+    name: 担当エリア（中間テーブル）
+    columnList:
+    - id: systemuserid
+      name: ユーザー
+      logical: systemuserid
+      type: Unique identifier
+      key: FK
+      isRequired: true
+      lookup: ex.connect.table.systemuser
+    - id: new_areaid
+      name: エリア
+      logical: new_areaid
+      type: Unique identifier
+      key: FK
+      isRequired: true
+      lookup: ex.connect.table.new_area
+    - id: tableid
+      name: テーブル ID
+      logical: new_systemuser_new_areaid
+      type: Unique identifier
+      description: 照合に使わない
+- key: ex.connect.table.new_propertymaster
+  kind: schema-table
+  name: 物件マスタ
+  pathList:
+  - /example/schema/cloud/table/new_propertymaster
+  data:
+    db: cloud
+    logical: new_propertymaster
+    name: 物件マスタ
+    isMaster: true
+    columnList:
+    - id: new_propertymasterid
+      name: 物件マスタ
+      logical: new_propertymasterid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: new_code
+      name: 物件コード
+      logical: new_code
+      type: Text
+      isRequired: true
+      description: GUID の代わりに行を対応づける列
+    - id: new_name
+      name: 物件名称
+      logical: new_name
+      type: Text
+- key: ex.connect.table.new_member
+  kind: schema-table
+  name: 会員情報
+  pathList:
+  - /example/schema/cloud/table/new_member
+  data:
+    db: cloud
+    logical: new_member
+    name: 会員情報
+    columnList:
+    - id: new_memberid
+      name: 会員情報
+      logical: new_memberid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: createdby
+      name: 作成者
+      logical: createdby
+      type: Lookup
+      key: FK
+      lookup: ex.connect.table.systemuser
+    - id: createdon
+      name: 作成日
+      logical: createdon
+      type: DateTime
+      description: 'Format: DateAndTime'
+    - id: modifiedby
+      name: 更新者
+      logical: modifiedby
+      type: Lookup
+      key: FK
+      lookup: ex.connect.table.systemuser
+    - id: modifiedon
+      name: 更新日
+      logical: modifiedon
+      type: DateTime
+      description: 'Format: DateAndTime'
+    - id: new_desiredmasterid
+      name: 希望物件
+      logical: new_desiredmasterid
+      type: Lookup
+      key: FK
+      lookup: ex.connect.table.new_propertymaster
+    - id: new_bonusplan
+      name: ボーナス支払予定(万円)
+      logical: new_bonusplan
+      type: Decimal
+    - id: new_street
+      name: 番地
+      logical: new_street
+      type: Text
+      description: 最大 50 文字
+    - id: new_town
+      name: 町名
+      logical: new_town
+      type: Text
+      description: 最大 50 文字
+    - id: new_phone
+      name: 電話番号
+      logical: new_phone
+      type: Text
+      description: 最大 15 文字
+    - id: new_phone1
+      name: 電話番号 1
+      logical: new_phone1
+      type: Text
+      description: 最大 5 文字
+    - id: new_preferredcontact
+      name: 希望連絡方法
+      logical: new_preferredcontact
+      type: Choice
+      choice: ex.connect.choice.new_preferredcontact
+- key: ex.connect.table.new_estate
+  kind: schema-table
+  name: 物件基本
+  pathList:
+  - /example/schema/cloud/table/new_estate
+  data:
+    db: cloud
+    logical: new_estate
+    name: 物件基本
+    columnList:
+    - id: new_estateid
+      name: 物件基本
+      logical: new_estateid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: new_name
+      name: 物件名
+      logical: new_name
+      type: Text
+      isRequired: true
+    - id: createdby
+      name: 作成者
+      logical: createdby
+      type: Lookup
+      key: FK
+      lookup: ex.connect.table.systemuser
+    - id: createdon
+      name: 作成日
+      logical: createdon
+      type: DateTime
+      description: 'Format: DateAndTime'
+    - id: modifiedby
+      name: 更新者
+      logical: modifiedby
+      type: Lookup
+      key: FK
+      lookup: ex.connect.table.systemuser
+    - id: modifiedon
+      name: 更新日
+      logical: modifiedon
+      type: DateTime
+      description: 'Format: DateAndTime'
+    - id: new_propertymasterid
+      name: 物件マスタ
+      logical: new_propertymasterid
+      type: Lookup
+      key: FK
+      lookup: ex.connect.table.new_propertymaster
+    - id: new_thirdareaid
+      name: 第三階層エリア
+      logical: new_thirdareaid
+      type: Lookup
+      key: FK
+      lookup: ex.connect.table.new_area
+    - id: new_areamailcomment1
+      name: エリアメール用コメント 1
+      logical: new_areamailcomment1
+      type: Text
+      description: 最大 40 文字 / 新規追加
+    - id: new_areamailstatus
+      name: エリアメール用ステータス
+      logical: new_areamailstatus
+      type: Choice
+      choice: ex.connect.choice.new_areamailstatus
+      description: 新規追加
+    - id: new_location
+      name: 番地
+      logical: new_location
+      type: Text
+      description: 最大 25 文字 → 100 文字へ拡張予定
+    - id: new_status
+      name: 状況
+      logical: new_status
+      type: Choice
+      choice: ex.connect.choice.new_status
+    - id: new_source
+      name: 移行元システム
+      logical: new_source
+      type: Text
+- key: ex.connect.table.new_room
+  kind: schema-table
+  name: 部屋
+  pathList:
+  - /example/schema/cloud/table/new_room
+  data:
+    db: cloud
+    logical: new_room
+    name: 部屋
+    columnList:
+    - id: new_roomid
+      name: 部屋
+      logical: new_roomid
+      type: Unique identifier
+      key: PK
+      isRequired: true
+    - id: new_number
+      name: 部屋番号
+      logical: new_number
+      type: Text
+    - id: new_estateid
+      name: 物件
+      logical: new_estateid
+      type: Lookup
+      key: FK
+      lookup: ex.connect.table.new_estate
+    - id: new_layout
+      name: 間取り
+      logical: new_layout
+      type: Choice
+      choice: ex.connect.choice.new_layout
+- key: ex.legacy.choice.new_listingstatus
+  kind: schema-choice
+  name: 掲載状況
+  pathList:
+  - /example/schema/legacy/choice/new_listingstatus
+  data:
+    db: legacy
+    logical: new_listingstatus
+    name: 掲載状況
+    optionList:
+    - value: 1
+      label: 準備中
+    - value: 2
+      label: 稼働中
+    - value: 3
+      label: 販売休止
+- key: ex.legacy.choice.new_layout
+  kind: schema-choice
+  name: 間取り
+  pathList:
+  - /example/schema/legacy/choice/new_layout
+  data:
+    db: legacy
+    logical: new_layout
+    name: 間取り
+    optionList:
+    - value: 1
+      label: 1K
+    - value: 2
+      label: 1LDK
+    - value: 3
+      label: 2LDK
+- key: ex.legacy.choice.new_areamailstatus
+  kind: schema-choice
+  name: エリアメール用ステータス
+  pathList:
+  - /example/schema/legacy/choice/new_areamailstatus
+  data:
+    db: legacy
+    logical: new_areamailstatus
+    name: エリアメール用ステータス
+    optionList:
+    - value: 100000000
+      label: 本告期
+    - value: 100000001
+      label: モデルオープン期
+    - value: 100000002
+      label: 資料請求期
+- key: ex.connect.choice.new_status
+  kind: schema-choice
+  name: 状況
+  pathList:
+  - /example/schema/cloud/choice/new_status
+  data:
+    db: cloud
+    logical: new_status
+    name: 状況
+    optionList:
+    - value: 10
+      label: 準備中
+    - value: 20
+      label: 稼働中
+    - value: 30
+      label: 販売休止
+- key: ex.connect.choice.new_layout
+  kind: schema-choice
+  name: 間取り
+  pathList:
+  - /example/schema/cloud/choice/new_layout
+  data:
+    db: cloud
+    logical: new_layout
+    name: 間取り
+    optionList:
+    - value: 1
+      label: 1K
+    - value: 2
+      label: 1LDK
+    - value: 3
+      label: 2LDK
+- key: ex.connect.choice.new_areamailstatus
+  kind: schema-choice
+  name: エリアメール用ステータス
+  pathList:
+  - /example/schema/cloud/choice/new_areamailstatus
+  data:
+    db: cloud
+    logical: new_areamailstatus
+    name: エリアメール用ステータス
+    optionList:
+    - value: 10
+      label: 本告期
+    - value: 20
+      label: モデルオープン期
+    - value: 30
+      label: 資料請求期
+- key: ex.map.choice.new_listingstatus--new_status
+  kind: mapping-choice
+  name: 掲載状況 → 状況
+  pathList:
+  - /example/mapping/choice/new_listingstatus--new_status
+  data:
+    source: ex.legacy.choice.new_listingstatus
+    target: ex.connect.choice.new_status
+    label: 掲載状況 → 状況
+    optionList:
+    - from: 1
+      to: 10
+    - from: 2
+      to: 20
+    - from: 3
+      to: 30
+- key: ex.map.choice.new_layout--new_layout
+  kind: mapping-choice
+  name: 間取り → 間取り
+  pathList:
+  - /example/mapping/choice/new_layout--new_layout
+  data:
+    source: ex.legacy.choice.new_layout
+    target: ex.connect.choice.new_layout
+    label: 間取り → 間取り
+    optionList:
+    - from: 1
+      to: 1
+    - from: 2
+      to: 2
+    - from: 3
+      to: 3
+- key: ex.map.choice.new_areamailstatus--new_areamailstatus
+  kind: mapping-choice
+  name: エリアメール用ステータス
+  pathList:
+  - /example/mapping/choice/new_areamailstatus--new_areamailstatus
+  data:
+    source: ex.legacy.choice.new_areamailstatus
+    target: ex.connect.choice.new_areamailstatus
+    label: エリアメール用ステータス
+    optionList:
+    - from: 100000000
+      to: 10
+    - from: 100000001
+      to: 20
+    - from: 100000002
+      to: 30
+- key: ex.map.table.systemuser--systemuser
+  kind: mapping-table
+  name: systemuser → systemuser
+  pathList:
+  - /example/mapping/table/systemuser--systemuser
+  data:
+    source: ex.legacy.table.systemuser
+    target: ex.connect.table.systemuser
+    columnKeyList:
+    - ex.map.column.systemuser--systemuser.systemuserid
+    - ex.map.column.systemuser--systemuser.domainname
+    - ex.map.column.systemuser--systemuser.fullname
+    - ex.map.column.systemuser--systemuser.internalemailaddress
+    match: key
+- key: ex.map.table.new_area--new_area
+  kind: mapping-table
+  name: new_area → new_area
+  pathList:
+  - /example/mapping/table/new_area--new_area
+  data:
+    source: ex.legacy.table.new_area
+    target: ex.connect.table.new_area
+    columnKeyList:
+    - ex.map.column.new_area--new_area.new_areaid
+    - ex.map.column.new_area--new_area.new_name
+- key: ex.map.table.new_systemuser_new_area--new_systemuser_new_area
+  kind: mapping-table
+  name: new_systemuser_new_area → new_systemuser_new_area
+  pathList:
+  - /example/mapping/table/new_systemuser_new_area--new_systemuser_new_area
+  data:
+    source: ex.legacy.table.new_systemuser_new_area
+    target: ex.connect.table.new_systemuser_new_area
+    match: pair
+    columnKeyList:
+    - ex.map.column.new_systemuser_new_area--new_systemuser_new_area.systemuserid
+    - ex.map.column.new_systemuser_new_area--new_systemuser_new_area.new_areaid
+    - ex.map.column.new_systemuser_new_area--new_systemuser_new_area.tableid
+- key: ex.map.table.new_propertymaster--new_propertymaster
+  kind: mapping-table
+  name: new_propertymaster → new_propertymaster
+  pathList:
+  - /example/mapping/table/new_propertymaster--new_propertymaster
+  data:
+    source: ex.legacy.table.new_propertymaster
+    target: ex.connect.table.new_propertymaster
+    match: key
+    isTableLevel: true
+    label: テーブル単位で読み込み（GUID は引き継がない）
+    columnKeyList: []
+- key: ex.map.table.new_memberbasic--new_member
+  kind: mapping-table
+  name: new_memberbasic → new_member
+  pathList:
+  - /example/mapping/table/new_memberbasic--new_member
+  data:
+    source: ex.legacy.table.new_memberbasic
+    target: ex.connect.table.new_member
+    columnKeyList:
+    - ex.map.column.new_memberbasic--new_member.new_memberid
+    - ex.map.column.new_memberbasic--new_member.createdby
+    - ex.map.column.new_memberbasic--new_member.createdon
+    - ex.map.column.new_memberbasic--new_member.modifiedby
+    - ex.map.column.new_memberbasic--new_member.modifiedon
+    - ex.map.column.new_memberbasic--new_member.new_desiredmasterid
+    - ex.map.column.new_memberbasic--new_member.new_bonusplan
+    - ex.map.column.new_memberbasic--new_member.new_street
+    - ex.map.column.new_memberbasic--new_member.new_town
+    - ex.map.column.new_memberbasic--new_member.new_phone
+    - ex.map.column.new_memberbasic--new_member.new_phone1
+    - ex.map.column.new_memberbasic--new_member.importsequencenumber
+    - ex.map.column.new_memberbasic--new_member.new_webjoin
+    - ex.map.column.new_memberbasic--new_member.new_preferredcontact
+- key: ex.map.table.new_property--new_estate
+  kind: mapping-table
+  name: new_property → new_estate
+  pathList:
+  - /example/mapping/table/new_property--new_estate
+  data:
+    source: ex.legacy.table.new_property
+    target: ex.connect.table.new_estate
+    columnKeyList:
+    - ex.map.column.new_property--new_estate.new_estateid
+    - ex.map.column.new_property--new_estate.new_name
+    - ex.map.column.new_property--new_estate.createdby
+    - ex.map.column.new_property--new_estate.createdon
+    - ex.map.column.new_property--new_estate.modifiedby
+    - ex.map.column.new_property--new_estate.modifiedon
+    - ex.map.column.new_property--new_estate.new_propertymasterid
+    - ex.map.column.new_property--new_estate.new_thirdareaid
+    - ex.map.column.new_property--new_estate.new_areamailcomment1
+    - ex.map.column.new_property--new_estate.new_areamailstatus
+    - ex.map.column.new_property--new_estate.new_location
+    - ex.map.column.new_property--new_estate.new_status
+    - ex.map.column.new_property--new_estate.importsequencenumber
+    - ex.map.column.new_property--new_estate.new_source
+- key: ex.map.table.new_unit--new_room
+  kind: mapping-table
+  name: new_unit → new_room
+  pathList:
+  - /example/mapping/table/new_unit--new_room
+  data:
+    source: ex.legacy.table.new_unit
+    target: ex.connect.table.new_room
+    columnKeyList:
+    - ex.map.column.new_unit--new_room.new_roomid
+    - ex.map.column.new_unit--new_room.new_number
+    - ex.map.column.new_unit--new_room.new_estateid
+    - ex.map.column.new_unit--new_room.new_layout
+- key: ex.map.column.systemuser--systemuser.systemuserid
+  kind: mapping-column
+  name: ユーザー GUID
+  pathList:
+  - /example/mapping/column/systemuser--systemuser/systemuserid
+  data:
+    id: systemuserid
+    name: ユーザー GUID
+    source: systemuserid
+    target: systemuserid
+    kind: transform
+    label: ユーザー名で対応
+    stepList:
+    - op: text
+      name: GUID 対応表
+      description: ユーザーは移行先で別に作成されるので GUID が違う。ユーザー名で見つけて対応表を作る
+    table: ex.map.table.systemuser--systemuser
+- key: ex.map.column.systemuser--systemuser.fullname
+  kind: mapping-column
+  name: 氏名
+  pathList:
+  - /example/mapping/column/systemuser--systemuser/fullname
+  data:
+    id: fullname
+    name: 氏名
+    source: fullname
+    target: fullname
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.systemuser--systemuser
+- key: ex.map.column.systemuser--systemuser.internalemailaddress
+  kind: mapping-column
+  name: メール
+  pathList:
+  - /example/mapping/column/systemuser--systemuser/internalemailaddress
+  data:
+    id: internalemailaddress
+    name: メール
+    source: internalemailaddress
+    target: internalemailaddress
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.systemuser--systemuser
+- key: ex.map.column.systemuser--systemuser.domainname
+  kind: mapping-column
+  name: ユーザー名
+  pathList:
+  - /example/mapping/column/systemuser--systemuser/domainname
+  data:
+    id: domainname
+    name: ユーザー名
+    source: domainname
+    target: domainname
+    kind: transform
+    label: UPN に揃える
+    stepList:
+    - op: text
+      name: 形式を揃える
+      description: DOMAIN\user を user@example.com の形にして比べる
+    table: ex.map.table.systemuser--systemuser
+- key: ex.map.column.new_area--new_area.new_areaid
+  kind: mapping-column
+  name: エリア GUID
+  pathList:
+  - /example/mapping/column/new_area--new_area/new_areaid
+  data:
+    id: new_areaid
+    name: エリア GUID
+    source: new_areaid
+    target: new_areaid
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.new_area--new_area
+- key: ex.map.column.new_area--new_area.new_name
+  kind: mapping-column
+  name: エリア名
+  pathList:
+  - /example/mapping/column/new_area--new_area/new_name
+  data:
+    id: new_name
+    name: エリア名
+    source: new_name
+    target: new_name
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.new_area--new_area
+- key: ex.map.column.new_systemuser_new_area--new_systemuser_new_area.systemuserid
+  kind: mapping-column
+  name: ユーザー
+  pathList:
+  - /example/mapping/column/new_systemuser_new_area--new_systemuser_new_area/systemuserid
+  data:
+    id: systemuserid
+    name: ユーザー
+    source: systemuserid
+    target: systemuserid
+    kind: lookup
+    label: GUID 対応表
+    stepList:
+    - op: text
+      name: GUID 対応表
+      description: ユーザー名で作った対応表で移行先の GUID に置き換える
+    table: ex.map.table.new_systemuser_new_area--new_systemuser_new_area
+- key: ex.map.column.new_systemuser_new_area--new_systemuser_new_area.new_areaid
+  kind: mapping-column
+  name: エリア
+  pathList:
+  - /example/mapping/column/new_systemuser_new_area--new_systemuser_new_area/new_areaid
+  data:
+    id: new_areaid
+    name: エリア
+    source: new_areaid
+    target: new_areaid
+    kind: lookup
+    label: GUID そのまま
+    stepList:
+    - op: text
+      name: GUID そのまま
+      description: エリアは移行先でも同じ GUID
+    table: ex.map.table.new_systemuser_new_area--new_systemuser_new_area
+- key: ex.map.column.new_systemuser_new_area--new_systemuser_new_area.tableid
+  kind: mapping-column
+  name: テーブル ID
+  pathList:
+  - /example/mapping/column/new_systemuser_new_area--new_systemuser_new_area/tableid
+  data:
+    id: tableid
+    name: テーブル ID
+    source: tableid
+    target: null
+    kind: abandon
+    label: 破棄
+    note: 行を関連付けると作られるので指定しない
+    stepList:
+    - op: text
+      name: 確認
+      description: 行を関連付けると作られるので指定しない
+    - op: abandon
+    table: ex.map.table.new_systemuser_new_area--new_systemuser_new_area
+- key: ex.map.column.new_memberbasic--new_member.new_memberid
+  kind: mapping-column
+  name: 会員 GUID
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/new_memberid
+  data:
+    id: new_memberid
+    name: 会員 GUID
+    source: new_memberbasicid
+    target: new_memberid
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_memberbasic--new_member.createdby
+  kind: mapping-column
+  name: 作成者
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/createdby
+  data:
+    id: createdby
+    name: 作成者
+    source: createdby
+    target: createdby
+    kind: transform
+    label: 移行後に更新
+    stepList:
+    - op: text
+      name: システム項目
+      description: 作成時はシステムが設定するので指定できない。移行後処理で移行元の値に更新する
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_memberbasic--new_member.createdon
+  kind: mapping-column
+  name: 作成日
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/createdon
+  data:
+    id: createdon
+    name: 作成日
+    source: createdon
+    target: createdon
+    kind: transform
+    label: 移行後に更新
+    stepList:
+    - op: text
+      name: システム項目
+      description: 作成時はシステムが設定するので指定できない。移行後処理で移行元の値に更新する
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_memberbasic--new_member.importsequencenumber
+  kind: mapping-column
+  name: インポート シーケンス番号
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/importsequencenumber
+  data:
+    id: importsequencenumber
+    name: インポート シーケンス番号
+    source: importsequencenumber
+    target: null
+    kind: abandon
+    label: 破棄
+    note: 移管対象外
+    stepList:
+    - op: text
+      name: 確認
+      description: 移管対象外
+    - op: abandon
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_memberbasic--new_member.new_bonusplan
+  kind: mapping-column
+  name: ボーナス支払予定
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/new_bonusplan
+  data:
+    id: new_bonusplan
+    name: ボーナス支払予定
+    source: new_bonusplan
+    target: new_bonusplan
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.new_memberbasic--new_member
+    note: 移行先の項目名は「ボーナス支払予定(万円)」
+- key: ex.map.column.new_memberbasic--new_member.new_street
+  kind: mapping-column
+  name: 番地
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/new_street
+  data:
+    id: new_street
+    name: 番地
+    source: new_street
+    target: new_street
+    kind: transform
+    label: 75 字 → 50 字
+    stepList:
+    - op: text
+      name: 桁数の確認
+      description: 移行先は 50 字。実データが収まることを確認してから移行する
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_memberbasic--new_member.new_town
+  kind: mapping-column
+  name: 町名
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/new_town
+  data:
+    id: new_town
+    name: 町名
+    source: new_town
+    target: new_town
+    kind: transform
+    label: 100 字 → 50 字
+    stepList:
+    - op: text
+      name: 桁数の確認
+      description: 移行先は 50 字。超える行は課題として扱う
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_memberbasic--new_member.new_phone
+  kind: mapping-column
+  name: 電話番号
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/new_phone
+  data:
+    id: new_phone
+    name: 電話番号
+    source: new_phone
+    target: new_phone
+    kind: transform
+    label: ハイフン除去
+    stepList:
+    - op: text
+      name: 正規化
+      description: ハイフンを除き、移行先の 15 字に収める
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_memberbasic--new_member.new_phone1
+  kind: mapping-column
+  name: 電話番号 1
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/new_phone1
+  data:
+    id: new_phone1
+    name: 電話番号 1
+    source: new_phonearea
+    target: new_phone1
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.new_memberbasic--new_member
+    note: 移行元の項目名は「電話番号(市外)」
+- key: ex.map.column.new_memberbasic--new_member.new_webjoin
+  kind: mapping-column
+  name: 現場来場Web入会
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/new_webjoin
+  data:
+    id: new_webjoin
+    name: 現場来場Web入会
+    source: new_webjoin
+    target: null
+    kind: abandon
+    label: 破棄
+    note: 移行先の項目は要確認。決まるまで移行しない
+    stepList:
+    - op: text
+      name: 確認
+      description: 移行先の項目は要確認。決まるまで移行しない
+    - op: abandon
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_memberbasic--new_member.modifiedby
+  kind: mapping-column
+  name: 更新者
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/modifiedby
+  data:
+    id: modifiedby
+    name: 更新者
+    source: modifiedby
+    target: modifiedby
+    kind: transform
+    label: 移行後に更新
+    stepList:
+    - op: text
+      name: システム項目
+      description: 作成時はシステムが設定するので指定できない。移行後処理で移行元の値に更新する
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_memberbasic--new_member.modifiedon
+  kind: mapping-column
+  name: 更新日
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/modifiedon
+  data:
+    id: modifiedon
+    name: 更新日
+    source: modifiedon
+    target: modifiedon
+    kind: transform
+    label: 移行後に更新
+    stepList:
+    - op: text
+      name: システム項目
+      description: 作成時はシステムが設定するので指定できない。移行後処理で移行元の値に更新する
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_memberbasic--new_member.new_desiredmasterid
+  kind: mapping-column
+  name: 希望物件
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/new_desiredmasterid
+  data:
+    id: new_desiredmasterid
+    name: 希望物件
+    source: new_desiredmasterid
+    target: new_desiredmasterid
+    kind: lookup
+    label: 移行後に設定
+    stepList:
+    - op: text
+      name: マスタの GUID
+      description: 移行時は空のまま。移行後処理で移行先マスタの GUID を設定する
+    table: ex.map.table.new_memberbasic--new_member
+- key: ex.map.column.new_property--new_estate.new_estateid
+  kind: mapping-column
+  name: 物件 GUID
+  pathList:
+  - /example/mapping/column/new_property--new_estate/new_estateid
+  data:
+    id: new_estateid
+    name: 物件 GUID
+    source: new_propertyid
+    target: new_estateid
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.new_name
+  kind: mapping-column
+  name: 物件名
+  pathList:
+  - /example/mapping/column/new_property--new_estate/new_name
+  data:
+    id: new_name
+    name: 物件名
+    source: new_name
+    target: new_name
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.new_location
+  kind: mapping-column
+  name: 番地
+  pathList:
+  - /example/mapping/column/new_property--new_estate/new_location
+  data:
+    id: new_location
+    name: 番地
+    source: new_address
+    target: new_location
+    kind: transform
+    label: 100 字 → 拡張後 100 字
+    stepList:
+    - op: text
+      name: 桁数の確認
+      description: 移行先を 25 字から 100 字へ拡張してから移行する（実データの最長は 40 字）
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.new_status
+  kind: mapping-column
+  name: 状況
+  pathList:
+  - /example/mapping/column/new_property--new_estate/new_status
+  data:
+    id: new_status
+    name: 状況
+    source: new_listingstatus
+    target: new_status
+    kind: choice
+    label: 選択肢変換
+    stepList:
+    - op: choice
+      mapping: ex.map.choice.new_listingstatus--new_status
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.new_source
+  kind: mapping-column
+  name: 移行元システム
+  pathList:
+  - /example/mapping/column/new_property--new_estate/new_source
+  data:
+    id: new_source
+    name: 移行元システム
+    source: null
+    target: new_source
+    kind: default
+    label: '"Legacy" を設定'
+    stepList: []
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.createdby
+  kind: mapping-column
+  name: 作成者
+  pathList:
+  - /example/mapping/column/new_property--new_estate/createdby
+  data:
+    id: createdby
+    name: 作成者
+    source: createdby
+    target: createdby
+    kind: transform
+    label: 移行後に更新
+    stepList:
+    - op: text
+      name: システム項目
+      description: 作成時はシステムが設定するので指定できない。移行後処理で移行元の値に更新する
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.createdon
+  kind: mapping-column
+  name: 作成日
+  pathList:
+  - /example/mapping/column/new_property--new_estate/createdon
+  data:
+    id: createdon
+    name: 作成日
+    source: createdon
+    target: createdon
+    kind: transform
+    label: 移行後に更新
+    stepList:
+    - op: text
+      name: システム項目
+      description: 作成時はシステムが設定するので指定できない。移行後処理で移行元の値に更新する
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.importsequencenumber
+  kind: mapping-column
+  name: インポート シーケンス番号
+  pathList:
+  - /example/mapping/column/new_property--new_estate/importsequencenumber
+  data:
+    id: importsequencenumber
+    name: インポート シーケンス番号
+    source: importsequencenumber
+    target: null
+    kind: abandon
+    label: 破棄
+    note: 移管不要
+    stepList:
+    - op: text
+      name: 確認
+      description: 移管不要
+    - op: abandon
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.new_thirdareaid
+  kind: mapping-column
+  name: 第三階層エリア
+  pathList:
+  - /example/mapping/column/new_property--new_estate/new_thirdareaid
+  data:
+    id: new_thirdareaid
+    name: 第三階層エリア
+    source: new_thirdareaid
+    target: new_thirdareaid
+    kind: lookup
+    label: GUID 対応
+    stepList:
+    - op: text
+      name: GUID 対応
+      description: 参照先の移行先 GUID に置き換える
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.new_areamailcomment1
+  kind: mapping-column
+  name: エリアメール用コメント 1
+  pathList:
+  - /example/mapping/column/new_property--new_estate/new_areamailcomment1
+  data:
+    id: new_areamailcomment1
+    name: エリアメール用コメント 1
+    source: new_areamailcomment1
+    target: new_areamailcomment1
+    kind: transform
+    label: 新規追加
+    stepList:
+    - op: text
+      name: 列の追加
+      description: 移行先に同じ列を追加してから移行する
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.new_areamailstatus
+  kind: mapping-column
+  name: エリアメール用ステータス
+  pathList:
+  - /example/mapping/column/new_property--new_estate/new_areamailstatus
+  data:
+    id: new_areamailstatus
+    name: エリアメール用ステータス
+    source: new_areamailstatus
+    target: new_areamailstatus
+    kind: choice
+    label: 選択肢変換
+    stepList:
+    - op: choice
+      mapping: ex.map.choice.new_areamailstatus--new_areamailstatus
+    table: ex.map.table.new_property--new_estate
+    note: 移行先に列を新規追加
+- key: ex.map.column.new_property--new_estate.modifiedby
+  kind: mapping-column
+  name: 更新者
+  pathList:
+  - /example/mapping/column/new_property--new_estate/modifiedby
+  data:
+    id: modifiedby
+    name: 更新者
+    source: modifiedby
+    target: modifiedby
+    kind: transform
+    label: 移行後に更新
+    stepList:
+    - op: text
+      name: システム項目
+      description: 作成時はシステムが設定するので指定できない。移行後処理で移行元の値に更新する
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.modifiedon
+  kind: mapping-column
+  name: 更新日
+  pathList:
+  - /example/mapping/column/new_property--new_estate/modifiedon
+  data:
+    id: modifiedon
+    name: 更新日
+    source: modifiedon
+    target: modifiedon
+    kind: transform
+    label: 移行後に更新
+    stepList:
+    - op: text
+      name: システム項目
+      description: 作成時はシステムが設定するので指定できない。移行後処理で移行元の値に更新する
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_property--new_estate.new_propertymasterid
+  kind: mapping-column
+  name: 物件マスタ
+  pathList:
+  - /example/mapping/column/new_property--new_estate/new_propertymasterid
+  data:
+    id: new_propertymasterid
+    name: 物件マスタ
+    source: new_propertymasterid
+    target: new_propertymasterid
+    kind: lookup
+    label: 移行後に設定
+    stepList:
+    - op: text
+      name: マスタの GUID
+      description: 移行時は空のまま。移行後処理で移行先マスタの GUID を設定する
+    table: ex.map.table.new_property--new_estate
+- key: ex.map.column.new_unit--new_room.new_roomid
+  kind: mapping-column
+  name: 部屋 GUID
+  pathList:
+  - /example/mapping/column/new_unit--new_room/new_roomid
+  data:
+    id: new_roomid
+    name: 部屋 GUID
+    source: new_unitid
+    target: new_roomid
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.new_unit--new_room
+- key: ex.map.column.new_unit--new_room.new_number
+  kind: mapping-column
+  name: 部屋番号
+  pathList:
+  - /example/mapping/column/new_unit--new_room/new_number
+  data:
+    id: new_number
+    name: 部屋番号
+    source: new_number
+    target: new_number
+    kind: copy
+    label: コピー
+    stepList: []
+    table: ex.map.table.new_unit--new_room
+- key: ex.map.column.new_unit--new_room.new_estateid
+  kind: mapping-column
+  name: 物件
+  pathList:
+  - /example/mapping/column/new_unit--new_room/new_estateid
+  data:
+    id: new_estateid
+    name: 物件
+    source: new_propertyid
+    target: new_estateid
+    kind: lookup
+    label: GUID 対応
+    stepList:
+    - op: text
+      name: GUID 対応
+      description: 参照先の移行先 GUID に置き換える
+    table: ex.map.table.new_unit--new_room
+- key: ex.map.column.new_unit--new_room.new_layout
+  kind: mapping-column
+  name: 間取り
+  pathList:
+  - /example/mapping/column/new_unit--new_room/new_layout
+  data:
+    id: new_layout
+    name: 間取り
+    source: new_layout
+    target: new_layout
+    kind: choice
+    label: 選択肢変換
+    stepList:
+    - op: choice
+      mapping: ex.map.choice.new_layout--new_layout
+    table: ex.map.table.new_unit--new_room
+- key: ex.plan
+  kind: plan
+  name: 移行計画
+  pathList:
+  - /example/plan
+  data:
+    orderNote: 列が親の移行先 GUID を指せるよう、参照される側から順に取り込みます。
+    batchList:
+    - table: ex.legacy.table.new_memberbasic
+      file: member-001.csv
+      range: '[M0, M1)'
+      rowCount: 100
+    - table: ex.legacy.table.new_memberbasic
+      isOmitted: true
+      count: 298
+      rowCount: 29800
+    - table: ex.legacy.table.new_memberbasic
+      file: member-300.csv
+      range: '[M299, M300)'
+      rowCount: 50
+    - table: ex.legacy.table.new_property
+      file: property-001.csv
+      range: '[P0, P1)'
+      rowCount: 100
+    - table: ex.legacy.table.new_property
+      isOmitted: true
+      count: 298
+      rowCount: 29800
+    - table: ex.legacy.table.new_property
+      file: property-300.csv
+      range: '[P299, P300)'
+      rowCount: 50
+- key: ex.report.run
+  kind: report-run
+  name: 実行レポート
+  pathList:
+  - /example/report/run
+  data:
+    stat:
+      total: 59900
+      success: 59899
+      dlq: 1
+    batchList:
+    - file: member-001.csv
+      rowCount: 100
+      success: 100
+      dlq: 0
+    - &id001
+      isOmitted: true
+      count: 298
+      rowCount: 29800
+      success: 29800
+      dlq: 0
+    - file: member-300.csv
+      rowCount: 50
+      success: 50
+      dlq: 0
+    - file: property-001.csv
+      rowCount: 100
+      success: 100
+      dlq: 0
+    - *id001
+    - file: property-300.csv
+      rowCount: 50
+      success: 49
+      dlq: 1
+    dlqList:
+    - key: …p008
+      tryCount: 4
+      reason: 必須項目が空（物件名）
+      file: property-300.csv
+    flow:
+      send:
+        title: 送信
+        tag: バッチごと
+        text: 親テーブルの成功後に子テーブルを送信
+      retry:
+        title: 再試行
+        tag: 最大 3 回
+        text: 429 は指定時間を待ち、通信失敗は待機を延ばす
+      dlq:
+        title: DLQ
+        tag: 隔離
+        text: 上限を超えた行を保存
+- key: ex.report.verify
+  kind: report-verify
+  name: 検証レポート
+  pathList:
+  - /example/report/verify
+  data:
+    stat:
+      total: 59900
+      matched: 59899
+      exception: 1
+    checkList:
+    - check: 件数の一致
+      target: バッチ CSV と移行先の GUID
+      result: 59,899 / 59,900 整合
+      isException: true
+    - check: 値の一致
+      target: 列対応に沿って変換した CSV の値
+      result: 差分なし
+    - check: 選択肢の一致
+      target: 選択肢の対応に沿った値
+      result: 差分なし
+    - check: 参照の一致
+      target: Lookup の移行先 GUID
+      result: 差分なし
+    exceptionList:
+    - key: …p008
+      reason: DLQ のまま / 必須項目が空（物件名）
+      status: 修正 → 再実行待ち
+    flow:
+      set:
+        title: 対象集合の照合
+        text: 実行に使った CSV の行が、成功と DLQ に過不足なく分かれるか
+      compare:
+        title: 値の照合
+        text: 列対応で CSV を変換した期待値と、移行先の値を比べる
+        readLabel: 行を特定して再読込
+      exception:
+        title: 未解決の例外
+    sample:
+      key: member-001.csv / …m001
+      note: 成功した行の 1 つ
+      rowList:
+      - column: 番地
+        source: 1-2-3
+        expected: 1-2-3
+        actual: 1-2-3
+        result: 一致
+      - column: 電話番号
+        source: 090-1234-5678
+        expected: 09012345678
+        actual: 09012345678
+        result: 一致
+      - column: 作成者
+        source: …a101
+        expected: …e101
+        actual: …e101
+        result: 一致
+    matchList:
+    - id: guid
+      title: GUID で探す
+      icon: key
+      source:
+        table: ex.legacy.table.new_memberbasic
+        rowList:
+        - column: new_memberbasicid
+          value: …m001
+          isKey: true
+        - column: new_street
+          value: 1-2-3
+      target:
+        table: ex.connect.table.new_member
+        rowList:
+        - column: new_memberid
+          value: …m001
+          isKey: true
+        - column: new_street
+          value: 1-2-3
+      stepList:
+      - id: read
+        title: 同じ GUID で読む
+        text: 移行元の GUID を指定して作成したので、そのまま 1 行を読める
+        from: new_memberbasicid
+        to: new_memberid
+      result:
+        title: 行を特定
+        text: 他の列を期待値と比べる
+    - id: key
+      title: 特定の列で探す
+      icon: search
+      source:
+        table: ex.legacy.table.systemuser
+        rowList:
+        - column: domainname
+          value: CORP\taro.yamada
+          isKey: true
+        - column: systemuserid
+          value: …a101
+      target:
+        table: ex.connect.table.systemuser
+        rowList:
+        - column: domainname
+          value: taro.yamada@example.com
+          isKey: true
+        - column: systemuserid
+          value: …e101
+      stepList:
+      - id: find
+        title: ユーザー名で探す
+        text: GUID は環境ごとに違う。domainname の形式を揃えて探す
+        from: domainname
+        to: domainname
+      result:
+        title: GUID 対応表
+        tag: …a101 → …e101
+        text: Lookup と中間テーブルの照合にも使う
+    - id: pair
+      title: N:N の中間テーブルは両側の ID で探す
+      icon: waypoints
+      source:
+        table: ex.legacy.table.new_systemuser_new_area
+        rowList:
+        - column: tableid
+          value: 全行同じ値
+          label: テーブル ID
+        - column: systemuserid
+          value: …a101
+          isKey: true
+        - column: new_areaid
+          value: …r01
+          isKey: true
+      target:
+        table: ex.connect.table.new_systemuser_new_area
+        rowList:
+        - column: tableid
+          value: 全行同じ値
+          label: テーブル ID
+        - column: systemuserid
+          value: …e101
+          isKey: true
+        - column: new_areaid
+          value: …r01
+          isKey: true
+      stepList:
+      - id: user
+        title: ユーザーを変換
+        text: パターン 2 の GUID 対応表を使う
+        from: systemuserid
+        to: systemuserid
+        tag: …a101 → …e101
+      - id: area
+        title: エリアはそのまま
+        text: GUID が同じ
+        from: new_areaid
+        to: new_areaid
+        tag: …r01
+      result:
+        title: 両方の ID を持つ行があれば一致
+        text: 比べる列は他にない。テーブル ID は使わない
+    matchIntro: 移行元の 1 行に対応する移行先の行を、テーブルの種類に応じた次の 3 つのパターンで特定します。行を特定できて初めて、移行されたことと値が正しいことを確認できます。
+- key: ex.plan.post
+  kind: plan-post
+  name: 移行後処理計画
+  pathList:
+  - /example/plan-post
+  data:
+    intro: 移行の実行と検証の後に、専用のサーバーで実行する処理です。移行の時点では正しい値を設定できない列を更新します。
+    master:
+      title: マスタ参照の付け替え
+      text: マスタは GUID を引き継がず読み込むため、移行元と移行先で GUID が違います。マスタを参照する列は移行時に空のままにし、移行の後で移行先の GUID を設定します。
+      source:
+        table: ex.legacy.table.new_propertymaster
+        rowList:
+        - column: new_code
+          value: B-001
+          isKey: true
+        - column: new_propertymasterid
+          value: …s01
+      target:
+        table: ex.connect.table.new_propertymaster
+        rowList:
+        - column: new_code
+          value: B-001
+          isKey: true
+        - column: new_propertymasterid
+          value: …t77
+      referSource:
+        table: ex.legacy.table.new_property
+        rowList:
+        - column: new_propertyid
+          value: …p001
+        - column: new_propertymasterid
+          value: …s01
+          isKey: true
+      referTarget:
+        table: ex.connect.table.new_estate
+        rowList:
+        - column: new_estateid
+          value: …p001
+        - column: new_propertymasterid
+          value: （空）→ …t77
+          isKey: true
+          tone: green
+      stepList:
+      - id: map
+        title: GUID 対応表を作る
+        tag: …s01 → …t77
+        text: 物件コードで移行元と移行先の行を対応づける
+      - id: find
+        title: 更新する行を探す
+        text: 移行元で …s01 を参照している行を、移行先で探す
+      - id: write
+        title: Lookup を更新
+        tag: …t77
+        text: 対応表の GUID を移行先の行に設定する
+    audit:
+      title: システム項目の復元
+      text: 作成日・作成者・更新日・更新者は、行の作成時にシステムが設定するので、移行元と同じ値を指定できません。移行の後にスクリプトで移行元の値に更新します。
+      source:
+        table: ex.legacy.table.new_property
+        rowList:
+        - column: createdon
+          value: 2019-04-01 10:12
+        - column: createdby
+          value: 山田 太郎 (…a101)
+        - column: modifiedon
+          value: 2023-06-15 18:40
+        - column: modifiedby
+          value: 佐藤 花子 (…a205)
+      targetRun:
+        table: ex.connect.table.new_estate
+        label: 移行直後
+        rowList:
+        - column: createdon
+          value: 2026-11-20 02:13
+          tone: red
+        - column: createdby
+          value: 移行ユーザー
+          tone: red
+        - column: modifiedon
+          value: 2026-11-20 02:13
+          tone: red
+        - column: modifiedby
+          value: 移行ユーザー
+          tone: red
+      targetPost:
+        table: ex.connect.table.new_estate
+        label: 移行後処理の後
+        rowList:
+        - column: createdon
+          value: 2019-04-01 10:12
+          tone: green
+        - column: createdby
+          value: 山田 太郎 (…e101)
+          tone: green
+        - column: modifiedon
+          value: 2023-06-15 18:40
+          tone: green
+        - column: modifiedby
+          value: 佐藤 花子 (…e205)
+          tone: green
+      stepRun:
+        title: 行を作成
+        text: この 4 列はシステムが設定し、移行元の値を指定できない
+      stepPost:
+        title: スクリプトで更新
+        text: 移行元の値で 4 列を更新する。ユーザーは GUID 対応表で変換する
+- key: ex.legacy.choice.new_contactmethod
+  kind: schema-choice
+  name: 連絡方法
+  pathList:
+  - /example/schema/legacy/choice/new_contactmethod
+  data:
+    db: legacy
+    logical: new_contactmethod
+    name: 連絡方法
+    isGlobal: false
+    optionList:
+    - value: 1
+      label: 電話
+    - value: 2
+      label: メール
+    - value: 3
+      label: 郵送
+- key: ex.connect.choice.new_preferredcontact
+  kind: schema-choice
+  name: 希望連絡方法
+  pathList:
+  - /example/schema/cloud/choice/new_preferredcontact
+  data:
+    db: cloud
+    logical: new_preferredcontact
+    name: 希望連絡方法
+    isGlobal: false
+    optionList:
+    - value: 10
+      label: 電話
+    - value: 20
+      label: メール
+    - value: 30
+      label: 郵送
+- key: ex.map.choice.new_contactmethod--new_preferredcontact
+  kind: mapping-choice
+  name: 連絡方法 → 希望連絡方法
+  pathList:
+  - /example/mapping/choice/new_contactmethod--new_preferredcontact
+  data:
+    source: ex.legacy.choice.new_contactmethod
+    target: ex.connect.choice.new_preferredcontact
+    label: 連絡方法 → 希望連絡方法
+    optionList:
+    - from: 1
+      to: 10
+    - from: 2
+      to: 20
+    - from: 3
+      to: 30
+- key: ex.map.column.new_memberbasic--new_member.new_preferredcontact
+  kind: mapping-column
+  name: 希望連絡方法
+  pathList:
+  - /example/mapping/column/new_memberbasic--new_member/new_preferredcontact
+  data:
+    id: new_preferredcontact
+    name: 希望連絡方法
+    source: new_contactmethod
+    target: new_preferredcontact
+    kind: choice
+    label: 選択肢変換
+    stepList:
+    - op: choice
+      mapping: ex.map.choice.new_contactmethod--new_preferredcontact
+    table: ex.map.table.new_memberbasic--new_member

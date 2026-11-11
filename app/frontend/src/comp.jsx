@@ -1,0 +1,431 @@
+// The pieces every view is made of (doc/dmt_impl_ui.md#pieces), all Material UI: a page that reads
+// like a document, a section, a chip of a state, a table, a bar of progress, a field.
+import { useEffect, useRef, useState } from 'react';
+import { observer } from 'mobx-react-lite';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import ButtonBase from '@mui/material/ButtonBase';
+import Card from '@mui/material/Card';
+import CardContent from '@mui/material/CardContent';
+import Chip from '@mui/material/Chip';
+import LinearProgress from '@mui/material/LinearProgress';
+import MenuItem from '@mui/material/MenuItem';
+import Paper from '@mui/material/Paper';
+import Stack from '@mui/material/Stack';
+import Table from '@mui/material/Table';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableContainer from '@mui/material/TableContainer';
+import TableHead from '@mui/material/TableHead';
+import TableRow from '@mui/material/TableRow';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import Dialog from '@mui/material/Dialog';
+import IconButton from '@mui/material/IconButton';
+import Tooltip from '@mui/material/Tooltip';
+import EditOutlined from '@mui/icons-material/EditOutlined';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import { CARD_ICON_BY_NAME } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CompactCard.jsx';
+import { KIND, pathIsRenamable, statusToneOf } from './resource.js';
+import { t } from './i18n.js';
+import { store } from './store.js';
+
+const TONE_COLOR = { blue: '#2563eb', teal: '#0d9488', green: '#16a34a', amber: '#d97706', red: '#dc2626', violet: '#7c3aed', slate: '#64748b' };
+
+// the mark of a resource, as the icon nodes of the diagrams draw it: wherever a resource is named
+// outside a diagram (a title, a menu, a list) it has the same face
+export function ResourceIcon({ kind, status, size = 26 }) {
+  const info = KIND[kind] ?? KIND.home;
+  const Icon = CARD_ICON_BY_NAME[info.icon];
+  const color = TONE_COLOR[info.tone];
+  const statusTone = statusToneOf(status);
+  return (
+    <Box component="span" sx={{ position: 'relative', flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, borderRadius: '50%', color,
+      border: `1.5px solid color-mix(in srgb, ${color} 62%, transparent)`, bgcolor: `color-mix(in srgb, ${color} 11%, transparent)` }}>
+      <Icon size={Math.round(size * 0.54)} aria-hidden="true" />
+      {statusTone && statusTone !== 'slate' && <Box component="i" sx={{ position: 'absolute', right: -2, bottom: -2, width: 8, height: 8, borderRadius: '50%', bgcolor: TONE_COLOR[statusTone], border: '1.5px solid', borderColor: 'background.default' }} />}
+    </Box>
+  );
+}
+
+// a form over the page: what it is for in a title and a sentence, its fields, what it does. The
+// forms of the app are all here, one level under the pages, which show structure
+export const FormDialog = observer(function FormDialog({ title, lead, children, actionLabel, actionIcon, busyKey, isDisabled, onAction, onClose, width = 'sm', actionColor }) {
+  return (
+    <Dialog open onClose={onClose} maxWidth={width} fullWidth>
+      <DialogTitle sx={{ pb: lead ? 0.5 : 2 }}>{title}</DialogTitle>
+      <DialogContent>
+        {lead && <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>{lead}</Typography>}
+        <Stack spacing={1.75} sx={{ pt: lead ? 0 : 0.75 }}>{children}</Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button variant="text" onClick={onClose}>{onAction ? t('Cancel') : t('Close')}</Button>
+        {onAction && <ActionButton variant="contained" color={actionColor} icon={actionIcon} busyKey={busyKey} disabled={isDisabled} onClick={onAction}>{actionLabel}</ActionButton>}
+      </DialogActions>
+    </Dialog>
+  );
+});
+
+// the one mark of an example resource (doc/dmt_impl_ui.md#example-resources), the same wherever a
+// resource is named: small capitals in a dashed outline, as the badge of an icon node in a diagram
+export function ExampleMark({ sx }) {
+  return (
+    <Box component="span" title={t('Made by the example: not a real resource')} sx={{ flex: 'none', display: 'inline-block', px: '5px', border: '1px dashed', borderColor: 'text.disabled', borderRadius: '3px', color: 'text.secondary',
+      fontSize: 9.5, fontWeight: 650, letterSpacing: '0.06em', lineHeight: '15px', textTransform: 'uppercase', whiteSpace: 'nowrap', verticalAlign: 'middle', ...sx }}>
+      {t('example')}
+    </Box>
+  );
+}
+
+// a name with the mark of an example after it, for a cell of a list
+export function NameCell({ name, isExample }) {
+  return <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }}>{name}{isExample && <ExampleMark />}</Box>;
+}
+
+// the button renaming a resource, beside its name wherever it is the title: every kind is renamed
+// the same way, by its path (the form is a dialog, view/Dialog.jsx)
+export function RenameButton({ path, name, size = 17 }) {
+  return (
+    <Tooltip title={t('Rename')} disableInteractive>
+      <IconButton size="small" aria-label={t('Rename')} onClick={() => store.dialogOpen('rename', { path, name })} sx={{ color: 'text.disabled', borderRadius: 1.5, p: 0.5, '&:hover': { color: 'text.primary' } }}>
+        <EditOutlined sx={{ fontSize: size }} />
+      </IconButton>
+    </Tooltip>
+  );
+}
+
+const COLOR_BY_STATUS = {
+  running: 'info', completed: 'success', done: 'success', paused: 'warning', scope: 'warning', breakpoint: 'warning',
+  interrupted: 'error', failed: 'error', stopped: 'warning', error: 'error', warning: 'warning',
+};
+
+// a state in a word; color overrides the color of the status
+export function StatusChip({ status, label, color }) {
+  return <Chip label={t(label ?? status)} color={color ?? COLOR_BY_STATUS[status] ?? 'default'} sx={{ height: 22 }} />;
+}
+
+// a page: what it is in a title and a sentence, then what it holds. kind: the icon of its resource
+// before the title. Where it stands among the others is the path bar's to say, not the page's
+// path: the path of the resource the page is about; one a person names gets a button renaming it
+// isExample: the resource was made by the example
+export const Page = observer(function Page({ kind, status, title, badge, lead, action, children, isWide = false, path, isExample = false }) {
+  return (
+    <Box sx={{ maxWidth: isWide ? 1480 : 1120, mx: 'auto', px: 4.5, pt: 3.5, pb: 8 }}>
+      <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            {kind && <ResourceIcon kind={kind} status={status} size={34} />}
+            <Typography variant="h4" component="h1">{title}</Typography>
+            {isExample && <ExampleMark sx={{ fontSize: 10.5, lineHeight: '17px' }} />}
+            {path && pathIsRenamable(path) && <RenameButton path={path} name={title} />}
+            {badge}
+          </Stack>
+          {lead && <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 760, fontSize: 15 }}>{lead}</Typography>}
+        </Box>
+        {action && <Stack direction="row" spacing={1} sx={{ flexShrink: 0, pt: 0.5 }}>{action}</Stack>}
+      </Stack>
+      {children}
+    </Box>
+  );
+});
+
+export function Section({ title, lead, action, children }) {
+  return (
+    <Box component="section" sx={{ mt: 4 }}>
+      {(title || action) && (
+        <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1.25 }}>
+          <Typography variant="h6" component="h2">{title}</Typography>
+          {action && <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>{action}</Stack>}
+        </Stack>
+      )}
+      {lead && <Typography variant="body2" color="text.secondary" sx={{ mt: title ? -0.5 : 0, mb: 1.5, maxWidth: 760 }}>{lead}</Typography>}
+      {children}
+    </Box>
+  );
+}
+
+// a text handed to one of these pieces is drawn in the language of the app (i18n.js): a column
+// title, the label of a pair, the word of a state, what a button says
+export function Empty({ children }) {
+  return (
+    <Paper variant="outlined" sx={{ p: 2.5, textAlign: 'center', borderStyle: 'dashed', bgcolor: 'transparent' }}>
+      <Typography variant="body2" color="text.secondary" component="div">{children}</Typography>
+    </Paper>
+  );
+}
+
+// columnList: [{ key, title, render?, isNum?, isNoWrap? }]; isNoWrap: a short value never broken (a time, a name).
+// A cell breaks between words only, never inside one (a word longer than its column alone is broken)
+// a value of a row as a cell shows it
+function cellFormat(value) {
+  if (value === undefined || value === null) return '';
+  if (Array.isArray(value)) return value.join(', ');
+  if (typeof value === 'boolean') return t(value ? 'yes' : 'no');
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+// the widths a reader gave the columns of a table, kept by the id of the table
+function widthRead(tableId) {
+  try {
+    return JSON.parse(window.localStorage.getItem(`dmt.table-width.${tableId}`) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function widthWrite(tableId, width) {
+  try {
+    if (width) window.localStorage.setItem(`dmt.table-width.${tableId}`, JSON.stringify(width));
+    else window.localStorage.removeItem(`dmt.table-width.${tableId}`);
+  } catch {
+    // for this visit only
+  }
+}
+
+const COLUMN_WIDTH_MIN = 56;
+// how far from a border a press still takes it, on either side
+const COLUMN_EDGE_TOLERANCE = 5;
+
+// rows in columns. columnList: [{ key, title, render?, isNum? }]. The columns are as wide as what
+// they hold until a reader drags a border between two headers: from then on the widths are the
+// reader's (kept under tableId when one is given), and a double click on a border gives them back
+// to the table. Resizing goes as in the folder view of react-comp-misc (comp_folder.md#column-width-resize-behavior):
+// - only the dragged border moves: the columns at its left keep their widths, those at its right
+//   too, and the last column, which fills the table, gives or takes the difference. So a border
+//   goes right only as far as the last column can shrink, and the table never grows past its box.
+//   A table whose columns need more than its box already (it scrolls sideways) has nothing to fill:
+//   there the dragged column alone changes, and the table with it, a column never wider than the box
+// - while the mouse moves, only a line shows where the border will be (the rows are not drawn
+//   again); the widths change when the mouse is released. The line stops where a column would be
+//   narrower than it may be, and follows the mouse again once the mouse comes back
+// - the place a border is taken is the border itself, a few pixels on either side of it
+export function DataTable({ columnList, rowList, rowKey, onRowClick, chosenKey, empty = 'Nothing yet.', tableId }) {
+  const [width, setWidth] = useState(() => (tableId ? widthRead(tableId) : null));
+  const headRef = useRef(null);
+  const lineRef = useRef(null);
+  const dragRef = useRef(null);
+  if (!rowList || rowList.length === 0) return <Empty>{t(empty)}</Empty>;
+  const widthSet = (next) => { setWidth(next); if (tableId) widthWrite(tableId, next); };
+  const lineShow = (x) => {
+    const line = lineRef.current;
+    if (!line) return;
+    if (x === null) line.style.display = 'none';
+    else { line.style.left = `${x - 1}px`; line.style.display = 'block'; }
+  };
+  const dragStart = (event, index) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // the widths as drawn are where the drag starts from: the border at the right of each column
+    const measured = [...headRef.current.children].map((cell) => cell.getBoundingClientRect().width);
+    const edgeList = measured.reduce((list, one) => [...list, (list.at(-1) ?? 0) + one], []);
+    const left = index > 0 ? edgeList[index - 1] : 0;
+    const lastIndex = measured.length - 1;
+    const box = headRef.current.closest('.MuiTableContainer-root').clientWidth;
+    const isOverflow = edgeList[lastIndex] > box + 1;
+    // the last column gives what the dragged one takes, down to its least width; in a table wider
+    // than its box, the column alone grows, never past the width of the box
+    const max = isOverflow ? left + box : edgeList[index] + Math.max(0, measured[lastIndex] - COLUMN_WIDTH_MIN);
+    dragRef.current = { index, x: event.clientX, measured, edge: edgeList[index], min: left + COLUMN_WIDTH_MIN, max, isOverflow, edgeNew: edgeList[index] };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    lineShow(edgeList[index]);
+  };
+  const dragMove = (event) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    // a press on a border that moves nowhere is not a resize: the columns stay the table's own
+    if (!drag.isMoved && Math.abs(event.clientX - drag.x) < 3) return;
+    drag.isMoved = true;
+    drag.edgeNew = Math.min(drag.max, Math.max(drag.min, drag.edge + event.clientX - drag.x));
+    lineShow(drag.edgeNew);
+  };
+  const dragEnd = () => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    lineShow(null);
+    if (!drag.isMoved || drag.edgeNew === drag.edge) return;
+    const delta = drag.edgeNew - drag.edge;
+    const next = [...drag.measured];
+    next[drag.index] += delta;
+    if (!drag.isOverflow) next[next.length - 1] -= delta;
+    // rounded down, so the widths as drawn never add up to more than the table had. The last column
+    // fills the table and keeps no width, but in a table wider than its box, where it has nothing to
+    // fill, it keeps the one it had
+    const isLastKept = drag.isOverflow;
+    widthSet(Object.fromEntries(columnList.filter((col, index) => isLastKept || index < columnList.length - 1).map((col, index) => [col.key, Math.floor(next[index])])));
+  };
+  // the last column has no width of its own: it fills what the others leave of the table, and the
+  // table is as wide as its box, or as the others and the last need when that is more (the least
+  // width of the last, or the width it kept in a table wider than its box)
+  const isFixed = Boolean(width) && columnList.slice(0, -1).every((col) => width[col.key]);
+  const widthOthers = isFixed ? columnList.slice(0, -1).reduce((sum, col) => sum + width[col.key], 0) : 0;
+  const widthLastLeast = isFixed ? Math.max(COLUMN_WIDTH_MIN, width[columnList.at(-1).key] ?? 0) : 0;
+  return (
+    <TableContainer component={Paper} variant="outlined" sx={{ position: 'relative' }}>
+      <Table sx={isFixed ? { tableLayout: 'fixed', width: '100%', minWidth: widthOthers + widthLastLeast } : undefined}>
+        {isFixed && <colgroup>{columnList.map((col, index) => <col key={col.key} style={index < columnList.length - 1 ? { width: width[col.key] } : undefined} />)}</colgroup>}
+        <TableHead>
+          <TableRow ref={headRef}>
+            {columnList.map((col, index) => (
+              <TableCell key={col.key} align={col.isNum ? 'right' : 'left'} sx={{ position: 'relative' }}>
+                <Box component="span" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(col.title)}</Box>
+                {index < columnList.length - 1 && (
+                  <Box role="separator" aria-orientation="vertical" title={t('Drag to resize; double click to reset')} onPointerDown={(event) => dragStart(event, index)} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
+                    onDoubleClick={() => widthSet(null)} onClick={(event) => event.stopPropagation()}
+                    sx={{ position: 'absolute', zIndex: 1, top: 0, bottom: 0, right: -COLUMN_EDGE_TOLERANCE, width: COLUMN_EDGE_TOLERANCE * 2, cursor: 'col-resize', touchAction: 'none',
+                      '&::after': { content: '""', position: 'absolute', top: '25%', bottom: '25%', left: COLUMN_EDGE_TOLERANCE, width: '1px', bgcolor: 'divider' },
+                      '&:hover::after': { top: 0, bottom: 0, left: COLUMN_EDGE_TOLERANCE - 1, width: '2px', bgcolor: 'primary.main' } }} />
+                )}
+              </TableCell>
+            ))}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rowList.map((row, index) => {
+            const key = rowKey ? rowKey(row) : index;
+            return (
+              <TableRow key={key} hover={Boolean(onRowClick)} selected={chosenKey !== undefined && chosenKey === key}
+                onClick={onRowClick ? () => onRowClick(row) : undefined} sx={{ cursor: onRowClick ? 'pointer' : undefined, '&:last-child td': { border: 0 } }}>
+                {columnList.map((col) => (
+                  <TableCell key={col.key} align={col.isNum ? 'right' : 'left'} sx={{ verticalAlign: 'top', fontVariantNumeric: col.isNum ? 'tabular-nums' : undefined, ...(col.isNoWrap || col.isNum ? { whiteSpace: 'nowrap' } : { overflowWrap: 'break-word', wordBreak: 'normal' }) }}>
+                    {col.render ? col.render(row) : cellFormat(row[col.key])}
+                  </TableCell>
+                ))}
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+      {/* where the dragged border will be: moved by hand while the mouse moves, so nothing is drawn again */}
+      <Box ref={lineRef} aria-hidden sx={{ display: 'none', position: 'absolute', top: 0, bottom: 0, width: '2px', bgcolor: 'primary.main', zIndex: 2, pointerEvents: 'none' }} />
+    </TableContainer>
+  );
+}
+
+// a resource named in a text, a table, a card: its mark and its name, opening it. path: its path
+// in the graph of the resources; what the graph does not know is shown as the path says
+export const ResourceLink = observer(function ResourceLink({ path, size = 20 }) {
+  const node = store.graph.get(path);
+  const kind = node?.kind ?? path.split('/')[1];
+  return (
+    <ButtonBase onClick={(event) => { event.stopPropagation(); store.go(path); }} title={path}
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, maxWidth: '100%', pl: 0.25, pr: 0.75, py: 0.125, borderRadius: 5, verticalAlign: 'middle', font: 'inherit', textAlign: 'left', '&:hover': { bgcolor: 'action.hover' } }}>
+      <ResourceIcon kind={kind} status={node?.status} size={size} />
+      <Typography component="span" noWrap sx={{ fontSize: 'inherit', minWidth: 0 }}>{node ? t(node.label) : path.split('/').pop()}</Typography>
+      {node?.isExample && <ExampleMark />}
+    </ButtonBase>
+  );
+});
+
+// several of them, wrapping
+export function ResourceLinkList({ pathList }) {
+  return <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 0.5, rowGap: 0.25, my: -0.25 }}>{pathList.map((path) => <ResourceLink key={path} path={path} />)}</Box>;
+}
+
+// a card saying one thing of a resource: its title, what can be done with it at the right, then what it holds
+export function PartCard({ title, action, children }) {
+  return (
+    <Card>
+      <CardContent>
+        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.75, minHeight: 32 }}>
+          <Typography variant="subtitle2" noWrap sx={{ flex: 'none', mr: 1 }}>{t(title)}</Typography>
+          {action}
+        </Stack>
+        {children}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function TwoLine({ main, sub }) {
+  return (
+    <Box>
+      <Box>{main}</Box>
+      {sub && <Typography variant="caption" color="text.secondary" component="div">{sub}</Typography>}
+    </Box>
+  );
+}
+
+export function KeyValue({ item }) {
+  return (
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', columnGap: 2, rowGap: 0.5, fontSize: 13 }}>
+      {item.filter(Boolean).map(([key, value]) => (
+        <Box key={key} sx={{ display: 'contents' }}>
+          <Typography variant="body2" color="text.secondary">{t(key)}</Typography>
+          <Typography variant="body2" component="div" sx={{ wordBreak: 'break-word' }}>
+            {value === undefined || value === null || value === '' ? <Typography component="span" variant="inherit" color="text.disabled">–</Typography> : t(value)}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+export function Bar({ value, total, color = 'primary' }) {
+  const percent = total ? Math.min(100, Math.round((100 * value) / total)) : 0;
+  return <LinearProgress variant="determinate" value={percent} color={color} sx={{ minWidth: 80, flex: 1 }} />;
+}
+
+// a button doing an action of the store: its busy state by key
+export const ActionButton = observer(function ActionButton({ busyKey, icon, children, ...rest }) {
+  const isBusy = Boolean(busyKey && store.busy[busyKey]);
+  return <Button startIcon={icon} loading={isBusy} loadingPosition={icon ? 'start' : undefined} {...rest}>{t(children)}</Button>;
+});
+
+// the height of a small button, for a field standing in a row of buttons
+export const COMPACT_FIELD_SX = { '& .MuiInputBase-root': { fontSize: 13 } };
+
+// a select over a list of { value, label }; isCompact: no floating label, the height of a button (a
+// toolbar), the label shown while nothing is chosen
+export function SelectField({ label, value, onChange, optionList, emptyLabel, isCompact, sx, ...rest }) {
+  if (isCompact) {
+    return (
+      <TextField select value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ ...COMPACT_FIELD_SX, ...sx }}
+        slotProps={{ select: { displayEmpty: true, renderValue: (chosen) => chosen ? optionList.find((one) => one.value === chosen)?.label ?? chosen : <Typography component="span" variant="inherit" color="text.secondary" sx={{ fontSize: 13 }}>{label}</Typography> } }} {...rest}>
+        {optionList.map((one) => <MenuItem key={one.value} value={one.value}>{one.label}</MenuItem>)}
+      </TextField>
+    );
+  }
+  return (
+    // with a word for nothing chosen, that word is shown in the field, not an empty field
+    <TextField select label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={sx}
+      slotProps={emptyLabel !== undefined ? { inputLabel: { shrink: true }, select: { displayEmpty: true, renderValue: (chosen) => (chosen === '' ? <Typography component="span" variant="inherit" color="text.secondary">{emptyLabel}</Typography> : optionList.find((one) => one.value === chosen)?.label ?? chosen) } } : undefined} {...rest}>
+      {emptyLabel !== undefined && <MenuItem value=""><em>{emptyLabel}</em></MenuItem>}
+      {optionList.map((one) => <MenuItem key={one.value} value={one.value}>{one.label}</MenuItem>)}
+    </TextField>
+  );
+}
+
+// a column of fields, the width of a form
+export function FormStack({ children }) {
+  return <Stack spacing={1.75} sx={{ maxWidth: 640 }}>{children}</Stack>;
+}
+
+// calls fn every ms while isActive
+export function useInterval(fn, ms, isActive = true) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    if (!isActive) return undefined;
+    const timer = setInterval(() => ref.current(), ms);
+    return () => clearInterval(timer);
+  }, [ms, isActive]);
+}
+
+// a time as the app shows it, always with the zone it was written in: 2026-11-10 23:38:30 +09.
+// Read from the text itself (ISO 8601 with an offset, or the stamp of an asset, 20261105_13012598+09),
+// so it says the same on every machine
+export function timeShort(text) {
+  if (!text) return '';
+  const value = String(text);
+  const stamp = value.match(/^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\d*([+-]\d{2,4})?$/);
+  if (stamp) return `${stamp[1]}-${stamp[2]}-${stamp[3]} ${stamp[4]}:${stamp[5]}:${stamp[6]}${stamp[7] ? ` ${stamp[7]}` : ''}`;
+  const iso = value.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/);
+  if (!iso) return value.replace('T', ' ').slice(0, 19);
+  const zone = !iso[4] ? '' : iso[4] === 'Z' ? ' +00' : ` ${iso[4].replace(':', '').replace(/00$/, '')}`;
+  return `${iso[1]} ${iso[2]}${iso[3] ?? ':00'}${zone}`;
+}

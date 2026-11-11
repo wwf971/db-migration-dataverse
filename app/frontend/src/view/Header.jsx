@@ -1,0 +1,206 @@
+// The header line (doc/dmt_impl_ui.md#the-header-line): the title bar of the window, drawn by the
+// page, holding the controls of the app instead of a title. The window is dragged by it; the
+// buttons of the window are the system's, over its right end (Windows) or its left end (macOS).
+//
+//   left     the icon of the app, the side panel shown or hidden, back, forward, up
+//   middle   the path (doc/dmt_impl_ui.md#the-path-system): where the reader is among the
+//            resources, one button per segment; the chevron before a segment lists what stands
+//            beside it, the one after the last what stands below
+//   right    something new of a kind, everything read again, the messages, the menu of the app,
+//            the backend, and, nearest the buttons of the window, the language
+import { useState } from 'react';
+import { observer } from 'mobx-react-lite';
+import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
+import Divider from '@mui/material/Divider';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
+import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import ArrowBack from '@mui/icons-material/ArrowBack';
+import ArrowForward from '@mui/icons-material/ArrowForward';
+import ArrowUpward from '@mui/icons-material/ArrowUpward';
+import ChevronRight from '@mui/icons-material/ChevronRight';
+import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
+import CheckOutlined from '@mui/icons-material/CheckOutlined';
+import ExpandMore from '@mui/icons-material/ExpandMore';
+import ForumOutlined from '@mui/icons-material/ForumOutlined';
+import MoreHoriz from '@mui/icons-material/MoreHoriz';
+import Popover from '@mui/material/Popover';
+import TranslateOutlined from '@mui/icons-material/TranslateOutlined';
+import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
+import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
+import SwapHorizOutlined from '@mui/icons-material/SwapHorizOutlined';
+import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
+import iconUrl from '@dmt-icon/icon.svg';
+import { isApp } from '../api.js';
+import { ResourceIcon } from '../comp.jsx';
+import { LANGUAGE_LIST, language, t } from '../i18n.js';
+import { KIND } from '../resource.js';
+import { store } from '../store.js';
+
+// electron/main.js draws the buttons of the window at this height, in these colors
+export const HEADER_HEIGHT = 40;
+const DRAG = { WebkitAppRegion: 'drag' };
+const NO_DRAG = { WebkitAppRegion: 'no-drag' };
+const platform = window.dmtApp?.platform ?? '';
+// the room of the buttons of the window: the system says it (titlebar-area), with a floor where it should
+const PAD_LEFT = platform === 'darwin' ? '78px' : '10px';
+const PAD_RIGHT = `max(${platform && platform !== 'darwin' ? '140px' : '8px'}, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 4px))`;
+
+function HeaderButton({ title, disabled, onClick, isOn, children }) {
+  return (
+    <Tooltip title={t(title)} disableInteractive>
+      <Box component="span" sx={{ display: 'inline-flex', ...NO_DRAG }}>
+        <ButtonBase disabled={disabled} onClick={onClick} aria-label={t(title)} aria-pressed={isOn}
+          sx={{ width: 28, height: 26, borderRadius: 1, color: isOn === false ? 'text.disabled' : 'text.secondary', '&:hover': { bgcolor: 'action.hover', color: 'text.primary' }, '&.Mui-disabled': { color: 'text.disabled', opacity: 0.55 } }}>
+          {children}
+        </ButtonBase>
+      </Box>
+    </Tooltip>
+  );
+}
+
+// the chevron of a place of the path: a gap when there is nothing to list, else a menu
+function PathMenu({ nodeList, current, title, isCounted }) {
+  const [anchor, setAnchor] = useState(null);
+  if (nodeList.length === 0 || (nodeList.length === 1 && nodeList[0].path === current)) return <ChevronRight sx={{ fontSize: 15, color: 'text.disabled', mx: 0.125, flex: 'none' }} />;
+  return (
+    <>
+      <Tooltip title={t(title)} disableInteractive>
+        <ButtonBase onClick={(event) => setAnchor(event.currentTarget)} sx={{ flex: 'none', borderRadius: 1, px: 0.125, height: 22, color: 'text.secondary', '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } }}>
+          <ChevronRight sx={{ fontSize: 15 }} />
+          {isCounted ? <Typography component="span" sx={{ fontSize: 11, pr: 0.5, fontVariantNumeric: 'tabular-nums' }}>{nodeList.length}</Typography> : null}
+        </ButtonBase>
+      </Tooltip>
+      <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} slotProps={{ paper: { sx: { maxHeight: 420, minWidth: 220 } } }}>
+        {nodeList.map((node) => (
+          <MenuItem key={node.path} dense selected={node.path === current} onClick={() => { setAnchor(null); store.go(node.path); }}>
+            <ListItemIcon><ResourceIcon kind={node.kind} status={node.status} size={22} /></ListItemIcon>
+            <ListItemText primary={t(node.label)} secondary={t(node.text) || undefined} slotProps={{ primary: { noWrap: true, sx: { fontSize: 13 } }, secondary: { noWrap: true, sx: { fontSize: 11.5 } } }} />
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
+  );
+}
+
+const HeaderPath = observer(function HeaderPath() {
+  const graph = store.graph;
+  const chain = graph.chainOf(store.path);
+  const current = chain[chain.length - 1];
+  return (
+    <Box component="nav" aria-label={t('Path')} sx={{ ...NO_DRAG, display: 'flex', alignItems: 'center', minWidth: 0, maxWidth: '100%', height: 28, px: 0.5, borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.default' }}>
+      {/* a path the graph does not know (a resource just made, or gone): as it is */}
+      {chain.length === 0 && <Typography noWrap sx={{ fontSize: 13, px: 0.75 }} color="text.secondary">{store.workspace ? store.path : 'DB Migration Tool'}</Typography>}
+      {chain.map((node, index) => (
+        <Box key={node.path} sx={{ display: 'flex', alignItems: 'center', minWidth: index === chain.length - 1 ? 'auto' : 0, flexShrink: index === chain.length - 1 ? 0 : 1 }}>
+          {index > 0 && <PathMenu nodeList={graph.childListOf(node.parent)} current={node.path} title={t('What stands beside it')} />}
+          <ButtonBase onClick={() => store.go(node.path)}
+            sx={{ borderRadius: 1, px: 0.75, height: 22, minWidth: 0, gap: 0.75, fontSize: 13, fontWeight: node === current ? 600 : 400, color: node === current ? 'text.primary' : 'text.secondary', '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } }}>
+            {index === 0 && <ResourceIcon kind="home" size={16} />}
+            <Typography component="span" noWrap sx={{ fontSize: 'inherit', fontWeight: 'inherit' }}>{t(node.label)}</Typography>
+          </ButtonBase>
+        </Box>
+      ))}
+      {current && <PathMenu nodeList={graph.childListOf(current.path)} title={t('What stands below it')} isCounted />}
+    </Box>
+  );
+});
+
+// something new of a kind: the forms a level below the pages (view/Dialog.jsx)
+const NEW_LIST = [['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create'], ['pool', 'Connection pool', 'pool-create'], ['canvas', 'Canvas of a database', 'canvas-create'], ['plan', 'Plan, derived from the schema', 'plan-derive'], ['execution', 'Execution of a plan', 'execution-create']];
+
+const HeaderMenus = observer(function HeaderMenus() {
+  const [newAnchor, setNewAnchor] = useState(null);
+  const [moreAnchor, setMoreAnchor] = useState(null);
+  const { workspace, backend } = store;
+  return (
+    <>
+      <HeaderButton title={t('New…')} disabled={!workspace} onClick={(event) => setNewAnchor(event.currentTarget)}><AddOutlined sx={{ fontSize: 18 }} /></HeaderButton>
+      <HeaderButton title={t('Read everything again')} disabled={!workspace} onClick={() => store.run('refresh', store.refresh)}><RefreshOutlined sx={{ fontSize: 17 }} /></HeaderButton>
+      <HeaderButton title={t('Messages: what was asked, and what came of it')} onClick={() => store.messagePanelOpen(store.path, store.path === '/')}>
+        <Box sx={{ position: 'relative', display: 'flex' }}>
+          <ForumOutlined sx={{ fontSize: 17 }} />
+          {store.messageErrorCount > 0 && <Box sx={{ position: 'absolute', right: -3, top: -2, width: 7, height: 7, borderRadius: '50%', bgcolor: 'error.main' }} />}
+        </Box>
+      </HeaderButton>
+      <HeaderButton title={t('More')} onClick={(event) => setMoreAnchor(event.currentTarget)}><MoreHoriz sx={{ fontSize: 18 }} /></HeaderButton>
+      <Tooltip title={store.isBackendUp ? t('The backend runs: dmt {version}, {python}', { version: backend?.version ?? '', python: backend?.python ?? '' }) : store.isBackendUp === false ? t('The backend is down') : t('The backend is starting')} disableInteractive>
+        <Box sx={{ ...NO_DRAG, width: 20, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: store.isBackendUp ? 'success.main' : store.isBackendUp === false ? 'error.main' : 'text.disabled' }} />
+        </Box>
+      </Tooltip>
+      <Menu anchorEl={newAnchor} open={Boolean(newAnchor)} onClose={() => setNewAnchor(null)} onClick={() => setNewAnchor(null)}>
+        {NEW_LIST.map(([kind, label, dialog]) => (
+          <MenuItem key={kind} dense onClick={() => store.dialogOpen(dialog)}><ListItemIcon><ResourceIcon kind={kind} size={22} /></ListItemIcon>{t(label)}</MenuItem>
+        ))}
+      </Menu>
+      <Menu anchorEl={moreAnchor} open={Boolean(moreAnchor)} onClose={() => setMoreAnchor(null)} onClick={() => setMoreAnchor(null)} slotProps={{ paper: { sx: { maxWidth: 420 } } }}>
+        {/* where the resources lie: a folder, not a resource, and nothing to start from */}
+        {workspace && (
+          <MenuItem dense disabled={!isApp()} onClick={() => window.dmtApp.pathOpen(workspace.root)}>
+            <ListItemIcon><FolderOpenOutlined sx={{ fontSize: 18 }} /></ListItemIcon>
+            <ListItemText primary={t('Show the folder of the resources')} secondary={workspace.root} slotProps={{ secondary: { sx: { fontSize: 11.5, wordBreak: 'break-all', whiteSpace: 'normal' } } }} />
+          </MenuItem>
+        )}
+        <MenuItem dense onClick={() => store.dialogOpen('workspace-open')}><ListItemIcon><SwapHorizOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Work in another folder…')}</MenuItem>
+        <Divider />
+        <MenuItem dense onClick={() => store.dialogOpen('workspace-example')}><ListItemIcon><ScienceOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Example resources…')}</MenuItem>
+      </Menu>
+    </>
+  );
+});
+
+// the language of the app: a button naming it, and the list of them under it
+const HeaderLanguage = observer(function HeaderLanguage() {
+  const [anchor, setAnchor] = useState(null);
+  const current = LANGUAGE_LIST.find((one) => one.code === language.code) ?? LANGUAGE_LIST[0];
+  return (
+    <>
+      <Tooltip title={t('Language')} disableInteractive>
+        <ButtonBase onClick={(event) => setAnchor(event.currentTarget)} aria-haspopup="listbox" aria-expanded={Boolean(anchor)}
+          sx={{ ...NO_DRAG, height: 26, pl: 0.75, pr: 0.25, ml: 0.5, gap: 0.5, borderRadius: 1, border: 1, borderColor: 'divider', color: 'text.secondary', fontSize: 12, fontWeight: 500, '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } }}>
+          <TranslateOutlined sx={{ fontSize: 14 }} />
+          {current.short}
+          <ExpandMore sx={{ fontSize: 15, transform: anchor ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
+        </ButtonBase>
+      </Tooltip>
+      <Popover open={Boolean(anchor)} anchorEl={anchor} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ paper: { sx: { mt: 0.75, p: 0.5, minWidth: 168, border: 1, borderColor: 'divider', boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)' } } }}>
+        <Box role="listbox" aria-label={t('Language')}>
+          {LANGUAGE_LIST.map((one) => (
+            <ButtonBase key={one.code} role="option" aria-selected={one.code === language.code} onClick={() => { setAnchor(null); language.set(one.code); }}
+              sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, px: 1, py: 0.75, borderRadius: 1, fontSize: 13, fontWeight: one.code === language.code ? 600 : 400, '&:hover': { bgcolor: 'action.hover' } }}>
+              <Box sx={{ width: 16, display: 'flex' }}>{one.code === language.code && <CheckOutlined sx={{ fontSize: 15 }} />}</Box>
+              {one.label}
+            </ButtonBase>
+          ))}
+        </Box>
+      </Popover>
+    </>
+  );
+});
+
+export const Header = observer(function Header() {
+  return (
+    <Box component="header" sx={(t) => ({ ...DRAG, flex: 'none', height: HEADER_HEIGHT, display: 'grid', gridTemplateColumns: 'minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr)', alignItems: 'center', columnGap: 1.5, pl: PAD_LEFT, pr: PAD_RIGHT,
+      borderBottom: 1, borderColor: 'divider', bgcolor: '#ebebeb', userSelect: 'none', ...t.applyStyles('dark', { bgcolor: '#0d0d0d' }) })}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+        <Tooltip title={t('DB Migration Tool')} disableInteractive>
+          <ButtonBase onClick={() => store.go('/')} aria-label={t('Overview')} sx={{ ...NO_DRAG, borderRadius: 1, p: 0.5, mr: 0.5 }}><Box component="img" src={iconUrl} alt="" sx={{ width: 20, height: 20, display: 'block' }} /></ButtonBase>
+        </Tooltip>
+        <HeaderButton title={store.isSideShown ? t('Hide the side panel') : t('Show the side panel')} isOn={store.isSideShown} onClick={store.sideToggle}><ViewSidebarOutlined sx={{ fontSize: 17, transform: 'scaleX(-1)' }} /></HeaderButton>
+        <Box sx={{ width: 6 }} />
+        <HeaderButton title={t('Back')} disabled={store.historyList.length === 0} onClick={store.back}><ArrowBack sx={{ fontSize: 17 }} /></HeaderButton>
+        <HeaderButton title={t('Forward')} disabled={store.forwardList.length === 0} onClick={store.forward}><ArrowForward sx={{ fontSize: 17 }} /></HeaderButton>
+        <HeaderButton title={store.pathUp ? t('Up to {name}', { name: t(store.graph.get(store.pathUp)?.label ?? store.pathUp) }) : t('Up')} disabled={!store.pathUp} onClick={() => store.go(store.pathUp)}><ArrowUpward sx={{ fontSize: 17 }} /></HeaderButton>
+      </Box>
+      <Box sx={{ minWidth: 0, display: 'flex', justifyContent: 'center' }}><HeaderPath /></Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.25 }}><HeaderMenus /><HeaderLanguage /></Box>
+    </Box>
+  );
+});

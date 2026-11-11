@@ -1,0 +1,5 @@
+#!/bin/sh
+# the command line of db-migration-tool, run from its source (doc/dmt_impl_cli.md); DMT_PYTHON names
+# the python to use (3.8 or later, with pyyaml and requests)
+BACKEND="$(cd "$(dirname "$0")/.." && pwd)"
+PYTHONPATH="$BACKEND${PYTHONPATH:+:$PYTHONPATH}" exec "${DMT_PYTHON:-python3}" -m dmt "$@"

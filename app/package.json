@@ -1,0 +1,39 @@
+{
+  "name": "db-migration-tool-app",
+  "productName": "DbMigrationTool",
+  "private": true,
+  "version": "0.1.0",
+  "description": "db-migration-tool: the desktop app (Electron) over the python backend (doc/dmt_impl_ui.md)",
+  "author": "timwang",
+  "main": "electron/main.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev:frontend": "vite --config frontend/vite.config.mjs",
+    "build:frontend": "vite build --config frontend/vite.config.mjs",
+    "dev": "DMT_FRONTEND_URL=http://localhost:45310 electron .",
+    "start": "electron .",
+    "build:win": "node build-script/run-build.js win",
+    "build:win:single": "node build-script/run-build.js win-single",
+    "build:mac": "node build-script/run-build.js mac",
+    "build:all": "node build-script/run-build.js win win-single"
+  },
+  "devDependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.0",
+    "@fontsource-variable/geist": "^5.2.0",
+    "@mui/icons-material": "^7.3.0",
+    "@mui/material": "^7.3.0",
+    "@vitejs/plugin-react": "^5.1.1",
+    "@xyflow/react": "^12.12.1",
+    "electron": "40.0.0",
+    "electron-builder": "26.4.0",
+    "html-to-image": "^1.11.13",
+    "lucide-react": "^1.71.0",
+    "mobx": "^6.15.0",
+    "mobx-react-lite": "^4.1.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "vite": "^7.3.1",
+    "yaml": "^2.9.1"
+  }
+}

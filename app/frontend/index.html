@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DB Migration Tool</title>
+    <!-- what is seen at once, before any script runs: the icon and the name of the app
+         (doc/dmt_impl_ui.md#the-start). The app takes it away when its first page is ready -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #f5f5f5; color: #0a0a0a; }
+      #dmt-cover { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; background: inherit; background-color: #f5f5f5; transition: opacity 0.22s ease; }
+      #dmt-cover.is-done { opacity: 0; pointer-events: none; }
+      #dmt-cover-box { display: flex; flex-direction: column; align-items: center; gap: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Sans', 'Yu Gothic UI', sans-serif; }
+      #dmt-cover-box svg { width: 84px; height: 84px; display: block; }
+      #dmt-cover-title { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+      #dmt-cover-status { font-size: 12.5px; color: #737373; min-height: 18px; }
+      #dmt-cover-bar { width: 132px; height: 2px; border-radius: 2px; overflow: hidden; background: rgba(127, 127, 127, 0.22); }
+      #dmt-cover-bar i { display: block; width: 40%; height: 100%; border-radius: 2px; background: #4c8dff; animation: dmt-cover-run 1.1s ease-in-out infinite; }
+      @keyframes dmt-cover-run { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+      @media (prefers-color-scheme: dark) {
+        html, body { background: #121212; color: #ebebeb; }
+        #dmt-cover { background-color: #121212; }
+        #dmt-cover-status { color: rgba(179, 179, 179, 0.85); }
+      }
+      @media (prefers-reduced-motion: reduce) { #dmt-cover-bar i { animation: none; width: 100%; opacity: 0.5; } }
+    </style>
+  </head>
+  <body>
+    <div id="dmt-cover" role="status" aria-live="polite">
+      <div id="dmt-cover-box">
+        <!--dmt-icon-->
+        <div id="dmt-cover-title">DB Migration Tool</div>
+        <div id="dmt-cover-bar"><i></i></div>
+        <div id="dmt-cover-status">Starting…</div>
+      </div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="./src/main.jsx"></script>
+  </body>
+</html>

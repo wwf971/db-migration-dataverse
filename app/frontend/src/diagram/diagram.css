@@ -1,0 +1,75 @@
+/* What the diagrams of react-doc's cloud-dev-vis need of the page they are drawn in
+   (doc/dmt_impl_ui.md#the-diagrams): the colors of a doc page as variables, the shared classes of
+   its ui in their layer (a rule of a component always wins over them), and, under a diagram alone,
+   the reset a doc page gets from its base styles. */
+@layer doc-reset, doc-shared;
+@import '@react-doc/main/frontend/src/css/index.css' layer(doc-shared);
+@import '@react-doc/main/frontend/src/css/path.css';
+
+:root {
+  --color-fd-background: #f5f5f5;
+  --color-fd-foreground: #0a0a0a;
+  --color-fd-muted: #f0f0f0;
+  --color-fd-muted-foreground: #737373;
+  --color-fd-popover: #fafafa;
+  --color-fd-popover-foreground: #262626;
+  --color-fd-card: #f2f2f2;
+  --color-fd-card-foreground: #0a0a0a;
+  --color-fd-border: rgba(204, 204, 204, 0.6);
+  --color-fd-primary: #171717;
+  --color-fd-primary-foreground: #fafafa;
+  --color-fd-secondary: #eeeeee;
+  --color-fd-secondary-foreground: #171717;
+  --color-fd-accent: rgba(209, 209, 209, 0.5);
+  --color-fd-accent-foreground: #171717;
+  --color-fd-destructive: #e7000b;
+  --color-fd-ring: #a1a1a1;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-fd-background: #121212;
+    --color-fd-foreground: #ebebeb;
+    --color-fd-muted: #212121;
+    --color-fd-muted-foreground: rgba(179, 179, 179, 0.85);
+    --color-fd-popover: #1e1e1e;
+    --color-fd-popover-foreground: #dedede;
+    --color-fd-card: #191919;
+    --color-fd-card-foreground: #fafafa;
+    --color-fd-border: rgba(102, 102, 102, 0.3);
+    --color-fd-primary: #fafafa;
+    --color-fd-primary-foreground: #171717;
+    --color-fd-secondary: #212121;
+    --color-fd-secondary-foreground: #ebebeb;
+    --color-fd-accent: rgba(104, 104, 104, 0.3);
+    --color-fd-accent-foreground: #e6e6e6;
+    --color-fd-ring: #8c8c8c;
+  }
+}
+
+@layer doc-reset {
+  .dmt-diagram, .dmt-diagram *, .dmt-diagram *::before, .dmt-diagram *::after, .doc-anchored-popover, .doc-anchored-popover * { box-sizing: border-box; border: 0 solid; }
+  .dmt-diagram button, .doc-anchored-popover button { margin: 0; padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+  .dmt-diagram input, .doc-anchored-popover input { margin: 0; padding: 0; background: none; color: inherit; font: inherit; }
+  .dmt-diagram p, .dmt-diagram figure, .dmt-diagram h1, .dmt-diagram h2, .dmt-diagram h3, .dmt-diagram ul { margin: 0; padding: 0; }
+  .dmt-diagram em { font-style: normal; }
+  .dmt-diagram svg { display: block; }
+}
+
+.dmt-diagram { color: var(--color-fd-foreground); font-size: 14px; line-height: 1.5; }
+/* a viewport of scenes filling the place the app gives it */
+.dmt-diagram.is-fill { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.dmt-diagram.is-fill > .doc-switch { flex: 1; min-height: 0; margin: 0; }
+.dmt-diagram.is-fill > .doc-switch { flex: 1 1 0; height: auto; }
+/* one diagram on a canvas filling its place, looked at or in the visual editor: the editor, the
+   figure and its viewport pass the height on */
+.dmt-diagram.is-canvas > .doc-vis-edit { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.dmt-diagram.is-canvas .doc-er-diagram { flex: 1 1 0; min-height: 0; height: auto; margin: 0; display: flex; flex-direction: column; }
+.dmt-diagram.is-canvas .doc-er-diagram-viewport { flex: 1 1 0; min-height: 0; height: auto; border: 1px solid var(--color-fd-border); border-radius: 10px; overflow: hidden; }
+/* the bar of the editor, in the header of the page around it instead of floating over a block */
+.dmt-edit-bar .doc-edit-panel { position: static; box-shadow: none; border: 0; background: none; padding: 0; margin: 0; }
+.dmt-edit-bar .doc-edit-panel-row { flex-wrap: nowrap; }
+/* a page that is a canvas: no frame of its own */
+.dmt-diagram.is-pan > .doc-switch { border: 0; border-radius: 0; background: none; }
+/* the search bar of a page that is a canvas: under the page's own controls at the top right (Overview.jsx) */
+.dmt-diagram.is-pan div.doc-diagram-search-bar { top: 62px; right: 16px; }

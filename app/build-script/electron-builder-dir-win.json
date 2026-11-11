@@ -1,0 +1,48 @@
+{
+  "appId": "com.wwf971.db-migration-tool",
+  "productName": "DbMigrationTool",
+  "compression": "store",
+  "files": [
+    "electron/**/*",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "frontend/dist",
+      "to": "frontend",
+      "filter": [
+        "**/*"
+      ]
+    },
+    {
+      "from": "../backend/dmt",
+      "to": "backend/dmt",
+      "filter": [
+        "**/*",
+        "!**/__pycache__/**",
+        "!**/*.pyc"
+      ]
+    },
+    {
+      "from": "../react-doc-package",
+      "to": "react-doc-package",
+      "filter": [
+        "**/*"
+      ]
+    }
+  ],
+  "directories": {
+    "output": "build/win"
+  },
+  "win": {
+    "target": [
+      {
+        "target": "dir",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "icon": "../icon/20261111/icon.ico"
+  }
+}

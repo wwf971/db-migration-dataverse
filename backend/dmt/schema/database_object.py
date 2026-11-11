@@ -1,0 +1,648 @@
+"""The object of a database (doc/dmt_impl_schema.md#the-object-of-a-database): everything the tool read
+from a database, kept as the data items of one frontend object of the doc page of the project, of the
+type db-migration.database (react-doc-package/db-migration-tool/type.yaml).
+
+    table-list     one item: the names of every table (logical, display, entity set ...), no columns.
+                   Every reading is a new version, the head the one searched
+    choice-list    one item: the global option sets with their options; versions likewise
+    canvas         one item per canvas: tables of the database with their columns, option sets and
+                   relationships as they were read (a schema in the neutral form), and how they are
+                   drawn. A canvas is made by an action (a scan: read-only, made again by running the
+                   action again) or by a person (tables added one by one, cards placed by hand).
+                   Every reading is a new version, with what changed since the one before
+
+Everything here is what the database was when it was read; the database may have drifted since. So
+whatever reads for a canvas reads the database, never another canvas, and a table whose name the
+name list still holds may be gone when it is read.
+
+What the tool knows of the schema of a database (schema_known: what a plan is derived against, what
+the migration schema is checked against) is every canvas joined: each table as it was read last.
+"""
+from __future__ import annotations
+
+import json
+import threading
+from typing import Callable, Dict, List, Optional
+
+from dmt.core.error import external, invalid, not_found
+from dmt.core.project import Project
+from dmt.core.resource import DatabaseStore
+from dmt.driver.base import DriverError
+from dmt.schema.frontend_object import FrontendObject
+from dmt.schema.frontend_object_write import ObjectWriter, object_create, partition_ensure
+from dmt.schema.schema_check import schema_diff, schema_diff_count, schema_hash
+from dmt.schema.schema_write import SYSTEM_COLUMN_SKIP, choice_item_build, table_item_build
+from dmt.schema.snapshot_format import CHOICE_TYPE_SET, SCHEMA_FORMAT, SchemaIndex
+from dmt.util.ids import id_new, name_default, time_now
+
+TYPE_DATABASE = 'db-migration.database'
+PARTITION = 'main'
+KIND_TABLE_LIST = 'table-list'
+KIND_CHOICE_LIST = 'choice-list'
+KIND_CANVAS = 'canvas'
+NAME_LIST_FORMAT = 'dmt.name-list/1'
+CANVAS_FORMAT = 'dmt.canvas/1'
+ORIGIN_LIST = ['action', 'user']
+CHANGE_KEEP = 30
+
+# what a scan reads, and what it makes: a name list (one item, a new version), or a canvas (one per
+# action, a new version each time it is run). Their names share a prefix, as the actions do
+SCAN_ACTION_LIST = [
+    {'id': 'scan-table-list', 'label': 'Scan: table names', 'product': KIND_TABLE_LIST,
+     'description': 'The names of every table, without their columns: one request. What the search of tables reads.'},
+    {'id': 'scan-choice-list', 'label': 'Scan: global option sets', 'product': KIND_CHOICE_LIST,
+     'description': 'Every global option set with its values and labels.'},
+    {'id': 'scan-all', 'label': 'Scan: every table', 'product': KIND_CANVAS,
+     'description': 'The whole schema: every table with its columns, its local option sets, the global ones, the N:N relationships. Takes long on a real database.'},
+    {'id': 'scan-custom', 'label': 'Scan: custom tables', 'product': KIND_CANVAS,
+     'description': 'The tables made for this organization (not the system\'s, not the intersect tables).'},
+    {'id': 'scan-system', 'label': 'Scan: system tables', 'product': KIND_CANVAS,
+     'description': 'The tables the platform brings (systemuser, team, businessunit ...).'},
+    {'id': 'scan-intersect', 'label': 'Scan: N:N relationship tables', 'product': KIND_CANVAS,
+     'description': 'The intersect tables of the many-to-many relationships.'},
+    {'id': 'scan-migration', 'label': 'Scan: tables of the migration schema', 'product': KIND_CANVAS,
+     'description': 'The tables the migration schema names for this database, and those they look up: what a plan needs.'},
+]
+SCAN_ACTION_BY_ID = {one['id']: one for one in SCAN_ACTION_LIST}
+
+# what a scan in progress is at, for whoever watches it: { (project root, database id): { action, done, total, table } }
+_progress: Dict[tuple, dict] = {}
+_progress_lock = threading.Lock()
+
+
+def scan_progress_get(project: Project, database_id: str) -> Optional[dict]:
+    with _progress_lock:
+        found = _progress.get((project.root, database_id))
+        return dict(found) if found else None
+
+
+def _canvas_key(canvas_id: str) -> str:
+    return f'canvas.{canvas_id}'
+
+
+def _json_text(doc: dict) -> str:
+    # a large reading (the whole schema of a database) is written compact
+    is_large = len((doc.get('schema') or {}).get('tableList') or doc.get('tableList') or doc.get('choiceList') or []) > 60
+    return json.dumps(doc, ensure_ascii=False, indent=None if is_large else 1, separators=(',', ':') if is_large else None) + '\n'
+
+
+def _schema_empty() -> dict:
+    return {'format': SCHEMA_FORMAT, 'tableList': [], 'choiceList': [], 'relationshipManyToManyList': []}
+
+
+def _choice_used_set(table_list: List[dict]) -> set:
+    return {column['choice'] for table in table_list for column in table.get('columnList') or [] if column.get('choice')}
+
+
+class DatabaseObject:
+    def __init__(self, project: Project, database_id: str):
+        self.project = project
+        self.database = DatabaseStore(project).get(database_id)
+        self.id = self.database['id']
+        self._obj: Optional[FrontendObject] = None
+        self._is_obj_read = False
+
+    # ---------- the object
+    @property
+    def obj(self) -> Optional[FrontendObject]:
+        """the frontend object, or None while nothing was read from the database"""
+        if not self._is_obj_read:
+            self._is_obj_read = True
+            ref = self.database.get('object')
+            if ref:
+                try:
+                    self._obj = FrontendObject(self.project.doc_dir, ref)
+                except Exception:
+                    self._obj = None
+        return self._obj
+
+    def writer(self) -> ObjectWriter:
+        """the writes of the object, which is made by its first one"""
+        if not self.obj:
+            name = self.database.get('name') or self.id
+            created = object_create(self.project.doc_dir, TYPE_DATABASE, name, f'What was read from the database {name}: the names of its tables, its option sets, its canvases',
+                                    {'database': self.id})
+            partition_ensure(created, PARTITION)
+            DatabaseStore(self.project).update(self.id, {'object': created.ref})
+            self.database['object'] = created.ref
+            self._obj = created
+        return ObjectWriter(self.project.doc_dir, self._obj.id)
+
+    def _written(self, writer: ObjectWriter) -> None:
+        self._obj = FrontendObject(self.project.doc_dir, writer.obj.id)
+
+    @property
+    def metadata(self) -> dict:
+        return dict((self.obj.entry.get('metadata') or {}) if self.obj else {})
+
+    def rename(self, name: str) -> None:
+        if self.obj:
+            writer = self.writer()
+            writer.entry_set(name=name)
+            self._written(writer)
+
+    def remove(self) -> None:
+        """the object of a database that goes: it stops existing, its files stay"""
+        if self.obj:
+            self.writer().object_delete()
+
+    # ---------- reading the database
+    def _driver(self):
+        from dmt.driver.registry import driver_of_database
+        return driver_of_database(self.project, self.id)
+
+    def _source_of(self, driver, who: Optional[dict] = None) -> dict:
+        return {'connection': self.database.get('connection'), 'method': driver.method, 'url': driver.connection.get('url'), 'version': (who or {}).get('version')}
+
+    def _live(self, read: Callable):
+        """something read from the database now: read(driver) -> value; answers (value, source)"""
+        driver = self._driver()
+        try:
+            who = {}
+            try:
+                who = driver.who_am_i()
+            except DriverError:
+                pass
+            return read(driver), self._source_of(driver, who)
+        except DriverError as error:
+            raise external(f'the database {self.database.get("name") or self.id} could not be read: {error.message}')
+        finally:
+            driver.close()
+
+    # ---------- the name lists
+    def _name_list_key(self, kind: str) -> str:
+        if kind not in (KIND_TABLE_LIST, KIND_CHOICE_LIST):
+            raise invalid(f'a name list is {KIND_TABLE_LIST} or {KIND_CHOICE_LIST}')
+        return kind
+
+    def name_list_get(self, kind: str) -> Optional[dict]:
+        """the head of a name list: { time, source, itemList, change }, or None when it was never read"""
+        return self.obj.data_of(self._name_list_key(kind)) if self.obj else None
+
+    def name_list_write(self, kind: str, item_list: List[dict], source: dict) -> dict:
+        key = self._name_list_key(kind)
+        name_key = 'logical' if kind == KIND_TABLE_LIST else 'name'
+        before = self.name_list_get(kind)
+        before_set = {one[name_key] for one in (before or {}).get('itemList') or []}
+        after_set = {one[name_key] for one in item_list}
+        doc = {'format': NAME_LIST_FORMAT, 'kind': kind, 'time': time_now(), 'source': source, 'itemList': item_list,
+               'change': {'added': sorted(after_set - before_set), 'removed': sorted(before_set - after_set)} if before else None}
+        writer = self.writer()
+        label = 'Table names' if kind == KIND_TABLE_LIST else 'Global option sets'
+        if writer.obj.record_of(key):
+            writer.asset_update(key, _json_text(doc), note=f'read from the database: {len(item_list)}')
+        else:
+            writer.asset_create(kind, key, _json_text(doc), lang='json', name=label, path_list=[f'/name-list/{kind}'], partition=PARTITION, note=f'read from the database: {len(item_list)}')
+        writer.entry_set(metadata={kind: {'time': doc['time'], 'count': len(item_list)}})
+        self._written(writer)
+        return doc
+
+    def name_list_summary(self, kind: str) -> dict:
+        """{ time, count, versionCount } of a name list; time None when it was never read"""
+        meta = self.metadata.get(kind) or {}
+        version_count = len(self.obj.version_list_of(kind)) if self.obj and meta else 0
+        return {'time': meta.get('time'), 'count': meta.get('count') or 0, 'versionCount': version_count}
+
+    def table_name_by_logical(self) -> Dict[str, str]:
+        return {one['logical']: one.get('name') or '' for one in (self.name_list_get(KIND_TABLE_LIST) or {}).get('itemList') or []}
+
+    # ---------- canvases
+    def canvas_summary_list(self) -> List[dict]:
+        """the canvases as a list shows them, without reading what they hold"""
+        by_id = self.metadata.get('canvasById') or {}
+        main = self.canvas_main_id()
+        out = [{'id': canvas_id, 'database': self.id, 'isMain': canvas_id == main, **summary} for canvas_id, summary in by_id.items()]
+        return sorted(out, key=lambda one: (one.get('origin') != 'action', one.get('timeCreated') or ''))
+
+    def canvas_main_id(self) -> Optional[str]:
+        """the canvas the page of the database shows: the one chosen, else the first there is"""
+        by_id = self.metadata.get('canvasById') or {}
+        main = self.metadata.get('canvasMain')
+        if main in by_id:
+            return main
+        return next(iter(by_id), None)
+
+    def canvas_doc(self, canvas_id: str) -> dict:
+        doc = self.obj.data_of(_canvas_key(canvas_id)) if self.obj else None
+        if not doc:
+            raise not_found(f'the database {self.database.get("name") or self.id} has no canvas {canvas_id}')
+        return doc
+
+    def _canvas_write(self, doc: dict, note: str) -> dict:
+        """a canvas written: a new version of its item (the item, for a new one), its line in the entry"""
+        doc = {**doc, 'format': CANVAS_FORMAT}
+        key = _canvas_key(doc['id'])
+        writer = self.writer()
+        text = _json_text(doc)
+        if writer.obj.record_of(key):
+            writer.asset_update(key, text, note=note)
+            if (writer.obj.record_of(key) or {}).get('name') != doc['name']:
+                writer.asset_meta_set(key, name=doc['name'])
+        else:
+            writer.asset_create(KIND_CANVAS, key, text, lang='json', name=doc['name'], path_list=[f'/canvas/{doc["id"]}'], partition=PARTITION, note=note)
+        by_id = dict(self.metadata.get('canvasById') or {})
+        by_id[doc['id']] = self._canvas_summary(doc, len(writer.obj.version_list_of(key)))
+        writer.entry_set(metadata={'canvasById': by_id})
+        self._written(writer)
+        return doc
+
+    @staticmethod
+    def _canvas_summary(doc: dict, version_count: int) -> dict:
+        """what the entry of the object keeps of a canvas, for a list of them"""
+        schema = doc.get('schema') or {}
+        return {'name': doc['name'], 'description': doc.get('description') or '', 'origin': doc['origin'], 'action': doc.get('action'),
+                'time': doc.get('time'), 'timeCreated': doc.get('timeCreated'), 'tableCount': len(schema.get('tableList') or []),
+                'choiceCount': len(schema.get('choiceList') or []), 'isExample': bool(doc.get('isExample')), 'versionCount': version_count}
+
+    # ---------- the versions of a data item: the table names, the option sets, a canvas
+    def _item_key(self, key: str) -> str:
+        if not self.obj or not self.obj.record_of(key):
+            raise not_found(f'the database {self.database.get("name") or self.id} has no data item {key}')
+        return key
+
+    def item_version_list(self, key: str) -> List[dict]:
+        """the versions of a data item, the head first in time order: [{ versionId, time, note, size, hash, isHead }]"""
+        return self.obj.version_list_of(self._item_key(key))
+
+    def item_detail(self, key: str, version_id: Optional[str] = None, preview_max: int = 6000) -> dict:
+        """a data item as the asset layer keeps it: its record, its item file (language, times, head,
+        events), its versions, and the start of the data of one version (the head without one)"""
+        import os
+        from dmt.util.fileio import text_read, yaml_read
+        record = self.obj.record_of(self._item_key(key))
+        folder = self.obj.item_dir_of(record['itemId'])
+        meta = yaml_read(os.path.join(folder, 'item.yaml'), {}) or {}
+        chosen = version_id or meta.get('versionIdHead')
+        file = os.path.join(folder, f'{chosen}.{meta.get("fileExt") or "yaml"}')
+        if not os.path.isfile(file):
+            raise not_found(f'the data item {key} has no version {chosen}')
+        size = os.path.getsize(file)
+        with open(file, 'r', encoding='utf-8') as f:
+            preview = f.read(preview_max)
+        return {'key': key, 'kind': record.get('kind'), 'name': record.get('name') or '', 'pathList': record.get('pathList') or [], 'itemId': record['itemId'],
+                'object': self.obj.ref, 'objectName': self.obj.name, 'partition': record.get('partition') or '', 'dir': os.path.relpath(folder, self.project.root),
+                'lang': meta.get('lang'), 'timeCreated': meta.get('timeCreated'), 'versionIdHead': meta.get('versionIdHead'), 'isLocked': bool(meta.get('isLocked')),
+                'versionList': self.obj.version_list_of(key), 'eventList': list(reversed(meta.get('eventList') or []))[:30],
+                'version': chosen, 'dataSize': size, 'dataPreview': preview, 'isDataCut': size > len(preview.encode('utf-8'))}
+
+    def _item_summary_refresh(self, writer: ObjectWriter, key: str) -> None:
+        """what the entry keeps of an item, read again from its head: after the head moved or a version left"""
+        self._written(writer)
+        doc = self.obj.data_of(key) or {}
+        count = len(self.obj.version_list_of(key))
+        if key in (KIND_TABLE_LIST, KIND_CHOICE_LIST):
+            writer.entry_set(metadata={key: {'time': doc.get('time'), 'count': len(doc.get('itemList') or [])}})
+        else:
+            by_id = dict(self.metadata.get('canvasById') or {})
+            by_id[doc['id']] = self._canvas_summary(doc, count)
+            writer.entry_set(metadata={'canvasById': by_id})
+            if (writer.obj.record_of(key) or {}).get('name') != doc['name']:
+                writer.asset_meta_set(key, name=doc['name'])
+        self._written(writer)
+
+    def item_head_set(self, key: str, version_id: str) -> List[dict]:
+        """the head of a data item moved to one of its versions: what is searched, drawn and planned
+        against from now on. A later reading is a version made from it"""
+        writer = self.writer()
+        writer.asset_head_set(self._item_key(key), version_id)
+        self._item_summary_refresh(writer, key)
+        return self.item_version_list(key)
+
+    def item_version_remove(self, key: str, version_id: str) -> List[dict]:
+        """a version of a data item removed for good (never its head, never its only one)"""
+        writer = self.writer()
+        writer.asset_version_remove(self._item_key(key), version_id)
+        self._item_summary_refresh(writer, key)
+        return self.item_version_list(key)
+
+    def canvas_create(self, name: str = '', description: str = '', table_list: Optional[List[str]] = None, is_example: bool = False) -> dict:
+        """a canvas of a person: empty, or with tables read now"""
+        name = (name or '').strip() or name_default('Canvas', [one.get('name') for one in self.canvas_summary_list()])
+        now = time_now()
+        doc = {'id': id_new(), 'name': name, 'description': description, 'origin': 'user', 'action': None, 'time': None, 'timeCreated': now, 'source': None,
+               'schema': _schema_empty(), 'tableTime': {}, 'diagram': None, 'isSystemColumnShown': False, 'changeList': [], **({'isExample': True} if is_example else {})}
+        if table_list:
+            doc = self._table_merge(doc, list(dict.fromkeys(table_list)))
+        return self._canvas_write(doc, 'made')
+
+    def canvas_update(self, canvas_id: str, patch: dict) -> dict:
+        doc = dict(self.canvas_doc(canvas_id))
+        for key in ('name', 'description', 'isSystemColumnShown'):
+            if patch.get(key) is not None:
+                doc[key] = patch[key]
+        if not str(doc.get('name') or '').strip():
+            raise invalid('a canvas has a name')
+        return self._canvas_write(doc, 'named')
+
+    def canvas_remove(self, canvas_id: str) -> None:
+        self.canvas_doc(canvas_id)
+        writer = self.writer()
+        writer.asset_remove(_canvas_key(canvas_id))
+        by_id = dict(self.metadata.get('canvasById') or {})
+        by_id.pop(canvas_id, None)
+        writer.entry_set(metadata={'canvasById': by_id, **({'canvasMain': None} if self.metadata.get('canvasMain') == canvas_id else {})})
+        self._written(writer)
+
+    def canvas_main_set(self, canvas_id: str) -> None:
+        self.canvas_doc(canvas_id)
+        writer = self.writer()
+        writer.entry_set(metadata={'canvasMain': canvas_id})
+        self._written(writer)
+
+    def canvas_duplicate(self, canvas_id: str, name: str = '') -> dict:
+        """a copy a person may change: of a canvas of their own, or of what a scan made"""
+        doc = self.canvas_doc(canvas_id)
+        name = (name or '').strip() or f'{doc.get("name") or canvas_id} (copy)'
+        copy = {**doc, 'id': id_new(), 'name': name, 'origin': 'user', 'action': None, 'timeCreated': time_now(), 'changeList': []}
+        copy.pop('isExample', None)
+        return self._canvas_write(copy, f'copied from {doc.get("name") or canvas_id}')
+
+    def canvas_user_require(self, canvas_id: str) -> dict:
+        doc = self.canvas_doc(canvas_id)
+        if doc.get('origin') != 'user':
+            raise invalid(f'{doc.get("name")} was made by the action {doc.get("action")} and is not changed by hand: run the action again, or duplicate it')
+        return dict(doc)
+
+    def _table_merge(self, doc: dict, logical_list: List[str]) -> dict:
+        """tables read from the database now and put into a canvas, with the option sets their columns
+        use and the relationships naming them; a table the database no longer has is refused"""
+        if not logical_list:
+            return doc
+        schema, source = self._live(lambda driver: driver.schema_read(table_filter=logical_list))
+        found = {table['logical'] for table in schema.get('tableList') or []}
+        gone = [logical for logical in logical_list if logical not in found]
+        if gone:
+            raise not_found(f'the database has no table {", ".join(gone)} (any more): read the table names again')
+        now = time_now()
+        old = doc.get('schema') or _schema_empty()
+        table_by = {table['logical']: table for table in old.get('tableList') or []}
+        table_by.update({table['logical']: table for table in schema['tableList']})
+        choice_by = {choice['name']: choice for choice in old.get('choiceList') or []}
+        choice_by.update({choice['name']: choice for choice in schema.get('choiceList') or []})
+        many_by = {rel['schema']: rel for rel in old.get('relationshipManyToManyList') or []}
+        many_by.update({rel['schema']: rel for rel in schema.get('relationshipManyToManyList') or []})
+        return {**doc, 'time': now, 'source': source, 'schema': self._schema_tidy(list(table_by.values()), choice_by, many_by),
+                'tableTime': {**(doc.get('tableTime') or {}), **{logical: now for logical in found}}}
+
+    @staticmethod
+    def _schema_tidy(table_list: List[dict], choice_by: Dict[str, dict], many_by: Dict[str, dict], is_choice_all: bool = False) -> dict:
+        """a schema of these tables: the option sets they use (every one given, for a whole scan), the
+        relationships between them"""
+        used = _choice_used_set(table_list)
+        logical_set = {table['logical'] for table in table_list}
+        return {'format': SCHEMA_FORMAT, 'tableList': sorted(table_list, key=lambda one: one['logical']),
+                'choiceList': sorted((choice for name, choice in choice_by.items() if is_choice_all or name in used), key=lambda one: one['name']),
+                'relationshipManyToManyList': sorted((rel for rel in many_by.values() if rel.get('intersect') in logical_set or {rel.get('table1'), rel.get('table2')} <= logical_set),
+                                                     key=lambda one: one['schema'])}
+
+    def canvas_table_add(self, canvas_id: str, logical_list: List[str]) -> dict:
+        doc = self.canvas_user_require(canvas_id)
+        logical_list = list(dict.fromkeys(logical_list))
+        return self._canvas_write(self._table_merge(doc, logical_list), f'added {", ".join(logical_list)}')
+
+    def canvas_table_remove(self, canvas_id: str, logical_list: List[str]) -> dict:
+        doc = self.canvas_user_require(canvas_id)
+        return self._canvas_write(self._table_keep(doc, [table['logical'] for table in doc['schema'].get('tableList') or [] if table['logical'] not in set(logical_list)]),
+                                  f'took off {", ".join(logical_list)}')
+
+    def _table_keep(self, doc: dict, keep_list: List[str]) -> dict:
+        keep = set(keep_list)
+        schema = doc.get('schema') or _schema_empty()
+        table_list = [table for table in schema.get('tableList') or [] if table['logical'] in keep]
+        return {**doc, 'schema': self._schema_tidy(table_list, {choice['name']: choice for choice in schema.get('choiceList') or []},
+                                                   {rel['schema']: rel for rel in schema.get('relationshipManyToManyList') or []}),
+                'tableTime': {logical: time for logical, time in (doc.get('tableTime') or {}).items() if logical in keep}}
+
+    def canvas_save(self, canvas_id: str, diagram: Optional[dict], table_list: Optional[List[str]] = None) -> dict:
+        """how a canvas of a person is drawn (its cards where they were put, what was added by hand),
+        and, with table_list, the tables it still holds: one taken off the drawing leaves the canvas"""
+        doc = self.canvas_user_require(canvas_id)
+        if diagram is not None and not isinstance(diagram, dict):
+            raise invalid('the drawing of a canvas is a diagram: { nodes, connections }')
+        if table_list is not None:
+            doc = self._table_keep(doc, table_list)
+        return self._canvas_write({**doc, 'diagram': diagram}, 'drawing saved')
+
+    def canvas_refresh(self, canvas_id: str, progress: Optional[Callable] = None) -> dict:
+        """a canvas read again from the database: a new version, with what changed since the last"""
+        doc = dict(self.canvas_doc(canvas_id))
+        if doc.get('origin') == 'action':
+            return self.scan_run(doc['action'], progress)['canvas']
+        logical_list = [table['logical'] for table in doc['schema'].get('tableList') or []]
+        if not logical_list:
+            return doc
+        schema, source = self._live(lambda driver: driver.schema_read(table_filter=logical_list, progress=progress))
+        return self._canvas_reading_write(doc, schema, source, 'read again')
+
+    def _canvas_reading_write(self, doc: dict, schema: dict, source: dict, note: str, is_choice_all: bool = False) -> dict:
+        """a canvas given a new reading of its tables: what changed is kept at the head of its changes"""
+        now = time_now()
+        old = doc.get('schema') or _schema_empty()
+        tidy = self._schema_tidy(schema.get('tableList') or [], {choice['name']: choice for choice in schema.get('choiceList') or []},
+                                 {rel['schema']: rel for rel in schema.get('relationshipManyToManyList') or []}, is_choice_all)
+        change_list = list(doc.get('changeList') or [])
+        if doc.get('time'):
+            diff = schema_diff(old, tidy)
+            change_list.insert(0, {'time': now, 'timeFrom': doc.get('time'), 'count': schema_diff_count(diff), **diff})
+        return self._canvas_write({**doc, 'time': now, 'source': source, 'schema': tidy, 'tableTime': {table['logical']: now for table in tidy['tableList']},
+                                   'changeList': change_list[:CHANGE_KEEP]}, note)
+
+    # ---------- scans
+    def action_list(self) -> List[dict]:
+        """the scans, each with what it made last: [{ id, label, description, productKind, product: { kind, id?,
+        name, time, count, versionCount } | None }]"""
+        canvas_by_action = {one.get('action'): one for one in self.canvas_summary_list() if one.get('origin') == 'action'}
+        out = []
+        for action in SCAN_ACTION_LIST:
+            product = None
+            if action['product'] == KIND_CANVAS:
+                found = canvas_by_action.get(action['id'])
+                if found:
+                    product = {'kind': KIND_CANVAS, 'id': found['id'], 'name': found['name'], 'time': found.get('time'), 'count': found.get('tableCount'),
+                               'versionCount': found.get('versionCount'), 'isMain': found.get('isMain')}
+            else:
+                summary = self.name_list_summary(action['product'])
+                if summary['time']:
+                    product = {'kind': action['product'], 'name': action['label'], **summary}
+            out.append({**action, 'productKind': action['product'], 'product': product})
+        return out
+
+    def _migration_table_list(self) -> List[str]:
+        """the tables the migration schema names for this database, and those they look up"""
+        from dmt.plan.derive import schema_model_read
+        try:
+            _, model = schema_model_read(self.project)
+        except Exception as error:
+            raise invalid(f'the migration schema cannot be read: {getattr(error, "message", error)}')
+        db = self.database['schemaDb']
+        out = {table['logical'] for table in model.table_list_of(db)}
+        for table in model.table_list_of(db):
+            for column in table['columnList']:
+                if column.get('lookup') in model.table_by_key:
+                    out.add(model.table_by_key[column['lookup']]['logical'])
+        if not out:
+            raise invalid(f'the migration schema has no table of the database {db}')
+        return sorted(out)
+
+    def scan_run(self, action_id: str, progress: Optional[Callable] = None) -> dict:
+        """a scan run: { action, kind, count, nameList? | canvas? }. The names of the tables are read by
+        every scan (a scan of tables needs them to know which), and kept as a new version of the list"""
+        action = SCAN_ACTION_BY_ID.get(action_id)
+        if not action:
+            raise invalid(f'no action {action_id}: {sorted(SCAN_ACTION_BY_ID)}')
+        key = (self.project.root, self.id)
+        state = {'action': action_id, 'done': 0, 'total': 0, 'table': ''}
+        with _progress_lock:
+            if key in _progress:
+                raise invalid(f'{_progress[key]["action"]} is running on this database: wait for it')
+            _progress[key] = state
+
+        def step(logical: str) -> None:
+            state['done'] += 1
+            state['table'] = logical
+            if progress:
+                progress(logical)
+        try:
+            if action['product'] == KIND_CHOICE_LIST:
+                choice_list, source = self._live(lambda driver: driver.choice_global_list())
+                doc = self.name_list_write(KIND_CHOICE_LIST, choice_list, source)
+                return {'action': action_id, 'kind': KIND_CHOICE_LIST, 'count': len(choice_list), 'nameList': {'time': doc['time'], 'change': doc['change']}}
+            name_list, source = self._live(lambda driver: driver.table_name_list())
+            name_doc = self.name_list_write(KIND_TABLE_LIST, name_list, source)
+            if action['product'] == KIND_TABLE_LIST:
+                return {'action': action_id, 'kind': KIND_TABLE_LIST, 'count': len(name_list), 'nameList': {'time': name_doc['time'], 'change': name_doc['change']}}
+            if action_id == 'scan-migration':
+                existing = {one['logical'] for one in name_list}
+                wanted = [logical for logical in self._migration_table_list() if logical in existing]
+            else:
+                keep = {'scan-all': lambda one: True, 'scan-custom': lambda one: one.get('isCustom') and not one.get('isIntersect'),
+                        'scan-system': lambda one: not one.get('isCustom') and not one.get('isIntersect'), 'scan-intersect': lambda one: one.get('isIntersect')}[action_id]
+                wanted = [one['logical'] for one in name_list if keep(one)]
+            state['total'] = len(wanted)
+
+            def read(driver):
+                schema = driver.schema_read(table_filter=wanted, progress=step) if wanted else _schema_empty()
+                if action_id == 'scan-all':
+                    # the whole schema holds every global option set, used by a column or not
+                    choice_by = {choice['name']: choice for choice in driver.choice_global_list()}
+                    choice_by.update({choice['name']: choice for choice in schema.get('choiceList') or []})
+                    schema = {**schema, 'choiceList': list(choice_by.values())}
+                return schema
+            schema, source = self._live(read)
+            found = next((one for one in self.canvas_summary_list() if one.get('origin') == 'action' and one.get('action') == action_id), None)
+            if found:
+                doc = dict(self.canvas_doc(found['id']))
+            else:
+                doc = {'id': id_new(), 'name': action['label'], 'description': action['description'], 'origin': 'action', 'action': action_id, 'time': None,
+                       'timeCreated': time_now(), 'source': None, 'schema': _schema_empty(), 'tableTime': {}, 'diagram': None, 'isSystemColumnShown': False, 'changeList': []}
+            if action_id == 'scan-all':
+                self.name_list_write(KIND_CHOICE_LIST, [choice for choice in schema['choiceList'] if choice.get('isGlobal')], source)
+            canvas = self._canvas_reading_write(doc, schema, source, f'{action_id}: {len(schema.get("tableList") or [])} tables', is_choice_all=action_id == 'scan-all')
+            return {'action': action_id, 'kind': KIND_CANVAS, 'count': len(canvas['schema']['tableList']), 'canvas': canvas}
+        finally:
+            with _progress_lock:
+                _progress.pop(key, None)
+
+    # ---------- what is known of the schema
+    def schema_known(self) -> dict:
+        """every canvas joined: { schema, meta: { hash, time, tableCount, canvasCount }, tableTime }, each
+        table as it was read last, whichever canvas read it; the option sets likewise, with the global
+        ones of the list. An empty schema (meta.time None) when nothing was read"""
+        table_by: Dict[str, dict] = {}
+        time_by: Dict[str, str] = {}
+        choice_by: Dict[str, tuple] = {}
+        many_by: Dict[str, dict] = {}
+        canvas_count = 0
+        for summary in self.canvas_summary_list():
+            doc = self.canvas_doc(summary['id'])
+            schema = doc.get('schema') or {}
+            if not schema.get('tableList'):
+                continue
+            canvas_count += 1
+            table_time = doc.get('tableTime') or {}
+            for table in schema.get('tableList') or []:
+                read = table_time.get(table['logical']) or doc.get('time') or ''
+                if table['logical'] not in table_by or read > time_by[table['logical']]:
+                    table_by[table['logical']] = table
+                    time_by[table['logical']] = read
+            for choice in schema.get('choiceList') or []:
+                if choice['name'] not in choice_by or (doc.get('time') or '') > choice_by[choice['name']][0]:
+                    choice_by[choice['name']] = (doc.get('time') or '', choice)
+            for rel in schema.get('relationshipManyToManyList') or []:
+                many_by[rel['schema']] = rel
+        listed = self.name_list_get(KIND_CHOICE_LIST) or {}
+        for choice in listed.get('itemList') or []:
+            if choice['name'] not in choice_by or (listed.get('time') or '') > choice_by[choice['name']][0]:
+                choice_by[choice['name']] = (listed.get('time') or '', choice)
+        schema = {'format': SCHEMA_FORMAT, 'tableList': sorted(table_by.values(), key=lambda one: one['logical']),
+                  'choiceList': sorted((choice for _, choice in choice_by.values()), key=lambda one: one['name']),
+                  'relationshipManyToManyList': sorted(many_by.values(), key=lambda one: one['schema'])}
+        return {'schema': schema, 'tableTime': time_by,
+                'meta': {'hash': schema_hash(schema), 'time': max(time_by.values()) if time_by else None, 'tableCount': len(table_by), 'canvasCount': canvas_count}}
+
+    def table_read(self, logical: str, is_live: bool = False) -> dict:
+        """one table with its columns, its option sets and its relationships: as it was read last, or,
+        when it never was (or is_live), read from the database now and kept nowhere:
+        { table, choiceList, relationshipList, timeRead, isLive }"""
+        known = None if is_live else self.schema_known()
+        table = SchemaIndex(known['schema']).table(logical) if known else None
+        if table:
+            schema, time_read, live = known['schema'], known['tableTime'].get(logical), False
+        else:
+            schema, _ = self._live(lambda driver: driver.schema_read(table_filter=[logical]))
+            table = SchemaIndex(schema).table(logical)
+            if not table:
+                raise not_found(f'the database has no table {logical} (any more): read the table names again')
+            time_read, live = time_now(), True
+        choice_by = {choice['name']: choice for choice in schema.get('choiceList') or []}
+        return {'table': table, 'choiceList': [choice_by[name] for name in dict.fromkeys(column.get('choice') for column in table.get('columnList') or []) if name in choice_by],
+                'relationshipList': [rel for rel in schema.get('relationshipManyToManyList') or [] if logical in (rel['table1'], rel['table2'], rel['intersect'])],
+                'timeRead': time_read, 'isLive': live}
+
+    # ---------- what a canvas draws
+    def canvas_view(self, canvas_id: str, schema_table_set: Optional[set] = None) -> dict:
+        """a canvas with what it draws: { canvas, database, itemList, tableList, externalList, diagram,
+        changeList, versionList }. itemList: its tables and the option sets their columns use (every
+        one: local and global, state and status too) as items { key, kind, path, data } of the shape of
+        the migration schema, so the views of cloud-dev-vis draw a canvas with the code drawing the
+        schema; externalList: the tables looked up from the canvas and not on it"""
+        doc = self.canvas_doc(canvas_id)
+        db = self.database['schemaDb']
+        index = SchemaIndex(doc.get('schema') or {})
+        name_by = self.table_name_by_logical()
+        present = [table['logical'] for table in index.table_list()]
+        key_by_logical = {logical: f'canvas.{db}.table.{logical}' for logical in present}
+        choice_needed: Dict[str, dict] = {}
+        skip = set() if doc.get('isSystemColumnShown') else SYSTEM_COLUMN_SKIP
+        table_time = doc.get('tableTime') or {}
+        item_list, table_list, external = [], [], {}
+        for logical in present:
+            data = table_item_build(index, logical, db, key_by_logical, lambda choice: f'canvas.{db}.choice.{choice["name"]}', choice_needed,
+                                    column_skip=skip, is_external_named=True, choice_type_set=CHOICE_TYPE_SET, table_name_of=name_by.get)
+            item_list.append({'key': key_by_logical[logical], 'kind': 'schema-table', 'name': data['name'], 'path': f'/canvas/schema/{db}/table/{logical}', 'data': data})
+            table_list.append({'logical': logical, 'name': data['name'], 'columnCount': len(data['columnList']), 'timeRead': table_time.get(logical),
+                               'isInSchema': bool(schema_table_set and logical in schema_table_set)})
+            for column in data['columnList']:
+                if column.get('lookupTable'):
+                    external.setdefault(column['lookupTable'], {'logical': column['lookupTable'], 'name': column.get('lookupTableName') or column['lookupTable'],
+                                                                'isInDatabase': column['lookupTable'] in name_by if name_by else True})
+        # a whole scan holds option sets no column of its tables uses: they are drawn too
+        if doc.get('action') == 'scan-all':
+            for choice in index.choice_by_name.values():
+                choice_needed.setdefault(f'canvas.{db}.choice.{choice["name"]}', choice)
+        for key, choice in choice_needed.items():
+            item_list.append({'key': key, 'kind': 'schema-choice', 'name': choice.get('displayName') or choice['name'], 'path': f'/canvas/schema/{db}/choice/{choice["name"]}',
+                              'data': choice_item_build(choice, db)})
+        meta = {key: doc.get(key) for key in ('id', 'name', 'description', 'origin', 'action', 'time', 'timeCreated', 'source', 'isSystemColumnShown', 'isExample')}
+        meta.update({'database': self.id, 'isMain': self.canvas_main_id() == canvas_id, 'tableCount': len(present), 'choiceCount': len(choice_needed)})
+        return {'canvas': meta, 'database': self.database, 'itemList': item_list, 'tableList': table_list,
+                'externalList': sorted(external.values(), key=lambda one: one['logical']), 'diagram': doc.get('diagram'),
+                'changeList': doc.get('changeList') or [], 'versionList': self.obj.version_list_of(_canvas_key(canvas_id))}
+
+
+def canvas_list_all(project: Project) -> List[dict]:
+    """the canvases of every database of a project"""
+    out = []
+    for database in DatabaseStore(project).list():
+        out.extend(DatabaseObject(project, database['id']).canvas_summary_list())
+    return out

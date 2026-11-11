@@ -1,0 +1,268 @@
+// Databases (doc/dmt_impl_ui.md#the-page-of-a-database): what is migrated from and to. The page of
+// one says what it is (its API system, its connections, its place in the migration) and what was
+// read from it: the names of its tables and its option sets as tags under a search, its main
+// canvas, and its scans and canvases as a table. Nothing is read from the database by opening the
+// page: reading is an action, and everything read says when it was.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { observer } from 'mobx-react-lite';
+import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
+import Card from '@mui/material/Card';
+import CardContent from '@mui/material/CardContent';
+import Chip from '@mui/material/Chip';
+import IconButton from '@mui/material/IconButton';
+import LinearProgress from '@mui/material/LinearProgress';
+import Stack from '@mui/material/Stack';
+import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import CableOutlined from '@mui/icons-material/CableOutlined';
+import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
+import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
+import LayersOutlined from '@mui/icons-material/LayersOutlined';
+import OpenInFullOutlined from '@mui/icons-material/OpenInFullOutlined';
+import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
+import PushPin from '@mui/icons-material/PushPin';
+import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
+import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
+import { ActionButton, DataTable, Empty, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, Section, SelectField, StatusChip, TwoLine, timeShort, useInterval } from '../comp.jsx';
+import { store } from '../store.js';
+import { t } from '../i18n.js';
+import { CanvasLook, canvasPathOf } from './Canvas.jsx';
+import { MessageSection } from './Message.jsx';
+import { NameTagSearch } from './NameTag.jsx';
+
+const Never = () => <Typography component="span" variant="inherit" color="text.secondary">{t('never')}</Typography>;
+
+export const DatabaseList = observer(function DatabaseList() {
+  return (
+    <Page kind="database" title={t('Databases')}
+      lead={t('What is migrated from and to. A database speaks one API system, chosen when it is made, and is reached by one or several connections of it: a rehearsal and the production run are the same database, reached otherwise.')}
+      action={<ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('database-create')}>{t('New database')}</ActionButton>}>
+      <Section>
+        <DataTable tableId="database" rowList={store.databaseList} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/database/${row.id}`)} empty={t('No database yet.')}
+          columnList={[
+            { key: 'name', title: 'Database', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> }, { key: 'side', title: 'Side', isNoWrap: true }, { key: 'api', title: 'API system', isNoWrap: true, render: (row) => <ResourceLink path={`/api/${row.api}`} /> },
+            { key: 'schemaDb', title: 'In the schema', isNoWrap: true }, { key: 'connection', title: 'Connections', render: (row) => <ResourceLinkList pathList={(row.connectionList || []).slice(0, 3).map((one) => `/connection/${one}`)} /> },
+            { key: 'tableList', title: 'Tables listed', isNum: true, render: (row) => (row.tableList?.time ? row.tableList.count : <Never />) },
+            { key: 'timeRead', title: 'Read last', isNoWrap: true, render: (row) => (row.timeRead ? timeShort(row.timeRead) : <Never />) },
+          ]} />
+      </Section>
+    </Page>
+  );
+});
+
+// the scans and the canvases of a database, as one table: what can be read, what it made, when
+const ProductTable = observer(function ProductTable({ id, detail, actionList, progress, onScan, onMain }) {
+  const isBusy = Boolean(store.busy[`scan:${id}`]);
+  const canvasUserList = (detail.canvasList || []).filter((one) => one.origin === 'user');
+  const rowList = [
+    ...actionList.map((action) => ({ key: action.id, action, product: action.product, canvas: action.product?.kind === 'canvas' ? action.product : null })),
+    ...canvasUserList.map((canvas) => ({ key: `canvas:${canvas.id}`, canvas: { ...canvas, count: canvas.tableCount }, product: { kind: 'canvas', ...canvas, count: canvas.tableCount } })),
+  ];
+  const reason = detail.connection ? '' : 'Reached by no connection yet.';
+  return (
+    <DataTable tableId="database-scan" rowList={rowList} rowKey={(row) => row.key}
+      onRowClick={(row) => { if (row.canvas) store.go(canvasPathOf(id, row.canvas.id)); }}
+      columnList={[
+        { key: 'name', title: 'What', render: (row) => (
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <TwoLine main={<Typography component="span" sx={{ fontSize: 13.5, fontWeight: row.product ? 500 : 400, color: row.product ? 'text.primary' : 'text.secondary' }}>{row.action ? t(row.action.label) : row.canvas.name}</Typography>}
+              sub={row.action ? t(row.action.description) : row.canvas.description} />
+            {!row.action && row.canvas.isExample && <ExampleMark />}
+          </Stack>
+        ) },
+        { key: 'kind', title: 'Kind', isNoWrap: true, render: (row) => <Typography component="span" variant="inherit" color="text.secondary">{t(row.action ? (row.action.productKind === 'canvas' ? 'Scan, into a canvas' : 'Scan, into a list') : 'Canvas made by hand')}</Typography> },
+        { key: 'count', title: 'Count', isNum: true, render: (row) => (row.product ? row.product.count : '') },
+        { key: 'time', title: 'Read', isNoWrap: true, render: (row) => {
+          if (isBusy && progress?.action === row.action?.id) return <Stack spacing={0.5} sx={{ minWidth: 150 }}><Typography variant="caption" color="text.secondary" noWrap>{progress.total ? t('{done} of {total}: {table}', progress) : t('Reading…')}</Typography><LinearProgress variant={progress.total ? 'determinate' : 'indeterminate'} value={progress.total ? Math.round((100 * progress.done) / progress.total) : undefined} /></Stack>;
+          return row.product?.time ? timeShort(row.product.time) : row.product ? '' : <Never />;
+        } },
+        { key: 'versionCount', title: 'Versions', isNum: true, render: (row) => row.product?.versionCount ?? '' },
+        { key: 'do', title: '', isNoWrap: true, render: (row) => (
+          <Stack direction="row" spacing={0.25} sx={{ justifyContent: 'flex-end', my: -0.5 }} onClick={(event) => event.stopPropagation()}>
+            {row.product && (
+              <Tooltip title={t('The data item: its versions, its head, its data')} disableInteractive>
+                <IconButton size="small" onClick={() => store.dialogOpen('item-version', { database: id, itemKey: row.canvas ? `canvas.${row.canvas.id}` : row.product.kind, name: row.action ? row.action.label : row.canvas.name })}><HistoryOutlined sx={{ fontSize: 18 }} /></IconButton>
+              </Tooltip>
+            )}
+            {row.action && (
+              <Tooltip title={t(reason || (row.product ? 'Run it again: a new version' : 'Run it'))} disableInteractive>
+                <span><IconButton size="small" disabled={Boolean(reason) || isBusy} onClick={() => onScan(row.action.id)}>{row.product ? <RefreshOutlined sx={{ fontSize: 18 }} /> : <PlayArrowOutlined sx={{ fontSize: 19 }} />}</IconButton></span>
+              </Tooltip>
+            )}
+            {row.canvas && (
+              <Tooltip title={t(row.canvas.isMain ? 'The main canvas: the one this page shows' : 'Make it the main canvas')} disableInteractive>
+                <span><IconButton size="small" disabled={row.canvas.isMain} onClick={() => onMain(row.canvas.id)}>{row.canvas.isMain ? <PushPin sx={{ fontSize: 17, color: 'primary.main' }} /> : <PushPinOutlined sx={{ fontSize: 17 }} />}</IconButton></span>
+              </Tooltip>
+            )}
+            {row.canvas && (
+              <Tooltip title={t('Remove…')} disableInteractive>
+                <IconButton size="small" onClick={() => store.dialogOpen('canvas-remove', { database: id, id: row.canvas.id, name: row.canvas.name })}><DeleteOutline sx={{ fontSize: 18 }} /></IconButton>
+              </Tooltip>
+            )}
+          </Stack>
+        ) },
+      ]} />
+  );
+});
+
+// the main canvas of a database, on its page: looked at here, opened to work on it
+const MainCanvas = observer(function MainCanvas({ id, detail, onMain }) {
+  const [data, setData] = useState(null);
+  const canvasList = detail.canvasList || [];
+  const main = detail.canvasMain;
+  const stamp = canvasList.find((one) => one.id === main)?.time;
+  useEffect(() => {
+    if (!main) { setData(null); return; }
+    store.call('canvas/get', { database: id, id: main }).then(setData).catch(() => setData(null));
+  }, [id, main, stamp]);
+  if (canvasList.length === 0) return <Empty>{t('No canvas yet: run a scan below, or make a canvas of your own and add tables to it.')}</Empty>;
+  return (
+    <Box>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1.25 }}>
+        <SelectField isCompact label={t('Canvas')} value={main} onChange={onMain} fullWidth={false} sx={{ width: 300, flex: 'none' }} optionList={canvasList.map((one) => ({ value: one.id, label: one.name }))} />
+        {data && <Typography variant="caption" color="text.secondary" noWrap sx={{ minWidth: 0 }}>{data.canvas.time ? t('{count} tables · read {time}', { count: data.tableList.length, time: timeShort(data.canvas.time) }) : t('{count} tables', { count: data.tableList.length })}</Typography>}
+        <Box sx={{ flex: 1 }} />
+        <ActionButton icon={<OpenInFullOutlined />} sx={{ flex: 'none' }} disabled={!main} onClick={() => store.go(canvasPathOf(id, main))}>{t('Open the canvas')}</ActionButton>
+      </Stack>
+      <Box sx={{ height: 520 }}>
+        {data && data.itemList.length > 0
+          ? <CanvasLook data={data} height={520} />
+          : <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}><Typography variant="body2" color="text.secondary">{data ? t('This canvas holds no table yet: open it and add some.') : t('Reading…')}</Typography></Box>}
+      </Box>
+    </Box>
+  );
+});
+
+export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
+  const [detail, setDetail] = useState(null);
+  const [tableData, setTableData] = useState(null);
+  const [choiceData, setChoiceData] = useState(null);
+  const [actionList, setActionList] = useState([]);
+  const [progress, setProgress] = useState(null);
+  const [check, setCheck] = useState(null);
+  const path = `/database/${id}`;
+  const load = useCallback(async () => {
+    const [data, table, choice, action] = await Promise.all([
+      store.call('database/get', { id }).catch((error) => ({ error: error.message })),
+      store.call('database/table/list', { id }).catch(() => null),
+      store.call('database/choice/list', { id }).catch(() => null),
+      store.call('database/action/list', { id }).catch(() => ({ actionList: [] })),
+    ]);
+    setDetail(data);
+    setTableData(table);
+    setChoiceData(choice);
+    setActionList(action.actionList);
+  }, [id]);
+  useEffect(() => { setCheck(null); setDetail(null); }, [id]);
+  useEffect(() => { load(); }, [load, store.refreshCount]);
+  const isScanning = Boolean(store.busy[`scan:${id}`]);
+  useInterval(() => { store.call('database/action/progress', { id }).then((out) => setProgress(out.progress)).catch(() => {}); }, 900, isScanning);
+  const tableItemList = useMemo(() => (tableData?.tableList || []).map((one) => ({ id: one.logical, name: one.name || one.logical, sub: one.logical, isMarked: Boolean(one.timeRead),
+    title: one.timeRead ? `${one.logical} · ${t('columns read {time}', { time: timeShort(one.timeRead) })}` : `${one.logical} · ${t('columns not read yet')}` })), [tableData]);
+  const choiceItemList = useMemo(() => (choiceData?.choiceList || []).map((one) => ({ id: one.name, name: one.displayName || one.name, sub: one.name, isMarked: !one.isGlobal,
+    title: `${one.name} · ${t(one.isGlobal ? 'global' : 'local')} · ${t('{count} options', { count: one.optionCount })}` })), [choiceData]);
+  if (!detail) return <Page kind="database" title={store.graph.get(path)?.label ?? id} lead={t('Reading…')} />;
+  if (detail.error) return <Page kind="database" title={id} lead={detail.error} />;
+  const connectionList = (detail.connectionList || []).map((one) => store.connectionList.find((connection) => connection.id === one)).filter(Boolean);
+  const poolList = store.poolList.filter((one) => one.database === id);
+  const warningCount = check ? check.problemList.length - check.errorCount : 0;
+  const api = store.apiList.find((one) => one.id === detail.api);
+  // a scan is a request sent to the database: its reply stays under Activity
+  const scan = (action) => store.run(`scan:${id}`, async () => {
+    setProgress({ action, done: 0, total: 0, table: '' });
+    await store.messageSend('database.scan', path, { action }, actionList.find((one) => one.id === action)?.label ?? 'Scan the database');
+    setProgress(null);
+    await store.refresh();
+  });
+  const mainSet = (canvas) => store.run('canvas-main', async () => { await store.call('canvas/main/set', { database: id, id: canvas }); await store.refresh(); });
+  const reason = detail.connection ? '' : 'Reached by no connection yet.';
+  const listButton = (action, label) => (
+    <Tooltip title={t(reason)} disableInteractive>
+      <span><ActionButton icon={<RefreshOutlined />} busyKey={`scan:${id}`} disabled={Boolean(reason)} onClick={() => scan(action)}>{label}</ActionButton></span>
+    </Tooltip>
+  );
+  return (
+    <Page kind="database" path={path} title={detail.name} isExample={detail.isExample} isWide
+      badge={<>
+        <Chip icon={<ResourceIcon kind="api" size={18} />} label={api?.name ?? detail.api} onClick={() => store.go(`/api/${detail.api}`)} sx={{ pl: 0.5 }} />
+        {detail.side ? <StatusChip label={detail.side} /> : null}
+      </>}
+      lead={detail.description}
+      action={<ActionButton icon={<DeleteOutline />} color="error" busyKey="db-remove" onClick={() => store.dialogOpen('database-remove', { id, name: detail.name })}>{t('Remove')}</ActionButton>}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 1.5, mt: 3.5 }}>
+        <Card><CardContent>
+          <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.75, minHeight: 32 }}>
+            <Typography variant="subtitle2">{t('Connections')}</Typography>
+            <Stack direction="row" spacing={1}>
+              <ActionButton icon={<LayersOutlined />} onClick={() => store.dialogOpen('pool-create', { database: id })}>{t('New pool')}</ActionButton>
+              <ActionButton icon={<CableOutlined />} onClick={() => store.dialogOpen('database-bind', { id })}>{t('Choose')}</ActionButton>
+            </Stack>
+          </Stack>
+          {connectionList.length === 0 && <Typography variant="body2" color="text.secondary">{t('Reached by no connection yet.')}</Typography>}
+          <Stack spacing={0.25} sx={{ mx: -0.75, maxHeight: 220, overflowY: 'auto' }}>
+            {connectionList.map((one, index) => (
+              <ButtonBase key={one.id} onClick={() => store.go(`/connection/${one.id}`)} sx={{ justifyContent: 'flex-start', gap: 1, px: 0.75, py: 0.5, borderRadius: 1, textAlign: 'left', '&:hover': { bgcolor: 'action.hover' } }}>
+                <ResourceIcon kind="connection" size={24} />
+                <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 500 }}>{one.name}</Typography>
+                  <Typography noWrap variant="caption" color="text.secondary" component="div">{[one.method, one.url].filter(Boolean).join(' · ')}</Typography>
+                </Box>
+                {index === 0 && connectionList.length > 1 && <StatusChip label="by default" />}
+              </ButtonBase>
+            ))}
+          </Stack>
+          {poolList.length > 0 && (
+            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 0.75, mt: 1.25 }}>
+              {poolList.map((pool) => <Chip key={pool.id} icon={<ResourceIcon kind="pool" size={18} />} sx={{ pl: 0.5 }} label={t('{name}: {count} workers', { name: pool.name, count: pool.workerCount })} onClick={() => store.go(`/pool/${pool.id}`)} />)}
+            </Stack>
+          )}
+        </CardContent></Card>
+        <Card><CardContent>
+          <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.75, minHeight: 32 }}>
+            <Typography variant="subtitle2">{t('In the migration')}</Typography>
+            <Tooltip title={t(detail.timeRead ? '' : 'Nothing was read from the database yet.')} disableInteractive>
+              <span><ActionButton icon={<FactCheckOutlined />} busyKey="check" disabled={!detail.timeRead} onClick={() => store.run('check', async () => setCheck(await store.call('schema/check', { database: id })))}>{t('Check the migration schema')}</ActionButton></span>
+            </Tooltip>
+          </Stack>
+          <KeyValue item={[['Side', detail.side || 'none'], ['In the schema', detail.schemaDb],
+            ['API system', <span key="api">{api?.name ?? detail.api} <Typography component="span" variant="inherit" color="text.secondary">· {t('chosen when the database was made')}</Typography></span>],
+            ['Read last', detail.timeRead ? timeShort(detail.timeRead) : 'never']]} />
+        </CardContent></Card>
+      </Box>
+      {check && (
+        <Box sx={{ mt: 2 }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
+            <Typography variant="body2">{t('{count} tables of the migration schema checked against what was read {time}:', { count: check.tableCount, time: timeShort(check.schemaRead.time) })}</Typography>
+            <StatusChip color={check.errorCount ? 'error' : 'success'} label={t('{count} errors', { count: check.errorCount })} />
+            <StatusChip color={warningCount ? 'warning' : 'default'} label={t('{count} warnings', { count: warningCount })} />
+          </Stack>
+          {check.problemList.length > 0 && <DataTable rowList={check.problemList} columnList={[{ key: 'level', title: 'Level', render: (row) => <StatusChip status={row.level} /> }, { key: 'table', title: 'Table' }, { key: 'column', title: 'Column' }, { key: 'message', title: 'What' }]} />}
+        </Box>
+      )}
+      <Section title={t('Tables')}
+        lead={tableData?.time ? t('The names of every table as they were listed {time}. A dot marks a table whose columns were read; a click shows it. The database may have changed since.', { time: timeShort(tableData.time) }) : t('The names of its tables were not listed yet: one request reads them all, without their columns.')}>
+        <NameTagSearch itemList={tableItemList} placeholder={t('Find a table')} onChoose={(item) => store.dialogOpen('table-detail', { database: id, table: item.id })}
+          empty={t('No table listed yet.')} emptySearch={listButton('scan-table-list', 'Read the table names again')}
+          trailing={listButton('scan-table-list', tableData?.time ? 'Read the names again' : 'Read the table names')} />
+      </Section>
+      <Section title={t('Option sets')}
+        lead={choiceData?.time ? t('The global option sets as they were listed {time}, and the local ones of the tables read (marked with a dot).', { time: timeShort(choiceData.time) }) : t('The global option sets were not listed yet; the local ones come with the tables read.')}>
+        <NameTagSearch itemList={choiceItemList} placeholder={t('Find an option set')} rowCount={2} onChoose={(item) => store.dialogOpen('choice-detail', { database: id, name: item.id })}
+          empty={t('No option set listed yet.')} emptySearch={listButton('scan-choice-list', 'Read the option sets again')}
+          trailing={listButton('scan-choice-list', choiceData?.time ? 'Read them again' : 'Read the option sets')} />
+      </Section>
+      <Section title={t('Main canvas')} lead={t('The canvas this page shows: tables with their columns, the lookups between them, every option set a card of its own.')}>
+        <MainCanvas id={id} detail={detail} onMain={mainSet} />
+      </Section>
+      <Section title={t('Scans and canvases')}
+        lead={t('A scan reads from the database and keeps what it read: a list of names, or a canvas of tables, read-only. Run again, it makes a new version and says what changed. A canvas made by hand holds the tables put on it.')}
+        action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('canvas-create', { database: id })}>{t('New canvas')}</ActionButton>}>
+        <ProductTable id={id} detail={detail} actionList={actionList} progress={progress} onScan={scan} onMain={mainSet} />
+      </Section>
+      <MessageSection target={path} />
+    </Page>
+  );
+});

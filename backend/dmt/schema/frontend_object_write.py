@@ -1,0 +1,326 @@
+"""A frontend object the tool owns, written in the files of react-doc's asset layer
+(doc/dmt_impl_doc_page.md#objects-the-tool-writes-itself; react-doc main/doc_page_impl_obj_frontend.md).
+
+The migration schema is edited by people in the doc page, so the tool writes it through react-doc,
+which refuses a write made on a head that changed meanwhile. The object of a database is different:
+nobody edits it in the doc page, it holds what the tool read from the database, and the tool must
+work on a machine with no react-doc. So the tool writes these files itself, exactly as the asset
+layer keeps them (the storage type file-tree), and react-doc reads them like any object when the
+doc page is served:
+
+    {docPage}/.doc-page/object-frontend/{id}--{name}/
+      object.yaml                         id, entry
+      item/{entryId}/                     the entry: name, type, description, metadata
+      item/{partition}/item-list.yaml     the records of the assets below: key, kind, itemId, name, pathList
+      item/{partition}/{group}/{itemId}/  an asset item: item.yaml, {versionId}.{fileExt}
+
+An asset is never changed in place: a write is a new version, which becomes the head; the versions
+before it stay. Only the entry, which is the layer's own record of the object, is rewritten.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import threading
+from typing import List, Optional
+
+from dmt.core.error import conflict, invalid, not_found
+from dmt.schema.frontend_object import ITEM_FOLDER, LIST_FILE, FrontendObject, object_folder_root
+from dmt.util.fileio import dir_make, text_write_atomic, yaml_dump, yaml_read, yaml_write_atomic
+from dmt.util.ids import id_new, time_stamp
+
+OBJECT_HEADER = ('A frontend object written by db-migration-tool: everything of it is in this folder (design: react-doc\n'
+                 'main/doc_page_impl_obj_frontend.md#the-folder-of-an-object).')
+LIST_HEADER = ('the assets of the frontend object lying in this folder and below, down to a folder with an\n'
+               'item-list.yaml of its own (doc_page_impl_obj_frontend.md#the-item-lists)')
+LANG_INFO = {'yaml': ('text/yaml', 'yaml'), 'json': ('application/json', 'json'), 'md': ('text/markdown', 'md')}
+KEY_REGEX = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')
+EVENT_KEEP = 40
+
+# one writer at a time in a process: an item list is read, changed and written
+_lock = threading.RLock()
+
+
+def _hash_of(text: str) -> str:
+    import hashlib
+    return hashlib.sha1(text.encode('utf-8')).hexdigest()
+
+
+def folder_name_of(object_id: str, name: str, type_id: str) -> str:
+    """{id}--{name} in ASCII; a name with no ASCII gives way to the type"""
+    ascii_name = re.sub(r'[^A-Za-z0-9 ._-]+', '', str(name or '')).strip(' .')
+    return f'{object_id}--{ascii_name[:48] or type_id}'
+
+
+def _version_of(version_id: str, text: str, note: str, prev: Optional[str]) -> dict:
+    return {'versionId': version_id, 'versionIdPrevList': [prev] if prev else [], 'time': time_stamp(), 'note': note or '',
+            'size': len(text.encode('utf-8')), 'hash': _hash_of(text), 'isLocked': False, 'dependencyList': []}
+
+
+def _item_create(item_dir: str, item_id: str, text: str, lang: str, owner: dict, note: str) -> dict:
+    if lang not in LANG_INFO:
+        raise invalid(f'an item is written in one of {sorted(LANG_INFO)}')
+    content_type, ext = LANG_INFO[lang]
+    version_id = id_new()
+    version = _version_of(version_id, text, note, None)
+    meta = {'itemId': item_id, 'name': '', 'lang': lang, 'contentType': content_type, 'fileExt': ext, 'owner': owner,
+            'versionIdHead': version_id, 'isDeleted': False, 'isLocked': False, 'timeCreated': version['time'],
+            'versionList': [version], 'eventList': [{'eventType': 'create', 'time': version['time'], 'versionId': version_id}]}
+    text_write_atomic(os.path.join(item_dir, f'{version_id}.{ext}'), text)
+    yaml_write_atomic(os.path.join(item_dir, 'item.yaml'), meta)
+    return meta
+
+
+def _item_meta(item_dir: str) -> dict:
+    meta = yaml_read(os.path.join(item_dir, 'item.yaml'), None)
+    if not isinstance(meta, dict):
+        raise not_found(f'no item at {item_dir}')
+    return meta
+
+
+def _event_add(meta: dict, event: dict) -> None:
+    meta['eventList'] = [*(meta.get('eventList') or []), event][-EVENT_KEEP:]
+
+
+def _item_version_add(item_dir: str, text: str, note: str) -> dict:
+    """a new version of an item, which becomes its head; unchanged text writes nothing"""
+    meta = _item_meta(item_dir)
+    head = meta.get('versionIdHead')
+    current = next((one for one in meta.get('versionList') or [] if one.get('versionId') == head), None)
+    if current and current.get('hash') == _hash_of(text):
+        return current
+    version_id = id_new()
+    version = _version_of(version_id, text, note, head)
+    text_write_atomic(os.path.join(item_dir, f'{version_id}.{meta.get("fileExt") or "yaml"}'), text)
+    meta['versionList'] = [*(meta.get('versionList') or []), version]
+    meta['versionIdHead'] = version_id
+    _event_add(meta, {'eventType': 'update', 'time': version['time'], 'versionId': version_id})
+    yaml_write_atomic(os.path.join(item_dir, 'item.yaml'), meta)
+    return version
+
+
+def _item_head_set(item_dir: str, version_id: str) -> dict:
+    """the head moves to an existing version (the asset layer's checkout); a later version branches from it"""
+    meta = _item_meta(item_dir)
+    if meta.get('isLocked'):
+        raise invalid('the item is locked')
+    if not any(one.get('versionId') == version_id for one in meta.get('versionList') or []):
+        raise not_found(f'the item has no version {version_id}')
+    meta['versionIdHead'] = version_id
+    _event_add(meta, {'eventType': 'checkout', 'time': time_stamp(), 'versionId': version_id})
+    yaml_write_atomic(os.path.join(item_dir, 'item.yaml'), meta)
+    return meta
+
+
+def _item_version_remove(item_dir: str, version_id: str) -> dict:
+    """a version removed with its file, as the asset layer removes one: never the head, never the only
+    one, never a locked one; the versions made from it name what it was made from, so the ancestry of
+    every version left is kept"""
+    meta = _item_meta(item_dir)
+    if meta.get('isLocked'):
+        raise invalid('the item is locked')
+    version = next((one for one in meta.get('versionList') or [] if one.get('versionId') == version_id), None)
+    if not version:
+        raise not_found(f'the item has no version {version_id}')
+    if version.get('isLocked'):
+        raise invalid('the version is locked')
+    if meta.get('versionIdHead') == version_id:
+        raise invalid('the head version cannot be deleted: set another head first')
+    if len(meta.get('versionList') or []) == 1:
+        raise invalid('the only version of an item cannot be deleted: delete the item')
+    meta['versionList'] = [one for one in meta['versionList'] if one.get('versionId') != version_id]
+    for one in meta['versionList']:
+        prev_list = one.get('versionIdPrevList') or []
+        if version_id not in prev_list:
+            continue
+        out = []
+        for prev in prev_list:
+            for replacement in (version.get('versionIdPrevList') or []) if prev == version_id else [prev]:
+                if replacement not in out:
+                    out.append(replacement)
+        one['versionIdPrevList'] = out
+    _event_add(meta, {'eventType': 'versionDelete', 'time': time_stamp(), 'versionId': version_id})
+    yaml_write_atomic(os.path.join(item_dir, 'item.yaml'), meta)
+    file = os.path.join(item_dir, f'{version_id}.{meta.get("fileExt") or "yaml"}')
+    if os.path.exists(file):
+        os.remove(file)
+    return meta
+
+
+def _item_write_in_place(item_dir: str, text: str) -> None:
+    """the head of an item rewritten where it is: for the entry alone"""
+    meta = _item_meta(item_dir)
+    head = meta.get('versionIdHead')
+    text_write_atomic(os.path.join(item_dir, f'{head}.{meta.get("fileExt") or "yaml"}'), text)
+    for version in meta.get('versionList') or []:
+        if version.get('versionId') == head:
+            version.update({'size': len(text.encode('utf-8')), 'hash': _hash_of(text)})
+    _event_add(meta, {'eventType': 'updateInPlace', 'time': time_stamp(), 'versionId': head})
+    yaml_write_atomic(os.path.join(item_dir, 'item.yaml'), meta)
+
+
+def entry_text(name: str, type_id: str, description: str, metadata: dict) -> str:
+    return yaml_dump({'name': name, 'type': type_id, 'description': description or '', 'metadata': metadata or {}})
+
+
+def object_create(doc_dir: str, type_id: str, name: str, description: str = '', metadata: Optional[dict] = None) -> FrontendObject:
+    """a new object in the doc page: its folder, its entry, then object.yaml, which makes it exist"""
+    with _lock:
+        object_id, entry_id = id_new(), id_new()
+        folder = os.path.join(object_folder_root(doc_dir), folder_name_of(object_id, name, type_id))
+        try:
+            _item_create(os.path.join(folder, ITEM_FOLDER, entry_id), entry_id, entry_text(name, type_id, description, metadata or {}), 'yaml',
+                         {'ref': f'frontend:{object_id}', 'role': 'entry'}, 'created by db-migration-tool')
+            yaml_write_atomic(os.path.join(folder, 'object.yaml'), {'id': object_id, 'entry': entry_id}, header=OBJECT_HEADER)
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return FrontendObject(doc_dir, object_id)
+
+
+class ObjectWriter:
+    """the writes of one object. Each reads the object again when it is done (self.obj)"""
+
+    def __init__(self, doc_dir: str, ref: str):
+        self.doc_dir = doc_dir
+        self.obj = FrontendObject(doc_dir, ref)
+
+    def _reload(self) -> FrontendObject:
+        self.obj = FrontendObject(self.doc_dir, self.obj.id)
+        return self.obj
+
+    # ---------- the entry
+    def entry_set(self, name: Optional[str] = None, description: Optional[str] = None, metadata: Optional[dict] = None) -> FrontendObject:
+        """the entry rewritten: a name, a description, keys of the metadata (None removes one). A new
+        name renames the folder; the ids stay"""
+        with _lock:
+            entry = dict(self.obj.entry)
+            if name is not None:
+                entry['name'] = name
+            if description is not None:
+                entry['description'] = description
+            if metadata is not None:
+                merged = dict(entry.get('metadata') or {})
+                for key, value in metadata.items():
+                    if value is None:
+                        merged.pop(key, None)
+                    else:
+                        merged[key] = value
+                entry['metadata'] = merged
+            entry_dir = self.obj.item_dir_of(self.obj.entry_id)
+            _item_write_in_place(entry_dir, entry_text(entry.get('name') or '', entry.get('type') or self.obj.type_id, entry.get('description') or '', entry.get('metadata') or {}))
+            wanted = os.path.join(os.path.dirname(self.obj.dir), folder_name_of(self.obj.id, entry.get('name') or '', self.obj.type_id))
+            if name is not None and wanted != self.obj.dir and not os.path.exists(wanted):
+                os.rename(self.obj.dir, wanted)
+            return self._reload()
+
+    # ---------- the item lists
+    def _list_file(self, partition: str) -> str:
+        return os.path.join(self.obj.item_dir, partition, LIST_FILE) if partition else os.path.join(self.obj.item_dir, LIST_FILE)
+
+    @staticmethod
+    def _list_read(file: str) -> List[dict]:
+        data = yaml_read(file, {}) or {}
+        return [dict(record) for record in data.get('assetList') or []]
+
+    @staticmethod
+    def _list_write(file: str, record_list: List[dict]) -> None:
+        yaml_write_atomic(file, {'assetList': record_list}, header=LIST_HEADER)
+
+    # ---------- the assets
+    def asset_create(self, kind: str, key: str, text: str, lang: str = 'yaml', name: str = '', path_list: Optional[List[str]] = None,
+                     partition: str = 'main', group_path: str = '', note: str = '') -> dict:
+        """a new asset: the item in the folder of the object, declaring it, then its record in the
+        list of its partition. Answers the record"""
+        if not KEY_REGEX.match(key or ''):
+            raise invalid(f'the key of an asset is letters, digits, "_", "." and "-": {key!r}')
+        with _lock:
+            if self.obj.record_of(key):
+                raise conflict(f'the object {self.obj.name} has an asset {key} already')
+            item_id = id_new()
+            item_dir = os.path.join(self.obj.item_dir, partition, *[part for part in (group_path or kind).split('/') if part], item_id)
+            _item_create(item_dir, item_id, text, lang, {'ref': self.obj.ref}, note)
+            record = {'key': key, 'kind': kind, 'itemId': item_id}
+            if name:
+                record['name'] = name
+            if path_list:
+                record['pathList'] = list(path_list)
+            file = self._list_file(partition)
+            try:
+                self._list_write(file, [*self._list_read(file), record])
+            except Exception:
+                shutil.rmtree(item_dir, ignore_errors=True)
+                raise
+            self._reload()
+            return record
+
+    def asset_update(self, key: str, text: str, note: str = '') -> dict:
+        """a new version of an asset, its head from now on. Answers the version"""
+        with _lock:
+            record = self.obj.record_of(key)
+            folder = self.obj.item_dir_of(record['itemId']) if record else None
+            if not folder:
+                raise not_found(f'the object {self.obj.name} has no asset {key}')
+            return _item_version_add(folder, text, note)
+
+    def _item_dir_require(self, key: str) -> str:
+        record = self.obj.record_of(key)
+        folder = self.obj.item_dir_of(record['itemId']) if record else None
+        if not folder:
+            raise not_found(f'the object {self.obj.name} has no asset {key}')
+        return folder
+
+    def asset_head_set(self, key: str, version_id: str) -> None:
+        """the head of an asset moved to one of its versions: what every reader sees from now on"""
+        with _lock:
+            _item_head_set(self._item_dir_require(key), version_id)
+
+    def asset_version_remove(self, key: str, version_id: str) -> None:
+        with _lock:
+            _item_version_remove(self._item_dir_require(key), version_id)
+
+    def asset_meta_set(self, key: str, name: Optional[str] = None, path_list: Optional[List[str]] = None) -> None:
+        with _lock:
+            record = self.obj.record_of(key)
+            if not record:
+                raise not_found(f'the object {self.obj.name} has no asset {key}')
+            record_list = self._list_read(record['listFile'])
+            for one in record_list:
+                if one.get('key') == key:
+                    if name is not None:
+                        one['name'] = name
+                    if path_list is not None:
+                        one['pathList'] = list(path_list)
+            self._list_write(record['listFile'], record_list)
+            self._reload()
+
+    def asset_remove(self, key: str) -> None:
+        """an asset taken out: off its list, its item marked deleted (its files stay, as the asset layer
+        deletes)"""
+        with _lock:
+            record = self.obj.record_of(key)
+            if not record:
+                raise not_found(f'the object {self.obj.name} has no asset {key}')
+            self._list_write(record['listFile'], [one for one in self._list_read(record['listFile']) if one.get('key') != key])
+            folder = self.obj.item_dir_of(record['itemId'])
+            if folder:
+                meta = _item_meta(folder)
+                meta['isDeleted'] = True
+                _event_add(meta, {'eventType': 'delete', 'time': time_stamp()})
+                yaml_write_atomic(os.path.join(folder, 'item.yaml'), meta)
+            self._reload()
+
+    def object_delete(self) -> None:
+        """the object stops existing; its folder stays, saying so"""
+        with _lock:
+            file = os.path.join(self.obj.dir, 'object.yaml')
+            yaml_write_atomic(file, {'id': self.obj.id, 'entry': self.obj.entry_id, 'isDeleted': True}, header=OBJECT_HEADER)
+
+
+def partition_ensure(obj: FrontendObject, partition: str) -> None:
+    """the folder of a partition with its (empty) item list, so a record never lands above it"""
+    file = os.path.join(obj.item_dir, partition, LIST_FILE)
+    if not os.path.isfile(file):
+        dir_make(os.path.dirname(file))
+        yaml_write_atomic(file, {'assetList': []}, header=LIST_HEADER)

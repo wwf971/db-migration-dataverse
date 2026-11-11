@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+node_modules/
+app/frontend/dist/
+*.tmp
+build/
+app/data/
+
+/temp*
+update*

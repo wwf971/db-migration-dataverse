@@ -1,0 +1,50 @@
+<!-- The api registry and its transports. Parent document: dmt_impl.md -->
+
+# The Apis: Design
+
+Every capability of the tool is an **api**: a name (`execution/run`), parameters, an answer. The cli, the ui, another program and an agent all call the same apis; a transport only carries calls.
+
+```text
+dmt/api/registry.py    @api(name) registers fn(ctx, **param); api_call(name, param) checks the parameters,
+                       opens the project, runs it, answers { code, data, message }
+dmt/api/api_*.py       the apis, by layer
+dmt/api/transport.py   http, stdio
+```
+
+## Answers
+
+`{ code, data, message }`; `code` 0 is success:
+
+| code | |
+| --- | --- |
+| 0 | done |
+| -1 | the request is wrong: a value missing or of the wrong form, an unknown parameter |
+| -2 | what it names does not exist |
+| -3 | the state does not allow it now: it runs, it exists already |
+| -4 | never allowed: a locked plan changed, a wrong token |
+| -5 | a system outside the tool failed: a database, react-doc, the network |
+
+**The project** of a call is its parameter `project` (a folder), else the default of the transport (the folder `dmt serve` was given, the current folder of the cli). `api/list` answers every api with its parameters.
+
+## Transports
+
+| transport | how | for |
+| --- | --- | --- |
+| in-process | `api_call(name, param)` | the cli (`dmt <group> <command>`, `dmt call <name> '<json>'`) |
+| http | `dmt serve --port N --token T`: `POST /api/{name}` with the parameters as a JSON object, `GET /health`; on 127.0.0.1; with a token, every call carries `X-Dmt-Token`; it prints `{"event": "ready", "port", "url"}` once it listens | the Electron app (its main process makes the token), a browser, any program |
+| stdio | `dmt stdio`: a JSON object per line in `{ id, name, param }`, one per line out `{ id, code, data, message }`, answered concurrently | a parent process or an agent that would rather not open a port |
+
+A new transport (Electron's ipc to a backend in the same process, a message queue) is a new carrier of `api_call`; a new capability is a new api, offered by every transport at once. A long run is never a long call: `execution/run` starts a process and answers ([Where it runs](dmt_impl_execution.md#the-engine)), and progress is read.
+
+## The apis by layer
+
+| layer | apis |
+| --- | --- |
+| project | `project/init`, `project/get`, `project/update`, `project/open`, `project/graph`, `home/get`, `home/workspace`, `project/recent/list`, `project/forget`, `example/create`, `api/list` |
+| doc page | `doc/init`, `doc/server/status`, `doc/server/start`, `doc/server/stop` |
+| connection | `database/*`, `database/connection/add`, `database/connection/remove`, `pool/*`, `pool/account/add`, `connection/*`, `connection/secret/set`, `connection/signin/start`, `connection/signin/poll`, `connection/environment/list`, `connection/test`, `connection/method/list` |
+| schema | `database/table/*`, `database/choice/*`, `database/action/*`, `canvas/*`, `schema/get`, `schema/object/list`, `schema/bind`, `schema/create`, `schema/item/list`, `schema/item/get`, `schema/check`, `schema/import`, `schema/copy`, `canvas/list`, `canvas/get`, `canvas/create`, `canvas/update`, `canvas/table/add`, `canvas/table/remove`, `canvas/duplicate`, `canvas/remove` |
+| message | `message/send`, `message/list`, `message/note`, `message/action/list` |
+| plan | `plan/derive`, `plan/list`, `plan/get`, `plan/update`, `plan/remove` |
+| execution | `execution/create`, `execution/update`, `execution/list`, `execution/get`, `execution/run`, `execution/pause`, `execution/stop`, `execution/event/list`, `execution/dlq`, `execution/report`, `execution/plan`, `execution/note` |
+| verification | `verification/create`, `verification/list`, `verification/get`, `verification/run`, `verification/pause`, `verification/report` |
