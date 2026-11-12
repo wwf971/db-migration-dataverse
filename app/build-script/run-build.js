@@ -43,7 +43,7 @@ for (const name of targetNameList) {
   if (isBuildDirCleared) fs.rmSync(path.join(APP_DIR, target.outputDir), { recursive: true, force: true });
   run(bin('electron-builder'), [...target.platformArgs, '--config', target.config]);
   // the folder electron-builder makes inside the output moves up, as electron-template's does: the
-  // build is build/win/DbMigrationTool.exe, and the data folder stands beside build/win
+  // build is build/win/DbMigrationTool.exe; checkout builds share repository-root data
   for (const unpacked of target.unpackedList ?? []) {
     const from = path.join(APP_DIR, target.outputDir, unpacked);
     if (!fs.existsSync(from)) continue;

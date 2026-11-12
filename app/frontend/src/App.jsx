@@ -93,7 +93,7 @@ export const App = observer(function App() {
     <Box key={language.code} sx={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
       <Cover />
       <Header />
-      <Box sx={{ flex: 1, minHeight: 0, display: 'flex' }}>
+      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', position: 'relative' }}>
         <Side />
         <Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto', bgcolor: 'background.default' }}><Content /></Box>
       </Box>

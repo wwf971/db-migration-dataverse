@@ -12,7 +12,7 @@
 //                      diagram to pan and zoom, whose own controls switch its views (the overview)
 //   DiagramEdit        one diagram in the visual editor of the framework (a canvas of a person)
 //   diagramRegistry    the kinds a diagram of the app may draw: the base series, Dataverse, scenes
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { StoreContext } from '@react-doc/main/frontend/src/store/context.js';
 import { DocEditBlockFloatContext } from '@react-doc/main/comp-doc/edit/DocEditDocContext.js';
@@ -54,9 +54,18 @@ export function DiagramStill({ diagram, onNodeClick, onOrigin, padding = 0, isFi
   const onOriginRef = useRef(onOrigin);
   onOriginRef.current = onOrigin;
   const onSize = useCallback((next) => {
-    setSize((old) => (old.width === next.width && old.height === next.height ? old : { width: next.width, height: next.height }));
-    onOriginRef.current?.({ x: next.xOrigin, y: next.yOrigin });
+    setSize((old) => (['width', 'height', 'xOrigin', 'yOrigin'].every((key) => old[key] === next[key]) ? old : next));
   }, []);
+  useLayoutEffect(() => {
+    const world = hostRef.current?.querySelector('.doc-diagram-static-world');
+    if (!world) return;
+    // Older react-doc checkouts report only size; the rendered transform is their origin.
+    const transform = new DOMMatrixReadOnly(getComputedStyle(world).transform);
+    onOriginRef.current?.({
+      x: Number.isFinite(size.xOrigin) ? size.xOrigin : world.offsetLeft + transform.e,
+      y: Number.isFinite(size.yOrigin) ? size.yOrigin : world.offsetTop + transform.f,
+    });
+  }, [diagram, size]);
   useEffect(() => {
     if (!isFit) return undefined;
     const observer = new ResizeObserver(() => setWidthAvailable(hostRef.current?.clientWidth ?? 0));

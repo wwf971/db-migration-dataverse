@@ -8,7 +8,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
+import IconButton from '@mui/material/IconButton';
+import Tooltip from '@mui/material/Tooltip';
 import AddOutlined from '@mui/icons-material/AddOutlined';
+import KeyboardDoubleArrowLeft from '@mui/icons-material/KeyboardDoubleArrowLeft';
+import KeyboardDoubleArrowRight from '@mui/icons-material/KeyboardDoubleArrowRight';
 import RemoveOutlined from '@mui/icons-material/RemoveOutlined';
 import { DiagramStill } from '../diagram/DiagramHost.jsx';
 import { sideDiagramBuild } from '../graph/side-diagram.js';
@@ -16,6 +20,7 @@ import { store } from '../store.js';
 import { t } from '../i18n.js';
 
 export const SIDE_WIDTH = 348;
+const RAIL_WIDTH = 36;
 const PADDING_X = 14;
 const PADDING_DIAGRAM = 4;
 const FOLD_SIZE = 13;
@@ -51,12 +56,12 @@ const SideGraph = observer(function SideGraph() {
   };
   return (
     <Box ref={hostRef} sx={{ position: 'relative' }}>
-      <DiagramStill diagram={built.diagram} padding={PADDING_DIAGRAM} onOrigin={onOrigin} onNodeClick={(node) => node.link && store.go(node.link)} />
+      <DiagramStill diagram={built.diagram} padding={PADDING_DIAGRAM} onOrigin={onOrigin} onNodeClick={(node) => { if (node.link) { store.go(node.link); store.sideOverlayClose(); } }} />
       {built.toggleList.map((one) => (
-        <ButtonBase key={one.path} onClick={() => toggle(one.path)} title={t(one.isCollapsed ? 'Open' : 'Fold')} aria-label={t(one.isCollapsed ? 'Open' : 'Fold')} aria-expanded={!one.isCollapsed}
+        <ButtonBase key={one.path} data-kind-path={one.path} disabled={one.isDisabled} onClick={() => toggle(one.path)} title={t(one.isCollapsed ? 'Open' : 'Fold')} aria-label={`${t(one.isCollapsed ? 'Open' : 'Fold')} ${t(graph.get(one.path).label)}`} aria-expanded={one.isDisabled ? undefined : !one.isCollapsed}
           sx={{ position: 'absolute', left: origin.x + one.x - FOLD_SIZE / 2, top: origin.y + one.y - FOLD_SIZE / 2, width: FOLD_SIZE, height: FOLD_SIZE, borderRadius: '3px', border: 1, borderColor: 'text.disabled',
             bgcolor: 'background.default', color: 'text.secondary', '&:hover': { borderColor: 'text.primary', color: 'text.primary' } }}>
-          {one.isCollapsed ? <AddOutlined sx={{ fontSize: 11 }} /> : <RemoveOutlined sx={{ fontSize: 11 }} />}
+          {one.isCollapsed || one.isDisabled ? <AddOutlined sx={{ fontSize: 11 }} /> : <RemoveOutlined sx={{ fontSize: 11 }} />}
         </ButtonBase>
       ))}
     </Box>
@@ -64,10 +69,43 @@ const SideGraph = observer(function SideGraph() {
 });
 
 export const Side = observer(function Side() {
-  if (!store.isSideShown) return null;
-  return (
-    <Box component="aside" sx={{ width: SIDE_WIDTH, flex: 'none', borderRight: 1, borderColor: 'divider', bgcolor: 'background.default', minHeight: 0, overflowY: 'auto', overflowX: 'hidden', px: `${PADDING_X}px`, py: 2 }}>
-      <SideGraph />
+  const { isSideShown, isNarrow } = store;
+  useEffect(() => {
+    if (!isSideShown || !isNarrow) return undefined;
+    const onKey = (event) => { if (event.key === 'Escape' && !store.dialog) store.sideOverlayClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isSideShown, isNarrow]);
+  // folded, a narrow strip keeps the way to open it in sight
+  const rail = (
+    <Box sx={{ width: RAIL_WIDTH, flex: 'none', borderRight: 1, borderColor: 'divider', bgcolor: 'background.default', display: 'flex', justifyContent: 'center', pt: 1 }}>
+      <Tooltip title={t('Show the side panel')} placement="right" disableInteractive>
+        <IconButton size="small" aria-label={t('Show the side panel')} aria-expanded={false} onClick={store.sideToggle}><KeyboardDoubleArrowRight fontSize="small" /></IconButton>
+      </Tooltip>
     </Box>
+  );
+  if (!isSideShown) return rail;
+  const panel = (
+    <Box component="aside" aria-label={t('Side panel')} sx={{
+      width: SIDE_WIDTH, maxWidth: isNarrow ? `calc(100% - ${RAIL_WIDTH + 12}px)` : undefined, flex: 'none', minHeight: 0, display: 'flex', flexDirection: 'column',
+      borderRight: 1, borderColor: 'divider', bgcolor: 'background.default',
+      ...(isNarrow ? { position: 'absolute', top: 0, bottom: 0, left: 0, zIndex: 20, boxShadow: 8 } : { position: 'relative' }),
+    }}>
+      <Tooltip title={t('Hide the side panel')} placement="right" disableInteractive>
+        <IconButton size="small" aria-label={t('Hide the side panel')} aria-expanded onClick={store.sideToggle}
+          sx={{ position: 'absolute', top: 6, right: 6, zIndex: 2, bgcolor: 'background.default' }}><KeyboardDoubleArrowLeft fontSize="small" /></IconButton>
+      </Tooltip>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', px: `${PADDING_X}px`, py: 2 }}>
+        <SideGraph />
+      </Box>
+    </Box>
+  );
+  if (!isNarrow) return panel;
+  return (
+    <>
+      {rail}
+      <Box aria-hidden onClick={store.sideOverlayClose} sx={{ position: 'absolute', inset: 0, zIndex: 19, bgcolor: 'rgba(0, 0, 0, 0.32)' }} />
+      {panel}
+    </>
   );
 });

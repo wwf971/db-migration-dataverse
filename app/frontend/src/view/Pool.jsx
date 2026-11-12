@@ -2,6 +2,7 @@
 // database, each an account of its own, which an execution works through side by side. The page of
 // a pool draws its connections as a block map, in the state its last test found them.
 import { useEffect, useState } from 'react';
+import { CardColumns } from '../components/CardColumns.jsx';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -31,7 +32,7 @@ export const PoolList = observer(function PoolList() {
       action={<ActionButton icon={<AddOutlined />} variant="contained" disabled={store.databaseList.length === 0} onClick={() => store.dialogOpen('pool-create')}>{t('New pool')}</ActionButton>}>
       <Section>
         {store.poolList.length === 0 && <Empty>{t('No pool yet.')}</Empty>}
-        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 1.5 }}>
+        <CardColumns minWidth={300}>
           {store.poolList.map((pool) => (
             <Card key={pool.id}>
               <CardActionArea onClick={() => store.go(`/pool/${pool.id}`)} sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', gap: 1.5 }}>
@@ -44,7 +45,7 @@ export const PoolList = observer(function PoolList() {
               </CardActionArea>
             </Card>
           ))}
-        </Box>
+        </CardColumns>
       </Section>
     </Page>
   );
@@ -77,7 +78,7 @@ export const PoolDetail = observer(function PoolDetail({ id }) {
         <ActionButton icon={<EditOutlined />} onClick={() => store.dialogOpen('pool-edit', { id })}>{t('Edit')}</ActionButton>
         <ActionButton icon={<DeleteOutline />} color="error" busyKey="pool-remove" disabled={executionList.length > 0} onClick={() => store.run('pool-remove', async () => { await store.call('pool/remove', { id }); await store.refresh(); store.go('/pool'); })}>{t('Remove')}</ActionButton>
       </>}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 1.5, mt: 3.5, alignItems: 'start' }}>
+      <CardColumns minWidth={300} sx={{ mt: 3.5 }}>
         <Card><CardContent>
           <Typography variant="subtitle2" sx={{ lineHeight: '32px', mb: 0.75 }}>{t('Reaches')}</Typography>
           <ButtonBase onClick={() => store.go(`/database/${detail.database}`)} sx={{ gap: 1, px: 0.75, py: 0.5, mx: -0.75, borderRadius: 1, '&:hover': { bgcolor: 'action.hover' } }}>
@@ -104,7 +105,7 @@ export const PoolDetail = observer(function PoolDetail({ id }) {
             ))}
           </Stack>
         </CardContent></Card>
-      </Box>
+      </CardColumns>
       <Section title={t('Connections')} lead={t('Each block is a connection, an account of its own, in the state its last test found it. A block opens its connection.')}>
         <Card><CardContent>
           <BlockMap stateList={POOL_STATE_LIST} sectionList={poolBlockMap(detail, detail.connectionDetailList, testRowListOf(path))} size={18} onBlockClick={(block) => store.go(`/connection/${block.id}`)} />

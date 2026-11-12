@@ -26,6 +26,7 @@ the project folder (dmt_impl_project.md)
 
 | Layer | What it does | Document |
 | --- | --- | --- |
+| configuration | validated app-wide settings in the data folder, shared by projects and connections | [dmt_impl_config.md](dmt_impl_config.md) |
 | project | the folder of one migration, found by `dmt-project.yaml`; its resources as a graph, each with a path, each renamed by it; the data folder of a machine | [dmt_impl_project.md](dmt_impl_project.md) |
 | connection | API systems (built in), databases, connections (method, url, authentication, options), secrets; the drivers that reach a database; a local database and a mock Web API to rehearse with | [dmt_impl_connection.md](dmt_impl_connection.md) |
 | schema | what is read from a database, kept as the data items of its frontend object: the names of its tables and option sets, scans, canvases (made by a scan, or by hand); the migration schema read from its frontend object, checked against what was read, written from it | [dmt_impl_schema.md](dmt_impl_schema.md) |

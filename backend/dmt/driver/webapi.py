@@ -26,6 +26,7 @@ import requests
 
 from dmt.driver.auth import auth_create, environment_hint_of
 from dmt.driver.base import CODE_DUPLICATE_SET, Driver, DriverError, result_error, result_ok
+from dmt.driver.http import session_create
 from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SCHEMA_FORMAT
 
 TRANSIENT_STATUS_SET = {429, 500, 502, 503, 504}
@@ -76,7 +77,7 @@ class WebApiDriver(Driver):
     def _session(self) -> requests.Session:
         session = getattr(self._local, 'session', None)
         if session is None:
-            session = requests.Session()
+            session = session_create()
             session.headers.update({'OData-MaxVersion': '4.0', 'OData-Version': '4.0', 'Accept': 'application/json'})
             self.auth.apply(session)
             self._local.session = session

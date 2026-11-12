@@ -15,7 +15,7 @@ import Typography from '@mui/material/Typography';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import OpenInNewOutlined from '@mui/icons-material/OpenInNewOutlined';
 import { apiCall } from '../api.js';
-import { ActionButton, DataTable, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
+import { ActionButton, DataTable, DetailDialog, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { CheckList, FolderField, NameField } from '../components/FormFields.jsx';
 import { environmentRead } from '../environment.js';
 import { KIND } from '../resource.js';
@@ -515,7 +515,7 @@ function CanvasChange({ name, changeList = [], versionList = [], onClose }) {
       detail: [...one.optionAdded.map((option) => `+ ${option.value} ${option.label}`), ...one.optionRemoved.map((option) => `− ${option.value} ${option.label}`), ...one.optionRenamed.map((option) => `${option.value}: ${diffText(option.label)}`)].join('; ') })),
   ];
   return (
-    <FormDialog title={t('Changes of {name}', { name })} width="md" lead={t('Every reading of a canvas is a version of it. What a reading found changed since the one before is kept: tables gone or new, columns added, removed or changed, options of an option set.')} onClose={onClose}>
+    <DetailDialog title={t('Changes of {name}', { name })} width="md" lead={t('Every reading of a canvas is a version of it. What a reading found changed since the one before is kept: tables gone or new, columns added, removed or changed, options of an option set.')} onClose={onClose}>
       {changeList.length === 0 && <Typography variant="body2" color="text.secondary">{t('Read once so far: nothing to compare yet. {count} versions.', { count: versionList.length })}</Typography>}
       {changeList.map((change) => (
         <Box key={change.time}>
@@ -527,7 +527,7 @@ function CanvasChange({ name, changeList = [], versionList = [], onClose }) {
           {change.count > 0 && <DataTable rowList={rowListOf(change)} columnList={[{ key: 'what', title: 'What' }, { key: 'where', title: 'Where' }, { key: 'detail', title: 'From → to' }]} />}
         </Box>
       ))}
-    </FormDialog>
+    </DetailDialog>
   );
 }
 
@@ -551,7 +551,11 @@ function ItemDetail({ database, itemKey, name, onClose }) {
   const removeReason = !version ? '' : version.isHead ? 'The head cannot be removed: make another version the head first.' : detail.versionList.length === 1 ? 'The only version of an item cannot be removed.' : '';
   const shown = detail?.versionList.find((one) => one.versionId === detail.version);
   return (
-    <FormDialog title={t('Data item: {name}', { name: t(name) })} width="md" onClose={onClose}
+    <DetailDialog title={t('Data item: {name}', { name: t(name) })} width="md" onClose={onClose}
+      headerActions={detail && <>
+        <ActionButton variant="contained" busyKey="version-head" disabled={!version || version.isHead} onClick={() => run('version-head', 'database/item/head/set')}>{t('Make it the head')}</ActionButton>
+        <ActionButton color="error" busyKey="version-remove" disabled={!version || Boolean(removeReason)} onClick={() => run('version-remove', 'database/item/version/remove')}>{t('Remove the version')}</ActionButton>
+      </>}
       lead={error || t('What was read is kept as a data item of the frontend object of the database. Every reading (and every saved drawing) is a version of it; the head is the one read from now on: what is searched, drawn and planned against.')}>
       {detail && (
         <>
@@ -568,11 +572,7 @@ function ItemDetail({ database, itemKey, name, onClose }) {
                   { key: 'versionId', title: 'Version', isNoWrap: true, render: (row) => <Typography component="span" variant="inherit" color="text.secondary">{row.versionId}</Typography> },
                 ]} />
             </Box>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minHeight: 32, mt: 1 }}>
-              <ActionButton variant="contained" busyKey="version-head" disabled={!version || version.isHead} onClick={() => run('version-head', 'database/item/head/set')}>{t('Make it the head')}</ActionButton>
-              <ActionButton color="error" busyKey="version-remove" disabled={!version || Boolean(removeReason)} onClick={() => run('version-remove', 'database/item/version/remove')}>{t('Remove the version')}</ActionButton>
-              <Typography variant="caption" color="text.secondary">{version ? t(removeReason) : t('Choose a version in the table to make it the head or to remove it.')}</Typography>
-            </Stack>
+            <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>{version ? t(removeReason) : t('Choose a version in the table to make it the head or to remove it.')}</Typography>
           </Box>
           <Box>
             <Typography variant="subtitle2" sx={{ mb: 0.75 }}>
@@ -591,7 +591,7 @@ function ItemDetail({ database, itemKey, name, onClose }) {
           </Box>
         </>
       )}
-    </FormDialog>
+    </DetailDialog>
   );
 }
 
@@ -610,15 +610,13 @@ function TableDetail({ database, table, onClose }) {
     ? store.call('canvas/create', { database, tableList: [table], name: info?.name || table })
     : store.call('canvas/table/add', { database, id: canvas, tableList: [table] }).then(() => ({ database, id: canvas }))), { go: (out) => `/database/${out.database}/canvas/${out.id}` });
   return (
-    <FormDialog title={info ? `${info.name || info.logical}` : table} width="md" actionLabel={t('Put it on the canvas')} busyKey="table-put" isDisabled={!info} onAction={put} onClose={onClose}
+    <DetailDialog title={info ? `${info.name || info.logical}` : table} width="md" actionLabel={t('Put it on the canvas')} busyKey="table-put" isDisabled={!info} onAction={put} onClose={onClose}
+      headerActions={info && !data.isLive && <Button onClick={() => load(true)}>{t('Read it again now')}</Button>}
       lead={!data ? t('Reading…') : data.error ? data.error : data.isLive ? t('{logical} · read from the database just now, and kept nowhere: put it on a canvas to keep it.', { logical: info.logical }) : t('{logical} · as read {time}. The database may have changed since.', { logical: info.logical, time: timeShort(data.timeRead) })}>
       {info && (
         <>
-          <Stack direction="row" spacing={2} sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
-            <KeyValue item={[['Entity set', info.entitySet], ['Primary id', info.primaryId], ['Primary name', info.primaryName], ['Kind', info.isIntersect ? 'intersect table of an N:N relationship' : info.isCustom ? 'custom table' : 'system table'],
-              info.keyList?.length ? ['Alternate keys', info.keyList.map((key) => key.columnList.join('+')).join(', ')] : null]} />
-            {!data.isLive && <Button sx={{ flex: 'none' }} onClick={() => load(true)}>{t('Read it again now')}</Button>}
-          </Stack>
+          <KeyValue item={[['Entity set', info.entitySet], ['Primary id', info.primaryId], ['Primary name', info.primaryName], ['Kind', info.isIntersect ? 'intersect table of an N:N relationship' : info.isCustom ? 'custom table' : 'system table'],
+            info.keyList?.length ? ['Alternate keys', info.keyList.map((key) => key.columnList.join('+')).join(', ')] : null]} />
           <Box sx={{ maxHeight: 340, overflowY: 'auto' }}>
             <DataTable rowList={info.columnList} rowKey={(row) => row.logical}
               columnList={[
@@ -648,7 +646,7 @@ function TableDetail({ database, table, onClose }) {
           <SelectField label={t('Canvas')} value={canvas} onChange={setCanvas} optionList={[{ value: 'new', label: t('A new canvas') }, ...canvasList.map((one) => ({ value: one.id, label: one.name }))]} />
         </>
       )}
-    </FormDialog>
+    </DetailDialog>
   );
 }
 
@@ -658,7 +656,7 @@ function ChoiceDetail({ database, name, onClose }) {
   useEffect(() => { store.call('database/choice/get', { id: database, name }).then(setData).catch((error) => setData({ error: error.message })); }, [database, name]);
   const choice = data?.choice;
   return (
-    <FormDialog title={choice ? choice.displayName || choice.name : name} lead={!data ? t('Reading…') : data.error ? data.error : `${choice.name} · ${t(choice.isGlobal ? 'global: tables share it' : 'local: of one column')}`} onClose={onClose}>
+    <DetailDialog title={choice ? choice.displayName || choice.name : name} lead={!data ? t('Reading…') : data.error ? data.error : `${choice.name} · ${t(choice.isGlobal ? 'global: tables share it' : 'local: of one column')}`} onClose={onClose}>
       {choice && (
         <>
           <Box sx={{ maxHeight: 320, overflowY: 'auto' }}>
@@ -670,7 +668,7 @@ function ChoiceDetail({ database, name, onClose }) {
             : <Box sx={{ maxHeight: 200, overflowY: 'auto' }}><DataTable rowList={data.useList} rowKey={(row) => `${row.table}.${row.column}`} columnList={[{ key: 'table', title: 'Table', render: (row) => <TwoLine main={row.tableName || row.table} sub={row.table} /> }, { key: 'column', title: 'Column', render: (row) => <TwoLine main={row.columnName || row.column} sub={row.column} /> }]} /></Box>}
         </>
       )}
-    </FormDialog>
+    </DetailDialog>
   );
 }
 

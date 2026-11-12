@@ -41,6 +41,7 @@ A new transport (Electron's ipc to a backend in the same process, a message queu
 | layer | apis |
 | --- | --- |
 | project | `project/init`, `project/get`, `project/update`, `project/open`, `project/graph`, `home/get`, `home/workspace`, `project/recent/list`, `project/forget`, `example/create`, `api/list` |
+| configuration | `config/get`, `config/update` (application-wide; no project required) |
 | doc page | `doc/init`, `doc/server/status`, `doc/server/start`, `doc/server/stop` |
 | connection | `database/*`, `database/connection/add`, `database/connection/remove`, `pool/*`, `pool/account/add`, `connection/*`, `connection/secret/set`, `connection/signin/start`, `connection/signin/poll`, `connection/environment/list`, `connection/test`, `connection/method/list` |
 | schema | `database/table/*`, `database/choice/*`, `database/action/*`, `canvas/*`, `schema/get`, `schema/object/list`, `schema/bind`, `schema/create`, `schema/item/list`, `schema/item/get`, `schema/check`, `schema/import`, `schema/copy`, `canvas/list`, `canvas/get`, `canvas/create`, `canvas/update`, `canvas/table/add`, `canvas/table/remove`, `canvas/duplicate`, `canvas/remove` |

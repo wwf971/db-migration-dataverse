@@ -28,11 +28,11 @@ export default defineConfig({
   ],
   resolve: {
     alias: [
-      { find: /^.*\/main\/frontend\/UICommon\.js$/, replacement: path.join(here, 'src/diagram/diagram-ui-common.jsx') },
+      { find: /^.*\/frontend\/UICommon\.js$/, replacement: path.join(here, 'src/diagram/diagram-ui-common.jsx') },
       { find: '@react-doc', replacement: reactDoc },
       { find: '@dmt-icon', replacement: ICON_DIR },
     ],
-    dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image'],
+    dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit'],
   },
   server: { port: 45310, strictPort: true, host: 'localhost', fs: { allow: [path.join(here, '..'), reactDoc] } },
   // two pages: the app, and the small window of the start (splash.html, no script of the app)

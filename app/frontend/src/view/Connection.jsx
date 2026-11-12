@@ -2,6 +2,7 @@
 // The pages say what a connection is and what it is bound to; what is typed (where, as whom, the
 // secrets, the options) is a form a level below (view/Dialog.jsx).
 import { useEffect, useState } from 'react';
+import { CardColumns } from '../components/CardColumns.jsx';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -55,7 +56,7 @@ export const ConnectionDetail = observer(function ConnectionDetail({ id }) {
         <ActionButton icon={<PowerOutlined />} variant="contained" busyKey="test" onClick={() => store.run('test', () => store.messageSend('connection.test', `/connection/${id}`, {}, 'Test the connection'))}>{t('Test')}</ActionButton>
         <ActionButton icon={<DeleteOutline />} color="error" busyKey="conn-remove" onClick={() => store.run('conn-remove', async () => { await store.call('connection/remove', { id }); await store.refresh(); store.go('/connection'); })}>{t('Remove')}</ActionButton>
       </>}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 1.5, mt: 3.5, alignItems: 'start' }}>
+      <CardColumns minWidth={380} sx={{ mt: 3.5 }}>
         <PartCard title={t('Where and as whom')} action={<Stack direction="row" spacing={1}>
           {isWebApi && authInfo.isSignin && <ActionButton icon={<PublicOutlined />} variant={detail.url ? 'outlined' : 'contained'} onClick={() => store.dialogOpen('connection-environment', { id })}>{detail.url ? 'Environment' : 'Choose the environment'}</ActionButton>}
           <ActionButton icon={<EditOutlined />} onClick={() => store.dialogOpen('connection-edit', { id })}>{t('Edit')}</ActionButton>
@@ -100,7 +101,7 @@ export const ConnectionDetail = observer(function ConnectionDetail({ id }) {
             ))}
           </Stack>
         </PartCard>
-      </Box>
+      </CardColumns>
       <MessageSection target={`/connection/${id}`} />
     </Page>
   );

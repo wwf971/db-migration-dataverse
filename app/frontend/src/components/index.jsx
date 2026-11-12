@@ -1,6 +1,6 @@
 // The pieces every view is made of (doc/dmt_impl_ui.md#pieces), all Material UI: a page that reads
 // like a document, a section, a chip of a state, a table, a bar of progress, a field.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -24,6 +24,7 @@ import Dialog from '@mui/material/Dialog';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
 import EditOutlined from '@mui/icons-material/EditOutlined';
+import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
@@ -52,21 +53,38 @@ export function ResourceIcon({ kind, status, size = 26 }) {
 
 // a form over the page: what it is for in a title and a sentence, its fields, what it does. The
 // forms of the app are all here, one level under the pages, which show structure
-export const FormDialog = observer(function FormDialog({ title, lead, children, actionLabel, actionIcon, busyKey, isDisabled, onAction, onClose, width = 'sm', actionColor }) {
+export const FormDialog = observer(function FormDialog({ title, lead, children, actionLabel, actionIcon, busyKey, isDisabled, onAction, onClose, width = 'sm', actionColor, isDetail = false, headerActions, isCloseDisabled = false }) {
+  const titleId = useId();
+  const primaryAction = onAction && <ActionButton variant="contained" color={actionColor} icon={actionIcon} busyKey={busyKey} disabled={isDisabled} onClick={onAction}>{actionLabel}</ActionButton>;
   return (
-    <Dialog open onClose={onClose} maxWidth={width} fullWidth>
-      <DialogTitle sx={{ pb: lead ? 0.5 : 2 }}>{title}</DialogTitle>
+    <Dialog open onClose={isCloseDisabled ? undefined : onClose} maxWidth={width} fullWidth aria-labelledby={titleId}>
+      <DialogTitle id={`${titleId}-header`} component="div" sx={{ pb: lead ? 0.5 : 2, display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap' }}>
+        <Typography id={titleId} component="h2" variant="h6" sx={{ flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' }}>{title}</Typography>
+        {isDetail && (
+          <Stack direction="row" spacing={1} sx={{ ml: 'auto', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', rowGap: 1 }}>
+            {headerActions}
+            {primaryAction}
+            <Tooltip title={t('Close')} disableInteractive>
+              <IconButton size="small" aria-label={t('Close')} disabled={isCloseDisabled} onClick={onClose}><CloseOutlined /></IconButton>
+            </Tooltip>
+          </Stack>
+        )}
+      </DialogTitle>
       <DialogContent>
         {lead && <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>{lead}</Typography>}
         <Stack spacing={1.75} sx={{ pt: lead ? 0 : 0.75 }}>{children}</Stack>
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button variant="text" onClick={onClose}>{onAction ? t('Cancel') : t('Close')}</Button>
-        {onAction && <ActionButton variant="contained" color={actionColor} icon={actionIcon} busyKey={busyKey} disabled={isDisabled} onClick={onAction}>{actionLabel}</ActionButton>}
-      </DialogActions>
+      {!isDetail && <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button variant="text" disabled={isCloseDisabled} onClick={onClose}>{onAction ? t('Cancel') : t('Close')}</Button>
+        {primaryAction}
+      </DialogActions>}
     </Dialog>
   );
 });
+
+export function DetailDialog(props) {
+  return <FormDialog {...props} isDetail />;
+}
 
 // the one mark of an example resource (doc/dmt_impl_ui.md#example-resources), the same wherever a
 // resource is named: small capitals in a dashed outline, as the badge of an icon node in a diagram
@@ -371,9 +389,10 @@ export function Bar({ value, total, color = 'primary' }) {
 }
 
 // a button doing an action of the store: its busy state by key
-export const ActionButton = observer(function ActionButton({ busyKey, icon, children, ...rest }) {
+export const ActionButton = observer(function ActionButton({ busyKey, icon, children, isCompact = false, sx, ...rest }) {
   const isBusy = Boolean(busyKey && store.busy[busyKey]);
-  return <Button startIcon={icon} loading={isBusy} loadingPosition={icon ? 'start' : undefined} {...rest}>{t(children)}</Button>;
+  return <Button startIcon={icon} loading={isBusy} loadingPosition={icon ? 'start' : undefined}
+    sx={[isCompact && { height: 24, minHeight: 24, px: 1, py: 0, fontSize: 12 }, ...(Array.isArray(sx) ? sx : [sx])]} {...rest}>{t(children)}</Button>;
 });
 
 // the height of a small button, for a field standing in a row of buttons
@@ -385,7 +404,7 @@ export function SelectField({ label, value, onChange, optionList, emptyLabel, is
   if (isCompact) {
     return (
       <TextField select value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ ...COMPACT_FIELD_SX, ...sx }}
-        slotProps={{ select: { displayEmpty: true, renderValue: (chosen) => chosen ? optionList.find((one) => one.value === chosen)?.label ?? chosen : <Typography component="span" variant="inherit" color="text.secondary" sx={{ fontSize: 13 }}>{label}</Typography> } }} {...rest}>
+        slotProps={{ select: { displayEmpty: true, inputProps: { 'aria-label': label }, renderValue: (chosen) => chosen ? optionList.find((one) => one.value === chosen)?.label ?? chosen : <Typography component="span" variant="inherit" color="text.secondary" sx={{ fontSize: 13 }}>{label}</Typography> } }} {...rest}>
         {optionList.map((one) => <MenuItem key={one.value} value={one.value}>{one.label}</MenuItem>)}
       </TextField>
     );

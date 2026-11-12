@@ -15,6 +15,17 @@ function sideShownRead() {
   }
 }
 
+// below this width the side panel is folded by default and opens over the page
+export const NARROW_QUERY = '(max-width: 959.95px)';
+
+function narrowMedia() {
+  try {
+    return window.matchMedia?.(NARROW_QUERY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 const hashPathGet = () => pathNormalize(window.location.hash.replace(/^#/, ''));
 
 export class AppStore {
@@ -28,7 +39,10 @@ export class AppStore {
   // the folder the resources lie in (project/get of the backend)
   workspace = null;
   projectRoot = '';
-  isSideShown = sideShownRead();
+  // a narrow window: the side panel starts folded and, opened, lies over the page
+  isNarrow = Boolean(narrowMedia()?.matches);
+  // what a wide window shows is remembered; a narrow one starts folded every time
+  isSideShown = !this.isNarrow && sideShownRead();
   path = hashPathGet();
   historyList = [];
   forwardList = [];
@@ -55,6 +69,10 @@ export class AppStore {
 
   constructor() {
     makeAutoObservable(this, { graph: observable.ref, messageList: observable.ref }, { autoBind: true });
+    narrowMedia()?.addEventListener?.('change', (event) => runInAction(() => {
+      this.isNarrow = event.matches;
+      this.isSideShown = !event.matches && sideShownRead();
+    }));
     window.addEventListener('hashchange', () => {
       const path = hashPathGet();
       if (path !== this.path) this.pathEnter(path);
@@ -214,11 +232,17 @@ export class AppStore {
 
   sideToggle() {
     this.isSideShown = !this.isSideShown;
+    if (this.isNarrow) return;
     try {
       window.localStorage.setItem('dmt.side', this.isSideShown ? '1' : '0');
     } catch {
       // not remembered
     }
+  }
+
+  // the panel over the page of a narrow window goes once it has been used
+  sideOverlayClose() {
+    if (this.isNarrow) this.isSideShown = false;
   }
 
   async refresh() {

@@ -2,6 +2,7 @@
 // itself (react-doc, the components of cloud-dev-vis), and summed up here: what it holds, what does
 // not fit, its tables written from what was read of a database.
 import { useEffect, useMemo, useState } from 'react';
+import { CardColumns } from '../components/CardColumns.jsx';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -100,7 +101,7 @@ export const SchemaView = observer(function SchemaView() {
       )}
       {schema.isBound && model && (
         <Section title={t('What it holds')} lead={t('The category /{category} is what plans read. {count} items in all.', { category: model.category, count: schema.object.assetCount })}>
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 1.5 }}>
+          <CardColumns minWidth={260}>
             <Card><CardContent>
               <KeyValue item={[['Object', `${schema.object.name} (${schema.object.ref})`], ['Type', schema.object.type], ['Source', `${model.system?.source?.name} (${model.system?.source?.id})`],
                 ['Target', `${model.system?.target?.name} (${model.system?.target?.id})`]]} />
@@ -120,14 +121,14 @@ export const SchemaView = observer(function SchemaView() {
               {model.problemList.length > 0 && <Typography variant="body2" color="error" sx={{ mt: 1 }}>{model.problemList.length} problems: {model.problemList.slice(0, 3).join(' ')}</Typography>}
               {model.unverifiedCount > 0 && <Box sx={{ mt: 1 }}><StatusChip color="warning" label={`${model.unverifiedCount} unverified`} /></Box>}
             </CardContent></Card>
-          </Box>
+          </CardColumns>
         </Section>
       )}
       <Section title={t('Which object')} lead={t('The frontend objects of the doc page; one is the migration schema of the project.')}>
         <DataTable rowList={objectList} rowKey={(row) => row.id} empty={t('The doc page has no frontend object yet.')}
           columnList={[{ key: 'name', title: 'Name' }, { key: 'type', title: 'Type' }, { key: 'id', title: 'Id' },
             { key: 'bind', title: '', render: (row) => schema.object?.id === row.id ? <StatusChip color="success" label={t('bound')} /> : (
-              <ActionButton icon={<LinkOutlined />} onClick={() => store.run('bind', async () => { await store.call('schema/bind', { object: row.id, category: 'real' }); await store.refresh(); }, 'Bound.')}>{t('Bind')}</ActionButton>) }]} />
+              <ActionButton isCompact icon={<LinkOutlined />} onClick={() => store.run('bind', async () => { await store.call('schema/bind', { object: row.id, category: 'real' }); await store.refresh(); }, 'Bound.')}>{t('Bind')}</ActionButton>) }]} />
       </Section>
       <Section title={t('The doc page')} lead={t('Where the migration schema is edited: the doc page of the project, served by react-doc, with the editors of its items (cloud-dev-vis).')}>
         <DocFrame />

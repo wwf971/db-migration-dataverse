@@ -24,13 +24,19 @@ Over HTTP instead: `dmt local serve local-db/source --port 45201 --throttle-ever
 
 The app (Material UI, and the diagrams of react-doc's card diagram framework, bundled from its checkout): `cd main/app && npm install && npm run build:frontend && npm start` (its window is there at once; it finds a python and starts `dmt serve` beside it; from VS Code, unset `ELECTRON_RUN_AS_NODE`). It opens on the resources, not on a project: the landing page is a diagram of them in blocks, the side panel the graph around the one shown, the title bar of the window a header line holding the path and the controls; forms are dialogs. In a browser: [`doc/dmt_impl_ui.md`](doc/dmt_impl_ui.md#the-start). A Windows build sent to the test PC: `npm run build:win && python3 copy_to_dest.py --example` ([Testing on the Windows machine](doc/dmt_impl_ui.md#testing-on-the-windows-machine)).
 
-Needs python 3.8+ with `pyyaml` and `requests` (`requests_ntlm` for NTLM), node for react-doc and the app, and react-doc (the checkout beside this repository, or `DMT_REACT_DOC`).
+Needs python 3.8+ with `pyyaml` and `requests>=2.32.3` (`python -m pip install -r backend/requirements.txt`; also `requests_ntlm` for NTLM), node for react-doc and the app, and react-doc (the checkout beside this repository, or `DMT_REACT_DOC`). Windows HTTPS can opt into the system's trusted certificate authorities, including corporate roots, without disabling certificate verification.
+
+App-wide settings live in the data folder's `config.yaml`, exposed by `config/get` and `config/update`. `network.trustWindowsCertificates` defaults to `false`; set it to `true` to opt into Windows trust instead of Requests' normal CA bundle. Certificate and hostname verification remain enabled either way. Restart the app after changing it. See [Application configuration](doc/dmt_impl_config.md).
 
 ## Tests
 
 ```sh
 cd main/backend && python3 -m unittest discover -s tests -t .
 ```
+
+App frontend regressions: from `app`, run `npm run test:frontend` (or `npm run test:diagrams` for diagrams alone). Electron data-location checks: `npm run test:electron`. These use existing tooling without changing the react-doc checkout.
+
+Source runs and packaged builds inside this repository share the Git-ignored `data/` folder at the repository root. `DMT_DATA_DIR` explicitly selects another location. Close the app before backing up or migrating data; see [The data folder](doc/dmt_impl_ui.md#the-data-folder).
 
 They build a project on disk (no react-doc needed), and run plans, executions (paused, killed with SIGKILL behind a throttled mock Web API, resumed), verifications, canvases, the graph of the resources, the data folder, and the http transport.
 

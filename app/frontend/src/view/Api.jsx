@@ -2,6 +2,7 @@
 // built in: nobody makes, renames or removes one. A database names one when it is made and keeps
 // it; the page of one says what it is, whether a driver speaks it, and which databases do.
 import { observer } from 'mobx-react-lite';
+import { CardColumns } from '../components/CardColumns.jsx';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import CardActionArea from '@mui/material/CardActionArea';
@@ -20,7 +21,7 @@ export const ApiList = observer(function ApiList() {
   return (
     <Page kind="api" title={t('API systems')} lead={t('How the tool speaks to a database. They are built in; a database names one when it is made, and keeps it. One without a driver yet is listed all the same, so what a database could be reached by is seen here.')}>
       <Section>
-        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 1.5 }}>
+        <CardColumns minWidth={320}>
           {store.apiList.map((api) => (
             <Card key={api.id} sx={{ opacity: api.isAvailable ? 1 : 0.72 }}>
               <CardActionArea onClick={() => store.go(`/api/${api.id}`)} sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', gap: 1.5 }}>
@@ -36,7 +37,7 @@ export const ApiList = observer(function ApiList() {
               </CardActionArea>
             </Card>
           ))}
-        </Box>
+        </CardColumns>
       </Section>
     </Page>
   );
@@ -51,7 +52,7 @@ export const ApiDetail = observer(function ApiDetail({ id }) {
     <Page kind="api" title={t(api.name)} lead={t(api.description)}
       badge={<><StatusChip label="built in" /><StatusChip label={api.isAvailable ? 'available' : 'not available yet'} color={api.isAvailable ? 'success' : 'default'} /></>}
       action={api.isAvailable && <ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('database-create', { api: id })}>{t('New database speaking it')}</ActionButton>}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 1.5, mt: 3.5, alignItems: 'start' }}>
+      <CardColumns sx={{ mt: 3.5 }}>
         <PartCard title="What the tool does through it">
           {api.capabilityList?.length
             ? <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>{api.capabilityList.map((one) => <Chip key={one} label={t(one)} />)}</Stack>
@@ -63,7 +64,7 @@ export const ApiDetail = observer(function ApiDetail({ id }) {
         <PartCard title="Connections of this method">
           {connectionList.length ? <ResourceLinkList pathList={connectionList.map((one) => `/connection/${one.id}`)} /> : <Typography variant="body2" color="text.secondary">{t('No connection yet.')}</Typography>}
         </PartCard>
-      </Box>
+      </CardColumns>
       {!api.isAvailable && <Section><Empty>{t('A database cannot be made with this API system until the tool has a driver for it.')}</Empty></Section>}
     </Page>
   );

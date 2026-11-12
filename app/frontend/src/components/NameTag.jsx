@@ -50,7 +50,7 @@ export function Highlight({ text, wordList }) {
 // itemList: [{ id, name, sub, isMarked?, title? }]; isMarked: a dot before the name (its columns were read)
 // trailing: what stands at the right of the field (a count, a button reading the names again)
 // empty: what the place of the tags says when there is nothing to show
-export function NameTagSearch({ itemList, placeholder, rowCount = 3, onChoose, trailing, empty, emptySearch }) {
+export function NameTagSearch({ itemList, placeholder, rowCount = 3, onChoose, trailing, filter, empty, emptySearch }) {
   const [text, setText] = useState('');
   const wordList = useMemo(() => wordListOf(text), [text]);
   const matchList = useMemo(() => itemList.filter((item) => nameMatch(item, wordList)), [itemList, wordList]);
@@ -59,9 +59,10 @@ export function NameTagSearch({ itemList, placeholder, rowCount = 3, onChoose, t
   const height = rowShown * TAG_HEIGHT + (rowShown - 1) * TAG_GAP;
   return (
     <Box>
-      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1.25 }}>
-        <TextField value={text} onChange={(event) => setText(event.target.value)} placeholder={placeholder} sx={{ width: 340, maxWidth: '100%', flex: 'none' }}
-          slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchOutlined sx={{ fontSize: 17, color: 'text.secondary' }} /></InputAdornment> } }} />
+      <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', mb: 1.25, flexWrap: 'wrap' }}>
+        <TextField value={text} onChange={(event) => setText(event.target.value)} placeholder={placeholder} sx={{ width: 'auto', minWidth: 200, maxWidth: 320, flex: '1 1 260px' }}
+          slotProps={{ input: { startAdornment: <InputAdornment position="start" sx={{ mr: 0.75 }}><SearchOutlined sx={{ fontSize: 17, color: 'text.secondary' }} /></InputAdornment> } }} />
+        {filter}
         <Typography variant="caption" color="text.secondary" noWrap sx={{ flex: 'none', fontVariantNumeric: 'tabular-nums' }}>
           {wordList.length ? t('{count} of {total}', { count: matchList.length, total: itemList.length }) : itemList.length > 0 ? String(itemList.length) : ''}
         </Typography>
@@ -80,6 +81,7 @@ export function NameTagSearch({ itemList, placeholder, rowCount = 3, onChoose, t
             sx={{ height: TAG_HEIGHT, maxWidth: 360, px: 1.25, gap: 0.75, borderRadius: `${TAG_HEIGHT / 2}px`, border: 1, borderColor: 'divider', bgcolor: 'background.paper', fontSize: 12.5, whiteSpace: 'nowrap',
               '&:hover': { borderColor: 'text.secondary', bgcolor: 'action.hover' } }}>
             {item.isMarked && <Box component="i" sx={{ flex: 'none', width: 6, height: 6, borderRadius: '50%', bgcolor: 'primary.main', opacity: 0.75 }} />}
+            {item.badge && <Box component="span" sx={{ flex: 'none', fontSize: 10.5, px: 0.5, borderRadius: 0.5, bgcolor: 'action.selected', color: 'text.secondary' }}>{t(item.badge)}</Box>}
             <Box component="span" sx={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}><Highlight text={item.name} wordList={wordList} /></Box>
             {item.sub && item.sub !== item.name && <Box component="span" sx={{ color: 'text.secondary', fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis' }}><Highlight text={item.sub} wordList={wordList} /></Box>}
           </ButtonBase>

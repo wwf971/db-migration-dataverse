@@ -23,6 +23,22 @@ export const DEFAULTS = { connection: { renderer: { type: 'smoothstep' }, marker
 export const handleOf = (id, direction, side, target = 'icon') => ({ id, direction, anchor: { target, side }, isMarkerHidden: true });
 export const lineOf = (id, source, target, style) => ({ id, source: { nodeId: source[0], handleId: source[1] }, target: { nodeId: target[0], handleId: target[1] }, style });
 
+// A line ends at the title of an icon node, not at the middle of its title and the line under it.
+// The words of an icon node (CardIcon.css of the framework): a title line of 0.8rem × 1.25, and,
+// when there is one, a line under it of 0.68rem × 1.25 after a gap of 0.05rem
+const TITLE_REM = 1;
+const UNDER_REM = 0.05 + 0.85;
+const remPx = () => (typeof getComputedStyle === 'undefined' || typeof document === 'undefined' ? 16 : parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+const isUnderOf = (data) => Boolean(data.text) || Boolean(data.badge && data.isBadgeUnder);
+// where on the anchor `text` (as high as the words) the middle of the title is
+export const titleOffsetOf = (data) => (isUnderOf(data) ? TITLE_REM / 2 / (TITLE_REM + UNDER_REM) : 0.5);
+// how far above the middle of the node the middle of the title is, in px
+export const titleRiseOf = (data) => (isUnderOf(data) ? (UNDER_REM / 2) * remPx() : 0);
+// handles on the anchor `text` take the offset of the title, from what the node finally says
+export const textHandleFinish = (node) => {
+  node.handles = (node.handles ?? []).map((handle) => (handle.anchor.target === 'text' ? { ...handle, anchor: { ...handle.anchor, offset: titleOffsetOf(node.data) } } : handle));
+};
+
 export function iconNodeBuild(resource, { id, width, height, text, isFocus = false, handleList = [], link, isBadgeUnder = false }) {
   const kind = KIND[resource.kind] ?? KIND.home;
   return {
@@ -128,7 +144,7 @@ export function overviewDiagramBuild(graph) {
     handleAdd(idOf(right), handleOf('in', 'in', 'left', 'icon'));
     connections.push(lineOf(`use:${index}`, [idOf(left), 'out'], [idOf(right), 'in'], LINE));
   });
-  for (const node of nodes) if (handleByNode.has(node.id)) node.handles = handleByNode.get(node.id);
+  for (const node of nodes) if (handleByNode.has(node.id)) { node.handles = handleByNode.get(node.id); textHandleFinish(node); }
   // the lines between the blocks get their lanes from the arranger; those inside a block are placed
   return diagramArrangeApply({ defaults: DEFAULTS, nodes, connections: [...connections, ...holdList] }, erArrangerLanes, { connectionIdList: connections.map((connection) => connection.id) }).diagram;
 }
@@ -271,11 +287,11 @@ export function overviewLinkedBuild(graph) {
       const step = Math.min(12, (LINKED_GAP_X - 36) / Math.max(1, laneList.length - 1));
       const xUser = LINKED_PAD + columnBy.get(user) * (LINKED_WIDTH + LINKED_GAP_X);
       const xLane = xUser - 18 - (laneList.length - 1 - laneList.indexOf(used)) * step;
-      const yDelta = yBy.get(used) - yBy.get(user);
+      const yDelta = yBy.get(used) - yBy.get(user) - titleRiseOf({ text: t(used.text) });
       handleAdd(idOf(used.path), handleOf('out', 'out', 'right', 'text'));
       handleAdd(idOf(user.path), handleOf('in', 'in', 'left', 'icon'));
       const line = lineOf(`use:${used.path}>${user.path}`, [idOf(used.path), 'out'], [idOf(user.path), 'in'], LINE);
-      // the corners, from the end at the user: where the lane meets the height of what is used, and of the user
+      // the corners, from the end at the user: where the lane meets the height of the title of what is used, and of the user
       connections.push(yDelta === 0 ? line : { ...line, route: { anchorList: [{ id: 'a1', along: 1, x: xLane - xUser, y: yDelta }, { id: 'a2', along: 1, x: xLane - xUser, y: 0 }] } });
     }
     widthMax = Math.max(widthMax, width);
@@ -305,6 +321,6 @@ export function overviewLinkedBuild(graph) {
   Object.entries(BLOCK_ACTION).forEach(([kind, label], index) => {
     nodes.push({ id: `action:${kind}`, renderer: { type: 'card-icon' }, position: { x: LINKED_PAD + index * 186, y: yGroup + 4 }, size: { width: 176, height: ROW }, link: `action:${kind}`, data: { title: t(label), icon: 'plus', isGhost: true }, handles: [] });
   });
-  for (const node of nodes) if (handleByNode.has(node.id)) node.handles = handleByNode.get(node.id);
+  for (const node of nodes) if (handleByNode.has(node.id)) { node.handles = handleByNode.get(node.id); textHandleFinish(node); }
   return { defaults: DEFAULTS, nodes: [...blockList, ...nodes], connections: [...connections, ...holdList] };
 }

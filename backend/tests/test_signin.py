@@ -4,19 +4,100 @@ token and from a password."""
 from __future__ import annotations
 
 import json
+import os
+import ssl
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
+from unittest.mock import patch
+
+import requests
 
 from tests.fixture import ExampleProject
 
 from dmt.api.registry import ApiContext, api_call
+from dmt.core.config import config_file
 from dmt.core.resource import ConnectionStore
 from dmt.driver.auth import auth_create, environment_hint_of
 from dmt.driver.base import DriverError
+from dmt.driver.http import session_create
 
 ENVIRONMENT_ID = '0b6f2c4e-1d3a-4c5b-9e8f-7a6b5c4d3e2f'
+
+
+class TestCertificateTrust(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix='dmt-config-test-')
+        self.addCleanup(folder.cleanup)
+        env = patch.dict(os.environ, {'DMT_DATA_DIR': folder.name})
+        env.start()
+        self.addCleanup(env.stop)
+
+    @patch('dmt.driver.http.sys.platform', 'win32')
+    def test_config_disables_windows_trust_and_persists_through_the_api(self):
+        self.assertFalse(api_call('config/get')['data']['network']['trustWindowsCertificates'])
+        self.assertFalse(os.path.exists(config_file()))
+        for enabled in (False, True):
+            answer = api_call('config/update', {'patch': {'network': {'trustWindowsCertificates': enabled}}})
+            self.assertEqual(answer['code'], 0, answer['message'])
+            self.assertEqual(api_call('config/get')['data']['network']['trustWindowsCertificates'], enabled)
+            with session_create() as session:
+                adapter = session.get_adapter('https://example.com')
+                self.assertEqual(type(adapter) is requests.adapters.HTTPAdapter, not enabled)
+                self.assertTrue(session.verify)
+
+    def test_invalid_config_is_reported_without_overwriting_settings(self):
+        saved = api_call('config/update', {'patch': {'network': {'trustWindowsCertificates': False}}})
+        self.assertEqual(saved['code'], 0, saved['message'])
+        for value in ('false', 0, None, [], {}):
+            with self.subTest(value=value):
+                answer = api_call('config/update', {'patch': {'network': {'trustWindowsCertificates': value}}})
+                self.assertEqual(answer['code'], -1)
+                self.assertIn('boolean', answer['message'])
+                self.assertFalse(api_call('config/get')['data']['network']['trustWindowsCertificates'])
+        for patch_value in ([], {'network': False}, {'network': {'trustWindowCertificates': True}}):
+            self.assertEqual(api_call('config/update', {'patch': patch_value})['code'], -1)
+        with open(config_file(), 'w', encoding='utf-8') as stream:
+            stream.write('network:\n  trustWindowsCertificates: "false"\n')
+        answer = api_call('config/get')
+        self.assertEqual(answer['code'], -1)
+        self.assertIn('boolean', answer['message'])
+        with open(config_file(), 'w', encoding='utf-8') as stream:
+            stream.write('network: [')
+        self.assertIn('invalid YAML', api_call('config/get')['message'])
+
+    @patch('dmt.driver.http.sys.platform', 'win32')
+    def test_windows_roots_are_used_for_direct_and_proxied_https(self):
+        self.assertEqual(api_call('config/update', {'patch': {'network': {'trustWindowsCertificates': True}}})['code'], 0)
+        context = ssl.create_default_context()
+        with patch('dmt.driver.http.ssl.create_default_context', return_value=context), session_create() as session:
+            request = requests.Request('GET', 'https://example.com').prepare()
+            adapter = session.get_adapter(request.url)
+            for proxies in ({}, {'https': 'http://127.0.0.1:8888'}):
+                with self.subTest(proxies=proxies):
+                    pool = adapter.get_connection_with_tls_context(request, True, proxies=proxies)
+                    self.assertIs(pool.conn_kw['ssl_context'], context)
+                    self.assertEqual(pool.cert_reqs, 'CERT_REQUIRED')
+            self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(context.check_hostname)
+
+    @patch('dmt.driver.http.sys.platform', 'win32')
+    def test_explicit_ca_bundle_keeps_precedence_over_windows_roots(self):
+        self.assertEqual(api_call('config/update', {'patch': {'network': {'trustWindowsCertificates': True}}})['code'], 0)
+        with patch.dict(os.environ, {'REQUESTS_CA_BUNDLE': requests.certs.where()}), session_create() as session:
+            request = requests.Request('GET', 'https://example.com').prepare()
+            settings = session.merge_environment_settings(request.url, {}, False, True, None)
+            pool = session.get_adapter(request.url).get_connection_with_tls_context(request, settings['verify'])
+            self.assertEqual(pool.ca_certs, requests.certs.where())
+            self.assertNotIn('ssl_context', pool.conn_kw)
+
+    @patch('dmt.driver.http.sys.platform', 'linux')
+    def test_other_platforms_keep_requests_default_trust(self):
+        with patch('dmt.driver.http.ssl.create_default_context') as create_context, session_create() as session:
+            self.assertIs(type(session.get_adapter('https://example.com')), requests.adapters.HTTPAdapter)
+            create_context.assert_not_called()
 
 
 class Entra(BaseHTTPRequestHandler):

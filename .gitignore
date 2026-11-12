@@ -5,6 +5,10 @@ app/frontend/dist/
 *.tmp
 build/
 app/data/
+/data/
 
 /temp*
 update*
+
+.venv/
+venv/

@@ -23,6 +23,7 @@ from typing import Callable, Optional
 import requests
 
 from dmt.driver.base import DriverError
+from dmt.driver.http import session_create
 
 
 class Auth:
@@ -100,9 +101,10 @@ class AuthOauthClientCredentials(Auth):
             authority = str(self.auth.get('authority') or 'https://login.microsoftonline.com').rstrip('/')
             scope = self.auth.get('scope') or f'{self.url.rstrip("/")}/.default'
             try:
-                answer = requests.post(f'{authority}/{tenant}/oauth2/v2.0/token', data={
-                    'grant_type': 'client_credentials', 'client_id': client_id, 'client_secret': secret, 'scope': scope,
-                }, timeout=30)
+                with session_create() as session:
+                    answer = session.post(f'{authority}/{tenant}/oauth2/v2.0/token', data={
+                        'grant_type': 'client_credentials', 'client_id': client_id, 'client_secret': secret, 'scope': scope,
+                    }, timeout=30)
             except requests.RequestException as error:
                 raise DriverError(f'the token request failed: {error}', is_transient=True)
             if answer.status_code != 200:
@@ -147,7 +149,8 @@ def _entra_post(auth: dict, endpoint: str, data: dict) -> dict:
     authority = str(auth.get('authority') or ENTRA_AUTHORITY_DEFAULT).rstrip('/')
     tenant = auth.get('tenant') or 'organizations'
     try:
-        answer = requests.post(f'{authority}/{tenant}/oauth2/v2.0/{endpoint}', data={'client_id': auth.get('clientId') or ENTRA_CLIENT_ID_DEFAULT, **data}, timeout=30)
+        with session_create() as session:
+            answer = session.post(f'{authority}/{tenant}/oauth2/v2.0/{endpoint}', data={'client_id': auth.get('clientId') or ENTRA_CLIENT_ID_DEFAULT, **data}, timeout=30)
     except requests.RequestException as error:
         raise DriverError(f'Microsoft sign-in could not be reached: {error}', is_transient=True)
     try:
@@ -222,7 +225,8 @@ def entra_environment_list(auth: dict, secret_get, secret_set=None) -> list:
     discovery = str(auth.get('discovery') or DISCOVERY_DEFAULT).rstrip('/')
     token = entra_token(auth, discovery, secret_get, secret_set)['access_token']
     try:
-        answer = requests.get(f'{discovery}/api/discovery/v2.0/Instances', headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json'}, timeout=30)
+        with session_create() as session:
+            answer = session.get(f'{discovery}/api/discovery/v2.0/Instances', headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json'}, timeout=30)
     except requests.RequestException as error:
         raise DriverError(f'the discovery service could not be reached: {error}', is_transient=True)
     if answer.status_code != 200:

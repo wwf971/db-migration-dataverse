@@ -85,12 +85,14 @@ What a new build must never replace: the projects made without naming a folder, 
 
 | Run | The data folder |
 | --- | --- |
-| a Windows build | `{folder of the exe}/../data`: beside the folder of the build, shared by the folder build and the portable file (which names its own folder in `PORTABLE_EXECUTABLE_DIR`) |
-| a packaged app elsewhere | `data/` in the app's own folder (`userData`) |
-| from the source | `main/app/data/` (out of git) |
+| source or a build inside the repository | `{repository}/data/` (out of git): the same workspace, secrets and configuration in both modes |
+| a Windows build outside the repository | `{folder of the exe}/../data`: beside the build folder, shared by multi and portable builds (`PORTABLE_EXECUTABLE_DIR` identifies the portable file's original folder) |
+| a packaged app outside the repository on other platforms | `data/` in the app's own folder (`userData`) |
 | `DMT_DATA_DIR` | wherever it names |
 
-A place that cannot be written gives way to the app's own folder. The build and its data are siblings, so replacing the build (a new folder, a new portable file) cannot touch the data; the copy scripts only ever add to it ([Testing on the Windows machine](#testing-on-the-windows-machine)).
+`electron/data-dir.js` locates the repository from the executable's ancestors using the source entry points, not the current working directory; source runs know their repository directly. `DMT_DATA_DIR` overrides both. An unwritable data folder stops startup with an explicit error rather than silently opening a different, empty workspace. Data is outside build output, so replacing a build cannot touch it; the copy scripts for standalone deployments only ever add to it ([Testing on the Windows machine](#testing-on-the-windows-machine)).
+
+When migrating an existing checkout, close the app, copy its former `app/build/data/` (or `app/data/` for source runs) into the root `data/`, and update any `recent.yaml` project paths beneath the old folder to the new one. Keep the original as a backup; do not merge independent workspaces blindly. Verify the saved connections and canvases before removing the backup.
 
 ## The header line
 
@@ -150,7 +152,7 @@ src/diagram/diagram.css         the colors of a doc page as variables, its share
 src/diagram/diagram-ui-common.jsx   what those modules import as the page's common ui: the icons
 ```
 
-The build needs react-doc's checkout and none of its `node_modules`: every library the diagram modules import is the app's own copy (`resolve.dedupe`). The stores of the diagrams change their state outside actions, as on a doc page (`configure({ enforceActions: 'never' })`), and read whether the page is dark from a class on the document, which the app sets from the system.
+The build needs react-doc's checkout beside the tool's repository (or `DMT_REACT_DOC`) and none of its `node_modules`: every library the diagram modules import, including `unist-util-visit` for shared document parsing, is the app's own copy (`resolve.dedupe`). The common-ui alias covers imports from both the package and react-doc's shared components. The stores of the diagrams change their state outside actions, as on a doc page (`configure({ enforceActions: 'never' })`), and read whether the page is dark from a class on the document, which the app sets from the system.
 
 **A generic node in the framework, the structure in the app.** What the framework got for the app is generic and documented there: the icon node `card-icon` with its caption, the outline arranger, a diagram without a canvas, the scenes of one database alone with the tables looked up from outside, an index of a database too large for one diagram, a canvas drawn by hand kept in step with its tables (`migrationCanvasSync`), a source of the editor's create panel and the command placing what it brings ([card-diagram-impl.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#icon-nodes), [card-diagram-arrange.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-arrange.md#the-outline-arranger), [power-platform-migration.md](../../../react-doc/package/cloud-dev-vis/doc/power-platform-migration.md#one-database-alone), [card-diagram-impl.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#sources-of-the-create-panel)). Which nodes there are, how they hang together and what a click does is the app's.
 
@@ -174,7 +176,7 @@ The build needs react-doc's checkout and none of its `node_modules`: every libra
 - A resource opens its page, a dashed node its form: the provider of the scene answers the link itself (`linkOpen`), since nothing of the overview is a scene to enter.
 - **Lines never lie on each other.** In the first view a line leaves what is used at its right, runs down or up a lane in the room before the column of its user, and enters the user's mark; a lane belongs to one used thing, so only the lines of one end share it. One of many of a kind (the accounts of a pool, the other connections of a database) joins the group and draws no line: the page of the resource says it. In the second view the lines get their lanes from the arranger of ER diagrams (`er-lanes`) and are drawn between neighbouring columns only, so no line crosses a block.
 - **What is drawn is searched** with the framework's search ([Search](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#search)): the magnifier, or Ctrl/⌘+F while no dialog is open (the app has no find of a page for the framework to register with, so the page answers the key itself). The bar stands under the buttons of the top right; an icon node is found by its name, the line under it and its badge, never by its icon or tones.
-- A line leaves a resource **at the end of its words** (the anchor `text` of the icon node), not at the right edge of its node, whose width is the column's: a short name is not followed by a stretch of nothing before its line.
+- A line leaves a resource **at the end of its words** (the anchor `text` of the icon node), not at the right edge of its node, whose width is the column's: a short name is not followed by a stretch of nothing before its line. It leaves **at the height of the title**, not between the title and the line under it (`titleOffsetOf`, `titleRiseOf` in `graph/graph-diagram.js`; routes with corners take the same height).
 - The same graph gives the same scenes (the `signature` of the provider), so the camera a reader left stays while nothing changed.
 
 ## Example resources
@@ -202,7 +204,7 @@ Activity      the scans run, as messages
 ```
 
 - **Names as tags under a search** (`NameTagSearch`, `components/NameTag.jsx`): the tags wrap into a fixed number of rows and what does not fit is not shown, so many names take little room; typing narrows them and marks the words typed, and the rows follow how many names there are in all, never what is typed, so the page keeps its height. A tag opens the table (its columns, its option sets as cards with their values, when it was read, *Read it again now*, and putting it on a canvas of a person, new or existing) or the option set (its values and labels, the columns using it), each in a dialog. A table never read is read from the database when its tag is opened, and kept nowhere until it is put on a canvas.
-- **A scan is a request sent to the database** (`database.scan`): the row of a scan shows where it is while it runs, and its reply stays under *Activity*.
+- **A scan is a request sent to the database** (`database.scan`): only the requested action runs. Its button's busy key includes both database and action (`scan:{database}:{action}`), so a table-name scan never gives the option-set button a spinner, or vice versa. Other scan controls remain disabled until it finishes, matching the backend's one-scan-per-database rule. Only the matching scan row shows available progress, and its reply stays under *Activity*. Custom-canvas rows keep their saved read time, including while progress has been cleared and the resource refresh is still finishing.
 - **The API system is said, not chosen here**: it was chosen when the database was made.
 
 ## Canvases
@@ -214,6 +216,8 @@ A **canvas** ([Canvases](dmt_impl_schema.md#canvases)) is tables of a database a
 | drawn as | a viewport of scenes with a path system of its own (`CanvasLook`, `migrationDbProviderBuild`): the canvas, a table with what refers to it and what it refers to, a lookup, an option set, a table from outside. A database of more than 40 tables opens on an index of them instead of a diagram | one diagram: **looked at** (panned and zoomed, nothing moves) until **Edit** (or a double click on it) opens it in the visual editor of the framework (`DiagramEdit`); **Save** and **Cancel** end the editing |
 | changed by | running its scan again | a double click on empty canvas, while it is edited, opens **the create panel of the editor**, which the app fills ([Sources, actions and states of the create panel](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#sources-of-the-create-panel)). Its first entry is the action **Add tables**: the panel goes into a state, said in a line over its field and left by Escape or its button, where tables are found by words and ticked, then read from the database and placed together (**Add tables…** of the header opens the editor with the panel in that state). Under it stand **the tables of the database found by the words typed** (the names listed last; none listed yet, they are read then; no table by these words, the panel offers to read the names again); the table chosen is read then and placed where the click was, with the option sets its columns use and the lookups to and from what the canvas holds. Cards are dragged; notes, color blocks and lines are added by hand; a card removed takes its table off the canvas when the drawing is saved |
 | saved | by the backend, when the scan ends | **Save** of the editor's bar (in the header of the page): a new version, and the canvas is looked at again; **Cancel** leaves the editing with the drawing as it was saved |
+
+Adding one or several tables to a user's canvas first synchronizes its database cards, then applies the existing **er-lanes** arranger to its lookup and choice lines (`src/graph/canvas-diagram.js`). Both nodes and routes enter the draft in one `graphSet` history step: undo/redo includes the routing, and Save keeps it. Cards stay where they were placed, hand-drawn routes remain untouched, and any arranger reports appear in the editor. Opening or refreshing a saved canvas does not automatically rearrange it; existing drawings can be routed explicitly through Arrange.
 
 Every option set is a card of its own in both, local ones too. On a table of a scan's canvas the header offers to write it into the migration schema when it is not there yet (the form of `schema/import`). The **migration schema** is drawn like a scan's canvas on its page: its items read with their data (`schema/item/list { isData }`) into the provider of the doc page (`migrationProviderBuild`), so its scenes are seen in the app with no react-doc running. Editing it stays the doc page's ([The doc page stays react-doc's](dmt_impl.md#principles)).
 
@@ -289,19 +293,21 @@ One folder per version in `main/app/icon/`, named by its date (`YYYYMMDD`), as e
 | `Page` | a page: the mark of its resource, title, badges, a sentence, its actions; with the `path` of its resource, the button renaming it (`RenameButton`) |
 | `Section` | a part of a page under a heading, with a sentence and actions |
 | `PartCard` | a card saying one thing of a resource: a title, what can be done with it at the right, what it holds |
+| `CardColumns` | responsive independent card columns with uniform 12px gaps; distributes cards by row index, without sharing row heights. Used on connection, API, pool, database and schema card groups, including API/pool lists. Narrow layouts restore the original single-column order |
 | `DataTable` | rows in columns (`columnList: [{ key, title, render?, isNum?, isNoWrap? }]`), rows clickable and chosen; a number, a header and a column said `isNoWrap` (a time, a word) are never broken. **Its columns are resized by dragging the border between two headers**, as the folder view of react-comp-misc does (`2025/react-comp-misc/src/layout/folder/`, `comp_folder.md#column-width-resize-behavior`): only the dragged border moves, the columns on both sides of it keep their widths and the last column, which fills the table, gives or takes the difference, so the table never grows past its box (a table whose columns need more than its box already, and scrolls sideways, has nothing to fill: there the dragged column alone changes, never wider than the box); while dragging only a line shows where the border will be, stopping at the least width of a column and following the mouse again when it comes back, and the widths change on release; the border is taken a few pixels on either side of it, and a press that moves nowhere changes nothing. The widths are kept per table (`tableId`), and a double click on a border gives them back to the table |
 | `ResourceLink`, `ResourceLinkList` | a resource named anywhere (a cell, a card, a sentence): its mark and its name, opening it. By its path, so every kind is drawn and opened the same way |
 | `ResourceIcon` | the mark of a kind of resource, with a dot for its state |
 | `ExampleMark`, `NameCell` | the mark of an example resource, and a name with it for a cell of a list ([Example resources](#example-resources)) |
 | `StatusChip` | a state in a word and a color |
 | `KeyValue` | pairs: a label, a value |
-| `ActionButton` | a button with an icon, busy while its action runs (`busyKey`) |
+| `ActionButton` | a button with an icon, busy while its action runs (`busyKey`); `isCompact` is 24px high for in-table actions such as Bind, without changing normal 32px toolbar controls |
 | `SelectField` | a choice of one from a list; with a word for nothing chosen; compact in a row of buttons |
-| `FormDialog`, `NameField`, `CheckList`, `FolderField` | a form over the page and reusable fields (`components/`) |
+| `FormDialog`, `NameField`, `CheckList`, `FolderField` | a form over the page and reusable fields (`components/`); create/edit forms keep their footer confirmation and cancellation |
+| `DetailDialog` | tables, option sets, data-item versions and canvas-change popups share a top-right header for close, refresh and applicable actions; no footer controls. The header stays outside the scrolling content, wraps on narrow screens, and retains Escape/backdrop dismissal |
 | `Empty`, `TwoLine`, `Bar` | a place with nothing yet; a value and a word on it; progress |
 | `BlockMap` | many things of one kind as blocks in their states ([Block maps](#block-maps)) |
 | `MessageThread`, `MessageContent` | what was asked and what came of it ([The messages](#the-messages)) |
-| `NameTagSearch`, `Highlight` | many names as tags under a search, in a fixed number of rows ([The page of a database](#the-page-of-a-database)) |
+| `NameTagSearch`, `Highlight` | many names as tags under a search, in a fixed number of rows; optional generic badge and filter slots. The search, a compact filter (as wide as its words), the count and the actions share one row, wrapping only when narrow. Option sets show explicit global/local badges and a type selector ([The page of a database](#the-page-of-a-database)) |
 | `DiagramStill`, `DiagramScenes`, `DiagramView`, `DiagramEdit` | a diagram of the card diagram framework ([The diagrams](#the-diagrams)) |
 
 A text handed to a piece is drawn in the language of the app ([Languages](#languages)). Material UI is used directly for layout (`Box`, `Stack`), for words (`Typography`), and for a control no piece wraps yet; a control used a second time in the same way becomes a piece.
@@ -316,7 +322,7 @@ npm run build:win:single     build/win-single/DbMigrationTool.exe, one portable 
 npm run build:mac            build/mac/DbMigrationTool.app (to try the packaged app here)
 ```
 
-Windows targets build on macOS (no Wine needed). The folder electron-builder makes inside the output (`win-unpacked`) is moved up, so the exe stands in `build/win/` and the data folder beside that folder. A packaged app holds:
+The Windows folder target is the **multi** build (`npm run build:win`); keep its supporting files with the executable. Windows targets build on macOS (no Wine needed). The folder electron-builder makes inside the output (`win-unpacked`) is moved up, so the exe stands in `build/win/`; inside the checkout it shares the repository-root data folder with source runs. A packaged app holds:
 
 ```text
 resources/

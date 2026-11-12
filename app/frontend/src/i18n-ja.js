@@ -7,6 +7,10 @@
 //   plan 計画 · execution 実行 · verification 検証 · overview 全体像 · environment 環境
 //   snapshot スナップショット · option set 選択肢セット · lookup ルックアップ · secret シークレット
 export const JA = {
+  'All types': 'すべての種類',
+  'Option-set type': '選択肢セットの種類',
+  'No option set of this type.': 'この種類の選択肢セットはありません。',
+  'Side panel': 'サイドパネル',
   // ---------- the app, the header line
   'DB Migration Tool': 'DB Migration Tool',
   Overview: '全体像',

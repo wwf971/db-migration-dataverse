@@ -6,15 +6,15 @@
 // so the app adds only what a browser cannot do: choosing a folder, opening one in the file manager,
 // a window of its own for the doc page.
 //
-// From the source:  ../backend, ../frontend/dist (or DMT_FRONTEND_URL), data in ./data
-// Packaged:         resources/backend, resources/frontend, resources/react-doc-package; the data folder
-//                   beside the folder of the build (doc/dmt_impl_ui.md#the-data-folder)
+// Source and builds inside a checkout share {repository}/data (doc/dmt_impl_ui.md#the-data-folder).
+// Packaged resources: backend, frontend, react-doc-package.
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
+const { dataDirResolve } = require('./data-dir.js');
 
 const isWindows = process.platform === 'win32';
 const RESOURCE_DIR = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..');
@@ -23,25 +23,23 @@ const FRONTEND_DIST = app.isPackaged ? path.join(RESOURCE_DIR, 'frontend', 'inde
 
 // ---------- the data folder
 
-// what a new build must never replace: beside the folder of the build on Windows (the folder build
-// and the portable file share it), the app's own folder elsewhere, ./data from the source.
-// DMT_DATA_DIR names another. A place that cannot be written gives way to the app's own folder
 function dataDirGet() {
-  const candidateList = [];
-  if (process.env.DMT_DATA_DIR) candidateList.push(path.resolve(process.env.DMT_DATA_DIR));
-  else if (!app.isPackaged) candidateList.push(path.join(__dirname, '..', 'data'));
-  else if (isWindows) candidateList.push(path.join(process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe')), '..', 'data'));
-  candidateList.push(path.join(app.getPath('userData'), 'data'));
-  for (const dir of candidateList) {
-    try {
-      fs.mkdirSync(dir, { recursive: true });
-      fs.accessSync(dir, fs.constants.W_OK);
-      return dir;
-    } catch {
-      // the next one
-    }
+  const dir = dataDirResolve({
+    isPackaged: app.isPackaged,
+    sourceRoot: path.resolve(__dirname, '..', '..'),
+    executableDir: process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe')),
+    userDataDir: app.getPath('userData'),
+    platform: process.platform,
+    override: process.env.DMT_DATA_DIR,
+  });
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.accessSync(dir, fs.constants.W_OK);
+  } catch (error) {
+    dialog.showErrorBox('Cannot open the data folder', `${dir}\n\n${error.message}\n\nCheck its permissions or set DMT_DATA_DIR.`);
+    throw error;
   }
-  return candidateList[candidateList.length - 1];
+  return dir;
 }
 
 const DATA_DIR = dataDirGet();

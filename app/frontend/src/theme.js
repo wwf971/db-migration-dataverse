@@ -46,7 +46,8 @@ export const theme = createTheme({
     MuiTextField: { defaultProps: { size: 'small', fullWidth: true } },
     MuiOutlinedInput: { styleOverrides: {
       root: ({ ownerState }) => (ownerState.size === 'small' && !ownerState.multiline ? { minHeight: CONTROL_HEIGHT, fontSize: 13.5 } : {}),
-      input: ({ ownerState }) => (ownerState.size === 'small' && !ownerState.multiline ? { boxSizing: 'border-box', height: CONTROL_HEIGHT, padding: '0 12px' } : {}),
+      // a field with a mark before its words (a search) leaves the room before the words to the mark
+      input: ({ ownerState }) => (ownerState.size === 'small' && !ownerState.multiline ? { boxSizing: 'border-box', height: CONTROL_HEIGHT, padding: ownerState.startAdornment ? '0 12px 0 0' : '0 12px' } : {}),
     } },
     MuiInputLabel: { styleOverrides: {
       root: ({ ownerState }) => (ownerState.size === 'small' && ownerState.variant === 'outlined' ? { fontSize: 13.5, ...(ownerState.shrink ? {} : { transform: `translate(12px, ${(CONTROL_HEIGHT - 19.4) / 2}px) scale(1)` }) } : {}),

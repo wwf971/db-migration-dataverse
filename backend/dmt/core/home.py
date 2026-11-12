@@ -3,11 +3,12 @@ it on this machine, outside any project.
 
     {data}/
       recent.yaml       the projects opened last, the first being the one open when the app closed
+      config.yaml       application-wide settings (dmt/core/config.py)
       project/{slug}/   the projects made without naming a folder (project/init, example/create)
       app-state.json    what the app keeps for itself (the python it found, its window)
 
-DMT_DATA_DIR names it (the app sets it to the folder beside its build, which a new build never
-replaces); else ~/.config/dmt.
+DMT_DATA_DIR names it (the app shares repository-root data between source and checkout builds);
+else ~/.config/dmt for the backend CLI.
 """
 from __future__ import annotations
 

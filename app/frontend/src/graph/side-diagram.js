@@ -16,7 +16,7 @@
 // What is drawn depends on the resources there are and on what the reader folded, never on which
 // one is shown: going anywhere moves the mark and the dashed lines, and nothing else.
 import { t } from '../i18n.js';
-import { DEFAULTS, LINE, LINE_RELATED, handleOf, iconNodeBuild, lineOf } from './graph-diagram.js';
+import { DEFAULTS, LINE, LINE_RELATED, handleOf, iconNodeBuild, lineOf, textHandleFinish, titleRiseOf } from './graph-diagram.js';
 
 export const SIDE_ROW = 36;
 const ROW_GAP = 2;
@@ -27,7 +27,7 @@ const INDENT = 20;
 const KIND_X = 30;
 // room under the overview, so the fold of the first kind stands clear of its mark (and of the ring of
 // the mark when the overview is shown)
-const ROOT_GAP = 10;
+const ROOT_GAP = 20;
 const TRUNK_ROOM = 14;
 // the middle of the mark of an icon node from its left; the mark of the one shown is larger, and
 // its node is moved left by half the difference, so its middle is where any other's is
@@ -76,13 +76,14 @@ export function sideDiagramBuild(graph, path, width, collapsedSet = new Set()) {
   const forkOf = (parent, child) => {
     const xDown = placeByNode.get(parent).x + MARK_MIDDLE;
     const to = placeByNode.get(child);
-    return { x: xDown, y: to.middle - (to.x - xDown) };
+    return { x: xDown, y: to.middle - (to.x + MARK_MIDDLE - xDown) };
   };
   const branch = (parent, child) => {
-    connections.push({ ...lineOf(`branch:${child.id}`, [parent.id, handleAdd(parent, handleOf('down', 'out', 'bottom'))], [child.id, handleAdd(child, handleOf('in', 'in', 'left'))], LINE),
-      // the slant ends where the edge of any mark is; into the larger mark of the one shown the line
-      // goes on straight, under the mark, so the slant stays at 45 degrees whoever is shown
-      renderer: { type: 'polyline' }, route: { waypoints: [forkOf(parent, child), { x: placeByNode.get(child).x, y: placeByNode.get(child).middle }] } });
+    // This static tree has fixed circle centers: a point endpoint keeps the diagonal aimed
+    // at the center even when the focus mark grows, rather than ending at its bounding box.
+    connections.push({ id: `branch:${child.id}`, source: { nodeId: parent.id, handleId: handleAdd(parent, handleOf('down', 'out', 'bottom')) },
+      target: { position: { x: placeByNode.get(child).x + MARK_MIDDLE, y: placeByNode.get(child).middle } }, style: LINE,
+      renderer: { type: 'polyline' }, route: { waypoints: [forkOf(parent, child)] } });
   };
   const nodeOf = (resource, { id, label, text } = {}) => iconNodeBuild(label ? { ...resource, label } : resource, { id: id ?? `r:${resource.path}`, width: 0, height: SIDE_ROW, text, isFocus: resource === focus, isBadgeUnder: true });
   const resourceAdd = (resource, level, parent) => {
@@ -106,7 +107,7 @@ export function sideDiagramBuild(graph, path, width, collapsedSet = new Set()) {
       isFocus: kind === focus || (isCollapsed && insideList.includes(focus)) }), 1, kind.path);
     branch(rootNode, kindNode);
     // the fold stands on the fork, where the slant into the kind leaves the trunk
-    if (isFoldable) toggleList.push({ path: kind.path, ...forkOf(rootNode, kindNode), isCollapsed });
+    toggleList.push({ path: kind.path, ...forkOf(rootNode, kindNode), isCollapsed, isDisabled: !isFoldable });
     if (isCollapsed) {
       for (const one of insideList) standInByPath.set(one.path, kindNode);
       continue;
@@ -139,8 +140,8 @@ export function sideDiagramBuild(graph, path, width, collapsedSet = new Set()) {
     const other = isFocusUser ? target : source;
     // under the name of the other end: how it is joined to the one shown (not on a kind standing in for it)
     if (nodeByPath.get(isFocusUser ? usedPath : userPath) === other) other.data = { ...other.data, text: t(label) };
-    connections.push({ ...lineOf(`relation:${source.id}>${target.id}`, [source.id, handleAdd(source, handleOf('relation', 'out', 'right', 'body'))], [target.id, handleAdd(target, handleOf('related', 'in', 'right', 'body'))], LINE_RELATED),
-      renderer: { type: 'polyline' }, route: { waypoints: [{ x: xTrunk, y: placeByNode.get(source).middle }, { x: xTrunk, y: placeByNode.get(target).middle }] }, markerEnd: 'arrowClosed' });
+    connections.push({ ...lineOf(`relation:${source.id}>${target.id}`, [source.id, handleAdd(source, handleOf('relation', 'out', 'right', 'text'))], [target.id, handleAdd(target, handleOf('related', 'in', 'right', 'text'))], LINE_RELATED),
+      renderer: { type: 'polyline' }, route: { waypoints: [] }, markerEnd: 'arrowClosed', ends: [source, target] });
   };
   if (focusNode && nodeByPath.get(focus.path) === focusNode && !focus.isCollection) {
     for (const edge of graph.edgeList) {
@@ -148,6 +149,12 @@ export function sideDiagramBuild(graph, path, width, collapsedSet = new Set()) {
       else if (edge.target === focus.path) relationAdd(edge.source, edge.target, edge.label, false);
     }
   }
-  for (const node of nodes) if (handleByNode.has(node.id)) node.handles = handleByNode.get(node.id);
+  for (const node of nodes) if (handleByNode.has(node.id)) { node.handles = handleByNode.get(node.id); textHandleFinish(node); }
+  // the trunk of a relation meets each end at the height of its title, once what each says is known
+  for (const connection of connections) {
+    if (!connection.ends) continue;
+    connection.route.waypoints = connection.ends.map((end) => ({ x: xTrunk, y: placeByNode.get(end).middle - titleRiseOf(end.data) }));
+    delete connection.ends;
+  }
   return { diagram: { defaults: DEFAULTS, nodes, connections }, toggleList };
 }

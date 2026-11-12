@@ -45,6 +45,7 @@ import { migrationDbProviderBuild } from '@react-doc/package/cloud-dev-vis/comp-
 import { migrationCanvasSync, migrationCanvasTableListOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationCanvas.js';
 import { ActionButton, ExampleMark, Page, RenameButton, ResourceIcon, timeShort } from '../components/index.jsx';
 import { DiagramEdit, DiagramScenes, DiagramView } from '../diagram/DiagramHost.jsx';
+import { canvasArrangeAfterAdd } from '../graph/canvas-diagram.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { nameMatch, wordListOf } from '../components/NameTag.jsx';
@@ -125,8 +126,13 @@ function useTableSource({ database, dataRef, onAdded }) {
       const next = await store.call('canvas/table/add', { database, id: dataRef.current.canvas.id, tableList: logicalList });
       onAdded(next);
       const { model, db } = canvasModelOf(next);
-      const { diagram } = migrationCanvasSync(editor.store.value, model, db, { position, erColumnCountMax: COLUMN_COUNT_MAX });
-      editor.change(() => editor.store.graphSet({ nodes: diagram.nodes, connections: diagram.connections }));
+      const synced = migrationCanvasSync(editor.store.value, model, db, { position, erColumnCountMax: COLUMN_COUNT_MAX });
+      const { diagram, reportList } = canvasArrangeAfterAdd(synced.diagram, db);
+      editor.change(() => {
+        const changed = editor.store.graphSet({ nodes: diagram.nodes, connections: diagram.connections });
+        if (changed && reportList.length) editor.store.message = reportList.map((item) => item.message).join(' · ');
+        return changed;
+      });
     };
     const sourceList = [{
       id: 'table',

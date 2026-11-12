@@ -54,6 +54,8 @@ A **connection** is how a database is reached and as whom, a resource of its own
 
 ### Authentication
 
+Sign-in, environment discovery and Dataverse requests share `dmt/driver/http.py`. The app-wide boolean [`network.trustWindowsCertificates`](dmt_impl_config.md) defaults to false, retaining Requests' normal certificate bundle. Opting in with true makes Windows HTTPS use the Windows trusted certificate stores through Python's default SSL context, including corporate certificate authorities installed by the administrator. Neither value disables hostname or certificate verification. Other platforms retain Requests' default trust. An explicit `REQUESTS_CA_BUNDLE` (or Requests' `CURL_CA_BUNDLE` fallback) takes precedence; proxy selection continues to follow Requests' environment/system settings. Restart the app after changing the setting so all sessions use the new policy. The backend requires `requests>=2.32.3` (`python -m pip install -r backend/requirements.txt`); no certificate files or proxy credentials are embedded in the build.
+
 `auth.kind` of a `webapi` connection:
 
 | kind | for | keys | secret |

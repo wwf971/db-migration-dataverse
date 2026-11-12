@@ -4,6 +4,7 @@
 // canvas, and its scans and canvases as a table. Nothing is read from the database by opening the
 // page: reading is an action, and everything read says when it was.
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CardColumns } from '../components/CardColumns.jsx';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -54,8 +55,8 @@ export const DatabaseList = observer(function DatabaseList() {
 });
 
 // the scans and the canvases of a database, as one table: what can be read, what it made, when
-const ProductTable = observer(function ProductTable({ id, detail, actionList, progress, onScan, onMain }) {
-  const isBusy = Boolean(store.busy[`scan:${id}`]);
+export const ProductTable = observer(function ProductTable({ id, detail, actionList, progress, onScan, onMain }) {
+  const isBusy = actionList.some((action) => Boolean(store.busy[`scan:${id}:${action.id}`]));
   const canvasUserList = (detail.canvasList || []).filter((one) => one.origin === 'user');
   const rowList = [
     ...actionList.map((action) => ({ key: action.id, action, product: action.product, canvas: action.product?.kind === 'canvas' ? action.product : null })),
@@ -76,7 +77,7 @@ const ProductTable = observer(function ProductTable({ id, detail, actionList, pr
         { key: 'kind', title: 'Kind', isNoWrap: true, render: (row) => <Typography component="span" variant="inherit" color="text.secondary">{t(row.action ? (row.action.productKind === 'canvas' ? 'Scan, into a canvas' : 'Scan, into a list') : 'Canvas made by hand')}</Typography> },
         { key: 'count', title: 'Count', isNum: true, render: (row) => (row.product ? row.product.count : '') },
         { key: 'time', title: 'Read', isNoWrap: true, render: (row) => {
-          if (isBusy && progress?.action === row.action?.id) return <Stack spacing={0.5} sx={{ minWidth: 150 }}><Typography variant="caption" color="text.secondary" noWrap>{progress.total ? t('{done} of {total}: {table}', progress) : t('Reading…')}</Typography><LinearProgress variant={progress.total ? 'determinate' : 'indeterminate'} value={progress.total ? Math.round((100 * progress.done) / progress.total) : undefined} /></Stack>;
+          if (isBusy && progress && row.action && progress.action === row.action.id) return <Stack spacing={0.5} sx={{ minWidth: 150 }}><Typography variant="caption" color="text.secondary" noWrap>{progress.total ? t('{done} of {total}: {table}', progress) : t('Reading…')}</Typography><LinearProgress variant={progress.total ? 'determinate' : 'indeterminate'} value={progress.total ? Math.round((100 * progress.done) / progress.total) : undefined} /></Stack>;
           return row.product?.time ? timeShort(row.product.time) : row.product ? '' : <Never />;
         } },
         { key: 'versionCount', title: 'Versions', isNum: true, render: (row) => row.product?.versionCount ?? '' },
@@ -140,6 +141,7 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
   const [detail, setDetail] = useState(null);
   const [tableData, setTableData] = useState(null);
   const [choiceData, setChoiceData] = useState(null);
+  const [choiceType, setChoiceType] = useState('all');
   const [actionList, setActionList] = useState([]);
   const [progress, setProgress] = useState(null);
   const [check, setCheck] = useState(null);
@@ -158,12 +160,13 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
   }, [id]);
   useEffect(() => { setCheck(null); setDetail(null); }, [id]);
   useEffect(() => { load(); }, [load, store.refreshCount]);
-  const isScanning = Boolean(store.busy[`scan:${id}`]);
+  const isScanning = actionList.some((action) => Boolean(store.busy[`scan:${id}:${action.id}`]));
   useInterval(() => { store.call('database/action/progress', { id }).then((out) => setProgress(out.progress)).catch(() => {}); }, 900, isScanning);
   const tableItemList = useMemo(() => (tableData?.tableList || []).map((one) => ({ id: one.logical, name: one.name || one.logical, sub: one.logical, isMarked: Boolean(one.timeRead),
     title: one.timeRead ? `${one.logical} · ${t('columns read {time}', { time: timeShort(one.timeRead) })}` : `${one.logical} · ${t('columns not read yet')}` })), [tableData]);
-  const choiceItemList = useMemo(() => (choiceData?.choiceList || []).map((one) => ({ id: one.name, name: one.displayName || one.name, sub: one.name, isMarked: !one.isGlobal,
-    title: `${one.name} · ${t(one.isGlobal ? 'global' : 'local')} · ${t('{count} options', { count: one.optionCount })}` })), [choiceData]);
+  const choiceItemList = (choiceData?.choiceList || []).filter((one) => choiceType === 'all' || (one.isGlobal ? 'global' : 'local') === choiceType)
+    .map((one) => ({ id: one.name, name: one.displayName || one.name, sub: one.name, badge: one.isGlobal ? 'global' : 'local',
+      title: `${one.name} · ${t(one.isGlobal ? 'global' : 'local')} · ${t('{count} options', { count: one.optionCount })}` }));
   if (!detail) return <Page kind="database" title={store.graph.get(path)?.label ?? id} lead={t('Reading…')} />;
   if (detail.error) return <Page kind="database" title={id} lead={detail.error} />;
   const connectionList = (detail.connectionList || []).map((one) => store.connectionList.find((connection) => connection.id === one)).filter(Boolean);
@@ -171,7 +174,7 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
   const warningCount = check ? check.problemList.length - check.errorCount : 0;
   const api = store.apiList.find((one) => one.id === detail.api);
   // a scan is a request sent to the database: its reply stays under Activity
-  const scan = (action) => store.run(`scan:${id}`, async () => {
+  const scan = (action) => store.run(`scan:${id}:${action}`, async () => {
     setProgress({ action, done: 0, total: 0, table: '' });
     await store.messageSend('database.scan', path, { action }, actionList.find((one) => one.id === action)?.label ?? 'Scan the database');
     setProgress(null);
@@ -181,7 +184,9 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
   const reason = detail.connection ? '' : 'Reached by no connection yet.';
   const listButton = (action, label) => (
     <Tooltip title={t(reason)} disableInteractive>
-      <span><ActionButton icon={<RefreshOutlined />} busyKey={`scan:${id}`} disabled={Boolean(reason)} onClick={() => scan(action)}>{label}</ActionButton></span>
+      <Stack direction="row" sx={{ alignItems: 'center' }}>
+        <ActionButton icon={<RefreshOutlined />} busyKey={`scan:${id}:${action}`} disabled={Boolean(reason) || isScanning} onClick={() => scan(action)}>{label}</ActionButton>
+      </Stack>
     </Tooltip>
   );
   return (
@@ -192,7 +197,7 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
       </>}
       lead={detail.description}
       action={<ActionButton icon={<DeleteOutline />} color="error" busyKey="db-remove" onClick={() => store.dialogOpen('database-remove', { id, name: detail.name })}>{t('Remove')}</ActionButton>}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 1.5, mt: 3.5 }}>
+      <CardColumns minWidth={320} sx={{ mt: 3.5 }}>
         <Card><CardContent>
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.75, minHeight: 32 }}>
             <Typography variant="subtitle2">{t('Connections')}</Typography>
@@ -231,7 +236,7 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
             ['API system', <span key="api">{api?.name ?? detail.api} <Typography component="span" variant="inherit" color="text.secondary">· {t('chosen when the database was made')}</Typography></span>],
             ['Read last', detail.timeRead ? timeShort(detail.timeRead) : 'never']]} />
         </CardContent></Card>
-      </Box>
+      </CardColumns>
       {check && (
         <Box sx={{ mt: 2 }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
@@ -251,7 +256,9 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
       <Section title={t('Option sets')}
         lead={choiceData?.time ? t('The global option sets as they were listed {time}, and the local ones of the tables read (marked with a dot).', { time: timeShort(choiceData.time) }) : t('The global option sets were not listed yet; the local ones come with the tables read.')}>
         <NameTagSearch itemList={choiceItemList} placeholder={t('Find an option set')} rowCount={2} onChoose={(item) => store.dialogOpen('choice-detail', { database: id, name: item.id })}
-          empty={t('No option set listed yet.')} emptySearch={listButton('scan-choice-list', 'Read the option sets again')}
+          filter={<SelectField isCompact label={t('Option-set type')} value={choiceType} onChange={setChoiceType} fullWidth={false}
+            optionList={['all', 'global', 'local'].map((value) => ({ value, label: t(value === 'all' ? 'All types' : value) }))} sx={{ width: 130, flex: 'none' }} />}
+          empty={t('No option set of this type.')} emptySearch={listButton('scan-choice-list', 'Read the option sets again')}
           trailing={listButton('scan-choice-list', choiceData?.time ? 'Read them again' : 'Read the option sets')} />
       </Section>
       <Section title={t('Main canvas')} lead={t('The canvas this page shows: tables with their columns, the lookups between them, every option set a card of its own.')}>
