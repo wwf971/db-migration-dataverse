@@ -15,7 +15,7 @@ dmt/docpage/bridge.py
 
 ## Where react-doc is
 
-`DMT_REACT_DOC` (the folder of a checkout or of an installed copy), else the checkout beside this tool (`../react-doc` from the repository), else `react-doc` on the PATH. The tool calls react-doc's own command line (`init page`, `dev`), so a doc page of a project is exactly what react-doc makes, and follows it as it changes.
+`DMT_REACT_DOC` (the folder of a checkout or of an installed copy), else the first folder of `reactDoc.pathCandidateList` in the app's configuration holding its command line (by default `../react-doc`, then `../../react-doc` from the repository: [where react-doc is](dmt_impl_config.md#where-react-doc-is)), else `react-doc` on the PATH. The tool calls react-doc's own command line (`init page`, `dev`), so a doc page of a project is exactly what react-doc makes, and follows it as it changes.
 
 ## Serving it
 

@@ -22,10 +22,16 @@ class _WindowsTrustAdapter(requests.adapters.HTTPAdapter):
         return host, options
 
 
+def _is_windows() -> bool:
+    # asked here, so a test can stand on Windows without the ssl module (which asks sys.platform
+    # itself) reaching for the certificate stores of Windows
+    return sys.platform == 'win32'
+
+
 def session_create() -> requests.Session:
     trust_windows = config_get()['network']['trustWindowsCertificates']
     session = requests.Session()
-    if sys.platform == 'win32' and trust_windows:
+    if _is_windows() and trust_windows:
         if not hasattr(requests.adapters.HTTPAdapter, 'build_connection_pool_key_attributes'):
             session.close()
             raise DriverError('Windows certificate trust needs requests 2.32.3 or later: python -m pip install "requests>=2.32.3"')

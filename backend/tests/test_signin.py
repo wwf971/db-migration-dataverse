@@ -35,7 +35,7 @@ class TestCertificateTrust(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    @patch('dmt.driver.http.sys.platform', 'win32')
+    @patch('dmt.driver.http._is_windows', new=lambda: True)
     def test_config_disables_windows_trust_and_persists_through_the_api(self):
         self.assertFalse(api_call('config/get')['data']['network']['trustWindowsCertificates'])
         self.assertFalse(os.path.exists(config_file()))
@@ -68,7 +68,7 @@ class TestCertificateTrust(unittest.TestCase):
             stream.write('network: [')
         self.assertIn('invalid YAML', api_call('config/get')['message'])
 
-    @patch('dmt.driver.http.sys.platform', 'win32')
+    @patch('dmt.driver.http._is_windows', new=lambda: True)
     def test_windows_roots_are_used_for_direct_and_proxied_https(self):
         self.assertEqual(api_call('config/update', {'patch': {'network': {'trustWindowsCertificates': True}}})['code'], 0)
         context = ssl.create_default_context()
@@ -83,7 +83,7 @@ class TestCertificateTrust(unittest.TestCase):
             self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
             self.assertTrue(context.check_hostname)
 
-    @patch('dmt.driver.http.sys.platform', 'win32')
+    @patch('dmt.driver.http._is_windows', new=lambda: True)
     def test_explicit_ca_bundle_keeps_precedence_over_windows_roots(self):
         self.assertEqual(api_call('config/update', {'patch': {'network': {'trustWindowsCertificates': True}}})['code'], 0)
         with patch.dict(os.environ, {'REQUESTS_CA_BUNDLE': requests.certs.where()}), session_create() as session:
@@ -93,7 +93,7 @@ class TestCertificateTrust(unittest.TestCase):
             self.assertEqual(pool.ca_certs, requests.certs.where())
             self.assertNotIn('ssl_context', pool.conn_kw)
 
-    @patch('dmt.driver.http.sys.platform', 'linux')
+    @patch('dmt.driver.http._is_windows', new=lambda: False)
     def test_other_platforms_keep_requests_default_trust(self):
         with patch('dmt.driver.http.ssl.create_default_context') as create_context, session_create() as session:
             self.assertIs(type(session.get_adapter('https://example.com')), requests.adapters.HTTPAdapter)

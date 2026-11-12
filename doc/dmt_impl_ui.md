@@ -129,7 +129,7 @@ The path in the middle of the header line is the bar over the scenes of a diagra
 
 ## The diagrams
 
-The diagrams of the app are **the card diagram framework of react-doc's package cloud-dev-vis**, bundled from its source (`@react-doc` in `vite.config.mjs`: the checkout beside this repository, or `DMT_REACT_DOC`), not drawn again: the same cards, routes and arrangers as on a doc page, and the scenes of a database are the very ones the migration schema draws.
+The diagrams of the app are **the card diagram framework of react-doc's package cloud-dev-vis**, bundled from its source (`@react-doc` in `vite.config.mjs`: the checkout found by the app's configuration: `DMT_REACT_DOC`, then `reactDoc.pathCandidateList` ([where react-doc is](dmt_impl_config.md#where-react-doc-is))), not drawn again: the same cards, routes and arrangers as on a doc page, and the scenes of a database are the very ones the migration schema draws.
 
 ```text
 src/diagram/DiagramHost.jsx
@@ -152,7 +152,7 @@ src/diagram/diagram.css         the colors of a doc page as variables, its share
 src/diagram/diagram-ui-common.jsx   what those modules import as the page's common ui: the icons
 ```
 
-The build needs react-doc's checkout beside the tool's repository (or `DMT_REACT_DOC`) and none of its `node_modules`: every library the diagram modules import, including `unist-util-visit` for shared document parsing, is the app's own copy (`resolve.dedupe`). The common-ui alias covers imports from both the package and react-doc's shared components. The stores of the diagrams change their state outside actions, as on a doc page (`configure({ enforceActions: 'never' })`), and read whether the page is dark from a class on the document, which the app sets from the system.
+The build needs react-doc's checkout (found by the app's configuration: `DMT_REACT_DOC`, then `reactDoc.pathCandidateList` ([where react-doc is](dmt_impl_config.md#where-react-doc-is)); `app/build-script/app-config.js` reads the configuration before any backend runs) and none of its `node_modules`: every library the diagram modules import, including `unist-util-visit` for shared document parsing, is the app's own copy (`resolve.dedupe`). The common-ui alias covers imports from both the package and react-doc's shared components. The stores of the diagrams change their state outside actions, as on a doc page (`configure({ enforceActions: 'never' })`), and read whether the page is dark from a class on the document, which the app sets from the system.
 
 **A generic node in the framework, the structure in the app.** What the framework got for the app is generic and documented there: the icon node `card-icon` with its caption, the outline arranger, a diagram without a canvas, the scenes of one database alone with the tables looked up from outside, an index of a database too large for one diagram, a canvas drawn by hand kept in step with its tables (`migrationCanvasSync`), a source of the editor's create panel and the command placing what it brings ([card-diagram-impl.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#icon-nodes), [card-diagram-arrange.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-arrange.md#the-outline-arranger), [power-platform-migration.md](../../../react-doc/package/cloud-dev-vis/doc/power-platform-migration.md#one-database-alone), [card-diagram-impl.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#sources-of-the-create-panel)). Which nodes there are, how they hang together and what a click does is the app's.
 

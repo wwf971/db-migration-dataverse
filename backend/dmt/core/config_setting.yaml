@@ -1,0 +1,17 @@
+# What config.yaml of the data folder may hold (doc/dmt_impl_config.md): sections, their settings,
+# the type and the default of each. Declared once here and read by both readers of the file: the
+# backend (dmt/core/config.py) and the build of the app (app/build-script/app-config.js), which runs
+# before any backend. A new setting is a line here, its type one of those the readers check
+# (boolean, path-list), and a paragraph in doc/dmt_impl_config.md.
+network:
+  trustWindowsCertificates:
+    type: boolean
+    default: false
+    description: on Windows, HTTPS trusts the certificate authorities of the Windows stores too
+reactDoc:
+  pathCandidateList:
+    type: path-list
+    # the checkout beside this repository's folder, and beside the folder holding it (a repository
+    # kept as `{name}/main`)
+    default: [../react-doc, ../../react-doc]
+    description: the folders where react-doc's checkout may be, tried in order; relative ones from the repository

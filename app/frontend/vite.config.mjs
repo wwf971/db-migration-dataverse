@@ -2,19 +2,22 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+
+// commonjs, shared with the tests of the app: loaded by node, not bundled with this file
+const { reactDocLocate } = createRequire(import.meta.url)('../build-script/app-config.js');
 
 // The renderer of the app, also served alone for a browser (doc/dmt_impl_ui.md): relative paths, so
 // the built page opens from file:// in Electron.
 //
 // The diagrams are those of react-doc's package cloud-dev-vis, bundled from its source
-// (doc/dmt_impl_ui.md#the-diagrams): `@react-doc` is its checkout (beside this repository, or
-// DMT_REACT_DOC). What those modules import of a doc page's own libraries is answered here: the
+// (doc/dmt_impl_ui.md#the-diagrams): `@react-doc` is its checkout, found by the app's configuration
+// (DMT_REACT_DOC, then reactDoc.pathCandidateList: doc/dmt_impl_config.md). What those modules import of a doc page's own libraries is answered here: the
 // icons come from a small module of the app (the page's module also carries its layout), and
 // every library is this app's copy (dedupe), so the app builds without react-doc's node_modules.
 const here = fileURLToPath(new URL('.', import.meta.url));
-const reactDoc = path.resolve(process.env.DMT_REACT_DOC || path.join(here, '../../../../react-doc'));
-if (!fs.existsSync(path.join(reactDoc, 'package/cloud-dev-vis'))) throw new Error(`react-doc is not at ${reactDoc}: set DMT_REACT_DOC to its checkout (the diagrams of the app are built from it)`);
+const reactDoc = reactDocLocate();
 // the icon of the app, shown by the page before anything else is (index.html): icon/README.md
 const ICON_DIR = path.join(here, '../icon/20261111');
 const iconSvg = fs.readFileSync(path.join(ICON_DIR, 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->\s*/g, '').replace(/\s+width="256" height="256"/, '');

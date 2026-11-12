@@ -9,8 +9,9 @@ asset layer of react-doc wants it:
                        again by doc-server.lock; what the ui shows as the migration schema
     DocApi             the asset api of that server: /__doc-asset/object-frontend/* and /item/update
 
-Where react-doc is: DMT_REACT_DOC (a checkout, or the folder of an installed copy), else the checkout
-beside this tool (../react-doc), else `react-doc` on the PATH.
+Where react-doc is: DMT_REACT_DOC (a checkout, or the folder of an installed copy), else the first of
+the app's configuration reactDoc.pathCandidateList (doc/dmt_impl_config.md, relative ones from this
+repository) holding its command line, else `react-doc` on the PATH.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from typing import List, Optional
 
 import requests
 
+from dmt.core.config import config_get
 from dmt.core.error import DmtError, CODE_EXTERNAL, external, invalid, not_found
 from dmt.core.project import Project
 from dmt.util.process import detached_kwargs, pid_alive, process_tree_end
@@ -43,11 +45,18 @@ packageList:
 """
 
 
-def react_doc_cli() -> List[str]:
+def react_doc_folder_list() -> List[str]:
+    """where react-doc may be, in order: DMT_REACT_DOC, then reactDoc.pathCandidateList of the
+    configuration (absolute, `~/`, or from this repository)"""
     root = os.environ.get('DMT_REACT_DOC')
-    candidate = [root] if root else []
-    candidate.append(os.path.join(os.path.dirname(os.path.dirname(TOOL_MAIN_DIR)), 'react-doc'))
-    for one in candidate:
+    out = [os.path.abspath(root)] if root else []
+    for one in config_get()['reactDoc']['pathCandidateList']:
+        out.append(os.path.normpath(os.path.join(TOOL_MAIN_DIR, os.path.expanduser(one))))
+    return out
+
+
+def react_doc_cli() -> List[str]:
+    for one in react_doc_folder_list():
         cli = os.path.join(one, 'main', 'frontend', 'cli', 'doc-cli.js')
         if os.path.isfile(cli):
             node = shutil.which('node')
@@ -57,7 +66,7 @@ def react_doc_cli() -> List[str]:
     found = shutil.which('react-doc')
     if found:
         return [found]
-    raise external('react-doc is not found: set DMT_REACT_DOC to its folder')
+    raise external('react-doc is not found: set DMT_REACT_DOC to its folder, or reactDoc.pathCandidateList in the configuration (doc/dmt_impl_config.md)')
 
 
 def doc_page_init(project: Project, title: str = '') -> dict:
