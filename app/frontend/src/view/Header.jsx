@@ -37,7 +37,7 @@ import SwapHorizOutlined from '@mui/icons-material/SwapHorizOutlined';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import iconUrl from '@dmt-icon/icon.svg';
 import { isApp } from '../api.js';
-import { ResourceIcon } from '../comp.jsx';
+import { ResourceIcon } from '../components/index.jsx';
 import { LANGUAGE_LIST, language, t } from '../i18n.js';
 import { KIND } from '../resource.js';
 import { store } from '../store.js';

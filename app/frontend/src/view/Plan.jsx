@@ -19,7 +19,7 @@ import Typography from '@mui/material/Typography';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
-import { ActionButton, DataTable, KeyValue, Page, Section, StatusChip, TwoLine, timeShort } from '../comp.jsx';
+import { ActionButton, DataTable, KeyValue, Page, Section, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 

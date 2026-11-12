@@ -43,11 +43,11 @@ import { parse as yamlParse } from 'yaml';
 import { migrationModelBuild } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationData.js';
 import { migrationDbProviderBuild } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationScenes.js';
 import { migrationCanvasSync, migrationCanvasTableListOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationCanvas.js';
-import { ActionButton, ExampleMark, Page, RenameButton, ResourceIcon, timeShort } from '../comp.jsx';
+import { ActionButton, ExampleMark, Page, RenameButton, ResourceIcon, timeShort } from '../components/index.jsx';
 import { DiagramEdit, DiagramScenes, DiagramView } from '../diagram/DiagramHost.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { nameMatch, wordListOf } from './NameTag.jsx';
+import { nameMatch, wordListOf } from '../components/NameTag.jsx';
 
 const ROOT = '/canvas';
 // a table of more columns shows its key and the columns a line leaves; a database of more tables

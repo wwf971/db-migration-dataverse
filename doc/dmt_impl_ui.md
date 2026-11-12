@@ -37,14 +37,14 @@ main/app/
     src/api.js          apiCall(name, param): POST {backend}/api/{name} with X-Dmt-Token
     src/resource.js     the kinds of resources (icon, tone), paths, the graph of a project
     src/store.js        AppStore: the workspace, its graph and lists, the path and its history, the dialog
-    src/comp.jsx        the pieces of every view (#pieces)
+    src/components/     shared UI: dialogs, fields, DataTable, name tags and block maps (#pieces)
     src/diagram/        the card diagram framework of react-doc drawn in the app (#the-diagrams)
     src/graph/          the diagrams of the resources: the overview (graph-diagram.js), the side panel
                         (side-diagram.js) (#the-resource-graph)
-    src/blockmap/       maps of blocks: the tasks of an execution, the connections of a pool (#block-maps)
+    src/blockmap/       domain data for block maps: execution tasks and pool connections (#block-maps)
     src/i18n.js, i18n-ja.js   the languages (#languages)
     src/view/           Header, Side, Overview, Message, Api, Pool, Database, Connection, Schema, Canvas,
-                        NameTag, Plan, Execution, Dialog
+                        Plan, Execution, Dialog
   build-script/         electron-builder configs per target, run-build.js (#packaging)
   copy_to_dest.py, copy_to_dest-single.py, dest_data.py, example_copy.py   a build sent to the Windows machine
 ```
@@ -179,7 +179,7 @@ The build needs react-doc's checkout and none of its `node_modules`: every libra
 
 ## Example resources
 
-**What the example made is marked one way everywhere**: the word EXAMPLE in small capitals in a dashed outline after the name (`ExampleMark` of `comp.jsx`; in a diagram, the `badge` of an icon node, which looks the same): on the page of the resource, wherever it is named as a link, in the lists, in the side panel and on the overview. Never a word put into the name or into the line under it. A canvas of an example database is an example too. The names the example gives say nothing of a real system ([dmt_impl_example.md](dmt_impl_example.md)).
+**What the example made is marked one way everywhere**: the word EXAMPLE in small capitals in a dashed outline after the name (`ExampleMark` of `components/index.jsx`; in a diagram, the `badge` of an icon node, which looks the same): on the page of the resource, wherever it is named as a link, in the lists, in the side panel and on the overview. Never a word put into the name or into the line under it. A canvas of an example database is an example too. The names the example gives say nothing of a real system ([dmt_impl_example.md](dmt_impl_example.md)).
 
 ## The page of a database
 
@@ -201,7 +201,7 @@ Scans and canvases                                               [New canvas]
 Activity      the scans run, as messages
 ```
 
-- **Names as tags under a search** (`NameTagSearch`, `view/NameTag.jsx`): the tags wrap into a fixed number of rows and what does not fit is not shown, so many names take little room; typing narrows them and marks the words typed, and the rows follow how many names there are in all, never what is typed, so the page keeps its height. A tag opens the table (its columns, its option sets as cards with their values, when it was read, *Read it again now*, and putting it on a canvas of a person, new or existing) or the option set (its values and labels, the columns using it), each in a dialog. A table never read is read from the database when its tag is opened, and kept nowhere until it is put on a canvas.
+- **Names as tags under a search** (`NameTagSearch`, `components/NameTag.jsx`): the tags wrap into a fixed number of rows and what does not fit is not shown, so many names take little room; typing narrows them and marks the words typed, and the rows follow how many names there are in all, never what is typed, so the page keeps its height. A tag opens the table (its columns, its option sets as cards with their values, when it was read, *Read it again now*, and putting it on a canvas of a person, new or existing) or the option set (its values and labels, the columns using it), each in a dialog. A table never read is read from the database when its tag is opened, and kept nowhere until it is put on a canvas.
 - **A scan is a request sent to the database** (`database.scan`): the row of a scan shows where it is while it runs, and its reply stays under *Activity*.
 - **The API system is said, not chosen here**: it was chosen when the database was made.
 
@@ -222,7 +222,7 @@ Every option set is a card of its own in both, local ones too. On a table of a s
 **Many small things of one kind are drawn as a map of blocks, each block's look saying its state**, read at a glance as a disk scan is: where the work is, what is done, what failed.
 
 ```text
-src/blockmap/BlockMap.jsx    the drawing, knowing nothing of what a block stands for
+src/components/BlockMap.jsx the drawing, knowing nothing of what a block stands for
   <BlockMap stateList sectionList size? onBlockClick? />
     stateList     [{ id, label, tone, look }]   look: outline (not there yet) | soft | fill | stripe (partly)
                                                 | pulse (at work now)
@@ -257,7 +257,7 @@ The store holds the messages as the backend keeps them (read with everything els
 
 English, which the code is written in, and Japanese (`i18n.js`, `i18n-ja.js`). **A text is translated where it is drawn, by its English wording**: `t('Read the schema')`, and with what it names `t('{count} tables of {name}', { count, name })`, the places keeping their braces in every language, in any order. A language is a dictionary from the English wording; a text it does not hold is drawn in English, so a new text never breaks a language (`window.dmtTextMissing()` lists the texts drawn so far that the language shown lacks).
 
-- The shared pieces translate the texts they are handed (`comp.jsx`: the title of a column, the label of a pair, the word of a state, what a button says, a notice), so most of a view needs no call of its own.
+- The shared pieces translate the texts they are handed (`components/index.jsx`: the title of a column, the label of a pair, the word of a state, what a button says, a notice), so most of a view needs no call of its own.
 - What the backend words (the labels and texts of the resource graph, what a form asks, the titles of messages) goes through the same dictionary, with patterns for the texts carrying a number (`4 connections`, `18 of 18 steps`). The reasons of errors stay as the backend says them.
 - The name a resource gets when none is typed is in the language shown (`接続 5`).
 - The language is chosen in the header line, remembered (`localStorage`), the system's the first time; the app is drawn anew when it changes. The small window of the start reads the same choice.
@@ -282,7 +282,7 @@ One folder per version in `main/app/icon/`, named by its date (`YYYYMMDD`), as e
 
 ## Pieces
 
-**The views are made of a small set of common pieces, and the pieces are made of Material UI.** Material UI stays the base: it has every control the app needs, one theme gives all of them the look of react-doc, and nothing else would have to be learned or styled twice. But a view does not reach for Material UI where a piece exists: the pieces (`comp.jsx`, and the folders named below) are where a behaviour is decided once, for every page, and where a text is translated. Who writes a view needs to know the pieces, not Material UI.
+**The views are made of a small set of common pieces, and the pieces are made of Material UI.** Material UI stays the base: it has every control the app needs, one theme gives all of them the look of react-doc, and nothing else would have to be learned or styled twice. Shared base components live together in `src/components/`: `index.jsx` includes `DataTable`, dialog frames and page controls; `FormFields.jsx`, `NameTag.jsx` and `BlockMap.jsx` hold the other reusable controls. Domain views and diagram-framework adapters stay in their own folders. A view does not reach for Material UI where a piece exists: shared behaviour and translations are decided once.
 
 | Piece | What it is |
 | --- | --- |
@@ -297,7 +297,7 @@ One folder per version in `main/app/icon/`, named by its date (`YYYYMMDD`), as e
 | `KeyValue` | pairs: a label, a value |
 | `ActionButton` | a button with an icon, busy while its action runs (`busyKey`) |
 | `SelectField` | a choice of one from a list; with a word for nothing chosen; compact in a row of buttons |
-| `FormDialog`, `NameField`, `CheckList`, `FolderField` | a form over the page and what forms share (`view/Dialog.jsx`) |
+| `FormDialog`, `NameField`, `CheckList`, `FolderField` | a form over the page and reusable fields (`components/`) |
 | `Empty`, `TwoLine`, `Bar` | a place with nothing yet; a value and a word on it; progress |
 | `BlockMap` | many things of one kind as blocks in their states ([Block maps](#block-maps)) |
 | `MessageThread`, `MessageContent` | what was asked and what came of it ([The messages](#the-messages)) |

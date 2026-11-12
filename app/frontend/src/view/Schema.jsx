@@ -22,7 +22,7 @@ import StopOutlined from '@mui/icons-material/StopOutlined';
 import UploadOutlined from '@mui/icons-material/UploadOutlined';
 import { migrationModelBuild } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationData.js';
 import { migrationProviderBuild } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationScenes.js';
-import { ActionButton, DataTable, Empty, KeyValue, Page, Section, StatusChip } from '../comp.jsx';
+import { ActionButton, DataTable, Empty, KeyValue, Page, Section, StatusChip } from '../components/index.jsx';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';

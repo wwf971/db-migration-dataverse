@@ -9,7 +9,7 @@ import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
-import { ActionButton, Empty, Page, PartCard, ResourceIcon, ResourceLinkList, Section, StatusChip } from '../comp.jsx';
+import { ActionButton, Empty, Page, PartCard, ResourceIcon, ResourceLinkList, Section, StatusChip } from '../components/index.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 

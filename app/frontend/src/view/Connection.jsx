@@ -15,7 +15,7 @@ import PowerOutlined from '@mui/icons-material/PowerOutlined';
 import PublicOutlined from '@mui/icons-material/PublicOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import ButtonBase from '@mui/material/ButtonBase';
-import { ActionButton, DataTable, KeyValue, NameCell, Page, PartCard, ResourceIcon, ResourceLinkList, Section, StatusChip } from '../comp.jsx';
+import { ActionButton, DataTable, KeyValue, NameCell, Page, PartCard, ResourceIcon, ResourceLinkList, Section, StatusChip } from '../components/index.jsx';
 import { t } from '../i18n.js';
 import { MessageSection } from './Message.jsx';
 import { store } from '../store.js';

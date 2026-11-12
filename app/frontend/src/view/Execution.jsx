@@ -20,12 +20,12 @@ import StopOutlined from '@mui/icons-material/StopOutlined';
 import RedoOutlined from '@mui/icons-material/RedoOutlined';
 import VerifiedOutlined from '@mui/icons-material/VerifiedOutlined';
 import { isApp } from '../api.js';
-import { ActionButton, Bar, COMPACT_FIELD_SX, DataTable, KeyValue, Page, Section, SelectField, StatusChip, timeShort, useInterval } from '../comp.jsx';
+import { ActionButton, Bar, COMPACT_FIELD_SX, DataTable, KeyValue, Page, Section, SelectField, StatusChip, timeShort, useInterval } from '../components/index.jsx';
 import Chip from '@mui/material/Chip';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { BlockMap } from '../blockmap/BlockMap.jsx';
+import { BlockMap } from '../components/BlockMap.jsx';
 import { TASK_STATE_LIST, executionBlockMap, verificationBlockMap } from '../blockmap/block-data.js';
-import { ResourceIcon, ResourceLink } from '../comp.jsx';
+import { ResourceIcon, ResourceLink } from '../components/index.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 

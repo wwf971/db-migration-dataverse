@@ -28,9 +28,9 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import { CARD_ICON_BY_NAME } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CompactCard.jsx';
-import { KIND, pathIsRenamable, statusToneOf } from './resource.js';
-import { t } from './i18n.js';
-import { store } from './store.js';
+import { KIND, pathIsRenamable, statusToneOf } from '../resource.js';
+import { t } from '../i18n.js';
+import { store } from '../store.js';
 
 const TONE_COLOR = { blue: '#2563eb', teal: '#0d9488', green: '#16a34a', amber: '#d97706', red: '#dc2626', violet: '#7c3aed', slate: '#64748b' };
 

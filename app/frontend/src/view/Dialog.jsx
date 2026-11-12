@@ -7,31 +7,20 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
-import Checkbox from '@mui/material/Checkbox';
 import ListItemText from '@mui/material/ListItemText';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import ChevronRight from '@mui/icons-material/ChevronRight';
-import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
 import OpenInNewOutlined from '@mui/icons-material/OpenInNewOutlined';
-import { apiCall, isApp } from '../api.js';
-import { ActionButton, DataTable, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, timeShort } from '../comp.jsx';
+import { apiCall } from '../api.js';
+import { ActionButton, DataTable, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
+import { CheckList, FolderField, NameField } from '../components/FormFields.jsx';
 import { environmentRead } from '../environment.js';
 import { KIND } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-
-// a folder: typed, or chosen in the app. the button has the height of the field and stands on its line
-function FolderField({ label, value, onChange, placeholder, helperText }) {
-  return (
-    <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-      <TextField label={label} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} helperText={helperText} />
-      {isApp() && <Button sx={{ flex: 'none' }} startIcon={<FolderOpenOutlined />} onClick={async () => { const picked = await window.dmtApp.folderPick(); if (picked) onChange(picked); }}>{t('Choose…')}</Button>}
-    </Stack>
-  );
-}
 
 // does it, reads everything again, closes, and goes to what was made
 const act = (key, fn, { success, go } = {}) => store.run(key, async () => {
@@ -77,11 +66,6 @@ export function nameDefault(word, list) {
   let count = taken.size + 1;
   while (taken.has(`${t(word)} ${count}`)) count += 1;
   return `${t(word)} ${count}`;
-}
-
-// the name of a new resource: never mandatory, and never an id (the tool gives the id)
-function NameField({ value, onChange, placeholder, autoFocus = true }) {
-  return <TextField autoFocus={autoFocus} label={t('Name')} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} slotProps={{ inputLabel: { shrink: true } }} />;
 }
 
 // ---------- connections
@@ -394,21 +378,6 @@ function Rename({ path, name: nameGiven, onClose }) {
 }
 
 // a list of things to tick, for a choice of several of many (the connections of a database, of a pool)
-function CheckList({ optionList, valueList, onChange, empty }) {
-  const toggle = (value) => onChange(valueList.includes(value) ? valueList.filter((one) => one !== value) : [...valueList, value]);
-  if (optionList.length === 0) return <Typography variant="body2" color="text.secondary">{empty}</Typography>;
-  return (
-    <List dense disablePadding sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, maxHeight: 260, overflowY: 'auto', p: 0.5 }}>
-      {optionList.map((one) => (
-        <ListItemButton key={one.value} onClick={() => toggle(one.value)} sx={{ py: 0.25, gap: 1 }}>
-          <Checkbox size="small" edge="start" tabIndex={-1} disableRipple checked={valueList.includes(one.value)} sx={{ p: 0.5 }} />
-          <ListItemText primary={one.label} secondary={one.note} slotProps={{ primary: { noWrap: true, sx: { fontSize: 13 } }, secondary: { noWrap: true, sx: { fontSize: 11.5 } } }} />
-        </ListItemButton>
-      ))}
-    </List>
-  );
-}
-
 const connectionCheckList = () => store.connectionList.map((one) => ({ value: one.id, label: one.name, note: [one.method === 'webapi' ? one.auth?.user : '', one.url].filter(Boolean).join(' · ') }));
 
 // the connections reaching a database: several may (other accounts, another method), and one is

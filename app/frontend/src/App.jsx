@@ -9,7 +9,7 @@ import Box from '@mui/material/Box';
 import Snackbar from '@mui/material/Snackbar';
 import Typography from '@mui/material/Typography';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
-import { ActionButton, Page } from './comp.jsx';
+import { ActionButton, Page } from './components/index.jsx';
 import { store } from './store.js';
 import { ApiDetail, ApiList } from './view/Api.jsx';
 import { CanvasDetail } from './view/Canvas.jsx';

@@ -26,12 +26,12 @@ import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import PushPin from '@mui/icons-material/PushPin';
 import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
-import { ActionButton, DataTable, Empty, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, Section, SelectField, StatusChip, TwoLine, timeShort, useInterval } from '../comp.jsx';
+import { ActionButton, DataTable, Empty, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, Section, SelectField, StatusChip, TwoLine, timeShort, useInterval } from '../components/index.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { CanvasLook, canvasPathOf } from './Canvas.jsx';
 import { MessageSection } from './Message.jsx';
-import { NameTagSearch } from './NameTag.jsx';
+import { NameTagSearch } from '../components/NameTag.jsx';
 
 const Never = () => <Typography component="span" variant="inherit" color="text.secondary">{t('never')}</Typography>;
 
