@@ -10,6 +10,8 @@ import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
 import LinearProgress from '@mui/material/LinearProgress';
 import MenuItem from '@mui/material/MenuItem';
+import Menu from '@mui/material/Menu';
+import ListItemIcon from '@mui/material/ListItemIcon';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
@@ -149,12 +151,15 @@ export const Page = observer(function Page({ kind, status, title, badge, lead, a
   );
 });
 
-export function Section({ title, lead, action, children }) {
+export function Section({ title, lead, action, titleAction, children }) {
   return (
     <Box component="section" sx={{ mt: 4 }}>
-      {(title || action) && (
+      {(title || titleAction || action) && (
         <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1.25 }}>
-          <Typography variant="h6" component="h2">{title}</Typography>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <Typography variant="h6" component="h2">{title}</Typography>
+            {titleAction}
+          </Stack>
           {action && <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>{action}</Stack>}
         </Stack>
       )}
@@ -395,6 +400,29 @@ export const ActionButton = observer(function ActionButton({ busyKey, icon, chil
     sx={[isCompact && { height: 24, minHeight: 24, px: 1, py: 0, fontSize: 12 }, ...(Array.isArray(sx) ? sx : [sx])]} {...rest}>{t(children)}</Button>;
 });
 
+export const ActionMenu = observer(function ActionMenu({ label, icon, itemList, onChoose, disabled }) {
+  const [anchor, setAnchor] = useState(null);
+  const id = useId();
+  if (!itemList.length) return null;
+  return (
+    <>
+      <Tooltip title={t(label)} disableInteractive>
+        <span><IconButton id={`${id}-button`} size="small" aria-label={t(label)} aria-haspopup="menu"
+          aria-expanded={Boolean(anchor)} aria-controls={anchor ? `${id}-menu` : undefined}
+          disabled={disabled} onClick={(event) => setAnchor(event.currentTarget)}>{icon}</IconButton></span>
+      </Tooltip>
+      <Menu id={`${id}-menu`} anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}
+        slotProps={{ list: { 'aria-labelledby': `${id}-button` } }}>
+        {itemList.map((item) => <MenuItem key={item.id} disabled={disabled || item.disabled}
+          onClick={() => { setAnchor(null); onChoose(item); }}>
+          {item.icon && <ListItemIcon>{item.icon}</ListItemIcon>}
+          {t(item.label)}
+        </MenuItem>)}
+      </Menu>
+    </>
+  );
+});
+
 // the height of a small button, for a field standing in a row of buttons
 export const COMPACT_FIELD_SX = { '& .MuiInputBase-root': { fontSize: 13 } };
 
@@ -405,7 +433,7 @@ export function SelectField({ label, value, onChange, optionList, emptyLabel, is
     return (
       <TextField select value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ ...COMPACT_FIELD_SX, ...sx }}
         slotProps={{ select: { displayEmpty: true, inputProps: { 'aria-label': label }, renderValue: (chosen) => chosen ? optionList.find((one) => one.value === chosen)?.label ?? chosen : <Typography component="span" variant="inherit" color="text.secondary" sx={{ fontSize: 13 }}>{label}</Typography> } }} {...rest}>
-        {optionList.map((one) => <MenuItem key={one.value} value={one.value}>{one.label}</MenuItem>)}
+        {optionList.map((one) => <MenuItem key={one.value} value={one.value} disabled={one.disabled}>{one.label}</MenuItem>)}
       </TextField>
     );
   }
@@ -414,7 +442,7 @@ export function SelectField({ label, value, onChange, optionList, emptyLabel, is
     <TextField select label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={sx}
       slotProps={emptyLabel !== undefined ? { inputLabel: { shrink: true }, select: { displayEmpty: true, renderValue: (chosen) => (chosen === '' ? <Typography component="span" variant="inherit" color="text.secondary">{emptyLabel}</Typography> : optionList.find((one) => one.value === chosen)?.label ?? chosen) } } : undefined} {...rest}>
       {emptyLabel !== undefined && <MenuItem value=""><em>{emptyLabel}</em></MenuItem>}
-      {optionList.map((one) => <MenuItem key={one.value} value={one.value}>{one.label}</MenuItem>)}
+      {optionList.map((one) => <MenuItem key={one.value} value={one.value} disabled={one.disabled}>{one.label}</MenuItem>)}
     </TextField>
   );
 }

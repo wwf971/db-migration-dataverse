@@ -83,6 +83,24 @@ class Driver:
         optionList: [{ value, label }] }], by name"""
         return [choice for choice in self.schema_read().get('choiceList') or [] if choice.get('isGlobal')]
 
+    def choice_all_list(self, progress: Optional[Callable[[str], None]] = None) -> List[dict]:
+        """All global and local option sets, including unused global sets, each with usageList:
+        [{ table, tableDisplayName, column, columnDisplayName }], the columns using it"""
+        schema = self.schema_read(progress=progress)
+        choices = {(bool(one.get('isGlobal')), one['name']): one for one in schema.get('choiceList') or []}
+        for one in self.choice_global_list():
+            choices[(True, one['name'])] = one
+        usage_by_name: Dict[str, List[dict]] = {}
+        for table in schema.get('tableList') or []:
+            for column in table.get('columnList') or []:
+                if column.get('choice'):
+                    usage_by_name.setdefault(column['choice'], []).append({
+                        'table': table['logical'], 'tableDisplayName': table.get('name') or '',
+                        'column': column['logical'], 'columnDisplayName': column.get('name') or ''})
+        out = [{**one, 'usageList': sorted(usage_by_name.get(one['name'], []), key=lambda use: (use['table'], use['column']))}
+               for one in choices.values()]
+        return sorted(out, key=lambda one: (not one.get('isGlobal'), one['name']))
+
     def count(self, table: dict) -> int:
         raise NotImplementedError
 

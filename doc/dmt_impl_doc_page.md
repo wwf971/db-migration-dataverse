@@ -38,7 +38,7 @@ The reader (`dmt/schema/frontend_object.py`) reads an item in json as json and p
 
 ## The package
 
-`main/react-doc-package/db-migration-tool/` is a react-doc package (`doc-package.yaml`, `type.yaml`, `doc/README.md`) declaring the types **`db-migration.project-real`** ([What the real type adds](dmt_impl_schema.md#what-the-real-type-adds)) and **`db-migration.database`** (one partition `main`; the kinds `table-list`, `choice-list`, `canvas`, in json, which nothing but the tool brings in; no mode of its own yet, so the doc page shows it by the built-in overview). The modes of the first are components of cloud-dev-vis, so a doc page imports both, by name:
+`main/react-doc-package/db-migration-tool/` is a react-doc package (`doc-package.yaml`, `type.yaml`, `doc/README.md`) declaring the types **`db-migration.project-real`** ([What the real type adds](dmt_impl_schema.md#what-the-real-type-adds)) and **`db-migration.database`** (one partition `main`; the kinds `table-list`, `choice-list`, `option-set-list`, `canvas`, in json, which nothing but the tool brings in; no mode of its own yet, so the doc page shows it by the built-in overview). The modes of the first are components of cloud-dev-vis, so a doc page imports both, by name:
 
 ```yaml
 # {project}/doc/.doc-page/entry.yaml, written by doc_page_init

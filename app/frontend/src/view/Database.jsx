@@ -5,6 +5,8 @@
 // page: reading is an action, and everything read says when it was.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CardColumns } from '../components/CardColumns.jsx';
+import { PluginActionMenu } from '../plugins/index.jsx';
+import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -17,6 +19,7 @@ import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
+import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
 import CableOutlined from '@mui/icons-material/CableOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
@@ -27,7 +30,7 @@ import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import PushPin from '@mui/icons-material/PushPin';
 import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
-import { ActionButton, DataTable, Empty, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, Section, SelectField, StatusChip, TwoLine, timeShort, useInterval } from '../components/index.jsx';
+import { ActionButton, ActionMenu, DataTable, Empty, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, Section, SelectField, StatusChip, TwoLine, timeShort, useInterval } from '../components/index.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { CanvasLook, canvasPathOf } from './Canvas.jsx';
@@ -53,6 +56,15 @@ export const DatabaseList = observer(function DatabaseList() {
     </Page>
   );
 });
+
+// a scan with parameters runs with its first (default) choice from its own button; this menu beside
+// it runs it with one of the others
+function ScanParamMenu({ action, disabled, onScan }) {
+  const otherList = (action?.paramChoiceList || []).slice(1).map((one, index) => ({ id: String(index), label: one.label, param: one.param }));
+  if (!otherList.length) return null;
+  return <ActionMenu label="Scan with other parameters" icon={<ArrowDropDown sx={{ fontSize: 20 }} />} disabled={disabled} itemList={otherList}
+    onChoose={(item) => onScan(action.id, item.param)} />;
+}
 
 // the scans and the canvases of a database, as one table: what can be read, what it made, when
 export const ProductTable = observer(function ProductTable({ id, detail, actionList, progress, onScan, onMain }) {
@@ -93,6 +105,7 @@ export const ProductTable = observer(function ProductTable({ id, detail, actionL
                 <span><IconButton size="small" disabled={Boolean(reason) || isBusy} onClick={() => onScan(row.action.id)}>{row.product ? <RefreshOutlined sx={{ fontSize: 18 }} /> : <PlayArrowOutlined sx={{ fontSize: 19 }} />}</IconButton></span>
               </Tooltip>
             )}
+            {row.action && <ScanParamMenu action={row.action} disabled={Boolean(reason) || isBusy} onScan={onScan} />}
             {row.canvas && (
               <Tooltip title={t(row.canvas.isMain ? 'The main canvas: the one this page shows' : 'Make it the main canvas')} disableInteractive>
                 <span><IconButton size="small" disabled={row.canvas.isMain} onClick={() => onMain(row.canvas.id)}>{row.canvas.isMain ? <PushPin sx={{ fontSize: 17, color: 'primary.main' }} /> : <PushPinOutlined sx={{ fontSize: 17 }} />}</IconButton></span>
@@ -174,9 +187,9 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
   const warningCount = check ? check.problemList.length - check.errorCount : 0;
   const api = store.apiList.find((one) => one.id === detail.api);
   // a scan is a request sent to the database: its reply stays under Activity
-  const scan = (action) => store.run(`scan:${id}:${action}`, async () => {
+  const scan = (action, param) => store.run(`scan:${id}:${action}`, async () => {
     setProgress({ action, done: 0, total: 0, table: '' });
-    await store.messageSend('database.scan', path, { action }, actionList.find((one) => one.id === action)?.label ?? 'Scan the database');
+    await store.messageSend('database.scan', path, param ? { action, param } : { action }, actionList.find((one) => one.id === action)?.label ?? 'Scan the database');
     setProgress(null);
     await store.refresh();
   });
@@ -186,6 +199,7 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
     <Tooltip title={t(reason)} disableInteractive>
       <Stack direction="row" sx={{ alignItems: 'center' }}>
         <ActionButton icon={<RefreshOutlined />} busyKey={`scan:${id}:${action}`} disabled={Boolean(reason) || isScanning} onClick={() => scan(action)}>{label}</ActionButton>
+        <ScanParamMenu action={actionList.find((one) => one.id === action)} disabled={Boolean(reason) || isScanning} onScan={scan} />
       </Stack>
     </Tooltip>
   );
@@ -253,13 +267,14 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
           empty={t('No table listed yet.')} emptySearch={listButton('scan-table-list', 'Read the table names again')}
           trailing={listButton('scan-table-list', tableData?.time ? 'Read the names again' : 'Read the table names')} />
       </Section>
-      <Section title={t('Option sets')}
-        lead={choiceData?.time ? t('The global option sets as they were listed {time}, and the local ones of the tables read (marked with a dot).', { time: timeShort(choiceData.time) }) : t('The global option sets were not listed yet; the local ones come with the tables read.')}>
+      <Section title={t('Option sets')} titleAction={<PluginActionMenu resource="database" slot="option-sets" context={{ database: id }}
+        label="Download option sets" icon={<FileDownloadOutlined fontSize="small" />} disabled={isScanning} />}
+        lead={t('Saved option sets, tagged global or local. The button reads the global ones; its menu reads local ones too, or the table columns using each set.')}>
         <NameTagSearch itemList={choiceItemList} placeholder={t('Find an option set')} rowCount={2} onChoose={(item) => store.dialogOpen('choice-detail', { database: id, name: item.id })}
           filter={<SelectField isCompact label={t('Option-set type')} value={choiceType} onChange={setChoiceType} fullWidth={false}
             optionList={['all', 'global', 'local'].map((value) => ({ value, label: t(value === 'all' ? 'All types' : value) }))} sx={{ width: 130, flex: 'none' }} />}
           empty={t('No option set of this type.')} emptySearch={listButton('scan-choice-list', 'Read the option sets again')}
-          trailing={listButton('scan-choice-list', choiceData?.time ? 'Read them again' : 'Read the option sets')} />
+          trailing={listButton('scan-choice-list', 'Read global option sets')} />
       </Section>
       <Section title={t('Main canvas')} lead={t('The canvas this page shows: tables with their columns, the lookups between them, every option set a card of its own.')}>
         <MainCanvas id={id} detail={detail} onMain={mainSet} />

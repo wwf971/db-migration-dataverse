@@ -32,7 +32,8 @@ Everything read from one database is the data of **one frontend object** of the 
 | kind | key | what it holds | versions |
 | --- | --- | --- | --- |
 | `table-list` | `table-list` | the names of every table, without columns: `{ time, source, itemList: [{ logical, name, entitySet, primaryId, isIntersect, isCustom }], change }` | every reading is a new version, the head the one searched; `change { added, removed }` since the one before |
-| `choice-list` | `choice-list` | the global option sets with their options: `itemList: [{ name, displayName, optionList }]` | likewise |
+| `choice-list` | `choice-list` | option sets with their options: `itemList: [{ name, displayName, isGlobal, optionList, isBoolean?, usageList? }]`, and `scan { scope, columns }`, the parameters of the scan that made it | likewise; each version's note ends with its parameters (`-global-nocols`, `-all-cols` …), by which versions are told apart |
+| `option-set-list` | `option-set-list` | the complete option-set scan of earlier versions of the tool: no longer made, still read (the Excel export) | as saved |
 | `canvas` | `canvas.{id}` | [a canvas](#canvases) | every reading and every saved drawing |
 
 The entry of the object holds, in its metadata, what a list of them needs without opening them (`canvasById`: name, origin, action, time, counts; `canvasMain`; the time and count of each name list). The tool writes these files itself ([Objects the tool writes itself](dmt_impl_doc_page.md#objects-the-tool-writes-itself)): `dmt/schema/database_object.py` (`DatabaseObject`) over `dmt/schema/frontend_object_write.py`.
@@ -46,12 +47,14 @@ A **scan** is an action of a database that reads from it and keeps what it read.
 | action | reads | makes |
 | --- | --- | --- |
 | `scan-table-list` | the names of every table (one request) | a version of `table-list` |
-| `scan-choice-list` | every global option set | a version of `choice-list` |
+| `scan-choice-list` (*Scan: option sets*) | parameters `scope` (`global` by default, or `all`: the local sets of every table too, including Boolean, state, status and multiselect fields) and `columns` (`false` by default; `true`: the table columns using each set). The defaults are one request; any other combination reads the option-set columns of every table | a version of `choice-list` |
 | `scan-all` | every table with its columns, local option sets, keys, relationships; every global option set | the canvas *Scan: every table* (and both lists) |
 | `scan-custom`, `scan-system`, `scan-intersect` | the custom tables; the system's; the intersect tables of the N:N relationships | a canvas each |
 | `scan-migration` | the tables the migration schema names for this database and those they look up | the canvas a plan needs |
 
-Every scan of tables lists the names first (it needs them to know which tables to read), so the list is never older than a canvas. `database/action/list` answers the scans with what each made last, `database/action/run { id, action }` runs one; in the app a scan is a [message](dmt_impl_message.md#actions) sent to the database (`database.scan`), so its result stays under the activity of the database. A scan of many tables takes minutes on a real database: `database/action/progress` says where one is (`{ action, done, total, table }`), and one database runs one scan at a time.
+Every scan of tables lists the names first (it needs them to know which tables to read), so the list is never older than a canvas. `database/action/list` answers the scans with what each made last, `database/action/run { id, action, param? }` runs one (`param`: the parameters of the option-set scan; the action lists its combinations in `paramChoiceList`, the default first; the app runs the default from the scan's button and the others from the menu beside it); in the app a scan is a [message](dmt_impl_message.md#actions) sent to the database (`database.scan`), so its result stays under the activity of the database. A scan of many tables takes minutes on a real database: `database/action/progress` says where one is (`{ action, done, total, table }`), and one database runs one scan at a time.
+
+`register_list_scan` lets a built-in plugin register a list reader and product kind, reusing the same scan lock, version writer, item history and action table; `register_list_kind` a kind it reads with no scan of its own. The Excel export reads one saved version of `choice-list` (or of the earlier `option-set-list`), never combining canvases or independently dated lists: it reads it offline, or explicitly scans first with the parameters it needs and pins the version just created. Every scan returns its exact version while holding the scan lock. A failed refresh does not fall back to old data. The export itself: [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md).
 
 ### Canvases
 
@@ -81,7 +84,7 @@ A **canvas** is tables of a database with their columns, the option sets their c
 
 ### What is known of a schema
 
-`DatabaseObject.schema_known()` is every canvas of a database joined: **each table as it was read last**, whichever canvas read it, with the option sets likewise and the global ones of the list. It is what a plan is derived against ([dmt_impl_plan.md](dmt_impl_plan.md)), what `schema/check` and `schema/import` read, and what `database/table/get` answers for a table already read (a table never read is read from the database then, and kept nowhere). Removing a canvas removes what it alone knew.
+`DatabaseObject.schema_known()` is every canvas of a database joined: **each table as it was read last**, whichever canvas read it, with the option sets likewise from canvases and registered choice lists (global-only or complete). It is what a plan is derived against ([dmt_impl_plan.md](dmt_impl_plan.md)), what `schema/check` and `schema/import` read, and what `database/table/get` answers for a table already read (a table never read is read from the database then, and kept nowhere). Removing a canvas removes what it alone knew. This combined view is not an Excel export input.
 
 ## The migration schema
 

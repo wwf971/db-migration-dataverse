@@ -36,6 +36,8 @@ dmt/api/transport.py   http, stdio
 
 A new transport (Electron's ipc to a backend in the same process, a message queue) is a new carrier of `api_call`; a new capability is a new api, offered by every transport at once. A long run is never a long call: `execution/run` starts a process and answers ([Where it runs](dmt_impl_execution.md#the-engine)), and progress is read.
 
+Built-in plugins are loaded by `dmt/plugins/__init__.py` during registry initialization, after the apis of the core; a plugin registers its apis, actions and scans through the same registries as the core. The one there is, the option-set Excel export (`option_set_excel.py`: `option-set-excel/input`, `/export`, `/download`, and the action `database.option-sets.export`; it reads the versions of the core's option-set scan), is a document of its own: [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md).
+
 ## The apis by layer
 
 | layer | apis |
@@ -46,6 +48,7 @@ A new transport (Electron's ipc to a backend in the same process, a message queu
 | connection | `database/*`, `database/connection/add`, `database/connection/remove`, `pool/*`, `pool/account/add`, `connection/*`, `connection/secret/set`, `connection/signin/start`, `connection/signin/poll`, `connection/environment/list`, `connection/test`, `connection/method/list` |
 | schema | `database/table/*`, `database/choice/*`, `database/action/*`, `canvas/*`, `schema/get`, `schema/object/list`, `schema/bind`, `schema/create`, `schema/item/list`, `schema/item/get`, `schema/check`, `schema/import`, `schema/copy`, `canvas/list`, `canvas/get`, `canvas/create`, `canvas/update`, `canvas/table/add`, `canvas/table/remove`, `canvas/duplicate`, `canvas/remove` |
 | message | `message/send`, `message/list`, `message/note`, `message/action/list` |
+| Excel plugin | `option-set-excel/input { id }`, `option-set-excel/export { id, itemKey?, version?, language?, columns?, kinds?, refresh?, fileName?, excludeBoolean? }`, `option-set-excel/download { exportId }` ([dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md#apis-and-the-action)) |
 | plan | `plan/derive`, `plan/list`, `plan/get`, `plan/update`, `plan/remove` |
 | execution | `execution/create`, `execution/update`, `execution/list`, `execution/get`, `execution/run`, `execution/pause`, `execution/stop`, `execution/event/list`, `execution/dlq`, `execution/report`, `execution/plan`, `execution/note` |
 | verification | `verification/create`, `verification/list`, `verification/get`, `verification/run`, `verification/pause`, `verification/report` |

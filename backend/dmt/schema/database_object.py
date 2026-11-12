@@ -4,7 +4,9 @@ type db-migration.database (react-doc-package/db-migration-tool/type.yaml).
 
     table-list     one item: the names of every table (logical, display, entity set ...), no columns.
                    Every reading is a new version, the head the one searched
-    choice-list    one item: the global option sets with their options; versions likewise
+    choice-list    one item: the option sets with their options; versions likewise, each made with the
+                   parameters of its scan (global only or with local ones, with the table columns
+                   using each set or not), said at the end of its note: -global-nocols, -all-cols
     canvas         one item per canvas: tables of the database with their columns, option sets and
                    relationships as they were read (a schema in the neutral form), and how they are
                    drawn. A canvas is made by an action (a scan: read-only, made again by running the
@@ -21,6 +23,7 @@ the migration schema is checked against) is every canvas joined: each table as i
 from __future__ import annotations
 
 import json
+import re
 import threading
 from typing import Callable, Dict, List, Optional
 
@@ -50,8 +53,15 @@ CHANGE_KEEP = 30
 SCAN_ACTION_LIST = [
     {'id': 'scan-table-list', 'label': 'Scan: table names', 'product': KIND_TABLE_LIST,
      'description': 'The names of every table, without their columns: one request. What the search of tables reads.'},
-    {'id': 'scan-choice-list', 'label': 'Scan: global option sets', 'product': KIND_CHOICE_LIST,
-     'description': 'Every global option set with its values and labels.'},
+    {'id': 'scan-choice-list', 'label': 'Scan: option sets', 'product': KIND_CHOICE_LIST,
+     'description': 'Option sets with their values and labels. By default the global ones only, in one request; '
+                    'with local ones, or with the table columns using each set, every table is read (may take several minutes).',
+     'paramChoiceList': [
+         {'param': {'scope': 'global', 'columns': False}, 'label': 'Global only, without table columns'},
+         {'param': {'scope': 'global', 'columns': True}, 'label': 'Global only, with table columns'},
+         {'param': {'scope': 'all', 'columns': False}, 'label': 'Global and local, without table columns'},
+         {'param': {'scope': 'all', 'columns': True}, 'label': 'Global and local, with table columns'},
+     ]},
     {'id': 'scan-all', 'label': 'Scan: every table', 'product': KIND_CANVAS,
      'description': 'The whole schema: every table with its columns, its local option sets, the global ones, the N:N relationships. Takes long on a real database.'},
     {'id': 'scan-custom', 'label': 'Scan: custom tables', 'product': KIND_CANVAS,
@@ -64,6 +74,57 @@ SCAN_ACTION_LIST = [
      'description': 'The tables the migration schema names for this database, and those they look up: what a plan needs.'},
 ]
 SCAN_ACTION_BY_ID = {one['id']: one for one in SCAN_ACTION_LIST}
+NAME_LIST_LABEL_BY_KIND = {KIND_TABLE_LIST: 'Table names', KIND_CHOICE_LIST: 'Option sets'}
+CHOICE_LIST_KIND_SET = {KIND_CHOICE_LIST}
+LIST_SCAN_READER: Dict[str, Callable] = {}
+
+
+CHOICE_SCAN_DEFAULT = {'scope': 'global', 'columns': False}
+_CHOICE_SCAN_TAG = re.compile(r'-(global|all)-(cols|nocols)$')
+
+
+def choice_scan_param(param: Optional[dict]) -> dict:
+    """the parameters of an option-set scan: { scope: global | all, columns: whether the table columns
+    using each set are recorded }, checked, the defaults for what is not given"""
+    if param is None:
+        param = {}
+    if not isinstance(param, dict) or set(param) - set(CHOICE_SCAN_DEFAULT):
+        raise invalid('the parameters of an option-set scan are scope (global, all) and columns (true, false)')
+    out = {**CHOICE_SCAN_DEFAULT, **param}
+    if out['scope'] not in ('global', 'all') or not isinstance(out['columns'], bool):
+        raise invalid('the parameters of an option-set scan are scope (global, all) and columns (true, false)')
+    return out
+
+
+def choice_scan_tag(param: dict) -> str:
+    """the parameters of an option-set scan at the end of the note of its version: -all-cols"""
+    return f'-{param["scope"]}-{"cols" if param["columns"] else "nocols"}'
+
+
+def choice_scan_param_of_note(note: str) -> Optional[dict]:
+    found = _CHOICE_SCAN_TAG.search(str(note or '').strip())
+    return {'scope': found.group(1), 'columns': found.group(2) == 'cols'} if found else None
+
+
+def register_list_kind(kind: str, item_label: str, is_choice: bool = False) -> None:
+    """a list kind a plugin reads, with no scan of its own (versions saved by an earlier scan)"""
+    if kind in NAME_LIST_LABEL_BY_KIND:
+        raise ValueError(f'duplicate list kind: {kind}')
+    NAME_LIST_LABEL_BY_KIND[kind] = item_label
+    if is_choice:
+        CHOICE_LIST_KIND_SET.add(kind)
+
+
+def register_list_scan(action: dict, item_label: str, reader: Callable, is_choice: bool = False) -> None:
+    """A plugin's list scan uses the same version store and per-database scan lock."""
+    if action['id'] in SCAN_ACTION_BY_ID or action['product'] in NAME_LIST_LABEL_BY_KIND:
+        raise ValueError(f'duplicate list scan: {action["id"]}')
+    SCAN_ACTION_LIST.append(action)
+    SCAN_ACTION_BY_ID[action['id']] = action
+    NAME_LIST_LABEL_BY_KIND[action['product']] = item_label
+    LIST_SCAN_READER[action['id']] = reader
+    if is_choice:
+        CHOICE_LIST_KIND_SET.add(action['product'])
 
 # what a scan in progress is at, for whoever watches it: { (project root, database id): { action, done, total, table } }
 _progress: Dict[tuple, dict] = {}
@@ -171,15 +232,17 @@ class DatabaseObject:
 
     # ---------- the name lists
     def _name_list_key(self, kind: str) -> str:
-        if kind not in (KIND_TABLE_LIST, KIND_CHOICE_LIST):
-            raise invalid(f'a name list is {KIND_TABLE_LIST} or {KIND_CHOICE_LIST}')
+        if kind not in NAME_LIST_LABEL_BY_KIND:
+            raise invalid(f'unknown name-list kind: {kind}')
         return kind
 
     def name_list_get(self, kind: str) -> Optional[dict]:
         """the head of a name list: { time, source, itemList, change }, or None when it was never read"""
         return self.obj.data_of(self._name_list_key(kind)) if self.obj else None
 
-    def name_list_write(self, kind: str, item_list: List[dict], source: dict) -> dict:
+    def name_list_write(self, kind: str, item_list: List[dict], source: dict, scan: Optional[dict] = None) -> dict:
+        """a new version of a name list; an option-set list says with which parameters it was scanned
+        (`scan` in the data, its tag at the end of the note of the version)"""
         key = self._name_list_key(kind)
         name_key = 'logical' if kind == KIND_TABLE_LIST else 'name'
         before = self.name_list_get(kind)
@@ -187,12 +250,17 @@ class DatabaseObject:
         after_set = {one[name_key] for one in item_list}
         doc = {'format': NAME_LIST_FORMAT, 'kind': kind, 'time': time_now(), 'source': source, 'itemList': item_list,
                'change': {'added': sorted(after_set - before_set), 'removed': sorted(before_set - after_set)} if before else None}
+        note = f'read from the database: {len(item_list)}'
+        if kind == KIND_CHOICE_LIST:
+            scan = choice_scan_param(scan)
+            doc['scan'] = scan
+            note += f' {choice_scan_tag(scan)}'
         writer = self.writer()
-        label = 'Table names' if kind == KIND_TABLE_LIST else 'Global option sets'
+        label = NAME_LIST_LABEL_BY_KIND[kind]
         if writer.obj.record_of(key):
-            writer.asset_update(key, _json_text(doc), note=f'read from the database: {len(item_list)}')
+            writer.asset_update(key, _json_text(doc), note=note)
         else:
-            writer.asset_create(kind, key, _json_text(doc), lang='json', name=label, path_list=[f'/name-list/{kind}'], partition=PARTITION, note=f'read from the database: {len(item_list)}')
+            writer.asset_create(kind, key, _json_text(doc), lang='json', name=label, path_list=[f'/name-list/{kind}'], partition=PARTITION, note=note)
         writer.entry_set(metadata={kind: {'time': doc['time'], 'count': len(item_list)}})
         self._written(writer)
         return doc
@@ -290,7 +358,7 @@ class DatabaseObject:
         self._written(writer)
         doc = self.obj.data_of(key) or {}
         count = len(self.obj.version_list_of(key))
-        if key in (KIND_TABLE_LIST, KIND_CHOICE_LIST):
+        if key in NAME_LIST_LABEL_BY_KIND:
             writer.entry_set(metadata={key: {'time': doc.get('time'), 'count': len(doc.get('itemList') or [])}})
         else:
             by_id = dict(self.metadata.get('canvasById') or {})
@@ -484,12 +552,17 @@ class DatabaseObject:
             raise invalid(f'the migration schema has no table of the database {db}')
         return sorted(out)
 
-    def scan_run(self, action_id: str, progress: Optional[Callable] = None) -> dict:
+    def scan_run(self, action_id: str, progress: Optional[Callable] = None, param: Optional[dict] = None) -> dict:
         """a scan run: { action, kind, count, nameList? | canvas? }. The names of the tables are read by
-        every scan (a scan of tables needs them to know which), and kept as a new version of the list"""
+        every scan (a scan of tables needs them to know which), and kept as a new version of the list.
+        Only the option-set scan has parameters (choice_scan_param)"""
         action = SCAN_ACTION_BY_ID.get(action_id)
         if not action:
             raise invalid(f'no action {action_id}: {sorted(SCAN_ACTION_BY_ID)}')
+        if action['product'] == KIND_CHOICE_LIST:
+            choice_param = choice_scan_param(param)
+        elif param:
+            raise invalid(f'{action_id} has no parameters')
         key = (self.project.root, self.id)
         state = {'action': action_id, 'done': 0, 'total': 0, 'table': ''}
         with _progress_lock:
@@ -503,10 +576,28 @@ class DatabaseObject:
             if progress:
                 progress(logical)
         try:
+            if action_id in LIST_SCAN_READER:
+                item_list, source = self._live(lambda driver: LIST_SCAN_READER[action_id](driver, step))
+                doc = self.name_list_write(action['product'], item_list, source)
+                version = next(one['versionId'] for one in self.item_version_list(action['product']) if one['isHead'])
+                return {'action': action_id, 'kind': action['product'], 'count': len(item_list), 'version': version,
+                        'nameList': {'time': doc['time'], 'change': doc['change']}}
             if action['product'] == KIND_CHOICE_LIST:
-                choice_list, source = self._live(lambda driver: driver.choice_global_list())
-                doc = self.name_list_write(KIND_CHOICE_LIST, choice_list, source)
-                return {'action': action_id, 'kind': KIND_CHOICE_LIST, 'count': len(choice_list), 'nameList': {'time': doc['time'], 'change': doc['change']}}
+                def read_choices(driver):
+                    # global ones without their columns are one request; anything more reads every table
+                    if choice_param == CHOICE_SCAN_DEFAULT:
+                        return [{**one, 'isGlobal': True} for one in driver.choice_global_list()]
+                    out = driver.choice_all_list(progress=step)
+                    if choice_param['scope'] == 'global':
+                        out = [one for one in out if one.get('isGlobal')]
+                    if not choice_param['columns']:
+                        out = [{key: value for key, value in one.items() if key != 'usageList'} for one in out]
+                    return out
+                choice_list, source = self._live(read_choices)
+                doc = self.name_list_write(KIND_CHOICE_LIST, choice_list, source, scan=choice_param)
+                version = next(one['versionId'] for one in self.item_version_list(KIND_CHOICE_LIST) if one['isHead'])
+                return {'action': action_id, 'kind': KIND_CHOICE_LIST, 'count': len(choice_list), 'version': version, 'param': choice_param,
+                        'nameList': {'time': doc['time'], 'change': doc['change']}}
             name_list, source = self._live(lambda driver: driver.table_name_list())
             name_doc = self.name_list_write(KIND_TABLE_LIST, name_list, source)
             if action['product'] == KIND_TABLE_LIST:
@@ -570,10 +661,11 @@ class DatabaseObject:
                     choice_by[choice['name']] = (doc.get('time') or '', choice)
             for rel in schema.get('relationshipManyToManyList') or []:
                 many_by[rel['schema']] = rel
-        listed = self.name_list_get(KIND_CHOICE_LIST) or {}
-        for choice in listed.get('itemList') or []:
-            if choice['name'] not in choice_by or (listed.get('time') or '') > choice_by[choice['name']][0]:
-                choice_by[choice['name']] = (listed.get('time') or '', choice)
+        for kind in sorted(CHOICE_LIST_KIND_SET):
+            listed = self.name_list_get(kind) or {}
+            for choice in listed.get('itemList') or []:
+                if choice['name'] not in choice_by or (listed.get('time') or '') >= choice_by[choice['name']][0]:
+                    choice_by[choice['name']] = (listed.get('time') or '', choice)
         schema = {'format': SCHEMA_FORMAT, 'tableList': sorted(table_by.values(), key=lambda one: one['logical']),
                   'choiceList': sorted((choice for _, choice in choice_by.values()), key=lambda one: one['name']),
                   'relationshipManyToManyList': sorted(many_by.values(), key=lambda one: one['schema'])}

@@ -47,4 +47,5 @@ typeList:
     assetKindList:
       - { id: table-list, label: テーブル名の一覧, langList: [json], pathPrefix: /name-list/, groupPath: table-list, isIncomingRefused: true }
       - { id: choice-list, label: グローバル選択肢の一覧, langList: [json], pathPrefix: /name-list/, groupPath: choice-list, isIncomingRefused: true }
+      - { id: option-set-list, label: すべての選択肢の一覧, langList: [json], pathPrefix: /name-list/, groupPath: option-set-list, isIncomingRefused: true }
       - { id: canvas, label: キャンバス, langList: [json], pathPrefix: /canvas/, groupPath: canvas, isIncomingRefused: true }

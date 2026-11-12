@@ -111,12 +111,15 @@ connection ◀─┘
 
 ## Drivers
 
+The option-set scan, with any parameters but its defaults, uses `choice_all_list`: the default implementation combines the driver's schema choices and global definitions, and takes each set's `usageList` (the table columns using it) from the schema's columns. Web API overrides it to read only option metadata from every table, including Boolean, state, status, picklist and multiselect casts, plus unused global definitions, noting each column on its set as it goes. It retains all returned label languages by LCID; older snapshots without these maps remain readable. No rows or unrelated relationship metadata are queried for this scan. The scan keeps or drops the local sets and the `usageList` as its parameters say ([Scans](dmt_impl_schema.md#scans)).
+
 A **driver** is a way of reaching a database, behind one interface (`dmt/driver/base.py`): the layers above speak of tables (`{ logical, entitySet, primaryId }`), rows (values by logical name, a lookup by the id it refers to) and writes, never of a url or a query.
 
 ```text
 who_am_i()                                  { userId, organizationId, version }
 table_name_list()                           the names of every table, without columns (one request where the method has one)
 choice_global_list()                        the global option sets with their options
+choice_all_list(progress?)                  every global/local option set with available localized labels
 schema_read(tableFilter)                    the schema in the neutral form (dmt_impl_schema.md#the-schema-of-a-database)
 count(table)                                exact
 row_page(table, columnList, after, size, lo, hi)   rows in the order of the primary id as the database orders it,

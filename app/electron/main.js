@@ -74,13 +74,13 @@ function statusSet(step, text) {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('dmt:status', statusLast);
 }
 
-// a python able to run the backend: 3.8 or later, with pyyaml and requests. DMT_PYTHON first, then
+// a python able to run the backend: 3.8 or later, with pyyaml, requests and openpyxl. DMT_PYTHON first, then
 // what a machine usually has (the py launcher of Windows, python, python3). Answers
 // { command, args, exe, version } or throws, saying what was found and what it lacks
 const PYTHON_CHECK = [
   'import json, sys',
   'missing = []',
-  'for name in ("yaml", "requests"):',
+  'for name in ("yaml", "requests", "openpyxl"):',
   '    try: __import__(name)',
   '    except Exception: missing.append({"yaml": "pyyaml"}.get(name, name))',
   'print(json.dumps({"exe": sys.executable, "version": list(sys.version_info[:3]), "missing": missing}))',
@@ -127,10 +127,10 @@ async function pythonFind() {
     if (isNew && info.missing.length === 0) return { command, args, exe: info.exe, version: info.version.join('.') };
     foundList.push({ ...info, isNew });
   }
-  if (foundList.length === 0) throw new Error('No python was found. Install python 3.8 or later (python.org; on Windows tick "Add python.exe to PATH"), then: python -m pip install pyyaml requests');
+  if (foundList.length === 0) throw new Error('No python was found. Install python 3.8 or later (python.org; on Windows tick "Add python.exe to PATH"), then: python -m pip install pyyaml requests openpyxl');
   const text = foundList.map((one) => `  ${one.exe} (${one.version.join('.')})${one.isNew ? '' : ' is older than 3.8'}${one.missing.length ? `, lacks ${one.missing.join(', ')}` : ''}`).join('\n');
   const usable = foundList.find((one) => one.isNew);
-  const hint = usable ? `\n\nInstall what it lacks:\n  "${usable.exe}" -m pip install pyyaml requests` : '\n\nInstall python 3.8 or later.';
+  const hint = usable ? `\n\nInstall what it lacks:\n  "${usable.exe}" -m pip install pyyaml requests openpyxl` : '\n\nInstall python 3.8 or later.';
   throw new Error(`No python could run the backend:\n${text}${hint}\n\n(DMT_PYTHON names a python to use.)`);
 }
 

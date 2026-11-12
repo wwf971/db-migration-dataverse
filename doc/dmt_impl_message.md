@@ -56,6 +56,7 @@ def _connection_test(project, target, param):
 | --- | --- | --- | --- |
 | `connection.test` | a connection | WhoAmI and the version of the database | `connection-identity`: the url, the version, the ids of the user, the organization, the business unit |
 | `pool.test` | a connection pool | WhoAmI through every connection of the pool, side by side | `pool-test`: a row per connection (answers or why not, as which user), and how many answer as a user another also is |
+| `database.option-sets.export` | a database | export one saved option-set scan version (`itemKey`, `version`), or scan first with the parameters the export needs | `option-set-excel`: download id, counts, language, exact source item/version and its scan parameters; the plugin renders its download control ([dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md)) |
 
 Other things done on a resource (reading the schema of a database, checking the migration schema against it, deriving a plan) are to become actions the same way ([TODO](dmt_impl_TODO.md#ui)); a run of an execution has its own journal and stays there.
 

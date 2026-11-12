@@ -57,6 +57,27 @@ def label_of(display) -> str:
     return ''
 
 
+def labels_of(display) -> dict:
+    if not isinstance(display, dict):
+        return {}
+    labels = list(display.get('LocalizedLabels') or [])
+    if isinstance(display.get('UserLocalizedLabel'), dict):
+        labels.append(display['UserLocalizedLabel'])
+    return {str(one['LanguageCode']): str(one['Label']) for one in labels
+            if one.get('LanguageCode') is not None and one.get('Label') is not None}
+
+
+def choice_of(data: dict, name: str = '', display=None) -> dict:
+    options = data.get('Options')
+    if options is None:
+        options = [one for one in (data.get('FalseOption'), data.get('TrueOption')) if one]
+    display = data.get('DisplayName') if label_of(data.get('DisplayName')) else display
+    return {'name': data.get('Name') or name, 'displayName': label_of(display), 'displayNameByLanguage': labels_of(display),
+            'isGlobal': bool(data.get('IsGlobal')), 'isCustom': bool(data.get('IsCustomOptionSet')),
+            'optionList': [{'value': one.get('Value'), 'label': label_of(one.get('Label')),
+                            'labelByLanguage': labels_of(one.get('Label'))} for one in options]}
+
+
 class WebApiDriver(Driver):
     method = 'webapi'
 
@@ -164,19 +185,59 @@ class WebApiDriver(Driver):
                         'primaryId': one.get('PrimaryIdAttribute'), 'isIntersect': bool(one.get('IsIntersect')), 'isCustom': bool(one.get('IsCustomEntity'))}
                        for one in self._definition_list()), key=lambda one: one['logical'])
 
-    def choice_global_list(self) -> List[dict]:
+    def choice_global_list(self, is_boolean_marked: bool = False) -> List[dict]:
         """GlobalOptionSetDefinitions: the option sets tables share, with their options. A two-option
-        set (Boolean) has TrueOption and FalseOption in the place of Options"""
+        set (Boolean) has TrueOption and FalseOption in the place of Options; the complete scan marks it"""
         out = []
         for one in self.get_all('GlobalOptionSetDefinitions'):
             if not one.get('Name'):
                 continue
-            option_list = one.get('Options')
-            if option_list is None:
-                option_list = [option for option in (one.get('FalseOption'), one.get('TrueOption')) if option]
-            out.append({'name': one['Name'], 'displayName': label_of(one.get('DisplayName')), 'isGlobal': True, 'isCustom': bool(one.get('IsCustomOptionSet')),
-                        'optionList': [{'value': option.get('Value'), 'label': label_of(option.get('Label'))} for option in option_list]})
+            choice = {**choice_of(one), 'isGlobal': True}
+            if is_boolean_marked:
+                choice['isBoolean'] = one.get('OptionSetType') == 'Boolean' or ('Options' not in one and ('TrueOption' in one or 'FalseOption' in one))
+            out.append(choice)
         return sorted(out, key=lambda choice: choice['name'])
+
+    def _choice_read(self, logical: str, include_boolean: bool = False, table_display=None):
+        by_column, choices = {}, []
+        casts = ['PicklistAttributeMetadata', 'StateAttributeMetadata', 'StatusAttributeMetadata', 'MultiSelectPicklistAttributeMetadata']
+        if include_boolean:
+            casts.append('BooleanAttributeMetadata')
+        for cast in casts:
+            for one in self.get_all(f"EntityDefinitions(LogicalName='{logical}')/Attributes/Microsoft.Dynamics.CRM.{cast}?$select=LogicalName,DisplayName&$expand=OptionSet"):
+                choice = choice_of(one.get('OptionSet') or {}, f'{logical}_{one["LogicalName"]}', one.get('DisplayName'))
+                # only the complete scan says which sets are two-option ones and where each is used;
+                # schema reads stay as they were
+                if include_boolean:
+                    choice['isBoolean'] = cast == 'BooleanAttributeMetadata'
+                    choice['usageList'] = [{
+                        'table': logical, 'tableDisplayName': label_of(table_display), 'tableDisplayNameByLanguage': labels_of(table_display),
+                        'column': one['LogicalName'], 'columnDisplayName': label_of(one.get('DisplayName')),
+                        'columnDisplayNameByLanguage': labels_of(one.get('DisplayName'))}]
+                by_column[one['LogicalName']] = choice['name']
+                choices.append(choice)
+        return by_column, choices
+
+    def choice_all_list(self, progress=None) -> List[dict]:
+        from concurrent.futures import ThreadPoolExecutor
+        choices = self.choice_global_list(is_boolean_marked=True)
+        usage_by_global: Dict[str, List[dict]] = {}
+        definitions = self._definition_list()
+        with ThreadPoolExecutor(max_workers=max(1, int(self.option.get('maxConcurrency', 8)))) as pool:
+            results = pool.map(lambda one: self._choice_read(one['LogicalName'], include_boolean=True, table_display=one.get('DisplayName')), definitions)
+            for definition, (_, read) in zip(definitions, results):
+                for one in read:
+                    if one['isGlobal']:
+                        usage_by_global.setdefault(one['name'], []).extend(one['usageList'])
+                    else:
+                        choices.append(one)
+                if progress:
+                    progress(definition['LogicalName'])
+        for one in choices:
+            if one['isGlobal']:
+                one['usageList'] = sorted(usage_by_global.get(one['name'], []), key=lambda use: (use['table'], use['column']))
+        by_key = {(one['isGlobal'], one['name']): one for one in choices}
+        return sorted(by_key.values(), key=lambda one: (not one['isGlobal'], one['name']))
 
     def schema_read(self, table_filter=None, progress=None) -> dict:
         definition_list = self._definition_list(list(table_filter) if table_filter else None)
@@ -202,14 +263,7 @@ class WebApiDriver(Driver):
         max_by = {one['LogicalName']: one.get('MaxLength') for one in self.get_all(f'{root}/Attributes/Microsoft.Dynamics.CRM.StringAttributeMetadata?$select=LogicalName,MaxLength')}
         max_by.update({one['LogicalName']: one.get('MaxLength') for one in self.get_all(f'{root}/Attributes/Microsoft.Dynamics.CRM.MemoAttributeMetadata?$select=LogicalName,MaxLength')})
         target_by = {one['LogicalName']: one.get('Targets') or [] for one in self.get_all(f'{root}/Attributes/Microsoft.Dynamics.CRM.LookupAttributeMetadata?$select=LogicalName,Targets')}
-        choice_by_column, choice_list = {}, []
-        for cast in ('PicklistAttributeMetadata', 'StateAttributeMetadata', 'StatusAttributeMetadata', 'MultiSelectPicklistAttributeMetadata'):
-            for one in self.get_all(f'{root}/Attributes/Microsoft.Dynamics.CRM.{cast}?$select=LogicalName&$expand=OptionSet($select=Name,IsGlobal,DisplayName,Options)'):
-                option_set = one.get('OptionSet') or {}
-                name = option_set.get('Name') or f'{logical}_{one["LogicalName"]}'
-                choice_by_column[one['LogicalName']] = name
-                choice_list.append({'name': name, 'displayName': label_of(option_set.get('DisplayName')), 'isGlobal': bool(option_set.get('IsGlobal')),
-                                    'optionList': [{'value': option.get('Value'), 'label': label_of(option.get('Label'))} for option in option_set.get('Options') or []]})
+        choice_by_column, choice_list = self._choice_read(logical)
         navigation_by = {}
         for rel in self.get_all(f'{root}/ManyToOneRelationships?$select=ReferencingAttribute,ReferencedEntity,ReferencingEntityNavigationPropertyName,SchemaName'):
             navigation_by.setdefault(rel['ReferencingAttribute'], {})[rel['ReferencedEntity']] = rel.get('ReferencingEntityNavigationPropertyName')

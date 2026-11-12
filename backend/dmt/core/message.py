@@ -197,15 +197,18 @@ def _pool_test(project: Project, target: str, param: dict) -> dict:
 
 @message_action('database.scan', 'Scan the database', 'database')
 def _database_scan(project: Project, target: str, param: dict) -> dict:
-    """a scan of a database (doc/dmt_impl_schema.md#scans): param { action }. The names of its tables or
-    its global option sets, or tables read into the canvas of the scan"""
-    from dmt.schema.database_object import KIND_CANVAS, SCAN_ACTION_BY_ID, DatabaseObject
+    """a scan of a database (doc/dmt_impl_schema.md#scans): param { action, param? }. The names of its tables or
+    its option sets (param: the parameters of that scan), or tables read into the canvas of the scan"""
+    from dmt.schema.database_object import KIND_CANVAS, SCAN_ACTION_BY_ID, DatabaseObject, choice_scan_tag
     action = SCAN_ACTION_BY_ID.get(str(param.get('action') or ''))
     if not action:
         raise invalid(f'a scan is one of {sorted(SCAN_ACTION_BY_ID)}')
     database_id = target.split('/')[2]
-    out = DatabaseObject(project, database_id).scan_run(action['id'])
+    out = DatabaseObject(project, database_id).scan_run(action['id'], param=param.get('param'))
     item_list = [{'label': 'Action', 'value': action['label']}]
+    if out.get('param'):
+        chosen = next((one['label'] for one in action.get('paramChoiceList') or [] if one['param'] == out['param']), '')
+        item_list.append({'label': 'Parameters', 'value': f'{chosen} ({choice_scan_tag(out["param"])})'})
     content = [{'type': 'fields', 'itemList': item_list}]
     if out['kind'] == KIND_CANVAS:
         canvas = out['canvas']

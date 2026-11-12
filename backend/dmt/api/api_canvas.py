@@ -48,8 +48,7 @@ def api_database_table_get(ctx, id: str, table: str, isLive: bool = False):
 def api_database_choice_list(ctx, id: str):
     known = DatabaseObject(ctx.project, id)
     doc = known.name_list_get(KIND_CHOICE_LIST) or {}
-    out = {one['name']: {'name': one['name'], 'displayName': one.get('displayName') or '', 'isGlobal': True, 'optionCount': len(one.get('optionList') or [])}
-           for one in doc.get('itemList') or []}
+    out = {}
     for choice in known.schema_known()['schema']['choiceList']:
         out.setdefault(choice['name'], {'name': choice['name'], 'displayName': choice.get('displayName') or '', 'isGlobal': bool(choice.get('isGlobal')),
                                         'optionCount': len(choice.get('optionList') or [])})
@@ -76,9 +75,9 @@ def api_database_action_list(ctx, id: str):
     return {'actionList': known.action_list(), 'progress': scan_progress_get(ctx.project, id)}
 
 
-@api('database/action/run', 'a scan run now: the names of the tables or the global option sets (a new version of the list), or tables read into the canvas of the scan')
-def api_database_action_run(ctx, id: str, action: str):
-    out = DatabaseObject(ctx.project, id).scan_run(action)
+@api('database/action/run', 'a scan run now: the names of the tables or the option sets (a new version of the list), or tables read into the canvas of the scan; param: the parameters of the option-set scan { scope, columns }')
+def api_database_action_run(ctx, id: str, action: str, param: Optional[dict] = None):
+    out = DatabaseObject(ctx.project, id).scan_run(action, param=param)
     if out.get('canvas'):
         out = {**out, 'canvas': {key: out['canvas'].get(key) for key in ('id', 'name', 'time', 'origin', 'action')}}
     return out

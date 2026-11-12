@@ -58,8 +58,10 @@ test('scan rows render during refresh completion with custom canvases and no pro
   assert.match(html, /1 of 2: account/);
 });
 
-test('option tags visibly distinguish types', async () => {
+test('option tags visibly distinguish types and export columns can be reordered', async () => {
   const { NameTagSearch } = await server.ssrLoadModule('/src/components/NameTag.jsx');
+  const { listMove, edgeScrollSpeed, ReorderTable } = await server.ssrLoadModule('/src/components/ReorderTable.jsx');
+  const { fileNameProblem } = await server.ssrLoadModule('/src/plugins/option-set-excel.jsx');
   const html = renderToStaticMarkup(createElement(NameTagSearch, {
     itemList: [{ id: 'g', name: 'Global choice', badge: 'global' }, { id: 'l', name: 'Local choice', badge: 'local' }],
     filter: createElement('select', { 'aria-label': 'Option-set type' }),
@@ -67,4 +69,38 @@ test('option tags visibly distinguish types', async () => {
   assert.match(html, />global</);
   assert.match(html, />local</);
   assert.match(html, /aria-label="Option-set type"/);
+  const order = ['displayName', 'name', 'type', 'values'];
+  assert.deepEqual(listMove(order, 3, 2), ['displayName', 'name', 'values', 'type']);
+  assert.deepEqual(listMove(order, 0, 3), ['name', 'type', 'values', 'displayName']);
+  assert.equal(listMove(order, 0, -1), order);
+  // still in the middle; faster deeper into the edge zone and the longer it is held there
+  assert.equal(edgeScrollSpeed(300, 0, 600), 0);
+  assert.ok(edgeScrollSpeed(5, 0, 600) < 0 && edgeScrollSpeed(595, 0, 600) > 0);
+  assert.ok(edgeScrollSpeed(595, 0, 600) > edgeScrollSpeed(560, 0, 600));
+  assert.ok(edgeScrollSpeed(595, 0, 600, 900) > edgeScrollSpeed(595, 0, 600, 0));
+  const table = renderToStaticMarkup(createElement(ReorderTable, {
+    rowList: [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }], rowKey: (row) => row.id, labelOf: (row) => row.label,
+    onReorder() {}, columnList: [{ key: 'label', title: 'Column' }],
+  }));
+  assert.match(table, /aria-label="Drag to reorder Alpha"/);
+  assert.match(table, /<button[^>]*\bdisabled\b[^>]*aria-label="Move Beta down"/);
+  assert.doesNotMatch(table, /<button[^>]*\bdisabled\b[^>]*aria-label="Move Alpha down"/);
+  assert.equal(fileNameProblem('Option sets 2026'), '');
+  for (const bad of ['', 'a/b', 'what?', 'CON', 'trailing.', 'x'.repeat(150)]) assert.notEqual(fileNameProblem(bad), '', bad);
+});
+
+test('option-set downloads use an icon menu beside the section heading', async () => {
+  const { Section } = await server.ssrLoadModule('/src/components/index.jsx');
+  const { PluginActionMenu } = await server.ssrLoadModule('/src/plugins/index.jsx');
+  const menu = createElement(PluginActionMenu, {
+    resource: 'database', slot: 'option-sets', context: { database: 'db' },
+    label: 'Download option sets', icon: createElement('svg', { 'aria-hidden': true }),
+  });
+  const html = renderToStaticMarkup(createElement(Section, { title: 'Option sets', titleAction: menu, children: 'Section body' }));
+  assert.match(html, /aria-label="Download option sets"/);
+  assert.match(html, /aria-haspopup="menu"/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.doesNotMatch(html, />Export as Excel</);
+  assert.ok(html.indexOf('</h2>') < html.indexOf('aria-label="Download option sets"'));
+  assert.ok(html.indexOf('aria-label="Download option sets"') < html.indexOf('Section body'));
 });

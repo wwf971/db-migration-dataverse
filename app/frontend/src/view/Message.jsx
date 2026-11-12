@@ -11,6 +11,7 @@
 //   MessageSection      the threads of a resource, on its page
 //   MessagePanel        every thread, in a panel at the right of the window
 import { useState } from 'react';
+import { pluginMessageComponents } from '../plugins/index.jsx';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -105,7 +106,7 @@ function ResourceLinkBlock({ data }) {
   return <Box><ResourceLink path={data.path} /></Box>;
 }
 
-export const MESSAGE_COMPONENT = { 'connection-identity': ConnectionIdentity, 'pool-test': PoolTest, 'resource-link': ResourceLinkBlock };
+export const MESSAGE_COMPONENT = { ...pluginMessageComponents, 'connection-identity': ConnectionIdentity, 'pool-test': PoolTest, 'resource-link': ResourceLinkBlock };
 
 export function MessageContent({ content }) {
   return (

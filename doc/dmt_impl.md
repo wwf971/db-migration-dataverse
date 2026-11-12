@@ -39,6 +39,7 @@ the project folder (dmt_impl_project.md)
 | cli | the command line over the apis | [dmt_impl_cli.md](dmt_impl_cli.md) |
 | ui | the Electron app: a shell starting the backend, a React renderer over the http transport, whose pages are structure first (a path system, the graph around a resource, diagrams of react-doc's card diagram framework) | [dmt_impl_ui.md](dmt_impl_ui.md), [dmt_impl_ui_side.md](dmt_impl_ui_side.md) (the side panel) |
 | example | a project of example data, to see everything work with no Dataverse at hand | [dmt_impl_example.md](dmt_impl_example.md) |
+| plugins | built-in features registered through the layers' own registries (scans, apis, actions, panels, replies), so the core does not know them | [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md) (the option-set Excel export) |
 
 For someone using the tool rather than changing it there is a doc page, `main/guide/` (react-doc: `react-doc dev main/guide`): what the resources are and how they relate, as a diagram of scenes to walk through.
 

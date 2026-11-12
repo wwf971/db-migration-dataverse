@@ -21,6 +21,7 @@ import { environmentRead } from '../environment.js';
 import { KIND } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
+import { pluginDialogs } from '../plugins/index.jsx';
 
 // does it, reads everything again, closes, and goes to what was made
 const act = (key, fn, { success, go } = {}) => store.run(key, async () => {
@@ -771,6 +772,7 @@ function SchemaCopy({ onClose }) {
 }
 
 const DIALOG_BY_ID = {
+  ...pluginDialogs,
   'workspace-open': WorkspaceOpen, 'workspace-example': WorkspaceExample,
   'connection-create': ConnectionCreate, 'connection-edit': ConnectionEdit, 'connection-secret': ConnectionSecret, 'connection-signin': ConnectionSignin, 'connection-environment': ConnectionEnvironment, 'connection-option': ConnectionOption,
   'database-create': DatabaseCreate, 'database-bind': DatabaseBind, 'database-remove': DatabaseRemove, rename: Rename,
