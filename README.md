@@ -1,6 +1,6 @@
 # db-migration-tool
 
-Migrates data between two Dataverse databases (Legacy on premises → Cloud online) from a **migration schema** kept as data in a react-doc doc page: the frontend object `react-doc-db-migration` draws its illustrations from, of a type made executable (`db-migration.project-real`). It registers databases and connections, reads their schemas, lets them be looked at on canvases, derives a plan from the migration schema, executes it in phases (paused, resumed, surviving a killed process), and verifies what it did. A desktop app (Electron) and a command line, over one set of apis.
+Migrates data between two Dataverse databases (an on-premises source → an online target) from a **migration schema** kept as data in a react-doc doc page: a frontend object of the tool's own type (`db-migration.project-real`), drawn with the views of react-doc's package cloud-dev-vis. It registers databases and connections, reads their schemas, lets them be looked at on canvases, derives a plan from the migration schema, executes it in phases (paused, resumed, surviving a killed process), and verifies what it did. A desktop app (Electron) and a command line, over one set of apis.
 
 An introduction for whoever uses it, as a react-doc doc page: [`guide/`](guide/index.md) (`react-doc dev main/guide`): the kinds of resources and how they relate, drawn as scenes.
 
@@ -10,7 +10,7 @@ Why it exists and what it replaces: [`../0-report-xrmtoolbox.md`](../0-report-xr
 
 ```sh
 cd main/backend
-script-cli/dmt example create ~/dmt-example             # the illustration's schema made executable, two local databases
+script-cli/dmt example create ~/dmt-example             # the example's schema made executable, two local databases
 cd ~/dmt-example
 DMT=…/main/backend/script-cli/dmt
 $DMT plan derive <source id> <target id> --name "rehearsal 1"     # the ids are printed by example create

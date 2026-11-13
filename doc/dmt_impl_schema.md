@@ -88,22 +88,22 @@ A **canvas** is tables of a database with their columns, the option sets their c
 
 ## The migration schema
 
-The migration schema is a **frontend object** of the doc page of the project (react-doc `main/doc_page_impl_obj_frontend.md`), the same thing the doc page `react-doc-db-migration` draws its illustrations from: its data items are the kinds of the package cloud-dev-vis (`doc/power-platform-migration.md`): `system`, `schema-table`, `schema-choice`, `mapping-table`, `mapping-column`, `mapping-choice`, `plan`, `plan-post`, `report-run`, `report-verify`, `layout`. The first folder of a path is the **category** (`/example`, `/real`); a plan reads one (`schema.category` of the project).
+The migration schema is a **frontend object** of the doc page of the project (react-doc `main/doc_page_impl_obj_frontend.md`), of the tool's type `db-migration.project-real`: its data items are the kinds of the package cloud-dev-vis (`doc/power-platform-migration.md`): `system`, `schema-table`, `schema-choice`, `mapping-table`, `mapping-column`, `mapping-choice`, `plan`, `plan-post`, `report-run`, `report-verify`, `layout`. The first folder of a path is the **category** (`/example`, `/real`); a plan reads one (`schema.category` of the project).
 
 ### Reading the object
 
-The tool reads the object from its folder as react-doc keeps it, with react-doc not running (`dmt/schema/frontend_object.py`): `object.yaml`, the entry (name, type), every `item-list.yaml` (the records `{ key, kind, itemId, name, pathList }`, the first record of a key or an item kept), and the head of each item (`item.yaml` `versionIdHead`, `{versionId}.{fileExt}`). The model is built as cloud-dev-vis builds it (`dmt/schema/migration_model.py` mirrors `migrationModelBuild`), with the same checks (a lookup naming a table not found, a mapping naming an item not found), so the tool and the scenes of the doc page see the same thing. An item missing or deleted is a problem of the model, not a crash.
+The tool reads the object from its folder as react-doc keeps it, with react-doc not running (`dmt/schema/frontend_object.py`): `object.yaml`, the entry (name, type), every `item-list.yaml` (the records `{ key, kind, itemId, name, pathList }`, the first record of a key or an item kept), and the head of each item (`item.yaml` `versionIdHead`, `{versionId}.{fileExt}`). The model is built as cloud-dev-vis builds it (`dmt/schema/migration_model.py` mirrors `migrationModelBuild`), with the same checks (a lookup naming a table not found, a mapping naming an item not found), so the tool and the scenes cloud-dev-vis draws see the same thing. An item missing or deleted is a problem of the model, not a crash.
 
 ### What the real type adds
 
-`db-migration.project-real` (declared by the react-doc package of the tool, [dmt_impl_doc_page.md](dmt_impl_doc_page.md#the-package)) started as a copy of `db-migration.project`: the same partitions, the same modes, the components of cloud-dev-vis. What it adds is **in the data, as optional keys**, so every view draws an object of either type; the illustration's type is left behind on purpose.
+`db-migration.project-real` is declared by the react-doc package of the tool ([dmt_impl_doc_page.md](dmt_impl_doc_page.md#the-package)): its modes are the components of cloud-dev-vis, and its items the kinds those components draw. What makes a plan executable is **in the data, as optional keys** of those kinds, so the views draw its items as they draw any migration schema:
 
 | kind | key | means |
 | --- | --- | --- |
 | `schema-table` | `entitySet`, `primaryId`, `relationship` | where nothing read says it (a local database is made from them) |
 | | `isIntersect` | the intersect table of an N:N relationship (two lookups, nothing else to compare) |
 | | `keyList: [[column]]` | alternate keys |
-| column of a `schema-table` | `maxLength` | the length, so a check and a local database know it (the illustration says it in `description`) |
+| column of a `schema-table` | `maxLength` | the length, so a check and a local database know it (a view says it in `description`) |
 | `mapping-table` | `write: upsert \| create-missing \| none \| associate` | how its rows are written; by default from `match`: `guid` upserts by the id of the source, `key` writes nothing (the rows are only found: users), `pair` associates |
 | | `matchColumnList: [{ source, target, stepList? }]` | for `match: key`: the columns finding a row in the target, the source's through operators (`DOMAIN\user` → its UPN). Required with `match: key` |
 | | `isSkipped` | left out of plans |
@@ -114,11 +114,11 @@ The tool reads the object from its folder as react-doc keeps it, with react-doc 
 
 The visual editor of a column mapping (cloud-dev-vis `MigrationEditData.js`) draws an operator other than `text`, `mapping`, `choice` and `abandon` as a text operator and keeps its step, so a save writes it back with its parameters.
 
-The plan of the illustration's own items, unchanged, is not executable, and says why: a default names no value, a table found by columns names none, and the type is the illustration's.
+A schema of another type, or items without these keys, is not executable, and the plan says why: a default names no value, a table found by columns names none, the type is not `db-migration.project-real`.
 
 ### Checking it
 
-`schema/check { database }` compares the tables of one database of the migration schema with [what is known of it](#what-is-known-of-a-schema): a table or a column the database does not have (error), a type or a length that differs (warning), an option the option set of the database lacks (error). It is the check the report asked for (the real column names of the illustration are unverified).
+`schema/check { database }` compares the tables of one database of the migration schema with [what is known of it](#what-is-known-of-a-schema): a table or a column the database does not have (error), a type or a length that differs (warning), an option the option set of the database lacks (error). It is the check the report asked for.
 
 ## Writing the migration schema
 

@@ -1,10 +1,10 @@
 """The migration schema as a model (doc/dmt_impl_schema.md#the-migration-schema): the data items of one
 category of the frontend object, read as cloud-dev-vis reads them (MigrationData.js,
-migrationModelBuild), so the tool and the scenes of the doc page see the same thing.
+migrationModelBuild), so the tool and the scenes it draws with cloud-dev-vis see the same thing.
 
 The kinds, their paths and what they hold are those of power-platform-migration.md; the type
 db-migration.project-real adds what makes a plan executable (dmt_impl_schema.md#what-the-real-type-adds),
-each key optional, so the views of the doc page draw both types alike.
+each key optional, so the views of cloud-dev-vis draw its items.
 """
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from typing import Dict, List, Optional
 MIGRATION_KIND_LIST = ['system', 'schema-table', 'schema-choice', 'mapping-table', 'mapping-column', 'mapping-choice',
                        'plan', 'plan-post', 'report-run', 'report-verify', 'layout']
 
-TYPE_ILLUSTRATION = 'db-migration.project'
 TYPE_REAL = 'db-migration.project-real'
 
 

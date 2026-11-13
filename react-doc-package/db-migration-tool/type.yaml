@@ -2,10 +2,9 @@
 # A doc page importing the package (packageList: [{ name: db-migration-tool }], beside cloud-dev-vis,
 # whose components the modes are) has them, so a migration schema needs no declaration of its own.
 #
-# db-migration.project-real started as a copy of db-migration.project, the type of the illustration in
-# react-doc-db-migration, and moves ahead of it: its items carry what makes a plan executable
-# (doc/README.md#what-the-real-type-adds), all of it optional keys, so the views of cloud-dev-vis draw
-# an object of either type alike. The illustration's type is left behind on purpose.
+# db-migration.project-real is the migration schema of the tool: its modes are the components of
+# cloud-dev-vis, and its items the kinds they draw, with what makes a plan executable as optional keys
+# (doc/README.md#what-the-real-type-adds), so the views draw it as they draw any migration schema.
 typeList:
   - id: db-migration.project-real
     label: データベース移行（実行用）

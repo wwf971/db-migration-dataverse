@@ -4,7 +4,7 @@
     schema_import      tables of a database as read become schema-table items (and their option sets schema-choice
                        items), or update the items there are: the migration schema starts from what the
                        database really has
-    schema_copy        the items of a category of another object (the illustration's /example) copied into
+    schema_copy        the items of a category of another frontend object, of any doc page, copied into
                        the project's object, under a category of its own
 """
 from __future__ import annotations

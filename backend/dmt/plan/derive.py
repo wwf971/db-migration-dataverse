@@ -130,7 +130,7 @@ def plan_derive(project: Project, source_id: str, target_id: str, category: Opti
     for text in model.problem_list:
         problem.error('schema', text)
     if obj.type_id != TYPE_REAL:
-        problem.warning('schema', f'the object is of the type {obj.type_id}, made for illustration: only {TYPE_REAL} carries what an execution needs (values of defaults, operators that do something, how rows are found)')
+        problem.warning('schema', f'the object is of the type {obj.type_id}: only {TYPE_REAL} carries what an execution needs (values of defaults, operators that do something, how rows are found)')
     side_db = {'source': source_db['schemaDb'], 'target': target_db['schemaDb']}
     for side, db in side_db.items():
         if not model.table_list_of(db):

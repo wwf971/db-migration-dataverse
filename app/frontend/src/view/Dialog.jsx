@@ -50,7 +50,7 @@ function WorkspaceOpen({ onClose }) {
 
 function WorkspaceExample({ onClose }) {
   return (
-    <FormDialog title={t('Example resources')} lead={t('A folder of its own with everything to try the tool without a Dataverse: the migration schema of the illustration (react-doc-db-migration) made executable, two local databases of example rows, their connections. It needs react-doc on this machine.')}
+    <FormDialog title={t('Example resources')} lead={t('A folder of its own with everything to try the tool without a Dataverse: the migration schema of the example made executable, two local databases of example rows, their connections. It needs react-doc on this machine.')}
       actionLabel={t('Make the example and work in it')} busyKey="workspace-example" onClose={onClose}
       onAction={() => store.run('workspace-example', async () => {
         const out = await apiCall('example/create', {});
@@ -753,10 +753,10 @@ function SchemaImport({ database: databaseGiven, tableList: tableListGiven, onCl
 function SchemaCopy({ onClose }) {
   const [copy, setCopy] = useState({ fromDocPage: '', fromObject: '', fromCategory: 'example', toCategory: 'example' });
   return (
-    <FormDialog title={t('Items from another object')} lead={t('The items of a category of another frontend object (the illustration of react-doc-db-migration) copied into the migration schema.')} actionLabel={t('Copy')} busyKey="copy" isDisabled={!copy.fromDocPage || !copy.fromObject} onClose={onClose}
+    <FormDialog title={t('Items from another object')} lead={t('The items of a category of another frontend object, of any doc page, copied into the migration schema.')} actionLabel={t('Copy')} busyKey="copy" isDisabled={!copy.fromDocPage || !copy.fromObject} onClose={onClose}
       onAction={() => act('copy', () => store.call('schema/copy', copy), { success: (out) => t('{created} copied, {skipped} there already.', { created: out.created.length, skipped: out.skipped.length }) })}>
-      <FolderField label={t('Doc page')} value={copy.fromDocPage} onChange={(fromDocPage) => setCopy({ ...copy, fromDocPage })} placeholder={t('/…/react-doc-db-migration')} />
-      <TextField label={t('Object')} value={copy.fromObject} onChange={(e) => setCopy({ ...copy, fromObject: e.target.value })} placeholder={t('frontend:w5k6yqs13fx')} />
+      <FolderField label={t('Doc page')} value={copy.fromDocPage} onChange={(fromDocPage) => setCopy({ ...copy, fromDocPage })} placeholder={t('the folder of another doc page')} />
+      <TextField label={t('Object')} value={copy.fromObject} onChange={(e) => setCopy({ ...copy, fromObject: e.target.value })} placeholder={t('frontend:{id}')} />
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <TextField label={t('From the category')} value={copy.fromCategory} onChange={(e) => setCopy({ ...copy, fromCategory: e.target.value })} />
         <Typography color="text.secondary">→</Typography>

@@ -19,7 +19,7 @@ from typing import Dict, List, Optional
 SCHEMA_FORMAT = 'dmt.schema/1'
 
 # the attribute types of Dataverse, and the words the migration schema writes for them (the
-# labels of the maker portal, as the items of react-doc-db-migration have them)
+# labels of the maker portal, as the views of cloud-dev-vis draw them)
 TYPE_LABEL_BY_TYPE = {
     'Uniqueidentifier': 'Unique identifier',
     'String': 'Text',

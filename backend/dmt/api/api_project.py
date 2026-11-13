@@ -132,7 +132,7 @@ def api_doc_server_stop(ctx):
     return DocServer(ctx.project).stop()
 
 
-@api('example/create', 'a project of example data: the migration schema of the illustration made executable, two local databases with rows', is_project=False)
+@api('example/create', 'a project of example data: the migration schema of the example made executable, two local databases with rows', is_project=False)
 def api_example_create(ctx, dir: str = '', rowCount: int = 300, isWebApi: bool = False):
     """without dir, in the data folder (project/example, example-2, ...)"""
     from dmt.example.build import example_create

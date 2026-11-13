@@ -1,7 +1,7 @@
-# The items of the category /example of the illustration's migration schema (react-doc-db-migration,
-# frontend:w5k6yqs13fx, type db-migration.project), copied on 2026-11-09 as they were. The example of the
-# tool starts from them; dmt/example/build.py adds what the type db-migration.project-real needs on top
-# (real_enrich), so what the real type adds is written in one place. Not edited by hand.
+# The items of the example's migration schema (category /example), of the tool itself: a small
+# membership and property migration from an on-premises database (Legacy) to an online one (Cloud).
+# dmt/example/build.py adds what the type db-migration.project-real needs on top (real_enrich), so
+# what makes a plan executable is written in one place and this file stays as the views draw it.
 itemList:
 - key: ex.system
   kind: system

@@ -21,7 +21,7 @@ Derived from the locked plan of the execution (`verification_step_list`), all in
 | `verify-set.{pair}` | every row read from the source has a result of the load: loaded, or a dead letter (an exception with its reason); a row read and never loaded is an exception. A table found by columns: every row has its counterpart in the id map, and no key is held by two rows of the target |
 | `verify-value.{pair}` | one task per batch: each loaded row (a share of them: `sampleRate`, the same rows on every run of it) is read back from the target by how its table finds rows (the same id, the id map, both ids of an intersect row), and every column compared with what the plan computes again from the source row: the same operators, the same lookups ([A row](dmt_impl_execution.md#a-row)). `overriddencreatedon` is read as `createdon`; times compare as times, numbers as numbers, ids without case |
 
-These are the three patterns of finding a row of the illustration's report (`report-verify`, `matchList`): the same GUID, certain columns (users by `domainname`), the ids of both sides.
+These are the three patterns of finding a row of a verification report (`report-verify`, `matchList`): the same GUID, certain columns (users by `domainname`), the ids of both sides.
 
 ## The report
 

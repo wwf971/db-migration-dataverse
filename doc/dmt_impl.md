@@ -2,7 +2,7 @@
 
 # db-migration-tool: Design
 
-db-migration-tool (`dmt`) migrates data between two Dataverse databases (an on-premises one, Legacy, into the online one, Cloud) from a **migration schema** kept as data in a react-doc doc page: the same frontend object the doc page `react-doc-db-migration` draws its illustrations from, of a type made executable. It replaces what XrmToolBox and its plugins did by hand in the previous migration (`0-report-xrmtoolbox.md`): reading the schemas, loading the rows, counting, comparing.
+db-migration-tool (`dmt`) migrates data between two Dataverse databases (an on-premises source into an online target) from a **migration schema** kept as data in a react-doc doc page: a frontend object of the tool's own type, `db-migration.project-real`, whose items the views of react-doc's package cloud-dev-vis draw. It replaces what XrmToolBox and its plugins did by hand in the previous migration (`0-report-xrmtoolbox.md`): reading the schemas, loading the rows, counting, comparing.
 
 ```text
 the project folder (dmt_impl_project.md)
@@ -54,7 +54,7 @@ What is left for later is in one place, [dmt_impl_TODO.md](dmt_impl_TODO.md).
 - **Decoupled at the two ends.** How a database is reached is a driver behind one interface (the Web API now; SQL Server, the SOAP service, the TDS endpoint later: [Drivers](dmt_impl_connection.md#drivers)); how a client reaches the tool is a transport of the api registry ([Transports](dmt_impl_api.md#transports)).
 - **Nothing is read from a database unasked.** Reading its schema is an action (a scan, a table put on a canvas); what was read says when, and is never taken for what the database is now ([The object of a database](dmt_impl_schema.md#the-object-of-a-database)).
 - **The doc page stays react-doc's.** The tool reads the migration schema from its files but writes it only through react-doc, so every write is a version with its hash, as the asset layer wants ([dmt_impl_doc_page.md](dmt_impl_doc_page.md)); what the tool alone writes (the object of a database) it writes in the same files, itself. The views and editors of the schema are those of the package cloud-dev-vis: the app draws the schema with those very views, bundled from react-doc's source, and embeds the doc page for editing it, rather than drawing or editing the schema in a way of its own ([The diagrams](dmt_impl_ui.md#the-diagrams)).
-- **The illustration falls behind on purpose.** The type `db-migration.project` of `react-doc-db-migration` is left as it is; `db-migration.project-real` started as its copy and moves ahead, adding only optional keys, so the views draw both ([What the real type adds](dmt_impl_schema.md#what-the-real-type-adds)).
+- **Nothing is taken from the doc page it started from.** The tool was first designed beside the doc page `react-doc-db-migration`, which illustrates a migration; it reads, imports and copies nothing of it. Its type, its example and its data are its own; what it shares is react-doc and its package cloud-dev-vis, whose views draw the items of the migration schema ([What the real type adds](dmt_impl_schema.md#what-the-real-type-adds)).
 - **Every task can be done twice.** A run that died is resumed by doing again what it had not journaled as done; every task is written so that doing it again writes the same rows to the same ids ([Idempotent tasks](dmt_impl_execution.md#idempotent-tasks)).
 
 ## The code

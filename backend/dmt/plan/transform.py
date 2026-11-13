@@ -1,8 +1,8 @@
 """The operators of a column mapping (doc/dmt_impl_plan.md#operators): what a step of `stepList` does
 to a value on its way from a source column to a target column.
 
-A step is `{ op, name?, description?, ...its parameters }`. The ops of the illustration stay what they
-were: `text` describes a step in words and changes nothing (the plan lists it as a note, so nobody
+A step is `{ op, name?, description?, ...its parameters }`. The ops the views of cloud-dev-vis know
+stay what they are: `text` describes a step in words and changes nothing (the plan lists it as a note, so nobody
 takes it for done), `mapping` and `choice` map values, `abandon` drops the column. The type
 db-migration.project-real adds the ops that do something, each a pure function of the value (and the
 row), so a verification computes again exactly what the load wrote.

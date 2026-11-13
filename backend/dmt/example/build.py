@@ -1,8 +1,8 @@
-"""The example project (doc/dmt_impl_example.md): the illustration's migration schema made executable,
+"""The example project (doc/dmt_impl_example.md): the example's migration schema made executable,
 and two local databases holding rows shaped like it, so the whole tool can be seen working with no
 Dataverse at hand: derive a plan, execute it, pause and resume it, kill it and resume it, verify it.
 
-    real_enrich       what the type db-migration.project-real adds to the illustration's items, written
+    real_enrich       what the type db-migration.project-real adds to the items of schema-example.yaml, written
                       as one patch: the values of defaults, operators that do something, how rows of a
                       table found by columns are found, lengths and required columns of the tables
     seed_rows         rows of Legacy (the source) and the users of Cloud (the target), with a few rows
@@ -10,14 +10,12 @@ Dataverse at hand: derive a plan, execute it, pause and resume it, kill it and r
     example_create    the project: its doc page and migration schema through react-doc, the databases,
                       their connections (local, or the mock Web API), a pool of accounts, the tables of
                       each read by a scan, a canvas. Every resource is marked isExample, and named after no real system
-                      (example_sanitize: the illustration's names give way to Legacy and Cloud)
 """
 from __future__ import annotations
 
 import copy
 import os
 import random
-import re
 import uuid
 from typing import Dict, List
 
@@ -33,7 +31,7 @@ from dmt.schema.schema_check import schema_of_model
 from dmt.util.fileio import text_write_atomic, yaml_dump
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIXTURE = os.path.join(HERE, 'schema-illustration.yaml')
+FIXTURE = os.path.join(HERE, 'schema-example.yaml')
 
 COLUMN_PATCH = {
     # (table key, column id): keys set on the column of a schema-table item
@@ -99,7 +97,8 @@ PLAN_PATCH = {'option': {'batchSize': 50, 'extractPartitionCount': 4, 'maxConcur
 SYSTEM_PATCH = {'title': 'データベース移行（リハーサル用の例）'}
 
 
-def illustration_item_list() -> List[dict]:
+def example_item_list() -> List[dict]:
+    """the items of the example as the views draw them, before what makes them executable (real_enrich)"""
     with open(FIXTURE, 'r', encoding='utf-8') as f:
         return yaml.safe_load(f)['itemList']
 
@@ -203,23 +202,8 @@ def example_doc_write(project: Project, object_id: str) -> None:
     text_write_atomic(os.path.join(doc, '.doc-page', 'side-panel.yaml'), EXAMPLE_SIDE_PANEL)
 
 
-# The illustration names the two systems of the migration it was drawn for. An example names none:
-# its source is Legacy (legacy), its target Cloud (cloud), in every key, path and text of its items
-EXAMPLE_RENAME = [('Legacy', 'Legacy'), ('Cloud', 'Cloud'), ('legacy', 'legacy'), ('cloud', 'cloud')]
+# the source of the example is Legacy (legacy), its target Cloud (cloud): names of no real system
 EXAMPLE_DB = {'source': 'legacy', 'target': 'cloud'}
-
-
-def example_sanitize(value):
-    """the names of the illustration's systems replaced wherever they stand as words of their own"""
-    if isinstance(value, str):
-        for old, new in EXAMPLE_RENAME:
-            value = re.sub(rf'(?<![A-Za-z0-9_]){old}(?![A-Za-z0-9_])', new, value)
-        return value
-    if isinstance(value, list):
-        return [example_sanitize(one) for one in value]
-    if isinstance(value, dict):
-        return {example_sanitize(key): example_sanitize(one) for key, one in value.items()}
-    return value
 
 
 def example_create(folder: str, row_count: int = 300, is_webapi: bool = False, is_server_kept: bool = False) -> dict:
@@ -232,8 +216,8 @@ def example_create(folder: str, row_count: int = 300, is_webapi: bool = False, i
     was_running = server.status().get('isRunning')
     api = server.api()
     try:
-        object_id = api.object_create(TYPE_REAL, 'Example migration', 'The migration schema of the example: the illustration made executable')
-        item_list = example_sanitize(real_enrich(illustration_item_list()))
+        object_id = api.object_create(TYPE_REAL, 'Example migration', 'The migration schema of the example, made executable')
+        item_list = real_enrich(example_item_list())
         for item in item_list:
             api.asset_create(object_id, item['kind'], yaml_dump(item['data']), key=item['key'], name=item['name'], path_list=item['pathList'], partition='example')
         step.append(f'schema        frontend:{object_id}, {len(item_list)} items of /example (type {TYPE_REAL})')
@@ -293,8 +277,8 @@ EXAMPLE_HOME = """---
 title: db-migration example
 ---
 
-A project of db-migration-tool made of example data: the migration schema of the illustration
-(react-doc-db-migration, category `/example`) as an object of the type `db-migration.project-real`,
+A project of db-migration-tool made of example data: the migration schema of the example
+(category `/example`) as an object of the type `db-migration.project-real`,
 with what an execution needs added (values of defaults, operators that do something, how the rows of
 users and of master tables are found), and two local databases holding rows of that shape.
 

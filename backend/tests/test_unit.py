@@ -1,4 +1,4 @@
-"""The parts alone: files that survive a crash, the operators, ids, the model of the illustration."""
+"""The parts alone: files that survive a crash, the operators, ids, the model of the migration schema."""
 from __future__ import annotations
 
 import os
@@ -64,11 +64,11 @@ class TestGuidOrder(unittest.TestCase):
         self.assertLess(guid_sort_key('ffffffff-ffff-ffff-ffff-000000000001'), guid_sort_key('00000000-0000-0000-0000-000000000002'))
 
 
-class TestIllustrationModel(unittest.TestCase):
+class TestExampleModel(unittest.TestCase):
     def test_fixture_reads_without_problems(self):
-        from dmt.example.build import illustration_item_list, real_enrich
+        from dmt.example.build import example_item_list, real_enrich
         from dmt.schema.migration_model import model_build
-        for item_list in (illustration_item_list(), real_enrich(illustration_item_list())):
+        for item_list in (example_item_list(), real_enrich(example_item_list())):
             model = model_build('example', [{**item, 'path': item['pathList'][0]} for item in item_list])
             self.assertEqual(model.problem_list, [])
             self.assertEqual(len(model.mapping_table_by_key), 7)

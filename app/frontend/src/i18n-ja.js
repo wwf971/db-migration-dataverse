@@ -273,7 +273,7 @@ export const JA = {
   'The resources lie in one folder (now {folder}). Another folder holds other resources; an empty one starts with none.': 'リソースは 1 つのフォルダーに保存されています（現在：{folder}）。別のフォルダーには別のリソースがあり、空のフォルダーは何もない状態から始まります。',
   Open: '開く',
   'Example resources': 'サンプルのリソース',
-  'A folder of its own with everything to try the tool without a Dataverse: the migration schema of the illustration (react-doc-db-migration) made executable, two local databases of example rows, their connections. It needs react-doc on this machine.': 'Dataverse なしでツールを試すための専用フォルダーです。図解（react-doc-db-migration）の移行スキーマを実行可能にしたもの、サンプル行の入ったローカルデータベース 2 つ、その接続が含まれます。このマシンに react-doc が必要です。',
+  'A folder of its own with everything to try the tool without a Dataverse: the migration schema of the example made executable, two local databases of example rows, their connections. It needs react-doc on this machine.': 'Dataverse なしでツールを試すための専用フォルダーです。例の移行スキーマを実行可能にしたもの、サンプル行の入ったローカルデータベース 2 つ、その接続が含まれます。このマシンに react-doc が必要です。',
   'Make the example and work in it': 'サンプルを作成して切り替える',
   'The example is made.': 'サンプルを作成しました。',
   // ---------- databases
@@ -449,7 +449,7 @@ export const JA = {
   'Write into the schema': 'スキーマに書き込む',
   '{created} created, {updated} updated, {skipped} unchanged.': '作成 {created} 件、更新 {updated} 件、変更なし {skipped} 件。',
   choose: '選択',
-  'The items of a category of another frontend object (the illustration of react-doc-db-migration) copied into the migration schema.': '別のフロントエンドオブジェクト（react-doc-db-migration の図解）のカテゴリの項目を移行スキーマにコピーします。',
+  'The items of a category of another frontend object, of any doc page, copied into the migration schema.': '別のフロントエンドオブジェクト（どのドキュメントページのものでも）のカテゴリーのデータ項目を、移行スキーマにコピーします。',
   '{created} copied, {skipped} there already.': 'コピー {created} 件、既存 {skipped} 件。',
   'Doc page': 'ドキュメントページ',
   Object: 'オブジェクト',
@@ -957,6 +957,7 @@ export const JA = {
   'Details of the group': 'グループの詳細',
   'Remove the group {name}': 'グループ「{name}」を削除',
   'The group goes; its queries stay, in no group.': 'グループを削除します。クエリは残り、グループなしになります。',
+  'the folder of another doc page': '別のドキュメントページのフォルダー',
 };
 
 export const JA_PATTERN_LIST = [

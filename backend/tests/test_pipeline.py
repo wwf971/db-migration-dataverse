@@ -56,16 +56,16 @@ class TestPlan(unittest.TestCase):
         self.assertIn('overriddencreatedon', estate)
         self.assertEqual(estate['new_source']['value'], 'Legacy')
 
-    def test_illustration_type_warns_and_errors(self):
-        """the illustration's items, unchanged, are not executable: a default without a value, a table found by columns naming none"""
-        from dmt.example.build import illustration_item_list
+    def test_other_type_warns_and_errors(self):
+        """items without what the real type adds are not executable: a default without a value, a table found by columns naming none"""
+        from dmt.example.build import example_item_list
         from tests.fixture import object_write
-        object_id = object_write(self.example.project.doc_dir, illustration_item_list(), type_id='db-migration.project')
+        object_id = object_write(self.example.project.doc_dir, example_item_list(), type_id='frontend.object')
         self.example.project.update({'schema': {'object': f'frontend:{object_id}', 'category': 'example'}})
         plan = plan_derive(self.example.project, 'legacy', 'cloud')
         self.assertFalse(plan['isExecutable'])
         message = ' '.join(p['message'] for p in plan['problemList'])
-        self.assertIn('made for illustration', message)
+        self.assertIn('only db-migration.project-real carries', message)
         self.assertIn('names them: matchColumnList', message)
         self.assertIn('a default names its value', message)
 

@@ -10,7 +10,7 @@ import yaml
 
 from dmt.core.project import project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore
-from dmt.example.build import illustration_item_list, local_database_create, real_enrich, seed_rows
+from dmt.example.build import example_item_list, local_database_create, real_enrich, seed_rows
 from dmt.schema.migration_model import TYPE_REAL, model_build
 from dmt.schema.database_object import DatabaseObject
 from dmt.schema.schema_check import schema_of_model
@@ -51,7 +51,7 @@ class ExampleProject:
     def __init__(self, row_count: int = 60, is_snapshot: bool = True):
         self.root = tempfile.mkdtemp(prefix='dmt-test-')
         self.project = project_init(self.root, 'test')
-        item_list = real_enrich(illustration_item_list())
+        item_list = real_enrich(example_item_list())
         self.object_id = object_write(self.project.doc_dir, item_list)
         self.project.update({'schema': {'object': f'frontend:{self.object_id}', 'category': 'example'}})
         model = model_build('example', [{**item, 'path': item['pathList'][0]} for item in item_list])

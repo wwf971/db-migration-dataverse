@@ -11,7 +11,7 @@ packageList:
 
 ## What the real type adds
 
-It started as a copy of `db-migration.project`, the type of the illustration in react-doc-db-migration (same partitions, same modes), and moves ahead of it. What it adds is in the data, as optional keys of the kinds of power-platform-migration.md, so the views draw an object of either type alike:
+Its partitions and modes are those cloud-dev-vis draws a migration schema with. What makes a plan executable is in the data, as optional keys of the kinds of power-platform-migration.md, so the views draw its items as any migration schema:
 
 - `schema-table`: `entitySet`, `primaryId`, `isIntersect`, `relationship`, `keyList`; a column's `maxLength`;
 - `mapping-table`: `write` (`upsert`, `create-missing`, `none`, `associate`), `matchColumnList` (the columns finding a row of a table matched by key, through operators), `isSkipped`;
