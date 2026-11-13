@@ -15,12 +15,15 @@
     "build:frontend": "vite build --config frontend/vite.config.mjs",
     "dev": "DMT_FRONTEND_URL=http://localhost:45310 electron .",
     "start": "electron .",
-    "build:win": "node build-script/run-build.js win",
-    "build:win:single": "node build-script/run-build.js win-single",
-    "build:mac": "node build-script/run-build.js mac",
-    "build:all": "node build-script/run-build.js win win-single"
+    "build:win": "node script-build/run-build.js win",
+    "build:win:single": "node script-build/run-build.js win-single",
+    "build:mac": "node script-build/run-build.js mac",
+    "build:all": "node script-build/run-build.js win win-single"
   },
   "devDependencies": {
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/lang-xml": "^6.1.0",
+    "@codemirror/lint": "^6.9.7",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.0",
     "@fontsource-variable/geist": "^5.2.0",
@@ -28,6 +31,7 @@
     "@mui/material": "^7.3.0",
     "@vitejs/plugin-react": "^5.1.1",
     "@xyflow/react": "^12.12.1",
+    "codemirror": "^6.0.2",
     "electron": "40.0.0",
     "electron-builder": "26.4.0",
     "html-to-image": "^1.11.13",
@@ -36,6 +40,7 @@
     "mobx-react-lite": "^4.1.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "resedit": "^1.7.2",
     "unist-util-visit": "^5.1.0",
     "vite": "^7.3.1",
     "yaml": "^2.9.1"

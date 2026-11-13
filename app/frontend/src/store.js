@@ -6,14 +6,9 @@ import { makeAutoObservable, observable, runInAction } from 'mobx';
 import { apiCall, backendGet } from './api.js';
 import { t } from './i18n.js';
 import { ResourceGraph, pathNormalize, pathRead } from './resource.js';
-
-function sideShownRead() {
-  try {
-    return window.localStorage.getItem('dmt.side') !== '0';
-  } catch {
-    return true;
-  }
-}
+import { target } from './target.js';
+import { uiState } from './ui-state.js';
+import { TOOL, toolOfPath } from './tool.js';
 
 // below this width the side panel is folded by default and opens over the page
 export const NARROW_QUERY = '(max-width: 959.95px)';
@@ -26,7 +21,11 @@ function narrowMedia() {
   }
 }
 
-const hashPathGet = () => pathNormalize(window.location.hash.replace(/^#/, ''));
+// the path of the address, when it is of a tool this executable holds; else the landing page of its first tool
+const hashPathGet = () => {
+  const path = pathNormalize(window.location.hash.replace(/^#/, ''));
+  return target.toolList.includes(toolOfPath(path)) ? path : TOOL[target.toolList[0]].root;
+};
 
 export class AppStore {
   backend = null;
@@ -41,11 +40,14 @@ export class AppStore {
   projectRoot = '';
   // a narrow window: the side panel starts folded and, opened, lies over the page
   isNarrow = Boolean(narrowMedia()?.matches);
-  // what a wide window shows is remembered; a narrow one starts folded every time
-  isSideShown = !this.isNarrow && sideShownRead();
+  // what a wide window shows is remembered (uiState side.isShown, read at the start); a narrow one starts folded every time
+  isSideShown = false;
   path = hashPathGet();
   historyList = [];
   forwardList = [];
+  // the tools this executable holds (target.js), and where the reader was in each when it was left
+  toolList = target.toolList;
+  toolPathLast = {};
   graph = new ResourceGraph();
   databaseList = [];
   connectionList = [];
@@ -53,6 +55,9 @@ export class AppStore {
   apiList = [];
   planList = [];
   executionList = [];
+  // the queries kept by the tool SQL to FetchXML, and their groups (sql2fetchxml-store.js works on them)
+  sqlQueryList = [];
+  sqlGroupList = [];
   schema = null;
   methodInfo = null;
   docServer = null;
@@ -71,7 +76,7 @@ export class AppStore {
     makeAutoObservable(this, { graph: observable.ref, messageList: observable.ref }, { autoBind: true });
     narrowMedia()?.addEventListener?.('change', (event) => runInAction(() => {
       this.isNarrow = event.matches;
-      this.isSideShown = !event.matches && sideShownRead();
+      this.isSideShown = !event.matches && uiState.get('side.isShown');
     }));
     window.addEventListener('hashchange', () => {
       const path = hashPathGet();
@@ -85,7 +90,31 @@ export class AppStore {
     return pathRead(this.path);
   }
 
+  // the tool shown: the one the path is of (tool.js)
+  get tool() {
+    return toolOfPath(this.path);
+  }
+
+  // the graph of one tool alone: its resources and the uses between them. The graph of the store holds
+  // every tool (one root each); a drawing of everything of a tool, like the overview, takes its own
+  graphOf(tool) {
+    const nodeList = this.graph.nodeList.filter((node) => toolOfPath(node.path) === tool);
+    const pathSet = new Set(nodeList.map((node) => node.path));
+    return new ResourceGraph({ nodeList, edgeList: this.graph.edgeList.filter((edge) => pathSet.has(edge.source) && pathSet.has(edge.target)) });
+  }
+
+  // the landing page of the tool shown
+  get root() {
+    return TOOL[this.tool].root;
+  }
+
+  // another tool of the app: where the reader left it, else its landing page
+  toolGo(id) {
+    if (id !== this.tool && this.toolList.includes(id)) this.go(this.toolPathLast[id] ?? TOOL[id].root);
+  }
+
   pathEnter(path) {
+    this.toolPathLast = { ...this.toolPathLast, [this.tool]: this.path };
     this.historyList = [...this.historyList.slice(-49), this.path];
     this.forwardList = [];
     this.path = path;
@@ -115,7 +144,7 @@ export class AppStore {
   }
 
   get pathUp() {
-    if (this.path === '/') return null;
+    if (this.path === this.root) return null;
     return this.graph.get(this.path)?.parent ?? pathNormalize(this.path.split('/').slice(0, -1).join('/'));
   }
 
@@ -136,6 +165,9 @@ export class AppStore {
     }
     unlisten?.();
     runInAction(() => { this.startStatus = 'Reading the resources…'; });
+    // the shape the app was left in, before the first page is shown (ui-state.js)
+    await uiState.load();
+    runInAction(() => { this.isSideShown = !this.isNarrow && uiState.get('side.isShown'); });
     // nobody starts by choosing where to work: the backend answers the workspace worked in last,
     // or makes one in the data folder
     try {
@@ -225,19 +257,15 @@ export class AppStore {
   async workspaceOpen(dir) {
     // a folder that is not a workspace yet becomes one
     const workspace = await apiCall('project/open', { dir }).catch(async () => (await apiCall('project/init', { dir, name: dir.split(/[\\/]/).filter(Boolean).pop() })).project);
-    runInAction(() => { this.workspace = workspace; this.projectRoot = workspace.root; this.historyList = []; this.forwardList = []; });
-    this.go('/');
+    const root = this.root;
+    runInAction(() => { this.workspace = workspace; this.projectRoot = workspace.root; this.historyList = []; this.forwardList = []; this.toolPathLast = {}; });
+    this.go(root);
     await this.refresh();
   }
 
   sideToggle() {
     this.isSideShown = !this.isSideShown;
-    if (this.isNarrow) return;
-    try {
-      window.localStorage.setItem('dmt.side', this.isSideShown ? '1' : '0');
-    } catch {
-      // not remembered
-    }
+    if (!this.isNarrow) uiState.set('side.isShown', this.isSideShown);
   }
 
   // the panel over the page of a narrow window goes once it has been used
@@ -247,6 +275,24 @@ export class AppStore {
 
   async refresh() {
     if (!this.projectRoot) return;
+    // each tool the executable holds reads its own resources: one that holds the SQL tool alone asks nothing of the migration
+    const isMigration = this.toolList.includes('migration');
+    const isSql = this.toolList.includes('sql2fetchxml');
+    const [sqlGraph, sqlQuery] = await Promise.all([
+      isSql ? this.call('sql2fetchxml/graph').catch(() => ({ nodeList: [], edgeList: [] })) : { nodeList: [], edgeList: [] },
+      isSql ? this.call('sql2fetchxml/query/list').catch(() => ({ queryList: [], groupList: [] })) : { queryList: [], groupList: [] },
+    ]);
+    if (!isMigration) {
+      const database = await this.call('database/list').catch(() => ({ databaseList: [] }));
+      runInAction(() => {
+        this.graph = new ResourceGraph(sqlGraph);
+        this.refreshCount += 1;
+        this.databaseList = database.databaseList;
+        this.sqlQueryList = sqlQuery.queryList;
+        this.sqlGroupList = sqlQuery.groupList;
+      });
+      return;
+    }
     const [graph, database, connection, api, plan, execution, schema, docServer, message, pool] = await Promise.all([
       this.call('project/graph').catch(() => ({ nodeList: [], edgeList: [] })),
       this.call('database/list').catch(() => ({ databaseList: [] })),
@@ -260,7 +306,10 @@ export class AppStore {
       this.call('pool/list').catch(() => ({ poolList: [] })),
     ]);
     runInAction(() => {
-      this.graph = new ResourceGraph(graph);
+      // one graph of two roots: the resources of the migration under /, those of the SQL tool under its own
+      this.graph = new ResourceGraph({ nodeList: [...graph.nodeList, ...sqlGraph.nodeList], edgeList: [...graph.edgeList, ...sqlGraph.edgeList] });
+      this.sqlQueryList = sqlQuery.queryList;
+      this.sqlGroupList = sqlQuery.groupList;
       this.refreshCount += 1;
       this.databaseList = database.databaseList;
       this.connectionList = connection.connectionList;

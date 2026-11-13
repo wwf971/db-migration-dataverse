@@ -7,9 +7,9 @@
 ## Running it
 
 ```sh
-main/backend/bin/dmt <command>            # from the source; python 3.8+ with pyyaml and requests
-DMT_PYTHON=/path/to/python bin/dmt …     # another python
-python -m dmt <command>                   # with main/backend on PYTHONPATH
+main/backend/script-cli/dmt <command>         # from the source; python 3.8+ with pyyaml and requests
+DMT_PYTHON=/path/to/python script-cli/dmt …   # another python
+python -m dmt <command>                       # with main/backend on PYTHONPATH
 ```
 
 `ntlm` needs `requests_ntlm`; react-doc is found as [dmt_impl_doc_page.md](dmt_impl_doc_page.md#where-react-doc-is) says. The tests: `cd main/backend && python -m unittest discover -s tests -t .`.
@@ -31,6 +31,8 @@ dmt [--project DIR] [--json] …
          import DB TABLE … | copy DOC_PAGE OBJECT [--from-category --to-category]
   canvas list [--database DB] | show DB ID | create DB [--name --table T …] | add DB ID TABLE … | take DB ID TABLE … | refresh DB ID | main DB ID | duplicate DB ID [--name] | remove DB ID
   graph                               the resources of the project: their paths, what holds them, what they use
+  sql translate [FILE | -] [--database DB]   a SELECT statement written as FetchXML (the problems on the error output)
+      list | show ID                  the queries kept; one with the FetchXML it becomes
   doc init | serve [--port] | status | stop
   plan derive SOURCE TARGET [--category --name --option k=v … --dry-run] | list | show ID | remove ID
   execution create PLAN [--name --max-concurrency --breakpoint STEP|PHASE]

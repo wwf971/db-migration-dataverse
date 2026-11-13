@@ -15,6 +15,10 @@ export const KIND = {
   plan: { icon: 'list-checks', tone: 'slate', one: 'Plan', many: 'Plans', what: 'The schema joined with what the databases are.' },
   execution: { icon: 'play', tone: 'green', one: 'Execution', many: 'Executions', what: 'A plan run, journaled, resumable.' },
   verification: { icon: 'shield', tone: 'green', one: 'Verification', many: 'Verifications' },
+  // the tool SQL to FetchXML (tool.js): its root, the queries kept, their groups
+  'sql2fetchxml': { icon: 'arrow-right-left', tone: 'blue', one: 'SQL to FetchXML' },
+  'sql-query': { icon: 'file', tone: 'teal', one: 'Query', many: 'Queries', what: 'A SELECT statement kept, with the versions of its text.' },
+  'sql-group': { icon: 'folder', tone: 'slate', one: 'Group', many: 'Groups', what: 'Queries kept together.' },
 };
 
 // the state of a thing as the tone of a dot
@@ -27,6 +31,7 @@ export const pathSegmentList = (path) => pathNormalize(path).split('/').filter(B
 // the kinds a person names: an API system is built in, the plan of an execution frozen
 export const pathIsRenamable = (path) => {
   const [kind, id, sub, subId] = pathSegmentList(path);
+  if (kind === 'sql2fetchxml') return (id === 'query' || id === 'group') && Boolean(sub) && !subId;
   if (!id || kind === 'api' || kind === 'schema') return false;
   return !sub || ((sub === 'canvas' || sub === 'verification') && Boolean(subId));
 };

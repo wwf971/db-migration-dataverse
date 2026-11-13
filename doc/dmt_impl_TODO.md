@@ -34,6 +34,16 @@ Grouped by layer; the design documents point here. When an item is built, remove
 - **Plugin steps switched off and on** by the plan (`sdkmessageprocessingstep.statecode`), beside the bypass header.
 - Publishing the run and verification reports into the migration schema as its `report-run` and `report-verify` items (they already have their shapes), so the doc page draws the real run.
 
+## sql2fetchxml
+
+- **Running a query**: the FetchXML sent through a connection of a database of the workspace, its rows shown, page after page; the Web API request (`{entity set}?fetchXml=…`) to copy.
+- **The other way**: a FetchXML query written as SQL.
+- A query inside a condition anywhere in `WHERE` (the link types `any`, `not any` inside a filter); a target version chosen, so a query for an on-premises database is written without the newer features instead of with a note on each.
+- Option set labels in conditions (`statuscodename = 'Active'`) looked up in the option sets read from the database; names completed while typing, from what was read of the database.
+- A mode of `db-migration.sql2fetchxml` in the doc page, drawing a query with its FetchXML there; an export and import of queries as `.sql` files.
+- The words of the problems in the language of the app.
+- **One executable shared by the build targets** (a small launcher starting the first with `--target`), if the size of a second executable matters ([One folder, several executables](dmt_impl_build.md#one-folder-several-executables)).
+
 ## ui
 
 - More of what is done on a resource as messages ([dmt_impl_message.md](dmt_impl_message.md#actions)): reading a schema, checking the migration schema, deriving a plan; the notices of the app kept as notes; old messages moved out of the log by month.

@@ -1,4 +1,4 @@
-<!-- The design of db-migration-tool as a whole: what it is made of and how the parts meet. Each layer has a document of its own, named dmt_impl_{layer}.md, listed at the end. -->
+<!-- The design of db-migration-tool as a whole: what it is made of and how the parts meet. Each layer has a document of its own, named dmt_impl_{layer}.md, listed at the end; what is of sql2fetchxml alone is in s2f_impl.md and s2f_impl_{part}.md. -->
 
 # db-migration-tool: Design
 
@@ -37,7 +37,9 @@ the project folder (dmt_impl_project.md)
 | message | what was asked of the tool and what it answered, as one log: a request sent to a resource, its reply under it | [dmt_impl_message.md](dmt_impl_message.md) |
 | api | every capability is a named api; transports carry the calls (in-process, http, stdio) | [dmt_impl_api.md](dmt_impl_api.md) |
 | cli | the command line over the apis | [dmt_impl_cli.md](dmt_impl_cli.md) |
-| ui | the Electron app: a shell starting the backend, a React renderer over the http transport, whose pages are structure first (a path system, the graph around a resource, diagrams of react-doc's card diagram framework) | [dmt_impl_ui.md](dmt_impl_ui.md), [dmt_impl_ui_side.md](dmt_impl_ui_side.md) (the side panel) |
+| ui | the Electron app: a shell starting the backend, a React renderer over the http transport, whose pages are structure first (a path system, the graph around a resource, diagrams of react-doc's card diagram framework); the tools it holds | [dmt_impl_ui.md](dmt_impl_ui.md), [dmt_impl_ui_side.md](dmt_impl_ui_side.md) (the side panel) |
+| sql2fetchxml | SQL to FetchXML: a SELECT statement written as the FetchXML query asking for the same rows; the queries a person keeps, with versions and groups. A tool of the app beside the migration, and an executable of its own | [s2f_impl.md](s2f_impl.md), and its parts `s2f_impl_{part}.md` |
+| build | the executables the app is built into (build targets), how they are packaged, the build command, a build delivered to a test machine | [dmt_impl_build.md](dmt_impl_build.md) |
 | example | a project of example data, to see everything work with no Dataverse at hand | [dmt_impl_example.md](dmt_impl_example.md) |
 | plugins | built-in features registered through the layers' own registries (scans, apis, actions, panels, replies), so the core does not know them | [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md) (the option-set Excel export) |
 
@@ -60,7 +62,7 @@ What is left for later is in one place, [dmt_impl_TODO.md](dmt_impl_TODO.md).
 ```text
 main/
   backend/              python 3.8+, pyyaml, requests (dmt_impl_cli.md#running-it)
-    bin/dmt             the command line, run from the source
+    script-cli/dmt      the command line, run from the source
     dmt/
       core/             the project, the resources (databases, connections, secrets, pools), their graph,
                         renaming, the data folder, errors
@@ -70,6 +72,7 @@ main/
                         and written to it, the object of a database (name lists, scans, canvases), the
                         model of the migration schema, writing it through react-doc
       docpage/          react-doc: init, dev server, the asset api
+      sql2fetchxml/     SQL to FetchXML: the statement read, translated, the queries kept
       plan/             deriving a plan, the operators, the store of plans
       run/              the instance (journal, lock, control) and the engine
       execution/        executions: their steps (handlers), a row through the plan, the runner
@@ -78,9 +81,10 @@ main/
       example/          the example project and its fixture
       cli.py
     tests/              python -m unittest discover -s tests -t .
-  app/                  the Electron app (dmt_impl_ui.md)
+  app/                  the Electron app (dmt_impl_ui.md), built into its executables (dmt_impl_build.md)
+    app-target.yaml     the build targets
     electron/           main process, preload
     frontend/           the renderer: React, mobx, vite
-  react-doc-package/db-migration-tool/   the react-doc package declaring db-migration.project-real
+  react-doc-package/db-migration-tool/   the react-doc package declaring the types of the tool's frontend objects
   doc/                  these documents
 ```

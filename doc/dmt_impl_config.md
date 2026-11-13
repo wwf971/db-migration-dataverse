@@ -1,4 +1,19 @@
+<!-- The configuration layer: the settings a person chooses (config.yaml), and the shape the app was left in (ui-state.json). Parent document: dmt_impl.md -->
+
 # Application Configuration
+
+The configuration layer keeps, in the data folder, what belongs to the machine and not to a migration project. It has two parts, alike in how they are declared and different in who writes them:
+
+| | **settings** | **remembered state** |
+| --- | --- | --- |
+| what | choices a person makes: trust Windows certificates, where react-doc is | the shape the app was left in: the size of its window and panes, what is folded, the widths of table columns, the modes chosen |
+| file | `config.yaml` | `ui-state.json`, per build target |
+| written by | a person (or `config/update`) | the app, as it is used |
+| declared in | `backend/dmt/core/config_setting.yaml` | `backend/dmt/core/ui_state_entry.yaml` |
+| what the declaration lacks | an error: the file is refused | **stale**: never used, said, removed on purpose ([Stale entries](#stale-entries)) |
+| sections below | [The settings, declared once](#the-settings-declared-once) … [Reading and writing](#reading-and-writing) | [Remembered state](#remembered-state) |
+
+## Settings
 
 `dmt/core/config.py` is the configuration layer for settings shared by all projects and connections. It reads `config.yaml` in the data folder (`DMT_DATA_DIR`, otherwise `~/.config/dmt` for the backend CLI). The app sets this folder: source runs and builds inside the repository share `data/config.yaml` at the repository root, outside build output and excluded from Git. Distributed builds outside the checkout retain their standalone data location ([The data folder](dmt_impl_ui.md#the-data-folder)).
 
@@ -11,14 +26,14 @@ reactDoc:
   pathCandidateList: [../react-doc, ~/work/react-doc]
 ```
 
-## The settings, declared once
+### The settings, declared once
 
 What the file may hold is declared in one place, `backend/dmt/core/config_setting.yaml`: its sections, their settings, and the `type`, `default` and `description` of each. It has two readers, which check the file against that declaration the same way and fill in the defaults:
 
 | reader | when | what it reads |
 | --- | --- | --- |
 | `dmt/core/config.py` (`config_get`, `config_update`) | the backend, at run time | every setting |
-| `app/build-script/app-config.js` (`appConfigRead`) | the build of the app (`vite.config.mjs`), before any backend runs | every setting; the build uses `reactDoc` |
+| `app/script-build/app-config.js` (`appConfigRead`) | the build of the app (`vite.config.mjs`), before any backend runs | every setting; the build uses `reactDoc` |
 
 A type is one both readers check (`TYPE_CHECK` in each): `boolean`, or `path-list` (a list of non-empty folder paths). A new setting is a line in the declaration and a section of this document; a new type is a check in both readers. The build reads the data folder a run from the checkout uses (`DMT_DATA_DIR`, else `{repository}/data`); the backend CLI run on its own, without `DMT_DATA_DIR`, reads `~/.config/dmt`.
 
@@ -27,7 +42,7 @@ A type is one both readers check (`TYPE_CHECK` in each): `boolean`, or `path-lis
 | `network.trustWindowsCertificates` | boolean | `false` ([Network trust](#network-trust)) |
 | `reactDoc.pathCandidateList` | path-list | `[../react-doc, ../../react-doc]` ([Where react-doc is](#where-react-doc-is)) |
 
-## Network trust
+### Network trust
 
 `network.trustWindowsCertificates` is a boolean, defaulting to **false** when omitted. The example above explicitly opts this machine into Windows trust:
 
@@ -38,7 +53,7 @@ Neither value disables certificate or hostname verification or accepts arbitrary
 
 The transport reads the configuration when creating a session. Existing sessions retain their policy: **restart the app and any running CLI processes after changing network trust** to apply it everywhere.
 
-## Where react-doc is
+### Where react-doc is
 
 The app is built from react-doc's source (its diagrams: [The diagrams](dmt_impl_ui.md#the-diagrams)) and the backend runs react-doc's command line for the doc page of a project ([The doc page](dmt_impl_doc_page.md)). Both look for it the same way, the first that holds what they need:
 
@@ -47,7 +62,7 @@ The app is built from react-doc's source (its diagrams: [The diagrams](dmt_impl_
 
 The default list covers a checkout beside the repository (`../react-doc`) and one beside the folder holding it (`../../react-doc`, for a repository kept as `{name}/main`), so both layouts the tool is developed in build with no setting. A list in the file replaces the default one. The build looks for `package/cloud-dev-vis`, the backend for `main/frontend/cli/doc-cli.js`, then for `react-doc` on the PATH; when nothing is found, the error names every folder tried.
 
-## Reading and writing
+### Reading and writing
 
 The registry exposes both operations without requiring a project:
 
@@ -62,3 +77,70 @@ dmt call config/update '{"patch":{"network":{"trustWindowsCertificates":false}}}
 ```
 
 A missing or empty file uses defaults and is not created by a read. Unknown keys, non-mapping sections, malformed YAML, and non-boolean values (including `"false"`, `0`, and `null`) are reported as errors, never silently coerced. An invalid update leaves the existing file unchanged. The file contains settings only, never secrets or certificate contents.
+
+## Remembered state
+
+**The app is as the reader left it**: started again, its window has the size and the place it had, its panes the sizes they were dragged to, the side panel the kinds folded, a table the column widths given, the tool sql2fetchxml the translation mode chosen. Each build target ([Build targets](dmt_impl_build.md#build-targets)) has its own, in one file of the data folder (`dmt/core/ui_state.py`):
+
+```text
+{data}/ui-state.json
+  { format: dmt.ui-state/1,
+    targetById: { db-migration-tool: { window: { x, y, width, height, isMaximized }, side.width: 300,
+                                       table.width.plan: { name: 180 }, s2f.translateMode: manual … },
+                  sql2fetchxml: { … } } }
+```
+
+It is kept in the data folder, not in the storage of the browser of the app, because there it is one file a person can see, the backend checks it against what the app declares, and it is found and cleaned like any other file of the tool. The browser keeps only what is not a shape: the language (the small window of the start reads it before any backend runs) and the statement written in sql2fetchxml with nothing kept (a draft).
+
+### The list of valid entries
+
+What the file may hold is declared once, in `backend/dmt/core/ui_state_entry.yaml`: each **entry** with its key, its type, its default and what it is. The backend checks every read and write against it; the renderer takes the defaults from it (`app/frontend/src/ui-state.js` bundles the file).
+
+| type | a value | entries |
+| --- | --- | --- |
+| `window` | `{ x, y, width, height, isMaximized }`: the size when not maximized, at least 200 x 150 | `window` |
+| `boolean` | `true`, `false` | `side.isShown` |
+| `number` | a number within `min` and `max` | `side.width`, `s2f.problemHeight` |
+| `ratio` | a part of the whole, between 0 and 1 | `s2f.textRatio` |
+| `enum` | one of `valueList` | `overview.view`, `s2f.translateMode` |
+| `string-list` | texts | `side.foldedList` |
+| `number-map` | names to numbers | `table.width.{id}` |
+
+A key with `{id}` stands for several entries, one per id of its `idList` (`table.width.{id}`: the tables that keep their column widths, by their `tableId`). A new entry is a line of the declaration; a part of the app that keeps something without one keeps it for that visit alone, and says so in the console.
+
+### Stale entries
+
+The app is redesigned: a pane goes, a table is renamed, a mode gets another value. What an earlier version wrote stays in the file. An entry is **stale** when
+
+- its key is not declared (`layout.side`, written before the entry was named `side.width`), or is a `{id}` key whose id is not listed (`table.width.old-table`);
+- its value is not of its type (`overview.view: tiles`, a width below its least);
+- it is of a build target the app no longer has (everything of `sql-fetchxml`, before it was named `sql2fetchxml`).
+
+| | |
+| --- | --- |
+| read | a stale entry is never served: the app takes the default in its place. `ui-state/get` answers it apart (`staleList`, with why) |
+| write | a write leaves what it does not know as it is. Another build sharing the data folder (an older executable still on the machine) may know it, so nothing is removed silently |
+| remove | on purpose: `ui-state/prune` removes every stale entry and answers what it removed; in the app, *Remembered layout…* in the menu **⋯** lists what is remembered and what is stale, with **Remove stale entries** and **Reset the layout** (everything of this executable forgotten) |
+
+A file that cannot be read as one of ours reads as empty and is replaced at the next write: what it remembered is a convenience, never a reason not to start.
+
+### How the shape is written
+
+```text
+the renderer   uiState.set(key, value)   shown at once; the writes of a moment are gathered into one
+                 -> ui-state/update { target, patch }   (400 ms after the last change)
+the window     the main process reports its size when it changes (dmt:window-bounds), the renderer
+               writes it like the rest. The window is made before the backend runs, so the main
+               process reads its size from the file itself, once, at the start; a size that would
+               stand off every screen (a screen unplugged since) gives way to the default
+closing        the main process asks the page to write what is still waiting (dmt:flush), with the
+               last size of the window, and closes once it has (1.5 s at most)
+starting       the renderer reads the shape of its target before the first page is shown, so
+               nothing moves once it is there
+```
+
+Before the data folder kept the shape, the browser of the app did (`localStorage`): the first start that finds nothing for its target takes those values over, then removes them from the browser.
+
+### The apis
+
+`ui-state/get { target, targetIdList? }` (the valid entries of a target and every stale entry; with `targetIdList`, the entries of a target not in it are stale too), `ui-state/update { target, patch }` (each entry of `patch` declared and of its type, else nothing is written; `null` forgets an entry), `ui-state/prune { targetIdList? }`, `ui-state/reset { target }`, `ui-state/entry/list`. None needs a project.

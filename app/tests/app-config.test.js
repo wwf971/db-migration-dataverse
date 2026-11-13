@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { appConfigRead, reactDocLocate } = require('../build-script/app-config.js');
+const { appConfigRead, reactDocLocate } = require('../script-build/app-config.js');
 
 // a repository at {root}/tool/main, a data folder, and react-doc checkouts made on demand
 function scene(fn) {

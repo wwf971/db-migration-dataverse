@@ -71,3 +71,80 @@ class TestConfig(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestUiState(unittest.TestCase):
+    """The shape the app was left in (doc/dmt_impl_config.md#remembered-state): valid entries kept,
+    stale ones said and removed on purpose."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix='dmt-ui-state-test-')
+        self.addCleanup(folder.cleanup)
+        env = patch.dict(os.environ, {'DMT_DATA_DIR': folder.name})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def call(self, name, **param):
+        answer = api_call(name, param)
+        self.assertEqual(answer['code'], 0, answer['message'])
+        return answer['data']
+
+    def test_entries_are_kept_per_target_and_checked(self):
+        self.assertEqual(self.call('ui-state/get', target='db-migration-tool')['state'], {})
+        window = {'x': 10, 'y': -20, 'width': 1300, 'height': 800, 'isMaximized': False}
+        self.call('ui-state/update', target='db-migration-tool', patch={'side.width': 300, 'window': window, 'table.width.plan': {'name': 180}})
+        self.call('ui-state/update', target='sql2fetchxml', patch={'s2f.textRatio': 0.4, 's2f.translateMode': 'manual'})
+        out = self.call('ui-state/get', target='db-migration-tool')
+        self.assertEqual(out['state'], {'side.width': 300, 'window': window, 'table.width.plan': {'name': 180}})
+        self.assertEqual(out['staleList'], [])
+        # a value null forgets an entry
+        self.call('ui-state/update', target='db-migration-tool', patch={'side.width': None})
+        self.assertNotIn('side.width', self.call('ui-state/get', target='db-migration-tool')['state'])
+        # what is not a valid entry of its type is refused, and nothing of the patch is written
+        for patch_bad in ({'side.width': 5000}, {'s2f.translateMode': 'sometimes'}, {'nothing.here': 1}, {'table.width.gone': {'a': 1}}, {'window': {'width': 50}}):
+            answer = api_call('ui-state/update', {'target': 'sql2fetchxml', 'patch': {'s2f.problemHeight': 200, **patch_bad}})
+            self.assertEqual(answer['code'], -1, patch_bad)
+        self.assertNotIn('s2f.problemHeight', self.call('ui-state/get', target='sql2fetchxml')['state'])
+
+    def test_stale_entries_are_said_never_served_and_removed_on_purpose(self):
+        import json
+        from dmt.core.ui_state import state_file
+        self.call('ui-state/update', target='db-migration-tool', patch={'side.width': 300})
+        # what an older design of the app left: a key it no longer has, a value no longer of its
+        # type, a table that is gone, a target that is gone
+        with open(state_file(), 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        data['targetById']['db-migration-tool'].update({'layout.side': 300, 'overview.view': 'tiles', 'table.width.old-table': {'a': 1}})
+        data['targetById']['sql-fetchxml'] = {'s2f.textRatio': 0.5}
+        with open(state_file(), 'w', encoding='utf-8') as f:
+            json.dump(data, f)
+        out = self.call('ui-state/get', target='db-migration-tool', targetIdList=['db-migration-tool', 'sql2fetchxml'])
+        self.assertEqual(out['state'], {'side.width': 300})
+        self.assertEqual(sorted((one['target'], one['key']) for one in out['staleList']),
+                         [('db-migration-tool', 'layout.side'), ('db-migration-tool', 'overview.view'), ('db-migration-tool', 'table.width.old-table'), ('sql-fetchxml', None)])
+        # a write leaves what it does not know: another build sharing the data folder may know it
+        self.call('ui-state/update', target='db-migration-tool', patch={'side.isShown': False})
+        self.assertEqual(len(self.call('ui-state/get', target='db-migration-tool', targetIdList=['db-migration-tool', 'sql2fetchxml'])['staleList']), 4)
+        # removed on purpose
+        removed = self.call('ui-state/prune', targetIdList=['db-migration-tool', 'sql2fetchxml'])['removedList']
+        self.assertEqual(len(removed), 4)
+        out = self.call('ui-state/get', target='db-migration-tool', targetIdList=['db-migration-tool', 'sql2fetchxml'])
+        self.assertEqual((out['state'], out['staleList']), ({'side.width': 300, 'side.isShown': False}, []))
+        # forgetting a target
+        self.assertEqual(self.call('ui-state/reset', target='db-migration-tool')['removedCount'], 2)
+        self.assertEqual(self.call('ui-state/get', target='db-migration-tool')['state'], {})
+
+    def test_a_file_that_is_not_ours_reads_as_empty(self):
+        from dmt.core.ui_state import state_file
+        os.makedirs(os.path.dirname(state_file()), exist_ok=True)
+        with open(state_file(), 'w', encoding='utf-8') as f:
+            f.write('{ broken')
+        self.assertEqual(self.call('ui-state/get', target='db-migration-tool')['state'], {})
+        self.call('ui-state/update', target='db-migration-tool', patch={'side.width': 260})
+        self.assertEqual(self.call('ui-state/get', target='db-migration-tool')['state'], {'side.width': 260})
+
+    def test_every_default_is_a_valid_value(self):
+        from dmt.core.ui_state import ENTRY_LIST, TYPE_CHECK
+        for entry in ENTRY_LIST:
+            if entry.get('default') is not None:
+                self.assertIsNone(TYPE_CHECK[entry['type']](entry['default'], entry), entry['key'])

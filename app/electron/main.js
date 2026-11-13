@@ -8,15 +8,56 @@
 //
 // Source and builds inside a checkout share {repository}/data (doc/dmt_impl_ui.md#the-data-folder).
 // Packaged resources: backend, frontend, react-doc-package.
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
 const { dataDirResolve } = require('./data-dir.js');
+const { targetFind } = require('./app-target.js');
 
 const isWindows = process.platform === 'win32';
+
+// ---------- an error nobody caught
+
+// Electron by itself shows such an error and goes on living. While the app starts there is no window
+// yet, so what goes on living is a process nobody sees, holding the files of the build: the next
+// build cannot replace them, and nothing says why. So an error before the first window is said, and
+// the process ends. Once a window is there the error is said and the app goes on, as Electron has it.
+let isWindowMade = false;
+// the backend started beside the window, when there is one (below)
+let backend = null;
+process.on('uncaughtException', (error) => {
+  const title = isWindowMade ? 'A JavaScript error occurred in the main process' : 'The app could not start';
+  // DMT_ERROR_OUTPUT=stderr: a start nobody watches (a test, a script) has nobody to close a box
+  if (process.env.DMT_ERROR_OUTPUT === 'stderr') console.error(`${title}\n${error?.stack || error}`);
+  // what was said where it happened (the data folder) is not said twice
+  else if (!error?.isShown) dialog.showErrorBox(title, error?.stack || String(error));
+  if (isWindowMade) return;
+  if (backend && !backend.killed) backend.kill();
+  app.exit(1);
+});
+
+// ---------- the build target (doc/dmt_impl_build.md#build-targets)
+
+// every target runs this same script: the targets as the build declared them, and which one this
+// process is (app-target.js)
+function targetListRead() {
+  const builtFile = path.join(app.isPackaged ? path.join(process.resourcesPath, 'frontend') : path.join(__dirname, '..', 'frontend', 'dist'), 'app-target.json');
+  // a packaged app carries no library: the build of the renderer wrote the targets beside it
+  if (app.isPackaged) return JSON.parse(fs.readFileSync(builtFile, 'utf8'));
+  return require('../script-build/app-target.js').appTargetListRead();
+}
+
+const TARGET_LIST = targetListRead();
+const TARGET = targetFind(TARGET_LIST, { argv: process.argv, env: process.env, execPath: process.execPath, isPackaged: app.isPackaged });
+// where a packaged app outside a checkout keeps the data folder on macOS and Linux: one place, whichever target runs
+const USER_DATA_SHARED = app.getPath('userData');
+// what the browser of a target keeps (its window, the language chosen) is its own; the first target keeps the folder it always had
+if (TARGET !== TARGET_LIST[0]) app.setPath('userData', path.join(app.getPath('appData'), TARGET.exeName));
+if (isWindows) app.setAppUserModelId(TARGET.appId);
+
 const RESOURCE_DIR = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..');
 const BACKEND_DIR = path.join(RESOURCE_DIR, 'backend');
 const FRONTEND_DIST = app.isPackaged ? path.join(RESOURCE_DIR, 'frontend', 'index.html') : path.join(__dirname, '..', 'frontend', 'dist', 'index.html');
@@ -28,7 +69,7 @@ function dataDirGet() {
     isPackaged: app.isPackaged,
     sourceRoot: path.resolve(__dirname, '..', '..'),
     executableDir: process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe')),
-    userDataDir: app.getPath('userData'),
+    userDataDir: USER_DATA_SHARED,
     platform: process.platform,
     override: process.env.DMT_DATA_DIR,
   });
@@ -37,6 +78,7 @@ function dataDirGet() {
     fs.accessSync(dir, fs.constants.W_OK);
   } catch (error) {
     dialog.showErrorBox('Cannot open the data folder', `${dir}\n\n${error.message}\n\nCheck its permissions or set DMT_DATA_DIR.`);
+    error.isShown = true;
     throw error;
   }
   return dir;
@@ -65,7 +107,6 @@ function stateWrite(patch) {
 
 // ---------- the backend
 
-let backend = null;
 let backendPromise = null;
 let statusLast = { step: 'start', text: 'Starting…' };
 
@@ -231,9 +272,9 @@ function splashCreate() {
     fullscreenable: false,
     center: true,
     show: false,
-    title: 'DB Migration Tool',
+    title: TARGET.name,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#f5f5f5',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), additionalArguments: [`--dmt-target=${TARGET.id}`], contextIsolation: true, nodeIntegration: false },
   });
   splash.once('ready-to-show', () => splash?.show());
   splash.on('closed', () => { splash = null; });
@@ -246,15 +287,67 @@ function splashCreate() {
 // app; any other link in the browser
 const SIGNIN_URL = /^https:\/\/((www\.)?microsoft\.com\/(devicelogin|link)|login\.microsoftonline\.com\/|login\.microsoft\.com\/|aka\.ms\/devicelogin)/;
 
+// ---------- the size and place of the window, remembered (doc/dmt_impl_config.md#remembered-state)
+
+// The shape the app was left in is kept by the backend (ui-state.json of the data folder), written as
+// the page reports it. The window is made before the backend runs, so its size is read from the file
+// here, once; a window that would stand off every screen (a screen unplugged since) takes the default
+const WINDOW_DEFAULT = { width: 1440, height: 920 };
+
+function windowBoundsRead() {
+  let bounds = null;
+  try {
+    bounds = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'ui-state.json'), 'utf8'))?.targetById?.[TARGET.id]?.window ?? null;
+  } catch {
+    return null;
+  }
+  if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) return null;
+  // seen when a good part of its title line is on a screen
+  const isSeen = screen.getAllDisplays().some(({ workArea: area }) => bounds.x + bounds.width - 120 > area.x && bounds.x + 120 < area.x + area.width && bounds.y >= area.y - 8 && bounds.y + 40 < area.y + area.height);
+  return isSeen ? bounds : null;
+}
+
+// what the page is told of the window when it changes: the size it has when not maximized, and
+// whether it is; the page writes it with the rest of the shape. Told a moment after the last change
+function windowBoundsReport(window) {
+  let timer = null;
+  const report = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (window.isDestroyed() || window.isMinimized() || window.isFullScreen()) return;
+      const { x, y, width, height } = window.getNormalBounds();
+      window.webContents.send('dmt:window-bounds', { x, y, width, height, isMaximized: window.isMaximized() });
+    }, 300);
+  };
+  for (const name of ['resize', 'move', 'maximize', 'unmaximize']) window.on(name, report);
+  window.on('closed', () => clearTimeout(timer));
+}
+
+// Closing: the page writes what it has not written yet (the last size of the window among it), then
+// the window closes. A page that does not answer in a moment does not keep it open
+function windowCloseAfterFlush(window) {
+  let isFlushed = false;
+  window.on('close', (event) => {
+    if (isFlushed || window.webContents.isCrashed()) return;
+    event.preventDefault();
+    const close = () => { if (isFlushed) return; isFlushed = true; ipcMain.removeListener('dmt:flushed', onFlushed); if (!window.isDestroyed()) window.close(); };
+    const onFlushed = (flushEvent) => { if (flushEvent.sender === window.webContents) close(); };
+    ipcMain.on('dmt:flushed', onFlushed);
+    const { x, y, width, height } = window.getNormalBounds();
+    window.webContents.send('dmt:flush', { window: { x, y, width, height, isMaximized: window.isMaximized() } });
+    setTimeout(close, 1500);
+  });
+}
+
 // isShown false: created behind the small window of the start, shown when its page says it is
 // ready (dmt:ready), or after a while whatever happened, so the app never stays hidden
 let windowMain = null;
 function windowCreate({ isShown = true } = {}) {
+  const bounds = windowBoundsRead();
   const window = new BrowserWindow({
-    width: 1440,
-    height: 920,
+    ...(bounds ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : WINDOW_DEFAULT),
     show: isShown,
-    title: 'DB Migration Tool',
+    title: TARGET.name,
     autoHideMenuBar: true,
     // no title bar of the system: the header line of the page is the title bar, and holds the
     // controls of the app (doc/dmt_impl_ui.md#the-header-line). The buttons of the window are the
@@ -264,10 +357,14 @@ function windowCreate({ isShown = true } = {}) {
     // the color of the page, so nothing flashes before its first paint
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#f5f5f5',
     // the page loads and starts at full speed while the window is not shown yet
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), additionalArguments: [`--dmt-target=${TARGET.id}`], contextIsolation: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false },
   });
   windowMain = window;
+  isWindowMade = true;
   window.on('closed', () => { if (windowMain === window) windowMain = null; });
+  if (bounds?.isMaximized) window.maximize();
+  windowBoundsReport(window);
+  windowCloseAfterFlush(window);
   if (process.platform !== 'darwin') {
     const overlayApply = () => { if (!window.isDestroyed()) window.setTitleBarOverlay(titleBarOverlayGet()); };
     nativeTheme.on('updated', overlayApply);

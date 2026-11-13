@@ -229,6 +229,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser('graph', help='the resources of the project: their paths, what holds them, what they use')
 
+    p = sub.add_parser('sql', help='SQL to FetchXML: a SELECT statement translated, the queries kept').add_subparsers(dest='command')
+    one = p.add_parser('translate', help='a SELECT statement written as FetchXML: from a file, or from stdin (-)')
+    one.add_argument('file', nargs='?', default='-')
+    one.add_argument('--database', help='a database of the project whose names, as read last, are looked up')
+    p.add_parser('list', help='the queries kept, with their groups')
+    one = p.add_parser('show', help='a query kept: its text and the FetchXML it becomes')
+    one.add_argument('id')
+
     p = sub.add_parser('doc', help='the doc page of the project').add_subparsers(dest='command')
     p.add_parser('init')
     one = p.add_parser('serve', help='starts react-doc dev on it (in the background)')
@@ -461,6 +469,8 @@ def run_command(cli: Cli) -> int:
         elif command == 'remove':
             cli.out(cli.call('canvas/remove', database=a.database, id=a.id))
         return 0
+    if group == 'sql':
+        return _sql_command(cli, command)
     if group == 'graph':
         data = cli.call('project/graph')
         use_by = {}
@@ -494,6 +504,34 @@ def run_command(cli: Cli) -> int:
     if group == 'local':
         return _local_command(cli, command)
     build_parser().print_help()
+    return 1
+
+
+def _sql_command(cli: Cli, command: str) -> int:
+    a = cli.args
+
+    def translation_print(data: dict) -> None:
+        if data['fetchXml']:
+            print(data['fetchXml'])
+        for problem in data['problemList']:
+            print(f'{problem["level"]} {problem["line"]}:{problem["column"]} {problem["text"]}', file=sys.stderr)
+
+    if command == 'translate':
+        sql = sys.stdin.read() if a.file == '-' else open(a.file, 'r', encoding='utf-8').read()
+        data = cli.call('sql2fetchxml/translate', sql=sql, **({'database': a.database} if a.database else {}))
+        cli.out(data, translation_print)
+        return 0 if data['isOk'] else 1
+    if command == 'list':
+        data = cli.call('sql2fetchxml/query/list')
+        group_name = {one['id']: one['name'] for one in data['groupList']}
+        cli.out(data, lambda d: _print_table([{**one, 'group': group_name.get(one['group'], ''), 'versions': one['versionCount']} for one in d['queryList']],
+                                             ['id', 'name', 'group', 'versions', 'time', 'description']))
+        return 0
+    if command == 'show':
+        query = cli.call('sql2fetchxml/query/get', id=a.id)
+        data = {'query': query, 'translation': cli.call('sql2fetchxml/translate', sql=query['sql'], **({'database': query['database']} if query['database'] else {}))}
+        cli.out(data, lambda d: (print(d['query']['sql'].rstrip() + '\n'), translation_print(d['translation'])))
+        return 0
     return 1
 
 

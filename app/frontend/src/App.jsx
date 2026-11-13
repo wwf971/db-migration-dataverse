@@ -1,5 +1,5 @@
 // The app (doc/dmt_impl_ui.md): the header line, which is the title bar of the window and holds
-// the path and the controls; the side panel, drawing what is around the resource shown; the page
+// the path, the switch between the tools of the app and the controls; the side panel, drawing what is around the resource shown; the page
 // of that resource. The cover of the start
 // (index.html) stays until the first page is ready.
 import { observer } from 'mobx-react-lite';
@@ -10,7 +10,10 @@ import Snackbar from '@mui/material/Snackbar';
 import Typography from '@mui/material/Typography';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import { ActionButton, Page } from './components/index.jsx';
+import { PanelSplit } from './components/PanelSplit.jsx';
 import { store } from './store.js';
+import { uiState } from './ui-state.js';
+import { target } from './target.js';
 import { ApiDetail, ApiList } from './view/Api.jsx';
 import { CanvasDetail } from './view/Canvas.jsx';
 import { ConnectionDetail, ConnectionList } from './view/Connection.jsx';
@@ -24,13 +27,14 @@ import { PlanDetail, PlanList } from './view/Plan.jsx';
 import { PoolDetail, PoolList } from './view/Pool.jsx';
 import { SchemaView } from './view/Schema.jsx';
 import { Side } from './view/Side.jsx';
+import { Sql2FetchXmlView } from './view/Sql2FetchXml.jsx';
 import { language, t } from './i18n.js';
 
 const Content = observer(function Content() {
   const { kind, id, sub, subId } = store.route;
   if (store.isBackendUp === false) {
     return (
-      <Page title={t('The backend could not start')} lead={t('DB Migration Tool runs a python backend (dmt serve) beside its window. In a browser, open this page with ?backend=http://127.0.0.1:{port}&token={token}.')}
+      <Page title={t('The backend could not start')} lead={t('{name} runs a python backend (dmt serve) beside its window. In a browser, open this page with ?backend=http://127.0.0.1:{port}&token={token}.', { name: target.name, port: '{port}', token: '{token}' })}
         action={<ActionButton icon={<ReplayOutlined />} variant="contained" busyKey="start" onClick={() => store.run('start', store.start)}>{t('Try again')}</ActionButton>}>
         {store.backendError && <Typography component="pre" sx={{ mt: 3, p: 2, border: 1, borderColor: 'divider', borderRadius: 1.5, whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 13.5 }}>{store.backendError}</Typography>}
       </Page>
@@ -38,6 +42,8 @@ const Content = observer(function Content() {
   }
   if (!store.isReady) return null;
   if (!store.workspace) return null;
+  // another tool of the app has its pages under its own root (tool.js)
+  if (store.tool === 'sql2fetchxml') return <Sql2FetchXmlView />;
   if (kind === 'api') return id ? <ApiDetail id={id} /> : <ApiList />;
   if (kind === 'database' && id && sub === 'canvas' && subId) return <CanvasDetail database={id} id={subId} />;
   if (kind === 'database') return id ? <DatabaseDetail id={id} /> : <DatabaseList />;
@@ -93,10 +99,11 @@ export const App = observer(function App() {
     <Box key={language.code} sx={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
       <Cover />
       <Header />
-      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', position: 'relative' }}>
-        <Side />
-        <Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto', bgcolor: 'background.default' }}><Content /></Box>
-      </Box>
+      {/* the side panel and the page: the edge between them is dragged while the panel stands beside the page */}
+      <PanelSplit direction="row" sizeOf="first" size={uiState.get('side.width')} sizeMin={220} sizeMax={720} otherMin={420} sizeDefault={uiState.defaultOf('side.width')}
+        isResizable={store.isSideShown && !store.isNarrow} onSizeChange={(width) => uiState.set('side.width', width)} label="Width of the side panel" sx={{ flex: 1 }}
+        first={<Side />}
+        second={<Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto', bgcolor: 'background.default' }}><Content /></Box>} />
       <MessagePanel />
       <DialogHost />
       <Notice />

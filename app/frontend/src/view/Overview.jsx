@@ -20,6 +20,7 @@ import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import { DiagramPan } from '../diagram/DiagramHost.jsx';
 import { overviewDiagramBuild, overviewLinkedBuild } from '../graph/graph-diagram.js';
 import { store } from '../store.js';
+import { uiState } from '../ui-state.js';
 import { language, t } from '../i18n.js';
 
 const ROOT = '/overview';
@@ -33,14 +34,6 @@ export function overviewNodeClick(node) {
   else store.go(node.link);
 }
 
-function viewRead() {
-  try {
-    const view = window.localStorage.getItem('dmt.overview.view');
-    return VIEW_LIST.some(([id]) => id === view) ? view : 'linked';
-  } catch {
-    return 'linked';
-  }
-}
 
 // the search of the canvas, kept by its store: the bar opens at the top right, under the controls.
 // The app has no find of a page to ask, so Ctrl/⌘+F opens it here while no dialog is open
@@ -69,8 +62,10 @@ const OverviewSearchButton = observer(function OverviewSearchButton({ switchStor
 });
 
 export const Overview = observer(function Overview() {
-  const { graph } = store;
-  const [view, setView] = useState(viewRead);
+  // the resources of the migration alone: the queries of the SQL tool are not of it
+  const graph = useMemo(() => store.graphOf('migration'), [store.graph]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the view chosen is remembered (uiState overview.view)
+  const view = uiState.get('overview.view');
   const [switchStore, setSwitchStore] = useState(null);
   const [viewInitial] = useState(view);
   // the same graph gives the same scenes: the camera a reader left stays while nothing changed
@@ -89,8 +84,7 @@ export const Overview = observer(function Overview() {
   }), [graph]);
   const viewChoose = useCallback((next) => {
     if (!next) return;
-    setView(next);
-    try { window.localStorage.setItem('dmt.overview.view', next); } catch { /* for this visit only */ }
+    uiState.set('overview.view', next);
     switchStore?.viewSet({ view: next });
   }, [switchStore]);
   return (

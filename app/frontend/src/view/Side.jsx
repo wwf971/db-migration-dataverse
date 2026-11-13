@@ -17,31 +17,27 @@ import RemoveOutlined from '@mui/icons-material/RemoveOutlined';
 import { DiagramStill } from '../diagram/DiagramHost.jsx';
 import { sideDiagramBuild } from '../graph/side-diagram.js';
 import { store } from '../store.js';
+import { uiState } from '../ui-state.js';
 import { t } from '../i18n.js';
 
-export const SIDE_WIDTH = 348;
+// its width is the reader's (uiState side.width): the edge between it and the page is dragged (App.jsx)
 const RAIL_WIDTH = 36;
 const PADDING_X = 14;
 const PADDING_DIAGRAM = 4;
 const FOLD_SIZE = 13;
 
-function collapsedRead() {
-  try {
-    return new Set(JSON.parse(window.localStorage.getItem('dmt.side.collapsed') || '[]'));
-  } catch {
-    return new Set();
-  }
-}
 
 const SideGraph = observer(function SideGraph() {
-  const { graph, path } = store;
-  const [collapsedSet, setCollapsedSet] = useState(collapsedRead);
+  const { graph, path, root } = store;
+  const width = uiState.get('side.width');
+  // the kinds folded: remembered (uiState side.foldedList)
+  const collapsedSet = useMemo(() => new Set(uiState.get('side.foldedList')), [uiState.get('side.foldedList')]); // eslint-disable-line react-hooks/exhaustive-deps
   // where the point (0, 0) of the diagram is drawn: the diagram starts at what is drawn farthest
   // left, which moves with the one shown (its larger mark), so the folds are placed from here
   const [origin, setOrigin] = useState({ x: PADDING_DIAGRAM, y: PADDING_DIAGRAM });
   const onOrigin = useCallback((next) => setOrigin((old) => (old.x === next.x && old.y === next.y ? old : next)), []);
   const hostRef = useRef(null);
-  const built = useMemo(() => sideDiagramBuild(graph, path, SIDE_WIDTH - PADDING_X * 2 - 8, collapsedSet), [graph, path, collapsedSet]);
+  const built = useMemo(() => sideDiagramBuild(graph, path, width - PADDING_X * 2 - 8, collapsedSet, root), [graph, path, collapsedSet, root, width]);
   // the one shown is brought into sight when it is out of it; nothing moves otherwise
   useEffect(() => {
     const frame = requestAnimationFrame(() => hostRef.current?.querySelector('.doc-card-icon.is-focus')?.scrollIntoView({ block: 'nearest' }));
@@ -51,8 +47,7 @@ const SideGraph = observer(function SideGraph() {
   const toggle = (kindPath) => {
     const next = new Set(collapsedSet);
     if (next.has(kindPath)) next.delete(kindPath); else next.add(kindPath);
-    setCollapsedSet(next);
-    try { window.localStorage.setItem('dmt.side.collapsed', JSON.stringify([...next])); } catch { /* for this visit only */ }
+    uiState.set('side.foldedList', [...next]);
   };
   return (
     <Box ref={hostRef} sx={{ position: 'relative' }}>
@@ -87,7 +82,8 @@ export const Side = observer(function Side() {
   if (!isSideShown) return rail;
   const panel = (
     <Box component="aside" aria-label={t('Side panel')} sx={{
-      width: SIDE_WIDTH, maxWidth: isNarrow ? `calc(100% - ${RAIL_WIDTH + 12}px)` : undefined, flex: 'none', minHeight: 0, display: 'flex', flexDirection: 'column',
+      // beside the page it fills its pane, whose width is the reader's; over the page of a narrow window it has that width itself
+      width: isNarrow ? uiState.get('side.width') : '100%', maxWidth: isNarrow ? `calc(100% - ${RAIL_WIDTH + 12}px)` : undefined, flex: 'none', minHeight: 0, display: 'flex', flexDirection: 'column',
       borderRight: 1, borderColor: 'divider', bgcolor: 'background.default',
       ...(isNarrow ? { position: 'absolute', top: 0, bottom: 0, left: 0, zIndex: 20, boxShadow: 8 } : { position: 'relative' }),
     }}>

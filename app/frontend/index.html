@@ -28,12 +28,13 @@
   <body>
     <div id="dmt-cover" role="status" aria-live="polite">
       <div id="dmt-cover-box">
-        <!--dmt-icon-->
-        <div id="dmt-cover-title">DB Migration Tool</div>
+        <span data-dmt-target="icon"></span>
+        <div id="dmt-cover-title" data-dmt-target="name">DB Migration Tool</div>
         <div id="dmt-cover-bar"><i></i></div>
         <div id="dmt-cover-status">Starting…</div>
       </div>
     </div>
+    <!--dmt-target-->
     <div id="root"></div>
     <script type="module" src="./src/main.jsx"></script>
   </body>

@@ -43,12 +43,13 @@ Built-in plugins are loaded by `dmt/plugins/__init__.py` during registry initial
 | layer | apis |
 | --- | --- |
 | project | `project/init`, `project/get`, `project/update`, `project/open`, `project/graph`, `home/get`, `home/workspace`, `project/recent/list`, `project/forget`, `example/create`, `api/list` |
-| configuration | `config/get`, `config/update` (application-wide; no project required) |
+| configuration | `config/get`, `config/update`; the remembered shape: `ui-state/get`, `ui-state/update`, `ui-state/prune`, `ui-state/reset`, `ui-state/entry/list` (application-wide; no project required: [dmt_impl_config.md](dmt_impl_config.md)) |
 | doc page | `doc/init`, `doc/server/status`, `doc/server/start`, `doc/server/stop` |
 | connection | `database/*`, `database/connection/add`, `database/connection/remove`, `pool/*`, `pool/account/add`, `connection/*`, `connection/secret/set`, `connection/signin/start`, `connection/signin/poll`, `connection/environment/list`, `connection/test`, `connection/method/list` |
 | schema | `database/table/*`, `database/choice/*`, `database/action/*`, `canvas/*`, `schema/get`, `schema/object/list`, `schema/bind`, `schema/create`, `schema/item/list`, `schema/item/get`, `schema/check`, `schema/import`, `schema/copy`, `canvas/list`, `canvas/get`, `canvas/create`, `canvas/update`, `canvas/table/add`, `canvas/table/remove`, `canvas/duplicate`, `canvas/remove` |
 | message | `message/send`, `message/list`, `message/note`, `message/action/list` |
 | Excel plugin | `option-set-excel/input { id }`, `option-set-excel/export { id, itemKey?, version?, language?, columns?, kinds?, refresh?, fileName?, excludeBoolean? }`, `option-set-excel/download { exportId }` ([dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md#apis-and-the-action)) |
+| SQL to FetchXML | `sql2fetchxml/translate { sql, database? }`, `sql2fetchxml/graph`, `sql2fetchxml/query/list`, `/get`, `/create`, `/update`, `/remove`, `sql2fetchxml/query/version/list`, `sql2fetchxml/query/head/set`, `sql2fetchxml/query/version/remove`, `sql2fetchxml/group/create`, `/update`, `/remove` ([s2f_impl.md](s2f_impl.md#the-apis)) |
 | plan | `plan/derive`, `plan/list`, `plan/get`, `plan/update`, `plan/remove` |
 | execution | `execution/create`, `execution/update`, `execution/list`, `execution/get`, `execution/run`, `execution/pause`, `execution/stop`, `execution/event/list`, `execution/dlq`, `execution/report`, `execution/plan`, `execution/note` |
 | verification | `verification/create`, `verification/list`, `verification/get`, `verification/run`, `verification/pause`, `verification/report` |

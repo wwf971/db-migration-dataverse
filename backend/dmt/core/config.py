@@ -3,7 +3,7 @@
 What config.yaml of the data folder may hold is declared once, in config_setting.yaml beside this
 module: sections, their settings, the type and default of each. This module checks the file against
 that declaration and answers it with the defaults filled in; the build of the app reads the same
-declaration (app/build-script/app-config.js). A new setting is a line there, not code here.
+declaration (app/script-build/app-config.js). A new setting is a line there, not code here.
 """
 from __future__ import annotations
 

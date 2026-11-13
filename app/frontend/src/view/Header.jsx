@@ -2,7 +2,8 @@
 // page, holding the controls of the app instead of a title. The window is dragged by it; the
 // buttons of the window are the system's, over its right end (Windows) or its left end (macOS).
 //
-//   left     the icon of the app, the side panel shown or hidden, back, forward, up
+//   left     the icon of the app, the switch between its tools (when it holds several), the side
+//            panel shown or hidden, back, forward, up
 //   middle   the path (doc/dmt_impl_ui.md#the-path-system): where the reader is among the
 //            resources, one button per segment; the chevron before a segment lists what stands
 //            beside it, the one after the last what stands below
@@ -25,6 +26,7 @@ import ArrowForward from '@mui/icons-material/ArrowForward';
 import ArrowUpward from '@mui/icons-material/ArrowUpward';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
+import AspectRatioOutlined from '@mui/icons-material/AspectRatioOutlined';
 import CheckOutlined from '@mui/icons-material/CheckOutlined';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ForumOutlined from '@mui/icons-material/ForumOutlined';
@@ -35,12 +37,14 @@ import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
 import SwapHorizOutlined from '@mui/icons-material/SwapHorizOutlined';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
-import iconUrl from '@dmt-icon/icon.svg';
+import { CARD_ICON_BY_NAME } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CompactCard.jsx';
 import { isApp } from '../api.js';
 import { ResourceIcon } from '../components/index.jsx';
 import { LANGUAGE_LIST, language, t } from '../i18n.js';
 import { KIND } from '../resource.js';
 import { store } from '../store.js';
+import { target, targetIconUrl } from '../target.js';
+import { TOOL } from '../tool.js';
 
 // electron/main.js draws the buttons of the window at this height, in these colors
 export const HEADER_HEIGHT = 40;
@@ -95,13 +99,13 @@ const HeaderPath = observer(function HeaderPath() {
   return (
     <Box component="nav" aria-label={t('Path')} sx={{ ...NO_DRAG, display: 'flex', alignItems: 'center', minWidth: 0, maxWidth: '100%', height: 28, px: 0.5, borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.default' }}>
       {/* a path the graph does not know (a resource just made, or gone): as it is */}
-      {chain.length === 0 && <Typography noWrap sx={{ fontSize: 13, px: 0.75 }} color="text.secondary">{store.workspace ? store.path : 'DB Migration Tool'}</Typography>}
+      {chain.length === 0 && <Typography noWrap sx={{ fontSize: 13, px: 0.75 }} color="text.secondary">{store.workspace ? store.path : target.name}</Typography>}
       {chain.map((node, index) => (
         <Box key={node.path} sx={{ display: 'flex', alignItems: 'center', minWidth: index === chain.length - 1 ? 'auto' : 0, flexShrink: index === chain.length - 1 ? 0 : 1 }}>
           {index > 0 && <PathMenu nodeList={graph.childListOf(node.parent)} current={node.path} title={t('What stands beside it')} />}
           <ButtonBase onClick={() => store.go(node.path)}
             sx={{ borderRadius: 1, px: 0.75, height: 22, minWidth: 0, gap: 0.75, fontSize: 13, fontWeight: node === current ? 600 : 400, color: node === current ? 'text.primary' : 'text.secondary', '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } }}>
-            {index === 0 && <ResourceIcon kind="home" size={16} />}
+            {index === 0 && <ResourceIcon kind={node.kind} size={16} />}
             <Typography component="span" noWrap sx={{ fontSize: 'inherit', fontWeight: 'inherit' }}>{t(node.label)}</Typography>
           </ButtonBase>
         </Box>
@@ -112,7 +116,33 @@ const HeaderPath = observer(function HeaderPath() {
 });
 
 // something new of a kind: the forms a level below the pages (view/Dialog.jsx)
-const NEW_LIST = [['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create'], ['pool', 'Connection pool', 'pool-create'], ['canvas', 'Canvas of a database', 'canvas-create'], ['plan', 'Plan, derived from the schema', 'plan-derive'], ['execution', 'Execution of a plan', 'execution-create']];
+const NEW_LIST_BY_TOOL = {
+  migration: [['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create'], ['pool', 'Connection pool', 'pool-create'], ['canvas', 'Canvas of a database', 'canvas-create'], ['plan', 'Plan, derived from the schema', 'plan-derive'], ['execution', 'Execution of a plan', 'execution-create']],
+  'sql2fetchxml': [['sql-query', 'Query', 'sql-query-create'], ['sql-group', 'Group of queries', 'sql-group-create']],
+};
+
+// the tools of the app, when it holds several: one is shown at a time, each where the reader left it
+const HeaderTool = observer(function HeaderTool() {
+  if (store.toolList.length < 2) return null;
+  return (
+    <Box role="tablist" aria-label={t('Tool')} sx={{ ...NO_DRAG, display: 'flex', height: 26, p: '2px', mr: 0.75, borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.default' }}>
+      {store.toolList.map((id) => {
+        const tool = TOOL[id];
+        const Icon = CARD_ICON_BY_NAME[tool.icon];
+        const isOn = store.tool === id;
+        return (
+          <Tooltip key={id} title={t(tool.what)} disableInteractive>
+            <ButtonBase role="tab" aria-selected={isOn} aria-label={t(tool.label)} onClick={() => store.toolGo(id)}
+              sx={{ px: 1, gap: 0.625, borderRadius: 1, fontSize: 12.5, fontWeight: isOn ? 600 : 400, whiteSpace: 'nowrap', color: isOn ? 'text.primary' : 'text.secondary', bgcolor: isOn ? 'action.selected' : 'transparent', '&:hover': { color: 'text.primary', bgcolor: isOn ? 'action.selected' : 'action.hover' } }}>
+              <Icon size={13} aria-hidden="true" />
+              <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>{t(tool.label)}</Box>
+            </ButtonBase>
+          </Tooltip>
+        );
+      })}
+    </Box>
+  );
+});
 
 const HeaderMenus = observer(function HeaderMenus() {
   const [newAnchor, setNewAnchor] = useState(null);
@@ -122,12 +152,15 @@ const HeaderMenus = observer(function HeaderMenus() {
     <>
       <HeaderButton title={t('New…')} disabled={!workspace} onClick={(event) => setNewAnchor(event.currentTarget)}><AddOutlined sx={{ fontSize: 18 }} /></HeaderButton>
       <HeaderButton title={t('Read everything again')} disabled={!workspace} onClick={() => store.run('refresh', store.refresh)}><RefreshOutlined sx={{ fontSize: 17 }} /></HeaderButton>
-      <HeaderButton title={t('Messages: what was asked, and what came of it')} onClick={() => store.messagePanelOpen(store.path, store.path === '/')}>
-        <Box sx={{ position: 'relative', display: 'flex' }}>
-          <ForumOutlined sx={{ fontSize: 17 }} />
-          {store.messageErrorCount > 0 && <Box sx={{ position: 'absolute', right: -3, top: -2, width: 7, height: 7, borderRadius: '50%', bgcolor: 'error.main' }} />}
-        </Box>
-      </HeaderButton>
+      {/* the messages are of the resources of the migration: the SQL tool sends none */}
+      {store.tool === 'migration' && (
+        <HeaderButton title={t('Messages: what was asked, and what came of it')} onClick={() => store.messagePanelOpen(store.path, store.path === store.root)}>
+          <Box sx={{ position: 'relative', display: 'flex' }}>
+            <ForumOutlined sx={{ fontSize: 17 }} />
+            {store.messageErrorCount > 0 && <Box sx={{ position: 'absolute', right: -3, top: -2, width: 7, height: 7, borderRadius: '50%', bgcolor: 'error.main' }} />}
+          </Box>
+        </HeaderButton>
+      )}
       <HeaderButton title={t('More')} onClick={(event) => setMoreAnchor(event.currentTarget)}><MoreHoriz sx={{ fontSize: 18 }} /></HeaderButton>
       <Tooltip title={store.isBackendUp ? t('The backend runs: dmt {version}, {python}', { version: backend?.version ?? '', python: backend?.python ?? '' }) : store.isBackendUp === false ? t('The backend is down') : t('The backend is starting')} disableInteractive>
         <Box sx={{ ...NO_DRAG, width: 20, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -135,7 +168,7 @@ const HeaderMenus = observer(function HeaderMenus() {
         </Box>
       </Tooltip>
       <Menu anchorEl={newAnchor} open={Boolean(newAnchor)} onClose={() => setNewAnchor(null)} onClick={() => setNewAnchor(null)}>
-        {NEW_LIST.map(([kind, label, dialog]) => (
+        {NEW_LIST_BY_TOOL[store.tool].map(([kind, label, dialog]) => (
           <MenuItem key={kind} dense onClick={() => store.dialogOpen(dialog)}><ListItemIcon><ResourceIcon kind={kind} size={22} /></ListItemIcon>{t(label)}</MenuItem>
         ))}
       </Menu>
@@ -148,8 +181,10 @@ const HeaderMenus = observer(function HeaderMenus() {
           </MenuItem>
         )}
         <MenuItem dense onClick={() => store.dialogOpen('workspace-open')}><ListItemIcon><SwapHorizOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Work in another folder…')}</MenuItem>
-        <Divider />
-        <MenuItem dense onClick={() => store.dialogOpen('workspace-example')}><ListItemIcon><ScienceOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Example resources…')}</MenuItem>
+        {/* the shape the app was left in, and its stale entries (doc/dmt_impl_config.md#remembered-state) */}
+        <MenuItem dense onClick={() => store.dialogOpen('ui-state')}><ListItemIcon><AspectRatioOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Remembered layout…')}</MenuItem>
+        {store.tool === 'migration' && <Divider />}
+        {store.tool === 'migration' && <MenuItem dense onClick={() => store.dialogOpen('workspace-example')}><ListItemIcon><ScienceOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Example resources…')}</MenuItem>}
       </Menu>
     </>
   );
@@ -190,9 +225,10 @@ export const Header = observer(function Header() {
     <Box component="header" sx={(t) => ({ ...DRAG, flex: 'none', height: HEADER_HEIGHT, display: 'grid', gridTemplateColumns: 'minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr)', alignItems: 'center', columnGap: 1.5, pl: PAD_LEFT, pr: PAD_RIGHT,
       borderBottom: 1, borderColor: 'divider', bgcolor: '#ebebeb', userSelect: 'none', ...t.applyStyles('dark', { bgcolor: '#0d0d0d' }) })}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
-        <Tooltip title={t('DB Migration Tool')} disableInteractive>
-          <ButtonBase onClick={() => store.go('/')} aria-label={t('Overview')} sx={{ ...NO_DRAG, borderRadius: 1, p: 0.5, mr: 0.5 }}><Box component="img" src={iconUrl} alt="" sx={{ width: 20, height: 20, display: 'block' }} /></ButtonBase>
+        <Tooltip title={t(target.name)} disableInteractive>
+          <ButtonBase onClick={() => store.go(store.root)} aria-label={t(store.graph.get(store.root)?.label ?? 'Overview')} sx={{ ...NO_DRAG, borderRadius: 1, p: 0.5, mr: 0.5 }}><Box component="img" src={targetIconUrl} alt="" sx={{ width: 20, height: 20, display: 'block' }} /></ButtonBase>
         </Tooltip>
+        <HeaderTool />
         <HeaderButton title={store.isSideShown ? t('Hide the side panel') : t('Show the side panel')} isOn={store.isSideShown} onClick={store.sideToggle}><ViewSidebarOutlined sx={{ fontSize: 17, transform: 'scaleX(-1)' }} /></HeaderButton>
         <Box sx={{ width: 6 }} />
         <HeaderButton title={t('Back')} disabled={store.historyList.length === 0} onClick={store.back}><ArrowBack sx={{ fontSize: 17 }} /></HeaderButton>

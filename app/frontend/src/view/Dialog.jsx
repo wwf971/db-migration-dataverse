@@ -16,7 +16,9 @@ import ChevronRight from '@mui/icons-material/ChevronRight';
 import OpenInNewOutlined from '@mui/icons-material/OpenInNewOutlined';
 import { apiCall } from '../api.js';
 import { ActionButton, DataTable, DetailDialog, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
-import { CheckList, FolderField, NameField } from '../components/FormFields.jsx';
+import { CheckList, FolderField, NameField, nameDefault } from '../components/FormFields.jsx';
+import { sql2FetchXmlDialogs } from './Sql2FetchXmlDialog.jsx';
+import { UiStateDetail } from './UiStateDialog.jsx';
 import { environmentRead } from '../environment.js';
 import { KIND } from '../resource.js';
 import { store } from '../store.js';
@@ -60,14 +62,6 @@ function WorkspaceExample({ onClose }) {
 
 // ---------- names
 
-// the name a resource gets when none is typed: its kind and a number no other has, as the backend
-// gives it (dmt/util/ids.py name_default). Shown in grey in the field, and sent when it is left empty
-export function nameDefault(word, list) {
-  const taken = new Set(list.map((one) => one.name));
-  let count = taken.size + 1;
-  while (taken.has(`${t(word)} ${count}`)) count += 1;
-  return `${t(word)} ${count}`;
-}
 
 // ---------- connections
 
@@ -564,7 +558,7 @@ function ItemDetail({ database, itemKey, name, onClose }) {
             ['Created', timeShort(detail.timeCreated)], ['Head', detail.versionIdHead], ['Folder', detail.dir]]} />
           <Box>
             <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{t('Versions ({count}, the latest first)', { count: detail.versionList.length })}</Typography>
-            <Box sx={{ maxHeight: 240, overflowY: 'auto' }}>
+            <Box sx={{ height: 240, overflowY: 'auto' }}>
               <DataTable rowList={detail.versionList} rowKey={(row) => row.versionId} chosenKey={chosen} onRowClick={(row) => setChosen(row.versionId === chosen ? '' : row.versionId)}
                 columnList={[
                   { key: 'time', title: 'Written', isNoWrap: true, render: (row) => timeShort(row.time) },
@@ -573,7 +567,8 @@ function ItemDetail({ database, itemKey, name, onClose }) {
                   { key: 'versionId', title: 'Version', isNoWrap: true, render: (row) => <Typography component="span" variant="inherit" color="text.secondary">{row.versionId}</Typography> },
                 ]} />
             </Box>
-            <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>{version ? t(removeReason) : t('Choose a version in the table to make it the head or to remove it.')}</Typography>
+            {/* one line in every state, so choosing a row moves nothing */}
+            <Typography variant="caption" color="text.secondary" component="div" noWrap sx={{ mt: 1, minHeight: 20 }}>{!version ? t('Choose a version in the table to make it the head or to remove it.') : t(removeReason || 'This version can be made the head, or removed.')}</Typography>
           </Box>
           <Box>
             <Typography variant="subtitle2" sx={{ mb: 0.75 }}>
@@ -773,6 +768,8 @@ function SchemaCopy({ onClose }) {
 
 const DIALOG_BY_ID = {
   ...pluginDialogs,
+  ...sql2FetchXmlDialogs,
+  'ui-state': UiStateDetail,
   'workspace-open': WorkspaceOpen, 'workspace-example': WorkspaceExample,
   'connection-create': ConnectionCreate, 'connection-edit': ConnectionEdit, 'connection-secret': ConnectionSecret, 'connection-signin': ConnectionSignin, 'connection-environment': ConnectionEnvironment, 'connection-option': ConnectionOption,
   'database-create': DatabaseCreate, 'database-bind': DatabaseBind, 'database-remove': DatabaseRemove, rename: Rename,

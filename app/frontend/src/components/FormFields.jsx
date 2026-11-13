@@ -19,6 +19,15 @@ export function FolderField({ label, value, onChange, placeholder, helperText })
   );
 }
 
+// the name a resource gets when none is typed: its kind and a number no other has, as the backend
+// gives it (dmt/util/ids.py name_default). Shown in grey in the field, and sent when it is left empty
+export function nameDefault(word, list) {
+  const taken = new Set(list.map((one) => one.name));
+  let count = taken.size + 1;
+  while (taken.has(`${t(word)} ${count}`)) count += 1;
+  return `${t(word)} ${count}`;
+}
+
 export function NameField({ value, onChange, placeholder, autoFocus = true }) {
   return <TextField autoFocus={autoFocus} label={t('Name')} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} slotProps={{ inputLabel: { shrink: true } }} />;
 }

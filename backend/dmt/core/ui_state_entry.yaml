@@ -1,0 +1,60 @@
+# What ui-state.json of the data folder may hold (doc/dmt_impl_config.md#remembered-state): the shape
+# the app was left in, per build target. This is the list of valid entries: an entry of the file that
+# is not here, or whose value is not of its type, is stale (left by an older design of the app) and
+# can be found and removed (ui-state/get says it, ui-state/prune removes it). Read by the backend
+# (dmt/core/ui_state.py), which checks every read and write against it, and by the renderer
+# (app/frontend/src/ui-state.js), which takes the defaults from it.
+#
+# A new entry is a line here, its type one of those dmt/core/ui_state.py checks:
+#   boolean, number (min?, max?), ratio (0 to 1), enum (valueList), string-list, number-map
+#   (names to numbers), window ({ x, y, width, height, isMaximized })
+# A key with {id} stands for several entries, one per id of its idList: an id not listed is stale.
+# Rename or remove an entry here when the ui it remembers changes: what the old one left becomes stale.
+entryList:
+  - key: window
+    type: window
+    default: null
+    description: the size and place of the main window, and whether it is maximized; the main process applies it when the window is made
+
+  - key: side.isShown
+    type: boolean
+    default: true
+    description: the side panel shown beside the page (a narrow window always starts with it folded)
+  - key: side.width
+    type: number
+    min: 220
+    max: 720
+    default: 348
+    description: the width of the side panel, dragged at its right edge
+  - key: side.foldedList
+    type: string-list
+    default: []
+    description: the kinds folded in the tree of the side panel, by their paths
+
+  - key: overview.view
+    type: enum
+    valueList: [linked, kind]
+    default: linked
+    description: the view of the overview, by what hangs together or by kind
+
+  - key: table.width.{id}
+    type: number-map
+    idList: [connection, database, database-scan, execution, plan, sql-group, sql-group-query, sql-query]
+    default: null
+    description: the widths a reader gave the columns of a table, by column; a table of the app keeps them by its tableId
+
+  - key: s2f.textRatio
+    type: ratio
+    default: 0.5
+    description: the part of the width the SQL has, beside the FetchXML
+  - key: s2f.problemHeight
+    type: number
+    min: 44
+    max: 900
+    default: 128
+    description: the height of what the translation says, under the two texts
+  - key: s2f.translateMode
+    type: enum
+    valueList: [auto, manual]
+    default: auto
+    description: whether a statement is translated after every edit (auto) or when Translate is pressed (manual)

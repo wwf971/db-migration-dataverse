@@ -2,7 +2,7 @@
 
 # The Side Panel: Design
 
-The side panel is **the tree of every resource, with the one shown marked in it**. It is one still diagram of the card diagram framework (icon nodes, lines), built by `sideDiagramBuild(graph, path, width, collapsedSet)` (`app/frontend/src/graph/side-diagram.js`) from the graph of the resources (`project/graph`) and from what its reader folded, drawn by `view/Side.jsx`. A click on a node goes to that resource.
+The side panel is **the tree of every resource, with the one shown marked in it**. It is one still diagram of the card diagram framework (icon nodes, lines), built by `sideDiagramBuild(graph, path, width, collapsedSet, rootPath)` (`app/frontend/src/graph/side-diagram.js`) from the graph of the resources (`project/graph`) and from what its reader folded, drawn by `view/Side.jsx`. A click on a node goes to that resource. `width` is the width the reader gave the panel (`uiState` `side.width`, dragged at its right edge: [Resizable panes](dmt_impl_ui.md#resizable-panes)); the tree is the same at any width, only the right ends of its rows and the dashed lines along the right edge follow it. `rootPath` is the root of the tree drawn: the landing page of [the tool shown](dmt_impl_ui.md#the-tools) (`/`, or `/sql2fetchxml` for the queries kept), so every tool has the same panel over its own resources.
 
 ```text
 ◯ Overview
@@ -73,7 +73,7 @@ The panel is hidden from its own button (top right, `«`) or the header; hidden,
 
 ## Changing it
 
-- A new kind of resource is in the panel once it is in the graph ([The resources as a graph](dmt_impl_project.md#the-resources-as-a-graph)); give it a place in `KIND_ORDER`. A kind standing under another says so by its `parent` there.
+- A new kind of resource is in the panel once it is in the graph ([The resources as a graph](dmt_impl_project.md#the-resources-as-a-graph)); give it a place in `KIND_ORDER`. A kind standing under another says so by its `parent` there, and a kind holding both resources of its own and kinds under it (connections with pools, queries with groups) names the row of its own ones by `labelOwn` (*Instances* without one).
 - Before a change, ask what a reader sees when going from one node to another: if anything but the mark, the dashed lines and the words under the names they join moves, the change breaks the first principle.
 - Check it in a browser on a pool, on one of its connections and on the kind of pools; on a database and one of its canvases; on the overview; and with a kind folded that holds the one shown. The trees must be the same.
 - **Look at the folds and the branches** in screenshots (Playwright, a device scale of 3, the top of the panel), with the overview shown and with a kind or a resource shown, and with kinds folded and open, after every change of the panel, of `DiagramStatic` or of the icon node:

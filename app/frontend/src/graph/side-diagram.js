@@ -33,13 +33,13 @@ const TRUNK_ROOM = 14;
 // its node is moved left by half the difference, so its middle is where any other's is
 const MARK_MIDDLE = 13;
 const FOCUS_SHIFT = 3;
-const KIND_ORDER = ['api', 'connection', 'database', 'schema', 'plan', 'execution'];
+const KIND_ORDER = ['api', 'connection', 'database', 'schema', 'plan', 'execution', 'sql-query'];
 
 // graph: a ResourceGraph; path: the resource shown; width: the room of the panel; collapsedSet: the
-// paths of the kinds the reader folded. Answers { diagram, toggleList: [{ path, x, y, isCollapsed }] }:
+// paths of the kinds the reader folded; rootPath: the root of the tree drawn (the landing page of a tool). Answers { diagram, toggleList: [{ path, x, y, isCollapsed }] }:
 // the diagram, and where the folds of the first level stand in it (the middle of each)
-export function sideDiagramBuild(graph, path, width, collapsedSet = new Set()) {
-  const root = graph.get('/');
+export function sideDiagramBuild(graph, path, width, collapsedSet = new Set(), rootPath = '/') {
+  const root = graph.get(rootPath);
   if (!root) return null;
   const focus = graph.get(path) ?? root;
   const nodes = [];
@@ -93,8 +93,8 @@ export function sideDiagramBuild(graph, path, width, collapsedSet = new Set()) {
     for (const held of graph.childListOf(resource.path)) branch(node, rowAdd(nodeOf(held), level + 1, held.path));
   };
 
-  const rootNode = rowAdd(nodeOf(root, { text: '' }), 0, '/');
-  const kindList = graph.childListOf('/').sort((one, two) => KIND_ORDER.indexOf(one.kind) - KIND_ORDER.indexOf(two.kind));
+  const rootNode = rowAdd(nodeOf(root, { text: '' }), 0, rootPath);
+  const kindList = graph.childListOf(rootPath).sort((one, two) => KIND_ORDER.indexOf(one.kind) - KIND_ORDER.indexOf(two.kind));
   // a kind folded stands for everything under it: the one shown, the ends of its lines
   const standInByPath = new Map();
   for (const kind of kindList) {
@@ -116,8 +116,8 @@ export function sideDiagramBuild(graph, path, width, collapsedSet = new Set()) {
       for (const resource of resourceList) resourceAdd(resource, 2, kindNode);
       continue;
     }
-    // a kind made of two sorts: its own instances, then each kind under it
-    const instanceNode = rowAdd(iconNodeBuild({ ...kind, label: 'Instances' }, { id: `instance:${kind.path}`, width: 0, height: SIDE_ROW, text: '', isBadgeUnder: true }), 2, null);
+    // a kind made of two sorts: its own instances (named by the kind when it has a word for them), then each kind under it
+    const instanceNode = rowAdd(iconNodeBuild({ ...kind, label: kind.labelOwn ?? 'Instances' }, { id: `instance:${kind.path}`, width: 0, height: SIDE_ROW, text: '', isBadgeUnder: true }), 2, null);
     branch(kindNode, instanceNode);
     for (const resource of resourceList) resourceAdd(resource, 3, instanceNode);
     for (const sub of subList) {

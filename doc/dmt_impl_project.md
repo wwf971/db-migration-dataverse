@@ -6,7 +6,8 @@ A **project** is the folder of one migration. It is a project because it holds `
 
 ```text
 {project}/
-  dmt-project.yaml        { id, name, description, docPage: ./doc, schema: { object, category }, timeCreated }
+  dmt-project.yaml        { id, name, description, docPage: ./doc, schema: { object, category },
+                            sql2fetchxml: { object }, timeCreated }
   .gitignore              what git keeps out (below)
   doc/                    the doc page of the project (react-doc): its documents, and in .doc-page/ its
                           frontend objects: the migration schema, and one per database holding what was
@@ -23,6 +24,7 @@ A **project** is the folder of one migration. It is a project because it holds `
 ```
 
 - **`schema.object`** names the frontend object of the doc page that is the migration schema (`frontend:{id}`), **`schema.category`** the category of its items a plan reads (`real`, `example`: the first folder of their paths). `schema/bind` sets both.
+- **`sql2fetchxml.object`** names the frontend object holding the SQL queries kept ([The queries kept](s2f_impl_query.md)); it is made by the first query.
 - A project is found the way git finds a repository: the folder named (`--project`, the `project` parameter of an api), else the current folder or the nearest one above holding `dmt-project.yaml`.
 - **What a project kept before** the object of a database held what is read from it (`snapshot/`, `canvas/`) is no longer read, and is removed when the project is met (`Project.legacy_remove`).
 - The doc page is a folder of the project (`docPage`, `./doc` by default), not the project itself: the project holds run data written many times a second (journals, batch files), which the file watcher of react-doc has no reason to see.
@@ -53,11 +55,13 @@ edge   { source, target, label }: source uses target
          was made from (made from), which is where its own plan came from, not what it runs
 ```
 
+The queries kept by the SQL to FetchXML tool are a second graph of the same form, with a root of its own (`sql2fetchxml/graph`, `/sql2fetchxml/…`: [As resources](s2f_impl_query.md#as-resources)); `project/graph` does not hold them, so the overview of a migration shows the resources of the migration alone.
+
 A node made by the example says so (`isExample`); an edge that is one of many of a kind says so (`isMany`: the accounts of a pool), for a drawing of everything to leave out. `status` is the state of the thing where it has one (an execution's, a verification's; a plan's worst problem; `pending` for a database nothing was read from and for a schema not bound); an API system says it is built in (`isBuiltIn`) and whether a driver speaks it. A new kind of resource adds its nodes and edges here, and is then in the path bar, the side panel and the overview without more.
 
 ## Renaming
 
-**Every resource a person named is renamed the same way, by its path**: `resource/rename { path, name }` (`dmt/core/resource_rename.py`; `dmt rename PATH NAME`; in the app, the pencil beside the name on its page). A name is for people: the id and the path stay, so nothing naming the resource has to follow, and the folder of an execution keeps the name it was made under. A database renamed renames its object, whose folder follows. What is not renamed says why: an API system is built in, the plan of an execution is frozen.
+**Every resource a person named is renamed the same way, by its path**: `resource/rename { path, name }` (`dmt/core/resource_rename.py`; `dmt rename PATH NAME`; in the app, the pencil beside the name on its page). A name is for people: the id and the path stay, so nothing naming the resource has to follow, and the folder of an execution keeps the name it was made under. A database renamed renames its object, whose folder follows. A query and a group of the SQL to FetchXML tool are renamed the same way, by their paths. What is not renamed says why: an API system is built in, the plan of an execution is frozen.
 
 ## The data folder
 
@@ -68,6 +72,7 @@ What the tool keeps for whoever uses it on a machine, outside any project (`dmt/
   recent.yaml       the projects opened last; the first is the one the app opens when it starts
   project/{slug}/   the projects made without naming a folder
   app-state.json    what the app keeps for itself (the python it found)
+  config.yaml       the settings of the machine; ui-state.json: the shape the app was left in (dmt_impl_config.md)
 ```
 
 `project/init` and `example/create` take a folder, or none: then the project is made in `project/` of the data folder, in a folder named after it (the example in `example`, `example-2` ...). `home/get` answers the data folder and its projects: those opened last, the latest first, then those standing in `project/` that were never opened. `home/workspace` answers the one to work in, so that a client never starts by asking for one: the project opened last, else the first standing in the data folder, else a new one made there, in `project/workspace` of it. The app sets `DMT_DATA_DIR` to a folder a new build never replaces ([The data folder](dmt_impl_ui.md#the-data-folder)).

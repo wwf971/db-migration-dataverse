@@ -34,7 +34,7 @@ OBJECT_HEADER = ('A frontend object written by db-migration-tool: everything of 
                  'main/doc_page_impl_obj_frontend.md#the-folder-of-an-object).')
 LIST_HEADER = ('the assets of the frontend object lying in this folder and below, down to a folder with an\n'
                'item-list.yaml of its own (doc_page_impl_obj_frontend.md#the-item-lists)')
-LANG_INFO = {'yaml': ('text/yaml', 'yaml'), 'json': ('application/json', 'json'), 'md': ('text/markdown', 'md')}
+LANG_INFO = {'yaml': ('text/yaml', 'yaml'), 'json': ('application/json', 'json'), 'md': ('text/markdown', 'md'), 'sql': ('application/sql', 'sql')}
 KEY_REGEX = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')
 EVENT_KEEP = 40
 

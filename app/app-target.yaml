@@ -1,0 +1,27 @@
+# The build targets of the app (doc/dmt_impl_build.md#build-targets): the executables one source is
+# built into. Every target runs the same code (the same renderer, backend and data folder); a target
+# says what the executable is called, how it looks, and which tools of the app it holds.
+#
+#   id         how the build names it: node script-build/run-build.js win --target {id}
+#   name       for people: the title of its window, the name on the small window of the start
+#   exeName    the file name of the executable, ASCII, no extension. A running executable finds its
+#              target by this name, so two targets never share one
+#   appId      its identity for the system (the taskbar of Windows groups windows by it)
+#   icon       the folder of its icon under icon/ (icon/README.md)
+#   toolList   the tools it holds (frontend/src/tool.js), in the order of the switch of the header
+#              line. It opens on the first; with one tool it has no switch
+#
+# The first target is the host of a folder build of several: the others stand beside it and use its files.
+targetList:
+  - id: db-migration-tool
+    name: DB Migration Tool
+    exeName: DbMigrationTool
+    appId: com.wwf971.db-migration-tool
+    icon: db-migration-tool/20261111
+    toolList: [migration, sql2fetchxml]
+  - id: sql2fetchxml
+    name: SQL to FetchXML
+    exeName: Sql2FetchXml
+    appId: com.wwf971.sql2fetchxml
+    icon: sql2fetchxml/20261113
+    toolList: [sql2fetchxml]

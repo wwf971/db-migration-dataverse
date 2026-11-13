@@ -24,11 +24,12 @@
   </head>
   <body>
     <div id="box" role="status" aria-live="polite">
-      <!--dmt-icon-->
-      <div id="title">DB Migration Tool</div>
+      <span data-dmt-target="icon"></span>
+      <div id="title" data-dmt-target="name">DB Migration Tool</div>
       <div id="bar"><i></i></div>
       <div id="status">Starting…</div>
     </div>
+    <!--dmt-target-->
     <script>
       (function () {
         var app = window.dmtApp;

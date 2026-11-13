@@ -1,6 +1,6 @@
 // The pieces every view is made of (doc/dmt_impl_ui.md#pieces), all Material UI: a page that reads
 // like a document, a section, a chip of a state, a table, a bar of progress, a field.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -34,6 +34,7 @@ import { CARD_ICON_BY_NAME } from '@react-doc/package/cloud-dev-vis/comp-mdx/car
 import { KIND, pathIsRenamable, statusToneOf } from '../resource.js';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
+import { uiState } from '../ui-state.js';
 
 const TONE_COLOR = { blue: '#2563eb', teal: '#0d9488', green: '#16a34a', amber: '#d97706', red: '#dc2626', violet: '#7c3aed', slate: '#64748b' };
 
@@ -53,13 +54,41 @@ export function ResourceIcon({ kind, status, size = 26 }) {
   );
 }
 
-// a form over the page: what it is for in a title and a sentence, its fields, what it does. The
-// forms of the app are all here, one level under the pages, which show structure
+// A form over the page: what it is for in a title and a sentence, its fields, what it does. The
+// forms of the app are all here, one level under the pages, which show structure.
+//
+// **A dialog keeps its size while it is open** (doc/dmt_impl_ui.md#the-forms): what is done inside it
+// (a row chosen, a field shown, a text loaded) never makes it jump.
+//   - it stands at a fixed height from the top of the window, not in the middle: when it grows, it
+//     grows downward, and what the reader looks at stays where it is
+//   - a detail dialog (isDetail) has one height, whatever it shows: its content scrolls inside, and a
+//     child with flex: 1 takes the room left
+//   - a form grows when something is added to it and never shrinks while it is open: a field that
+//     goes, or a line that empties, leaves its room
+//   - the width is the one of its size (width: xs, sm, md, lg), whatever it holds
 export const FormDialog = observer(function FormDialog({ title, lead, children, actionLabel, actionIcon, busyKey, isDisabled, onAction, onClose, width = 'sm', actionColor, isDetail = false, headerActions, isCloseDisabled = false }) {
   const titleId = useId();
+  // the largest height the form had: it never gets smaller while it is open. Watched from the moment
+  // its paper is there (the dialog mounts it in a portal, after this component)
+  const observerRef = useRef(null);
+  const paperRef = useCallback((paper) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    if (isDetail || !paper || typeof ResizeObserver === 'undefined') return;
+    let heightMax = 0;
+    observerRef.current = new ResizeObserver(() => {
+      const height = paper.offsetHeight;
+      if (height <= heightMax) return;
+      heightMax = height;
+      paper.style.minHeight = `min(${height}px, calc(100% - ${DIALOG_TOP * 2}px))`;
+    });
+    observerRef.current.observe(paper);
+  }, [isDetail]);
   const primaryAction = onAction && <ActionButton variant="contained" color={actionColor} icon={actionIcon} busyKey={busyKey} disabled={isDisabled} onClick={onAction}>{actionLabel}</ActionButton>;
   return (
-    <Dialog open onClose={isCloseDisabled ? undefined : onClose} maxWidth={width} fullWidth aria-labelledby={titleId}>
+    <Dialog open onClose={isCloseDisabled ? undefined : onClose} maxWidth={width} fullWidth aria-labelledby={titleId}
+      sx={{ '& .MuiDialog-container': { alignItems: 'flex-start' } }}
+      slotProps={{ paper: { ref: paperRef, sx: { mt: `${DIALOG_TOP}px`, mb: `${DIALOG_TOP}px`, maxHeight: `calc(100% - ${DIALOG_TOP * 2}px)`, ...(isDetail ? { height: DETAIL_HEIGHT } : {}) } } }}>
       <DialogTitle id={`${titleId}-header`} component="div" sx={{ pb: lead ? 0.5 : 2, display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap' }}>
         <Typography id={titleId} component="h2" variant="h6" sx={{ flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' }}>{title}</Typography>
         {isDetail && (
@@ -72,9 +101,9 @@ export const FormDialog = observer(function FormDialog({ title, lead, children, 
           </Stack>
         )}
       </DialogTitle>
-      <DialogContent>
-        {lead && <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>{lead}</Typography>}
-        <Stack spacing={1.75} sx={{ pt: lead ? 0 : 0.75 }}>{children}</Stack>
+      <DialogContent sx={isDetail ? { display: 'flex', flexDirection: 'column' } : undefined}>
+        {lead && <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5, flex: 'none' }}>{lead}</Typography>}
+        <Stack spacing={1.75} sx={{ pt: lead ? 0 : 0.75, ...(isDetail ? { flex: 1, minHeight: 0 } : {}) }}>{children}</Stack>
       </DialogContent>
       {!isDetail && <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button variant="text" disabled={isCloseDisabled} onClick={onClose}>{onAction ? t('Cancel') : t('Close')}</Button>
@@ -84,6 +113,12 @@ export const FormDialog = observer(function FormDialog({ title, lead, children, 
   );
 });
 
+// where a dialog stands from the top of the window, and the one height of a detail dialog
+const DIALOG_TOP = 56;
+const DETAIL_HEIGHT = `min(860px, calc(100% - ${DIALOG_TOP * 2}px))`;
+
+// tables, option sets, versions, changes: a dialog that shows, with its actions at the top right and
+// one height whatever it shows (FormDialog)
 export function DetailDialog(props) {
   return <FormDialog {...props} isDetail />;
 }
@@ -190,23 +225,10 @@ function cellFormat(value) {
   return String(value);
 }
 
-// the widths a reader gave the columns of a table, kept by the id of the table
-function widthRead(tableId) {
-  try {
-    return JSON.parse(window.localStorage.getItem(`dmt.table-width.${tableId}`) || 'null');
-  } catch {
-    return null;
-  }
-}
-
-function widthWrite(tableId, width) {
-  try {
-    if (width) window.localStorage.setItem(`dmt.table-width.${tableId}`, JSON.stringify(width));
-    else window.localStorage.removeItem(`dmt.table-width.${tableId}`);
-  } catch {
-    // for this visit only
-  }
-}
+// the widths a reader gave the columns of a table, kept by the id of the table (uiState table.width.{id}:
+// a table keeping its widths is listed in backend/dmt/core/ui_state_entry.yaml)
+const widthRead = (tableId) => uiState.get(`table.width.${tableId}`);
+const widthWrite = (tableId, width) => uiState.set(`table.width.${tableId}`, width);
 
 const COLUMN_WIDTH_MIN = 56;
 // how far from a border a press still takes it, on either side

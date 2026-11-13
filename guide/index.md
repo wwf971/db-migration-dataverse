@@ -702,3 +702,31 @@ sceneList:
 | 8 | **Verification** | Read back what an execution wrote and compare it. |
 
 To try all of it without a Dataverse: the menu **⋯** of the app, *Example resources…*.
+
+## The other tool: SQL to FetchXML
+
+The app holds a second tool beside the migration, reached by the switch at the left of the header line (and opened directly by the executable `Sql2FetchXml`). It writes a SQL `SELECT` statement as the **FetchXML** query asking for the same rows, which is the form a Dataverse database is asked in.
+
+```text
+SELECT name FROM account            <fetch>
+WHERE statecode = 0          ──▶      <entity name="account">
+                                        <attribute name="name" />
+                                        <filter type="and">
+                                          <condition attribute="statecode" operator="eq" value="0" />
+                                        </filter>
+                                      </entity>
+                                    </fetch>
+```
+
+| | What you do there |
+| --- | --- |
+| **Write** | Type the statement at the left; the FetchXML appears at the right as you type, or, with **Translation** set to *Manual*, when you press **Translate** (Ctrl/⌘+Enter). Under them, what the translation has to say, each line going to its place in the text. |
+| **Read the hints** | A statement that is valid SQL but says something FetchXML has no way to say (for example `HAVING`, a computed column) is marked *beyond FetchXML*: the part is underlined, and its line says what to do instead. A statement that is not SQL yet is marked *SQL error*. |
+| **Make room** | Drag the edge between the SQL and the FetchXML, the edge above the hints, or the right edge of the side panel; a double click on an edge gives its default back. The app is as you left it the next time: the sizes, the window, what is folded (**⋯** › *Remembered layout…* shows it, and resets it). |
+| **Group** | When keeping a query, choose its group, or *New group…* to make one with it. |
+| **Keep** | *Keep as a query…* gives the statement a name and a description. A query kept is changed on its own page: **Save** makes a version, with a note of what changed, and **Versions** reads an older one or makes it the text again. |
+| **Describe** | *Details…* of a query: its description, its group, and metadata of your own (names with values, or JSON). |
+| **Group** | Queries that belong together are put in a group; a query is in one group or in none. |
+| **Look names up** | *Names from…* chooses a database of the workspace: the translation then checks table and column names against what was read of it, and `COUNT(*)` counts its real primary key. Nothing is read from the database for this. |
+
+It only translates: the query is sent by whatever you paste it into. It is not the *TDS endpoint* listed among the API systems, which is real SQL run by an online database.

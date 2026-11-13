@@ -1,6 +1,4 @@
 {
-  "appId": "com.wwf971.db-migration-tool",
-  "productName": "DbMigrationTool",
   "compression": "store",
   "files": [
     "electron/**/*",
@@ -32,21 +30,16 @@
     }
   ],
   "directories": {
-    "output": "build/win-single"
+    "output": "build/win"
   },
   "win": {
     "target": [
       {
-        "target": "portable",
+        "target": "dir",
         "arch": [
           "x64"
         ]
       }
-    ],
-    "icon": "../icon/20261111/icon.ico"
-  },
-  "portable": {
-    "artifactName": "DbMigrationTool.exe",
-    "splashImage": "icon/20261111/splash.bmp"
+    ]
   }
 }

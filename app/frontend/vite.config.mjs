@@ -6,7 +6,9 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 // commonjs, shared with the tests of the app: loaded by node, not bundled with this file
-const { reactDocLocate } = createRequire(import.meta.url)('../build-script/app-config.js');
+const requireHere = createRequire(import.meta.url);
+const { reactDocLocate } = requireHere('../script-build/app-config.js');
+const { appTargetListRead, appTargetListPack } = requireHere('../script-build/app-target.js');
 
 // The renderer of the app, also served alone for a browser (doc/dmt_impl_ui.md): relative paths, so
 // the built page opens from file:// in Electron.
@@ -18,26 +20,46 @@ const { reactDocLocate } = createRequire(import.meta.url)('../build-script/app-c
 // every library is this app's copy (dedupe), so the app builds without react-doc's node_modules.
 const here = fileURLToPath(new URL('.', import.meta.url));
 const reactDoc = reactDocLocate();
-// the icon of the app, shown by the page before anything else is (index.html): icon/README.md
-const ICON_DIR = path.join(here, '../icon/20261111');
-const iconSvg = fs.readFileSync(path.join(ICON_DIR, 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->\s*/g, '').replace(/\s+width="256" height="256"/, '');
+// The build targets (app-target.yaml, doc/dmt_impl_build.md#build-targets): one built renderer serves
+// every target, so the pages are handed all of them and find theirs when they open
+// (window.dmtTarget: the one the app names, else ?target=, else the first). Each carries its icon as
+// drawn, which a page shows before anything else is (index.html, splash.html: icon/README.md).
+const targetListDeclared = appTargetListRead();
+const targetList = targetListDeclared.map((target) => ({
+  id: target.id, name: target.name, toolList: target.toolList,
+  iconSvg: fs.readFileSync(path.join(target.iconDir, 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->\s*/g, '').replace(/\s+width="256" height="256"/, ''),
+}));
+const targetScript = `<script>(function () {
+      var list = ${JSON.stringify(targetList).replace(/</g, '\\u003c')};
+      var id = (window.dmtApp && window.dmtApp.target) || new URLSearchParams(location.search).get('target');
+      var target = list.filter(function (one) { return one.id === id; })[0] || list[0];
+      window.dmtTargetList = list;
+      window.dmtTarget = target;
+      document.title = target.name;
+      document.querySelectorAll('[data-dmt-target]').forEach(function (el) { if (el.dataset.dmtTarget === 'icon') el.innerHTML = target.iconSvg; else el.textContent = target.name; });
+    })();</script>`;
 
 export default defineConfig({
   root: here,
   base: './',
   plugins: [
     react(),
-    { name: 'dmt-icon', transformIndexHtml: (html) => html.replaceAll('<!--dmt-icon-->', iconSvg) },
+    {
+      name: 'dmt-target',
+      transformIndexHtml: (html) => html.replaceAll('<!--dmt-target-->', targetScript),
+      // beside the built renderer, for the main process of a packaged app (electron/main.js)
+      generateBundle() { this.emitFile({ type: 'asset', fileName: 'app-target.json', source: JSON.stringify(appTargetListPack(targetListDeclared), null, 1) }); },
+    },
   ],
   resolve: {
     alias: [
       { find: /^.*\/frontend\/UICommon\.js$/, replacement: path.join(here, 'src/diagram/diagram-ui-common.jsx') },
       { find: '@react-doc', replacement: reactDoc },
-      { find: '@dmt-icon', replacement: ICON_DIR },
     ],
-    dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit'],
+    dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit', '@codemirror/state', '@codemirror/view', '@codemirror/language', '@lezer/common', '@lezer/highlight'],
   },
-  server: { port: 45310, strictPort: true, host: 'localhost', fs: { allow: [path.join(here, '..'), reactDoc] } },
+  // the repository too: the renderer reads the declaration of the remembered shape from the backend (src/ui-state.js)
+  server: { port: 45310, strictPort: true, host: 'localhost', fs: { allow: [path.join(here, '..', '..'), reactDoc] } },
   // two pages: the app, and the small window of the start (splash.html, no script of the app)
   build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 2500, rollupOptions: { input: { index: path.join(here, 'index.html'), splash: path.join(here, 'splash.html') } } },
 });

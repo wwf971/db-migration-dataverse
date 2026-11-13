@@ -49,3 +49,18 @@ typeList:
       - { id: choice-list, label: グローバル選択肢の一覧, langList: [json], pathPrefix: /name-list/, groupPath: choice-list, isIncomingRefused: true }
       - { id: option-set-list, label: すべての選択肢の一覧, langList: [json], pathPrefix: /name-list/, groupPath: option-set-list, isIncomingRefused: true }
       - { id: canvas, label: キャンバス, langList: [json], pathPrefix: /canvas/, groupPath: canvas, isIncomingRefused: true }
+
+  # The SQL queries kept by the SQL to FetchXML tool (doc/s2f_impl_query.md),
+  # written by the tool itself in the files of the asset layer, like the object of a database. A query
+  # is one item whose text is the SQL: a version per saved change of the text. What is said of a query
+  # as a whole (name, description, metadata, group) and the groups are in the metadata of the entry.
+  # It has no mode of its own yet (the built-in overview lists its items); the app of the tool is
+  # where a query is written and translated.
+  - id: db-migration.sql2fetchxml
+    label: SQL クエリ（FetchXML 変換）
+    description: SQL から FetchXML への変換ツールが保存する SQL クエリ。クエリごとに本文のバージョンを持つ
+    icon: code
+    partitionList:
+      - { id: main, label: クエリ, description: ツールが保存した SQL クエリ, isDefault: true }
+    assetKindList:
+      - { id: sql-query, label: SQL クエリ, langList: [sql], pathPrefix: /query/, groupPath: query, isIncomingRefused: true }

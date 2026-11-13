@@ -45,6 +45,13 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
         from dmt.execution.execution import Execution
         from dmt.verification.verification import Verification
         _meta_rename(os.path.join(Verification(Execution(project, part[1]), part[3]).dir, 'verification.yaml'), name)
+    elif len(part) == 3 and kind == 'sql2fetchxml' and part[1] in ('query', 'group'):
+        from dmt.sql2fetchxml.query_store import QueryStore
+        store = QueryStore(project)
+        if part[1] == 'query':
+            store.query_update(part[2], {'name': name})
+        else:
+            store.group_update(part[2], {'name': name})
     elif kind == 'api':
         raise invalid('an API system is built in: it keeps its name')
     elif len(part) == 3 and kind == 'execution' and part[2] == 'plan':

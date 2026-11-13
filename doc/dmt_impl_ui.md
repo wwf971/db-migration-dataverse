@@ -1,4 +1,4 @@
-<!-- The Electron app: its start, its shell, the path system and the diagrams its pages are made of, its look, its packaging. Parent document: dmt_impl.md -->
+<!-- The Electron app: its start, its shell, its tools, the path system and the diagrams its pages are made of, its look. Parent document: dmt_impl.md -->
 
 # The App: Design
 
@@ -28,15 +28,20 @@ main/app/
   electron/main.js      shows the small window of the start at once, the main window when its page is
                         ready; beside them finds a python (or takes the one it remembers) and starts
                         dmt serve; keeps the data folder (#the-data-folder)
-  electron/preload.js   window.dmtApp: backend(), status(), onStatus(), ready(), folderPick(), pathOpen(), platform
-  icon/                 the icon of the app, a folder per version (#the-icon)
+  electron/preload.js   window.dmtApp: backend(), status(), onStatus(), ready(), folderPick(), pathOpen(), platform, target
+  electron/app-target.js   which build target the process is (dmt_impl_build.md#build-targets)
+  app-target.yaml       the build targets: the executables the app is built into, and the tools each holds
+  icon/                 the icons, a folder per target and per version (#the-icon)
   frontend/             the renderer: React, Material UI, mobx, vite (base ./, so dist/ opens from file://)
     splash.html         the small window of the start: the icon, the name, the status (#the-start)
     index.html          the app; in a browser, with the same cover until it is ready
     src/theme.js        the theme of Material UI: the look of react-doc (#look)
     src/api.js          apiCall(name, param): POST {backend}/api/{name} with X-Dmt-Token
+    src/target.js       the build target the page runs as: its name, its icon, its tools
+    src/tool.js         the tools of the app, each with its root in the path system (#the-tools)
     src/resource.js     the kinds of resources (icon, tone), paths, the graph of a project
     src/store.js        AppStore: the workspace, its graph and lists, the path and its history, the dialog
+    src/sql2fetchxml-store.js   the state of the tool SQL to FetchXML: the text written, its translation
     src/components/     shared UI: dialogs, fields, DataTable, name tags and block maps (#pieces)
     src/diagram/        the card diagram framework of react-doc drawn in the app (#the-diagrams)
     src/graph/          the diagrams of the resources: the overview (graph-diagram.js), the side panel
@@ -44,14 +49,14 @@ main/app/
     src/blockmap/       domain data for block maps: execution tasks and pool connections (#block-maps)
     src/i18n.js, i18n-ja.js   the languages (#languages)
     src/view/           Header, Side, Overview, Message, Api, Pool, Database, Connection, Schema, Canvas,
-                        Plan, Execution, Dialog
-  build-script/         electron-builder configs per target, run-build.js (#packaging)
-  copy_to_dest.py, copy_to_dest-single.py, dest_data.py, example_copy.py   a build sent to the Windows machine
+                        Plan, Execution, Dialog, Sql2FetchXml, Sql2FetchXmlDialog
+  script-build/         run-build.js, the build targets read, electron-builder configs per package (dmt_impl_build.md);
+                        what sends a build to the test machine stands beside the repository
 ```
 
 ## The start
 
-**A small window is there at once, with the icon and the name of the app; the main window is shown when its landing page is ready**, never blank and never half drawn.
+**A small window is there at once, with the icon and the name of the executable started (its [build target](dmt_impl_build.md#build-targets)); the main window is shown when its landing page is ready**, never blank and never half drawn.
 
 ```text
 the main process    as soon as Electron is ready: the small window (380 x 250, no frame), then the
@@ -70,6 +75,8 @@ the portable file   unpacks itself before any of this runs: meanwhile it shows t
 ```
 
 In a browser there is no small window: `index.html` draws the same cover over the page until it is ready.
+
+**A start that fails ends.** An error nobody caught before the first window is shown in a box, and the process exits: left alive, as Electron leaves it, it would be a process with no window, holding the files of the build so that the next build could not replace them. Once a window is there, such an error is shown and the app goes on. `DMT_ERROR_OUTPUT=stderr` writes the error to the error output instead of a box, for a start nobody watches.
 
 **Which python.** The backend needs python 3.8+ with pyyaml, requests and openpyxl (Excel export); install `backend/requirements.txt`. The python that ran it last time is remembered (`app-state.json` of the data folder) and tried as it is, so a start costs one process; when it no longer runs the backend, or the first time, the main process asks the candidates side by side: `DMT_PYTHON`, then what a machine usually has (Windows: the `py -3` launcher, `python`, `python3`; elsewhere `python3`, `python`, Homebrew's), each whether it is new enough and can import all three, and takes the first that can. When none can, the page says so in place of the resources: what was found, what each lacks, the line that installs it (`"…\python.exe" -m pip install pyyaml requests openpyxl`), and **Try again**. The backend runs with `PYTHONUTF8=1` and no window of its own, and loads its apis while the app reads its ready line.
 
@@ -90,9 +97,23 @@ What a new build must never replace: the projects made without naming a folder, 
 | a packaged app outside the repository on other platforms | `data/` in the app's own folder (`userData`) |
 | `DMT_DATA_DIR` | wherever it names |
 
-`electron/data-dir.js` locates the repository from the executable's ancestors using the source entry points, not the current working directory; source runs know their repository directly. `DMT_DATA_DIR` overrides both. An unwritable data folder stops startup with an explicit error rather than silently opening a different, empty workspace. Data is outside build output, so replacing a build cannot touch it; the copy scripts for standalone deployments only ever add to it ([Testing on the Windows machine](#testing-on-the-windows-machine)).
+`electron/data-dir.js` locates the repository from the executable's ancestors using the source entry points, not the current working directory; source runs know their repository directly. `DMT_DATA_DIR` overrides both. An unwritable data folder stops startup with an explicit error rather than silently opening a different, empty workspace. Data is outside build output, so replacing a build cannot touch it; the copy scripts for standalone deployments only ever add to it ([Delivering a build](dmt_impl_build.md#delivering-a-build-to-a-test-machine)). Every build target works on the same data folder.
 
 When migrating an existing checkout, close the app, copy its former `app/build/data/` (or `app/data/` for source runs) into the root `data/`, and update any `recent.yaml` project paths beneath the old folder to the new one. Keep the original as a backup; do not merge independent workspaces blindly. Verify the saved connections and canvases before removing the backup.
+
+## The tools
+
+**The app holds several tools, each a user interface of its own over the same backend, workspace and configuration.** One is shown at a time, and a switch in the header line goes from one to the other, each where the reader left it.
+
+| tool (`src/tool.js`) | root | what it is |
+| --- | --- | --- |
+| `migration` | `/` | the resources of a migration: everything else this document describes |
+| `sql2fetchxml` | `/sql2fetchxml` | a SELECT statement written as a FetchXML query, and the queries kept ([s2f_impl.md](s2f_impl_ui.md)) |
+
+- **A tool is a root of the path system.** Its resources are the graph below its root, in the one form of `project/graph`, so the path bar, the side panel, the history and renaming work for every tool with no code of their own. The tool shown is the one the path is of (`toolOfPath`).
+- **Which tools an executable holds is its build target's to say** ([Build targets](dmt_impl_build.md#build-targets)): `DbMigrationTool` holds both, `Sql2FetchXml` the second alone, and then shows no switch. A tool looks and works the same in either.
+- **A tool reads only its own resources**: an executable holding the SQL tool alone asks nothing of the migration.
+- A new tool: an entry of `TOOL` with its root, a graph of its resources from the backend, its pages under that root (`App.jsx`), what **+** of the header makes in it, and its name among the tools a target may hold (`script-build/app-target.js`).
 
 ## The header line
 
@@ -100,7 +121,7 @@ When migrating an existing checkout, close the app, copy its former `app/build/d
 
 | | |
 | --- | --- |
-| left | the icon of the app (the overview), the side panel shown or hidden (remembered), back, forward, up |
+| left | the icon of the executable (the landing page of the tool shown), the switch between [the tools](#the-tools) when it holds several, the side panel shown or hidden (remembered; its width is dragged at its right edge), back, forward, up |
 | middle | the path |
 | right | **+** something new of a kind (the forms), everything read again, the messages (a red dot while a thread ended in an error), **⋯** the menu of the app (the folder of the resources shown, another folder, the example), the state of the backend, and nearest the buttons of the window the language: a button naming it, with the list of the languages under it |
 
@@ -110,7 +131,7 @@ Its height (40) and its colors are written twice, in `Header.jsx` and in `electr
 
 **Every resource has a path, and the path is the route.** The paths are the backend's (`project/graph`, [The resources as a graph](dmt_impl_project.md#the-resources-as-a-graph)): `/` the overview, `/api/{id}`, `/connection`, `/connection/{id}`, `/database/{id}`, `/database/{id}/canvas/{id}`, `/schema`, `/plan/{id}`, `/execution/{id}`, `/execution/{id}/plan`, `/execution/{id}/verification/{id}`, `/pool/{id}`. A path names a resource or the collection of a kind, and the hash of the page is the path.
 
-The path in the middle of the header line is the bar over the scenes of a diagram ([the path bar](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-flexible-switch.md) of the switch layer), for resources: one button per segment, named by the resource; the chevron before a segment lists what stands beside it, the one after the last what stands below, with their icons and states. The history is the store's (`historyList`, `forwardList`), so back and forward are known to be possible before they are pressed. A canvas and the migration schema have a path system of their own inside their page, for their scenes: the header says which resource, the bar of the viewport which scene of it.
+The path in the middle of the header line is the bar over the scenes of a diagram ([the path bar](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-flexible-switch.md) of the switch layer), for resources: one button per segment, named by the resource; the chevron before a segment lists what stands beside it, the one after the last what stands below, with their icons and states. The history is the store's (`historyList`, `forwardList`), so back and forward are known to be possible before they are pressed. A canvas and the migration schema have a path system of their own inside their page, for their scenes: the header says which resource, the bar of the viewport which scene of it. The paths of another tool stand under its root (`/sql2fetchxml/query/{id}`: [As resources](s2f_impl_query.md#as-resources)).
 
 | path | what its page shows |
 | --- | --- |
@@ -152,7 +173,7 @@ src/diagram/diagram.css         the colors of a doc page as variables, its share
 src/diagram/diagram-ui-common.jsx   what those modules import as the page's common ui: the icons
 ```
 
-The build needs react-doc's checkout (found by the app's configuration: `DMT_REACT_DOC`, then `reactDoc.pathCandidateList` ([where react-doc is](dmt_impl_config.md#where-react-doc-is)); `app/build-script/app-config.js` reads the configuration before any backend runs) and none of its `node_modules`: every library the diagram modules import, including `unist-util-visit` for shared document parsing, is the app's own copy (`resolve.dedupe`). The common-ui alias covers imports from both the package and react-doc's shared components. The stores of the diagrams change their state outside actions, as on a doc page (`configure({ enforceActions: 'never' })`), and read whether the page is dark from a class on the document, which the app sets from the system.
+The build needs react-doc's checkout (found by the app's configuration: `DMT_REACT_DOC`, then `reactDoc.pathCandidateList` ([where react-doc is](dmt_impl_config.md#where-react-doc-is)); `app/script-build/app-config.js` reads the configuration before any backend runs) and none of its `node_modules`: every library the diagram modules import, including `unist-util-visit` for shared document parsing, is the app's own copy (`resolve.dedupe`). The common-ui alias covers imports from both the package and react-doc's shared components. The stores of the diagrams change their state outside actions, as on a doc page (`configure({ enforceActions: 'never' })`), and read whether the page is dark from a class on the document, which the app sets from the system.
 
 **A generic node in the framework, the structure in the app.** What the framework got for the app is generic and documented there: the icon node `card-icon` with its caption, the outline arranger, a diagram without a canvas, the scenes of one database alone with the tables looked up from outside, an index of a database too large for one diagram, a canvas drawn by hand kept in step with its tables (`migrationCanvasSync`), a source of the editor's create panel and the command placing what it brings ([card-diagram-impl.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#icon-nodes), [card-diagram-arrange.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-arrange.md#the-outline-arranger), [power-platform-migration.md](../../../react-doc/package/cloud-dev-vis/doc/power-platform-migration.md#one-database-alone), [card-diagram-impl.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#sources-of-the-create-panel)). Which nodes there are, how they hang together and what a click does is the app's.
 
@@ -162,7 +183,7 @@ The build needs react-doc's checkout (found by the app's configuration: `DMT_REA
 
 ### The side panel
 
-**The tree of every resource, the same whatever is shown**: the overview, the kinds (each folded or open by its reader), their resources, what each holds; the one shown is marked where it stands, with dashed lines along the right edge to what it uses and what uses it. Going anywhere moves the mark and those lines, never the tree. Its design, the principles its drawing follows (structural stability first) and what to check when changing it are a document of their own: [dmt_impl_ui_side.md](dmt_impl_ui_side.md).
+**The tree of every resource of the tool shown, the same whatever is shown**: its landing page (the overview), the kinds (each folded or open by its reader), their resources, what each holds; the one shown is marked where it stands, with dashed lines along the right edge to what it uses and what uses it. Going anywhere moves the mark and those lines, never the tree. Its design, the principles its drawing follows (structural stability first) and what to check when changing it are a document of their own: [dmt_impl_ui_side.md](dmt_impl_ui_side.md).
 
 ### The overview
 
@@ -272,11 +293,21 @@ A new language: a dictionary like `i18n-ja.js`, named in `LANGUAGE_LIST`, `DICTI
 
 Built-in frontend plugins are registered in `src/plugins/index.jsx`: each supplies actions for a slot of a page (`PluginActionMenu`), dialogs and message-result components; core views only render registered contributions. Shared `ActionMenu` renders the actions of a slot in a dropdown from an icon-only button, placed beside a heading by `Section.titleAction` without changing existing right-aligned actions; the page of a database has a download button beside *Option sets*. Its sole item now, Export as Excel, and its panel are described in [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md).
 
+**A dialog keeps its size while it is open**: what is done inside it (a row chosen, a field shown or hidden, a text loaded) never makes it jump (`FormDialog` of `components/index.jsx`).
+
+- It stands at a fixed distance from the top of the window, not in its middle: when it grows, it grows downward, and what the reader looks at stays where it is.
+- A detail dialog (`DetailDialog`: tables, option sets, versions, changes, the remembered layout) has one height whatever it shows: its content scrolls inside, and a part with `flex: 1` takes the room left (the text of a version).
+- A form grows when something is added to it and never shrinks while it is open: a field that goes, or a line that empties, leaves its room.
+- Its width is that of its size (`width`), whatever it holds.
+- Inside, a line whose words depend on what is chosen keeps one height in every state, and is never left empty (*Choose a version…*, *This version can be made…*); a field that comes with a choice stands beside it in the same row rather than under it (the name of a new group beside the choice of the group).
+
 Every form is a dialog over the page (`view/Dialog.jsx`, `FormDialog`), opened with `store.dialogOpen(name, param)` from a button of a page, the **+** of the header or a dashed node of the overview: another folder worked in, the example; a connection made, signed in, its place, its secrets, its options; a database made (with its API system, chosen once), bound, removed; a canvas made, removed; a resource renamed (one form for every kind, opened by the pencil beside its name: `Rename`, [Renaming](dmt_impl_project.md#renaming)); a table or an option set of a database looked at; several tables added to a canvas; the changes of a canvas; a data item of a database with its versions; a plan derived; an execution made; the migration schema made, tables written into it, items copied into it. A form does its action, reads everything again, closes, and goes to what it made. **No form asks for an id** (the tool gives it), and a name is never mandatory: the field shows in grey the name the resource gets when it is left empty. A form shows only what means something for what is being made: a connection's fields follow its authentication (`connection/method/list`), with what is seldom needed behind *More options*. A new connection of a Microsoft account takes user and password at once and connects with them; with no password it goes on to the sign-in; and where the account sees several environments and none was named, to a list of them to choose from. The environment is typed in whatever form a person has it, and the form says back what it took it for (`environment.js`): an environment id, the address of a portal page holding one (the id alone is kept, and shown set apart), the url of a database (kept as `https://{host}`), nothing; a text that is none of these is said not to be recognised, and the form does not go on. A page holding more of a resource than the lists reads it again when everything is read again (`store.refreshCount`).
 
 ## The store
 
-`AppStore` (mobx): `workspace` (the folder the resources lie in), `isSideShown`, `graph` (replaced whole on every read), the lists (`apiList`, `databaseList` each with its canvases, `connectionList`, `planList`, `executionList`, `schema`, `docServer`), `path` with `historyList` and `forwardList`, `dialog`, `busy` (the actions in progress, by key), `notice` (shown as a snackbar: a success goes by itself, an error stays until closed). **The backend is the truth**: after a write everything is read again (`refresh`), never patched. A view of something running reads it every second while it runs. Which folder the app works in is the backend's to say (`home/workspace`), so the app keeps nothing of its own about it.
+The shape the app was left in (pane sizes, what is folded, column widths, modes) is a store of its own, `uiState` (`src/ui-state.js`), read before the first page is shown and written as it changes ([Remembered state](dmt_impl_config.md#remembered-state)); a view reads `uiState.get(key)` and writes `uiState.set(key, value)` instead of the storage of the browser.
+
+`AppStore` (mobx): `workspace` (the folder the resources lie in), `isSideShown`, `graph` (replaced whole on every read: one graph with a root per tool), the lists (`apiList`, `databaseList` each with its canvases, `connectionList`, `planList`, `executionList`, `schema`, `docServer`, `sqlQueryList`, `sqlGroupList`), `path` with `historyList` and `forwardList`, the tool shown and its landing page (`tool`, `root`, derived from the path; `toolPathLast`: where each tool was left), `dialog`, `busy` (the actions in progress, by key), `notice` (shown as a snackbar: a success goes by itself, an error stays until closed). **The backend is the truth**: after a write everything is read again (`refresh`), never patched. A view of something running reads it every second while it runs. Which folder the app works in is the backend's to say (`home/workspace`), so the app keeps nothing of its own about it.
 
 ## Look
 
@@ -284,7 +315,29 @@ Every form is a dialog over the page (`view/Dialog.jsx`, `FormDialog`), opened w
 
 ### The icon
 
-One folder per version in `main/app/icon/`, named by its date (`YYYYMMDD`), as electron-template keeps its own: `icon.svg` as drawn (a square viewBox, no font), and what `icon_derive.py` derives from it (`icon-1024.png`, `icon.ico`, `icon.icns`). The version in use is named in the electron-builder configs (the icon of the exe) and in `vite.config.mjs` (`ICON_DIR`: the cover of the start and the side panel show the svg itself). `icon/README.md` says how to add one.
+One folder per build target and per version in `main/app/icon/` (`icon/{target}/{YYYYMMDD}`, the version named by its date, as electron-template keeps its own): `icon.svg` as drawn (a square viewBox, no font), and what `icon_derive.py` derives from it (`icon-1024.png`, `icon.ico`, `icon.icns`, `splash.bmp`). A target names the version it uses in `app-target.yaml`, and nothing else does: the build gives the executable its icon, and the pages are handed the svg of every target and show their own (the cover of the start, the header line). `icon/README.md` says how to add one; what each draws is in [The icons](dmt_impl_build.md#the-icons).
+
+## Resizable panes
+
+**Where two panes share an edge that a reader may want elsewhere, the edge is dragged** (`components/PanelSplit.jsx`, general purpose: it knows nothing of what its panes hold). It does what `PanelDual` of react-comp-misc does (`2025/react-comp-misc/src/layout/panel/PanelDual.jsx`), made for this app.
+
+```text
+<PanelSplit direction="row|column" first second
+            sizeOf="first|second" size onSizeChange isRatio? sizeMin? sizeMax? otherMin? sizeDefault?
+            gap? isResizable? isLive? label? />
+```
+
+- **One pane has the size, the other takes the room left.** The size is in pixels (the side panel, what a translation says), or with `isRatio` a part of the whole, so two panes keep their proportion when the window changes (the SQL beside the FetchXML). Limits are in pixels: the least and the most of the sized pane, the least of the other.
+- **The size is the page's**, like the value of a field: the component reports the size a reader asked for (`onSizeChange`) and draws the one it is handed. The app keeps each size as an entry of the shape it was left in (`uiState.get`, `uiState.set`; [Remembered state](dmt_impl_config.md#remembered-state)), so a pane is as it was left the next time the app starts.
+- **The edge looks like the other edges of the app until the pointer is on it**: no bar of its own. It can be taken a few pixels on either side, so two panes sharing a border need no gap; then a line shows on it.
+- **While it is dragged, a line shows where the edge will be, and the panes change when it is released**, as the columns of a table do, so what the panes hold (an editor, a diagram) is laid out once. `isLive` makes the panes follow the pointer instead.
+- Escape while dragging gives the drag up; a double click gives the default back (`sizeDefault`); with the keyboard on the edge, the arrows move it by a step (Shift: a larger one), Home and End to its limits.
+- `isResizable={false}` leaves the first pane as large as what it holds, with no edge to take: the side panel folded to its rail, or lying over the page of a narrow window.
+
+| where | edge |
+| --- | --- |
+| `App.jsx` | between the side panel and the page: the width of the side panel (`side.width`), which the tree of the panel is drawn to ([dmt_impl_ui_side.md](dmt_impl_ui_side.md)) |
+| the tool sql2fetchxml | between the SQL and the FetchXML, and between the two texts and what the translation says ([The panes](s2f_impl_ui.md#the-panes)) |
 
 ## Pieces
 
@@ -309,46 +362,14 @@ One folder per version in `main/app/icon/`, named by its date (`YYYYMMDD`), as e
 | `DetailDialog` | tables, option sets, data-item versions and canvas-change popups share a top-right header for close, refresh and applicable actions; no footer controls. The header stays outside the scrolling content, wraps on narrow screens, and retains Escape/backdrop dismissal |
 | `Empty`, `TwoLine`, `Bar` | a place with nothing yet; a value and a word on it; progress |
 | `BlockMap` | many things of one kind as blocks in their states ([Block maps](#block-maps)) |
+| `PanelSplit` | two panes with the edge between them dragged ([Resizable panes](#resizable-panes)) |
+| `CodeEditor` | a text of code written or read, its words colored by what they are (SQL, XML), in the colors of the theme, light and dark: `value` and `onChange` like a field; `problemList` underlined where each stands; `selection` to go to a place; `onSave` for Ctrl/⌘+S. It is CodeMirror 6 (`components/CodeEditor.jsx`) |
 | `MessageThread`, `MessageContent` | what was asked and what came of it ([The messages](#the-messages)) |
 | `NameTagSearch`, `Highlight` | many names as tags under a search, in a fixed number of rows; optional generic badge and filter slots. The search, a compact filter (as wide as its words), the count and the actions share one row, wrapping only when narrow. Option sets show explicit global/local badges and a type selector ([The page of a database](#the-page-of-a-database)) |
 | `DiagramStill`, `DiagramScenes`, `DiagramView`, `DiagramEdit` | a diagram of the card diagram framework ([The diagrams](#the-diagrams)) |
 
 A text handed to a piece is drawn in the language of the app ([Languages](#languages)). Material UI is used directly for layout (`Box`, `Stack`), for words (`Typography`), and for a control no piece wraps yet; a control used a second time in the same way becomes a piece.
 
-## Packaging
+## Packaging and delivering
 
-As electron-template does it: one electron-builder config per target in `build-script/`, `run-build.js` building the renderer and then the target, the output in `build/` (out of git).
-
-```sh
-npm run build:win            build/win/DbMigrationTool.exe and its folder
-npm run build:win:single     build/win-single/DbMigrationTool.exe, one portable file
-npm run build:mac            build/mac/DbMigrationTool.app (to try the packaged app here)
-```
-
-The Windows folder target is the **multi** build (`npm run build:win`); keep its supporting files with the executable. Windows targets build on macOS (no Wine needed). The folder electron-builder makes inside the output (`win-unpacked`) is moved up, so the exe stands in `build/win/`; inside the checkout it shares the repository-root data folder with source runs. A packaged app holds:
-
-```text
-resources/
-  app.asar              electron/main.js, preload.js, package.json
-  frontend/             the built renderer, the diagrams of react-doc bundled into it
-  backend/dmt/          the python package, run by the python found on the machine
-  react-doc-package/    the package declaring db-migration.project-real, for a doc page served there
-```
-
-The python is the machine's, not shipped; react-doc neither (`DMT_REACT_DOC`): without it, everything works but what goes through the doc page (serving it, writing the migration schema, `project/init`, `example/create`), each saying so. Drawing the migration schema needs neither, and neither does anything read from a database: its scans, its lists of names, its canvases ([Objects the tool writes itself](dmt_impl_doc_page.md#objects-the-tool-writes-itself)).
-
-## Testing on the Windows machine
-
-As electron-template's builds go to the Windows PC `{test-pc}` (its share `{share}`, mounted at `{share}` by the mount script of the workspace), the tool's go beside them:
-
-```text
-{share}/.cache/
-  electron-template/          ElectronUtils
-  db-migration-tool/
-    multi/DbMigrationTool.exe      python3 copy_to_dest.py           (after npm run build:win)
-    single/DbMigrationTool.exe     python3 copy_to_dest-single.py    (after npm run build:win:single)
-    data/                          the data folder of both: never replaced (dest_data.py)
-      project/example/             with --example: an example project made here, when none is there
-```
-
-Both copy scripts check that the share is mounted, write only into `multi/` and `single/`, and only ever add to `data/`: the folder itself, and with `--example` an example project made here, where react-doc is (`example_copy.py`), **only when none is there**, since the one on the machine holds the runs made there (as electron-template never overwrites its `data/`); remove it to get a new one. The example project of the first builds, which stood beside them, is moved into the data folder as it is. On the machine: open `DbMigrationTool.exe`; it works in the folder worked in last, else the first of the data folder. **One exception**: an example of the first builds (its resources named after the systems of a real migration and not marked, its schemas read into snapshots) is refreshed by `example_copy.py`: its example resources, local databases and doc page are replaced by those of a new example, and what a person made in that project (connections, databases with what was read from them, secrets, messages) is kept.
+How the app is built into its executables (the build targets, the packages, the command), what a build holds, and how a build is sent to the test machine are a document of their own: [dmt_impl_build.md](dmt_impl_build.md).

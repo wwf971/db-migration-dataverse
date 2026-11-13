@@ -1,6 +1,4 @@
 {
-  "appId": "com.wwf971.db-migration-tool",
-  "productName": "DbMigrationTool",
   "compression": "store",
   "files": [
     "electron/**/*",
@@ -40,7 +38,6 @@
         "target": "dir"
       }
     ],
-    "icon": "../icon/20261111/icon.icns",
     "identity": null
   }
 }
