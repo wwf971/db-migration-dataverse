@@ -1,8 +1,8 @@
-<!-- The configuration layer: the settings a person chooses (config.yaml), and the shape the app was left in (ui-state.json). Parent document: dmt_impl.md -->
+<!-- The configuration of the machine: the settings a person chooses (config.yaml), and the shape the app was left in (ui-state.json). The semantic config of a workspace: dmt_core_config.md. Parent document: dmt_impl.md -->
 
 # Application Configuration
 
-The configuration layer keeps, in the data folder, what belongs to the machine and not to a migration project. It has two parts, alike in how they are declared and different in who writes them:
+The configuration layer keeps, in the data folder, what belongs to the machine and not to a workspace. **What the app is set to about what it does** (whether the example is shown, the defaults of a plan) is not here: it is the semantic config of a workspace, a frontend object of stacked layers ([dmt_core_config.md](dmt_core_config.md)). This layer has two parts, alike in how they are declared and different in who writes them:
 
 | | **settings** | **remembered state** |
 | --- | --- | --- |

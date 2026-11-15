@@ -1,0 +1,33 @@
+# The keys of the semantic config of db-migration-tool (doc/dmt_core_config.md#the-keys): what the app is
+# set to about what it does. Declared once here: the backend checks every layer against it and writes it
+# into the config object as its config-declare item, so the object explains itself in a doc page.
+# A key is dotted; its type is one of boolean, number, string, enum, string-list (react-doc package
+# app-config, doc/README.md). A new key is a line here and a line of the table in dmt_core_config.md.
+app: db-migration-tool
+keyList:
+  - key: example.isHidden
+    type: boolean
+    default: false
+    label: Hide the example
+    description: every resource of the partition example is left out of the side panel, the overview and the lists; a path to one still opens it
+  - key: migPlan.rangeCount
+    type: number
+    default: 16
+    min: 1
+    max: 256
+    label: Ranges per table
+    description: the ranges of ids a new plan cuts each table into, one batch action each
+  - key: migPlan.pageSize
+    type: number
+    default: 500
+    min: 1
+    max: 5000
+    label: Records per page
+    description: the records a batch action reads and writes at once
+  - key: migPlan.maxConcurrency
+    type: number
+    default: 8
+    min: 1
+    max: 64
+    label: Actions at once
+    description: the actions run at once when nothing binds accounts

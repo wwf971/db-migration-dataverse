@@ -4,9 +4,32 @@
 
 The app is a client of the http transport ([Transports](dmt_impl_api.md#transports)), like any other: it adds no logic of the migration. Its renderer is a page a browser opens as well.
 
+**Before writing new UI, check whether a general-purpose component already does it.** What you need → the component(s) to use (in `src/components/` unless said otherwise; each is described in [Pieces](#pieces)):
+
+- the page of a resource and its parts → `Page`, `Section`, `PartCard`, `CardColumns` (cards in columns)
+- rows in columns, with resizable column widths → `DataTable`; rows a person puts in order → `ReorderTable`
+- a form to create or edit something → `FormDialog` with `NameField`, `SelectField`, `CheckList`, `FolderField`, `FormStack` ([The forms](#the-forms))
+- a popup showing details (a table, an option set, a version) → `DetailDialog`
+- naming a resource anywhere (a cell, a card, a sentence) → `ResourceLink`, `ResourceLinkList`, `ResourceIcon`, `NameCell`; renaming it → `RenameButton`
+- a state, label/value pairs, progress, an empty place → `StatusChip`, `KeyValue`, `Bar`, `Empty`
+- a button running an action → `ActionButton`; several actions behind one icon → `ActionMenu`
+- many things of one kind, each with a state (tasks, connections) → `BlockMap`, with the domain in `src/blockmap/block-data.js` ([Block maps](#block-maps))
+- two panes with an edge the reader drags → `PanelSplit` ([Resizable panes](#resizable-panes))
+- folders and what they hold (searched, renamed, reordered by dragging) → `TreeView` ([Trees](#trees))
+- things in a hierarchy drawn as marks joined by lines, folded on their forks (the side panel) → `IconTree`, which can hold a `TreeView` as one of its items ([Icon trees](#icon-trees))
+- lines a reader picks and copies (a log, hints) → `LogList`; a text put on the clipboard → `textCopy`
+- code written or read (SQL, XML, C#) → `CodeEditor`
+- many names as tags under a search → `NameTagSearch`, `Highlight`
+- a time shown → `timeShort`
+- the result of a button → a message (`store.messageSend`, drawn by `MessageContent`), never an alert ([The messages](#the-messages))
+- a diagram → `DiagramStill`, `DiagramScenes`, `DiagramPan`, `DiagramView`, `DiagramEdit` of `src/diagram/DiagramHost.jsx` ([The diagrams](#the-diagrams)); a card or arranger that is missing is added to the framework, not drawn in the app
+- something remembered of how the app was left (a pane size, a fold) → `uiState.get/set` ([The store](#the-store))
+
+When none fits, Material UI is used directly; a control used the same way a second time becomes a component here.
+
 **What the top level shows is structure.** A page says what a resource is and how it hangs together with the others: the landing page is a canvas of every resource by what hangs together, the side panel is the tree of every resource with the one shown marked, a canvas and the migration schema are viewports of scenes. What is typed (a new connection, the options of a plan, a secret) is a form one level below, a dialog opened from a button or from a node of a diagram ([The forms](#the-forms)).
 
-**Nobody starts from a project.** The app opens on the resources: API systems, connections, databases with their canvases, the migration schema, plans, executions with their verifications. The folder they lie in (the backend's project, [dmt_impl_project.md](dmt_impl_project.md)) is a place, not a resource: the app works in the one worked in last, or makes one in the data folder (`home/workspace`), and another folder is a line of the menu of the header.
+**Nobody starts from a project.** The app opens on the resources ([dmt_core.md](dmt_core.md)): API systems, connections and pools, databases with their canvases, migration schemas, plans, executions, diagrams. The folder they lie in (the backend's project, [dmt_impl_project.md](dmt_impl_project.md)) is a place, not a resource: the app works in the one worked in last, or makes one in the data folder (`home/workspace`), and another folder is a line of the menu of the header.
 
 ```text
 ┌ header line: ▣ ◧ ← → ↑ ───── ( Overview › Databases › Legacy ›3 ) ───── + ⟳ ⋯ ● ┬ ─ ▢ ✕ ┐
@@ -41,7 +64,7 @@ main/app/
     src/tool.js         the tools of the app, each with its root in the path system (#the-tools)
     src/resource.js     the kinds of resources (icon, tone), paths, the graph of a project
     src/store.js        AppStore: the workspace, its graph and lists, the path and its history, the dialog
-    src/sql2fetchxml-store.js   the state of the tool SQL to FetchXML: the text written, its translation
+    src/sql2fetchxml-store.js   the state of the tool SQL to FetchXML: the text written, its translation (a FetchXML query, or a C# program)
     src/components/     shared UI: dialogs, fields, DataTable, name tags and block maps (#pieces)
     src/diagram/        the card diagram framework of react-doc drawn in the app (#the-diagrams)
     src/graph/          the diagrams of the resources: the overview (graph-diagram.js), the side panel
@@ -108,7 +131,7 @@ When migrating an existing checkout, close the app, copy its former `app/build/d
 | tool (`src/tool.js`) | root | what it is |
 | --- | --- | --- |
 | `migration` | `/` | the resources of a migration: everything else this document describes |
-| `sql2fetchxml` | `/sql2fetchxml` | a SELECT statement written as a FetchXML query, and the queries kept ([s2f_impl.md](s2f_impl_ui.md)) |
+| `sql2fetchxml` | `/sql2fetchxml` | a SELECT statement written as a FetchXML query, T-SQL beyond one query written as a C# program, and the queries kept ([s2f_impl.md](s2f_impl_ui.md)) |
 
 - **A tool is a root of the path system.** Its resources are the graph below its root, in the one form of `project/graph`, so the path bar, the side panel, the history and renaming work for every tool with no code of their own. The tool shown is the one the path is of (`toolOfPath`).
 - **Which tools an executable holds is its build target's to say** ([Build targets](dmt_impl_build.md#build-targets)): `DbMigrationTool` holds both, `Sql2FetchXml` the second alone, and then shows no switch. A tool looks and works the same in either.
@@ -123,30 +146,29 @@ When migrating an existing checkout, close the app, copy its former `app/build/d
 | --- | --- |
 | left | the icon of the executable (the landing page of the tool shown), the switch between [the tools](#the-tools) when it holds several, the side panel shown or hidden (remembered; its width is dragged at its right edge), back, forward, up |
 | middle | the path |
-| right | **+** something new of a kind (the forms), everything read again, the messages (a red dot while a thread ended in an error), **⋯** the menu of the app (the folder of the resources shown, another folder, the example), the state of the backend, and nearest the buttons of the window the language: a button naming it, with the list of the languages under it |
+| right | **+** something new of a kind (the forms), everything read again, the messages (a red dot while a thread ended in an error), **⋯** the menu of the app (the folder of the resources shown, another folder, *Settings…* of the workspace ([dmt_core_config.md](dmt_core_config.md): every key, its value and the layer it came from, the layers of the stack), the remembered layout, the example), the state of the backend, and nearest the buttons of the window the language: a button naming it, with the list of the languages under it |
 
 Its height (40) and its colors are written twice, in `Header.jsx` and in `electron/main.js`, which draws the buttons of the window to match.
 
 ## The path system
 
-**Every resource has a path, and the path is the route.** The paths are the backend's (`project/graph`, [The resources as a graph](dmt_impl_project.md#the-resources-as-a-graph)): `/` the overview, `/api/{id}`, `/connection`, `/connection/{id}`, `/database/{id}`, `/database/{id}/canvas/{id}`, `/schema`, `/plan/{id}`, `/execution/{id}`, `/execution/{id}/plan`, `/execution/{id}/verification/{id}`, `/pool/{id}`. A path names a resource or the collection of a kind, and the hash of the page is the path.
+**Every resource has a path, and the path is the route.** The paths are the backend's (`project/graph`, [The resources as a graph](dmt_impl_project.md#the-resources-as-a-graph)): `/` the overview, `/api/{id}`, `/connection`, `/connection/{id}`, `/pool/{id}`, `/database/{id}`, `/database/{id}/canvas/{id}`, `/mig-schema/{id}`, `/mig-plan/{id}`, `/mig-exec/{id}`, `/diagram/{id}`. A path names a resource or the collection of a kind, and the hash of the page is the path.
 
-The path in the middle of the header line is the bar over the scenes of a diagram ([the path bar](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-flexible-switch.md) of the switch layer), for resources: one button per segment, named by the resource; the chevron before a segment lists what stands beside it, the one after the last what stands below, with their icons and states. The history is the store's (`historyList`, `forwardList`), so back and forward are known to be possible before they are pressed. A canvas and the migration schema have a path system of their own inside their page, for their scenes: the header says which resource, the bar of the viewport which scene of it. The paths of another tool stand under its root (`/sql2fetchxml/query/{id}`: [As resources](s2f_impl_query.md#as-resources)).
+The path in the middle of the header line is the bar over the scenes of a diagram (the path bar of the switch layer: `@react-doc/.../card-diagram-flexible-switch.md`), for resources: one button per segment, named by the resource; the chevron before a segment lists what stands beside it, the one after the last what stands below, with their icons and states. The history is the store's (`historyList`, `forwardList`), so back and forward are known to be possible before they are pressed. A canvas, a migration schema, a plan, an execution and a diagram of scenes have a path system of their own inside their page, for their scenes: the header says which resource, the bar of the viewport which scene of it. The paths of another tool stand under its root (`/sql2fetchxml/query/{id}`: [As resources](s2f_impl_query.md#as-resources)).
 
 | path | what its page shows |
 | --- | --- |
 | `/` | [the overview](#the-overview), the landing page: the basic resources in blocks, the lines of what uses what |
-| `/database`, `/connection`, `/plan`, `/execution` | the resources of a kind, and the button making one |
+| `/database`, `/connection`, `/pool`, `/mig-schema`, `/mig-plan`, `/mig-exec`, `/diagram` | the resources of a kind (without the example when the config hides it), and the button making one |
 | `/api`, `/api/{id}` | the API systems, built in: what each is, whether a driver speaks it, what the tool does through it, the databases and connections of it |
 | `/database/{id}` | [the page of a database](#the-page-of-a-database) |
 | `/database/{id}/canvas/{id}` | [a canvas](#canvases) |
 | `/connection/{id}` | where and as whom, the sign-in and the secrets (stored or missing, never shown), the options, the databases reached through it (and a new one made from here, bound to it), each a card with the button of its form; under them the activity of the connection, where a test is a [message](#the-messages). A connection of a Microsoft account is signed in from here (a dialog shows the code and opens Microsoft's page, and goes on when the person is through) and its environment chosen from those the account sees ([Signing in](dmt_impl_connection.md#signing-in-with-a-microsoft-account)) |
-| `/schema` | the scenes of the migration schema, drawn in the app; what it holds and its categories; which object is bound; the doc page in a frame (served on demand), where it is edited |
-| `/plan/{id}` | what it was derived from; the problems by level; the order of loading by rank, a table's columns with their operators and lookups; the phases and steps |
+| `/mig-schema/{id}` | its two databases and the readings frozen of each (frozen again on request); the scenes of its maps (the frozen tables of both sides, a line per table map, a pair opening its columns); the table maps as a tight list, a map opening its columns in a dialog where each column's process is chosen; the option set maps; its problems; the diagrams attached ([dmt_core_mig_schema.md](dmt_core_mig_schema.md#in-the-app)) |
+| `/mig-plan/{id}` | the scenes of its actions (groups by their dependencies, a batch group a heatmap; a group its actions; an action its operator nodes); its tables by rank, options, manual actions, problems, versions; derive again, execute ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#in-the-app)) |
 | `/pool`, `/pool/{id}` | the pools; a pool: the database it reaches, its workers, the executions working through it, and its connections as a [block map](#block-maps) in the state its last test found them (a block opens its connection); test all, add accounts at once |
-| `/execution/{id}` | run, resume, the next step, until a phase, pause, stop; how it works side by side (each side through its pool or its one connection, the tasks at once), changed in a form; its tasks as a [block map](#block-maps), live while it runs; the phases and steps with their progress; the verifications; the dead letters; the runs; the journal |
-| `/execution/{id}/plan` | the plan the execution owns: the page of a plan, read from the execution's own copy, marked frozen |
-| `/execution/{id}/verification/{id}` | the rows compared, matched, the exceptions; the checks; the steps |
+| `/mig-exec/{id}` | its state and why; run, pause, exit; the accounts bound for the next run (a form, while no run goes); a manual action waiting; the scenes of its plan coloured by the state of each action, live while it runs; the counts; the conflicts and failures by table; the runs with what each was bound to ([dmt_core_mig_exec.md](dmt_core_mig_exec.md#in-the-app)) |
+| `/diagram/{id}` | the diagram drawn by its format; the state of its import (found, changed, missing, not found: drawn from what it took, relinked, kept as held); what it explains. Every page of a resource shows the diagrams attached to it, folded ([dmt_core_diagram.md](dmt_core_diagram.md)) |
 
 ## The diagrams
 
@@ -175,7 +197,7 @@ src/diagram/diagram-ui-common.jsx   what those modules import as the page's comm
 
 The build needs react-doc's checkout (found by the app's configuration: `DMT_REACT_DOC`, then `reactDoc.pathCandidateList` ([where react-doc is](dmt_impl_config.md#where-react-doc-is)); `app/script-build/app-config.js` reads the configuration before any backend runs) and none of its `node_modules`: every library the diagram modules import, including `unist-util-visit` for shared document parsing, is the app's own copy (`resolve.dedupe`). The common-ui alias covers imports from both the package and react-doc's shared components. The stores of the diagrams change their state outside actions, as on a doc page (`configure({ enforceActions: 'never' })`), and read whether the page is dark from a class on the document, which the app sets from the system.
 
-**A generic node in the framework, the structure in the app.** What the framework got for the app is generic and documented there: the icon node `card-icon` with its caption, the outline arranger, a diagram without a canvas, the scenes of one database alone with the tables looked up from outside, an index of a database too large for one diagram, a canvas drawn by hand kept in step with its tables (`migrationCanvasSync`), a source of the editor's create panel and the command placing what it brings ([card-diagram-impl.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#icon-nodes), [card-diagram-arrange.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-arrange.md#the-outline-arranger), [power-platform-migration.md](../../../react-doc/package/cloud-dev-vis/doc/power-platform-migration.md#one-database-alone), [card-diagram-impl.md](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#sources-of-the-create-panel)). Which nodes there are, how they hang together and what a click does is the app's.
+**A generic node in the framework, the structure in the app.** What the framework got for the app is generic and documented there: the icon node `card-icon` with its caption, the outline arranger, a diagram without a canvas, the scenes of one database alone with the tables looked up from outside, an index of a database too large for one diagram, a canvas drawn by hand kept in step with its tables (`migrationCanvasSync`), a source of the editor's create panel and the command placing what it brings (`@react-doc/.../card-diagram-impl.md#icon-nodes`, `@react-doc/.../card-diagram-arrange.md#the-outline-arranger`, `@react-doc/.../power-platform-migration.md#one-database-alone`, `@react-doc/.../card-diagram-impl.md#sources-of-the-create-panel`). Which nodes there are, how they hang together and what a click does is the app's.
 
 ## The resource graph
 
@@ -191,18 +213,18 @@ The build needs react-doc's checkout (found by the app's configuration: `DMT_REA
 
 | view | what it draws | built by |
 | --- | --- | --- |
-| **by what hangs together** (the first) | the resources joined by a use, in groups (the connected components of the graph): in a group, what is used stands at the left of what uses it (an API system, its database, the pool of it, a plan, its execution), each as near the height of what it is joined to as the others leave room, so the two ends of a line are close; what a resource holds stands under it (a database its canvases, an execution its plan and verifications). The resources joined to nothing stand together under a caption, and after them one dashed node per kind that can be made | `overviewLinkedBuild(graph)` |
+| **by what hangs together** (the first) | the resources joined by a use, in groups (the connected components of the graph): in a group, what is used stands at the left of what uses it (an API system, its database, the pool of it, a schema, its plan, its execution), each as near the height of what it is joined to as the others leave room, so the two ends of a line are close; what a resource holds stands under it (a database its canvases). The resources joined to nothing stand together under a caption, and after them one dashed node per kind that can be made | `overviewLinkedBuild(graph)` |
 | **by kind of resource** | blocks by kind in the columns a migration goes through (API systems, connections, pools; databases, the migration schema; plans; executions), the head of a block opening the list of its kind, the first 6 resources of each, the dashed node making one | `overviewDiagramBuild(graph)` |
 
 - A resource opens its page, a dashed node its form: the provider of the scene answers the link itself (`linkOpen`), since nothing of the overview is a scene to enter.
 - **Lines never lie on each other.** In the first view a line leaves what is used at its right, runs down or up a lane in the room before the column of its user, and enters the user's mark; a lane belongs to one used thing, so only the lines of one end share it. One of many of a kind (the accounts of a pool, the other connections of a database) joins the group and draws no line: the page of the resource says it. In the second view the lines get their lanes from the arranger of ER diagrams (`er-lanes`) and are drawn between neighbouring columns only, so no line crosses a block.
-- **What is drawn is searched** with the framework's search ([Search](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#search)): the magnifier, or Ctrl/⌘+F while no dialog is open (the app has no find of a page for the framework to register with, so the page answers the key itself). The bar stands under the buttons of the top right; an icon node is found by its name, the line under it and its badge, never by its icon or tones.
+- **What is drawn is searched** with the framework's search (`@react-doc/.../card-diagram-impl.md#search`): the magnifier, or Ctrl/⌘+F while no dialog is open (the app has no find of a page for the framework to register with, so the page answers the key itself). The bar stands under the buttons of the top right; an icon node is found by its name, the line under it and its badge, never by its icon or tones.
 - A line leaves a resource **at the end of its words** (the anchor `text` of the icon node), not at the right edge of its node, whose width is the column's: a short name is not followed by a stretch of nothing before its line. It leaves **at the height of the title**, not between the title and the line under it (`titleOffsetOf`, `titleRiseOf` in `graph/graph-diagram.js`; routes with corners take the same height).
 - The same graph gives the same scenes (the `signature` of the provider), so the camera a reader left stays while nothing changed.
 
 ## Example resources
 
-**What the example made is marked one way everywhere**: the word EXAMPLE in small capitals in a dashed outline after the name (`ExampleMark` of `components/index.jsx`; in a diagram, the `badge` of an icon node, which looks the same): on the page of the resource, wherever it is named as a link, in the lists, in the side panel and on the overview. Never a word put into the name or into the line under it. A canvas of an example database is an example too. The names the example gives say nothing of a real system ([dmt_impl_example.md](dmt_impl_example.md)).
+**What the example made is marked one way everywhere**: the word EXAMPLE in small capitals in a dashed outline after the name (`ExampleMark` of `components/index.jsx`; in a diagram, the `badge` of an icon node, which looks the same): on the page of the resource, wherever it is named as a link, in the lists, in the side panel and on the overview. Never a word put into the name or into the line under it. A canvas of an example database is an example too. The names the example gives say nothing of a real system ([dmt_impl_example.md](dmt_impl_example.md)). **The config `example.isHidden` hides them**: the side panel and the overview are drawn from `store.graphShown` (the graph without its examples, a collection counting what it shows), the lists from `store.listShown(list)`; the path of an example still opens it.
 
 ## The page of a database
 
@@ -235,12 +257,12 @@ A **canvas** ([Canvases](dmt_impl_schema.md#canvases)) is tables of a database a
 | | a canvas made by a scan | a canvas made by a person |
 | --- | --- | --- |
 | drawn as | a viewport of scenes with a path system of its own (`CanvasLook`, `migrationDbProviderBuild`): the canvas, a table with what refers to it and what it refers to, a lookup, an option set, a table from outside. A database of more than 40 tables opens on an index of them instead of a diagram | one diagram: **looked at** (panned and zoomed, nothing moves) until **Edit** (or a double click on it) opens it in the visual editor of the framework (`DiagramEdit`); **Save** and **Cancel** end the editing |
-| changed by | running its scan again | a double click on empty canvas, while it is edited, opens **the create panel of the editor**, which the app fills ([Sources, actions and states of the create panel](../../../react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#sources-of-the-create-panel)). Its first entry is the action **Add tables**: the panel goes into a state, said in a line over its field and left by Escape or its button, where tables are found by words and ticked, then read from the database and placed together (**Add tables…** of the header opens the editor with the panel in that state). Under it stand **the tables of the database found by the words typed** (the names listed last; none listed yet, they are read then; no table by these words, the panel offers to read the names again); the table chosen is read then and placed where the click was, with the option sets its columns use and the lookups to and from what the canvas holds. Cards are dragged; notes, color blocks and lines are added by hand; a card removed takes its table off the canvas when the drawing is saved |
+| changed by | running its scan again | a double click on empty canvas, while it is edited, opens **the create panel of the editor**, which the app fills (`@react-doc/.../card-diagram-impl.md#sources-of-the-create-panel`). Its first entry is the action **Add tables**: the panel goes into a state, said in a line over its field and left by Escape or its button, where tables are found by words and ticked, then read from the database and placed together (**Add tables…** of the header opens the editor with the panel in that state). Under it stand **the tables of the database found by the words typed** (the names listed last; none listed yet, they are read then; no table by these words, the panel offers to read the names again); the table chosen is read then and placed where the click was, with the option sets its columns use and the lookups to and from what the canvas holds. Cards are dragged; notes, color blocks and lines are added by hand; a card removed takes its table off the canvas when the drawing is saved |
 | saved | by the backend, when the scan ends | **Save** of the editor's bar (in the header of the page): a new version, and the canvas is looked at again; **Cancel** leaves the editing with the drawing as it was saved |
 
 Adding one or several tables to a user's canvas first synchronizes its database cards, then applies the existing **er-lanes** arranger to its lookup and choice lines (`src/graph/canvas-diagram.js`). Both nodes and routes enter the draft in one `graphSet` history step: undo/redo includes the routing, and Save keeps it. Cards stay where they were placed, hand-drawn routes remain untouched, and any arranger reports appear in the editor. Opening or refreshing a saved canvas does not automatically rearrange it; existing drawings can be routed explicitly through Arrange.
 
-Every option set is a card of its own in both, local ones too. On a table of a scan's canvas the header offers to write it into the migration schema when it is not there yet (the form of `schema/import`). The **migration schema** is drawn like a scan's canvas on its page: its items read with their data (`schema/item/list { isData }`) into the provider of the doc page (`migrationProviderBuild`), so its scenes are seen in the app with no react-doc running. Editing it stays the doc page's ([The doc page stays react-doc's](dmt_impl.md#principles)).
+Every option set is a card of its own in both, local ones too. A table of a canvas says whether a migration schema of the workspace freezes it (`isInSchema`). A migration schema is drawn with the same views: its frozen sides and maps made into the items those views draw (`graph/mig-schema-scenes.js`), so its scenes are seen in the app with no react-doc running.
 
 ## Block maps
 
@@ -256,9 +278,6 @@ src/components/BlockMap.jsx the drawing, knowing nothing of what a block stands 
   said of a block when the pointer is on it. One listener and one tooltip serve every block; the
   blocks shrink as they become many (14, 11, 8 px)
 src/blockmap/block-data.js   what the maps of the app show: the layer reading the answers of the backend
-  executionBlockMap       the tasks of an execution (a range of an extract, a batch of a load), by step under
-                          their phase: waiting, running, done, done after a retry, done with rows refused, failed
-  verificationBlockMap    the tasks of a verification, by step
   poolBlockMap            the connections of a pool, as its last test found them: not tested, answers,
                           answers as a user another also is, does not answer
 ```
@@ -274,16 +293,19 @@ A new map is a list of states and a function making sections of blocks; nothing 
 | `MessageThread` | a thread as a card: one standard line (state, title of the request, title of the reply, how long it took, when; in the panel also the resource it was sent to, which opens it), and under it the content of the reply, open or folded |
 | `MessageContent` | the blocks of a content: text, fields, table, code, and a component by its name (`MESSAGE_COMPONENT`: `connection-identity`); a name not known is drawn as the fields of its data |
 | `MessageSection` | the latest threads of a resource and of what it holds, on its page, the newest open |
-| `MessagePanel` | every thread, in a panel at the right of the window, opened from the header line: of the resource shown, or of everything. It is the history of the tool |
+| `MessagePanel` | every thread, in a panel at the right of the window, opened from the header line **of either tool**: of the resource shown, or of everything. It is the history of the tool. Under its head, the log itself: how many messages are kept on disk and how much room they take, and the button that empties it (a form says what goes; `store.messageClear`) |
 
-The store holds the messages as the backend keeps them (read with everything else), with the requests still running here.
+A thread is copied whole by the button on its line (`messageThreadText`: its standard line, then every block as text), which is how what a failed conversion left is sent on ([s2f_impl_ui.md](s2f_impl_ui.md#the-context-of-a-conversion)). A note (something kept that nobody asked for) shows what it holds itself under its line, as a request shows its reply.
+
+The store holds the messages as the backend keeps them (read with everything else, in either tool), with the requests still running here; `store.messageNote` keeps a note.
 
 ## Languages
 
-English, which the code is written in, and Japanese (`i18n.js`, `i18n-ja.js`). **A text is translated where it is drawn, by its English wording**: `t('Read the schema')`, and with what it names `t('{count} tables of {name}', { count, name })`, the places keeping their braces in every language, in any order. A language is a dictionary from the English wording; a text it does not hold is drawn in English, so a new text never breaks a language (`window.dmtTextMissing()` lists the texts drawn so far that the language shown lacks).
+English, which the code is written in, and Japanese (`i18n.js`, `i18n-ja.js`; a part of the app may keep its Japanese in a file of its own merged there, `i18n-ja-{part}.js`: `core`, `mig-schema`, `mig-run`). **A text is translated where it is drawn, by its English wording**: `t('Read the schema')`, and with what it names `t('{count} tables of {name}', { count, name })`, the places keeping their braces in every language, in any order. A language is a dictionary from the English wording; a text it does not hold is drawn in English, so a new text never breaks a language (`window.dmtTextMissing()` lists the texts drawn so far that the language shown lacks).
 
 - The shared pieces translate the texts they are handed (`components/index.jsx`: the title of a column, the label of a pair, the word of a state, what a button says, a notice), so most of a view needs no call of its own.
 - What the backend words (the labels and texts of the resource graph, what a form asks, the titles of messages) goes through the same dictionary, with patterns for the texts carrying a number (`4 connections`, `18 of 18 steps`). The reasons of errors stay as the backend says them.
+- A word that means two things in English is told apart by a context: `tc('source', 'text')` is looked up as `text::source` (the text a translation is made from), while `t('source')` is the source of a migration.
 - The name a resource gets when none is typed is in the language shown (`接続 5`).
 - The language is chosen in the header line, remembered (`localStorage`), the system's the first time; the app is drawn anew when it changes. The small window of the start reads the same choice.
 
@@ -291,7 +313,7 @@ A new language: a dictionary like `i18n-ja.js`, named in `LANGUAGE_LIST`, `DICTI
 
 ## The forms
 
-Built-in frontend plugins are registered in `src/plugins/index.jsx`: each supplies actions for a slot of a page (`PluginActionMenu`), dialogs and message-result components; core views only render registered contributions. Shared `ActionMenu` renders the actions of a slot in a dropdown from an icon-only button, placed beside a heading by `Section.titleAction` without changing existing right-aligned actions; the page of a database has a download button beside *Option sets*. Its sole item now, Export as Excel, and its panel are described in [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md).
+Built-in frontend plugins are registered in `src/plugins/index.jsx`: each supplies actions for a slot of a page (`PluginActionMenu`), dialogs and message-result components; core views only render registered contributions. Shared `ActionMenu` renders the actions of a slot in a dropdown from an icon-only button, placed beside a heading by `Section.titleAction` without changing existing right-aligned actions; the page of a database has a download button beside *Option sets*. Its sole item now, Export as Excel, and its panel are described in [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md). Beside *Main canvas* is the download menu of the slot `database` / `canvas`: Export the ER diagram as HTML ([dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md)), whose file is drawn by the viewer bundle, a second entry of the renderer (`frontend/viewer/`).
 
 **A dialog keeps its size while it is open**: what is done inside it (a row chosen, a field shown or hidden, a text loaded) never makes it jump (`FormDialog` of `components/index.jsx`).
 
@@ -337,7 +359,77 @@ One folder per build target and per version in `main/app/icon/` (`icon/{target}/
 | where | edge |
 | --- | --- |
 | `App.jsx` | between the side panel and the page: the width of the side panel (`side.width`), which the tree of the panel is drawn to ([dmt_impl_ui_side.md](dmt_impl_ui_side.md)) |
-| the tool sql2fetchxml | between the SQL and the FetchXML, and between the two texts and what the translation says ([The panes](s2f_impl_ui.md#the-panes)) |
+| the tool sql2fetchxml | between the SQL and what it is written as, between the two and what the translation says; in a C# program, between its plan and the step chosen, and between its folder and the file shown ([The panes](s2f_impl_ui.md#the-panes)) |
+
+## Trees
+
+**Where things stand in folders a person makes, they are drawn as a file manager draws them** (`components/TreeView.jsx`, general purpose: it knows nothing of what its things are). It follows what `TreeView` and `ItemTree` of react-comp-misc do (`2025/react-comp-misc/src/layout/tree/`, `src/app/side-list/`), made for this app and of Material UI. The queries kept of a conversion are such a tree in the side panel ([s2f_impl_ui.md](s2f_impl_ui.md#the-tree-of-a-conversion)); the files of a C# program are another, read only.
+
+```jsx
+<TreeView itemList selectedId onOpen onFolderOpen?
+          foldedIdList onFoldedChange
+          title? action? isSearchable? searchPlaceholder? empty?
+          iconOf? textOf? titleOf? menuOf?
+          onRename? canRename? onMove? canDrag? canDrop?
+          isHeadFolder? isHeadFolded? onHeadFoldedChange? isHeadArrowShown? />
+```
+
+**The tree draws and says what the reader did; what it means is the caller's**, given as functions, so the same tree serves a place where things are only looked at and one where they are renamed and moved:
+
+| | the tree | the caller |
+| --- | --- | --- |
+| what there is | `itemList: [{ id, parentId, name, isFolder? }]`, in the order things stand in their folder; the one shown elsewhere (`selectedId`) is marked | what a thing is, its mark (`iconOf`), a few words after its name (`textOf`) |
+| opening | a click or Enter on what is no folder (`onOpen`); a folder folds and opens by its arrow, and with `onFolderOpen` its name opens it as a file's does | where that leads; which folders are folded (`foldedIdList`, `onFoldedChange`: it may remember them) |
+| searching (`isSearchable`) | a field opened from the head line (its button, Ctrl/⌘+F, or `/` in the tree): what matches is lit in the names, what does not is left out, the folders of a match stand open whatever was folded, a folder that matches keeps what it holds; the count of matches beside the field; down goes into what was found, Enter opens the first match, Escape ends the search | nothing |
+| renaming (`onRename`) | a name changed in its place: F2, or *Rename* of the menu; Enter or leaving the field says it, Escape gives it up | `onRename(item, name)`: what renaming is; `canRename(item)` |
+| moving (`onMove`) | a thing dragged by its row (after a few pixels, so a click stays a click): a line shows where it would stand, over or under a row, or the folder it would go into is lit; a folded folder the pointer rests on opens; the tree scrolls near its edges; Escape gives it up; nothing is said when it is dropped where it stands | `onMove(item, { parentId, beforeId, afterId })`: right before one, right after one, or the last of a folder (neither); `canDrag(item)`, `canDrop(item, { parentId, target, position })`. **How the order is kept is the caller's**: the queries keep a rank each ([s2f_impl_query.md](s2f_impl_query.md#the-tree-of-a-conversion)) |
+| what can be done | a `⋯` button on a row under the pointer and the right button of the mouse open `menuOf(item)`; *Rename* is its first line when the tree renames. A line of the menu is done once the menu is gone, so a field it opens keeps the keyboard | the lines, each with what it does |
+
+The keyboard: the arrows move from row to row, right opens a folder and left folds it (or goes to its folder), Enter opens, F2 renames, Home and End go to the ends. Nothing is dragged while a search is on: the rows shown are not the order of the tree. What the tree draws from its things (`treeRowListBuild`, `matchRangeList`) is in `components/tree-data.js`, which draws nothing and is tested without a browser (`frontend/tests/tree.test.mjs`).
+
+**A tree may be one folder of something larger** (`isHeadFolder`): its head line is then a folder holding the whole tree, its title read as a name (*Queries*), and a click on it folds and opens the tree, which the caller keeps (`isHeadFolded`, `onHeadFoldedChange`); what it holds stands one step in, and folded, the head is marked when the one shown is inside. Without its arrow (`isHeadArrowShown={false}`) the fold is drawn by what holds the tree, an `IconTree` on its fork; `treeHeadMarkOf` says where the mark of the head is, for the line drawn to it.
+
+## Icon trees
+
+**Things in a hierarchy that a reader finds by their marks are drawn as marks joined by lines** (`components/IconTree.jsx`, general purpose; its layout, without React, `components/icon-tree-data.js`, tested in `frontend/tests/tree.test.mjs`). It is a still diagram of the card diagram framework: a node per item, drawn as the caller says (`nodeOf`, an icon node for the side panel), a level one step right of its parent, a line down from the parent and into each child. The side panel is one ([dmt_impl_ui_side.md](dmt_impl_ui_side.md)).
+
+```jsx
+<IconTree itemList nodeOf width foldedIdList onFoldedChange focusId?
+          isSlant? isFoldable? option? slotOf? diagramFinish? onNodeClick? labelOf? />
+```
+
+```text
+◯ Root
+⊟──◯ A            straight branches (isSlant: false, the default); isSlant: into the child at 45°
+│   └──◯ A1
+⊞──◯ B            folded: what it holds is not drawn, and B stands in for it (marked when the one shown is inside)
+•──◯ C            foldable but holding nothing: a dot, not a box
+⊟──🗀 Things 🔍    a slot (item.slot): a box the caller fills (slotOf), measured, its branch stopping at the edge of its mark
+      🗋 one
+```
+
+- **Which item has a fold**, the first that says something deciding: (1) its own `isFoldable`, true or false: the only one acting on an item holding nothing, where true draws a dot; (2) `isDescendantFoldable` of its nearest ancestor saying it, for every item under that one; (3) `isFoldable` of the tree (default true). (2) and (3) act only on items holding something (a slot always does); a root has no fork, so no fold. A fold stands on the fork of its item: where the branch leaves the line coming down from the parent.
+- **The places are a function of the items and of what is folded**, never of the one shown: its mark is larger, and its node moves left so the middle of the mark stays; a branch ends at that middle, under the mark. Siblings share one step, wider (`foldIndent`) when one of them has a fold or a dot, so the branch is seen past it.
+- **What is not of the tree is the caller's**: `diagramFinish(diagram, layout)` adds lines between nodes (the dashed uses of the side panel), with the place of every row and its node.
+
+## Lists picked and copied
+
+**Lines a reader may want to send to someone are picked as files are picked in a file manager, and copied** (`components/LogList.jsx`, general purpose). What the conversion of a text says is such a list ([s2f_impl_ui.md](s2f_impl_ui.md#the-hints)); any log of lines is another.
+
+```jsx
+<LogList rowList rowKey renderRow textOf onRowOpen? summary? action? empty? />
+```
+
+| | |
+| --- | --- |
+| a click | picks that line, and opens it (`onRowOpen`: its place in a text) |
+| Ctrl/⌘+click | adds a line to those picked, or takes it away; it is not opened |
+| Shift+click | picks every line from the last one picked to this one |
+| the keyboard | the arrows move (Shift: pick along), Ctrl/⌘+A picks all, Ctrl/⌘+C copies what is picked, Escape picks nothing, Enter opens |
+| *Copy*, in the head line | what is picked, or every line when none is: one line of text each, as `textOf(row)` says it |
+| the button at the end of a line, under the pointer | that line alone |
+
+The head line says how many are picked (else `summary`, the caller's), and holds the caller's own buttons (`action`) after *Copy*. The lines are not selected as text by dragging over them: picking is what the pointer does there. `textCopy(text, element, said)` puts a text on the clipboard of the window an element stands in, and says so.
 
 ## Pieces
 
@@ -363,6 +455,9 @@ One folder per build target and per version in `main/app/icon/` (`icon/{target}/
 | `Empty`, `TwoLine`, `Bar` | a place with nothing yet; a value and a word on it; progress |
 | `BlockMap` | many things of one kind as blocks in their states ([Block maps](#block-maps)) |
 | `PanelSplit` | two panes with the edge between them dragged ([Resizable panes](#resizable-panes)) |
+| `TreeView` | folders and what they hold, as a file manager draws them, searched, renamed in place and put in order by dragging ([Trees](#trees)) |
+| `IconTree` | marks joined by lines, a level one step right of its parent, folds on the forks; an item may be a slot another tree fills ([Icon trees](#icon-trees)) |
+| `LogList` | lines a reader picks as files are picked, and copies ([Lists picked and copied](#lists-picked-and-copied)) |
 | `CodeEditor` | a text of code written or read, its words colored by what they are (SQL, XML), in the colors of the theme, light and dark: `value` and `onChange` like a field; `problemList` underlined where each stands; `selection` to go to a place; `onSave` for Ctrl/⌘+S. It is CodeMirror 6 (`components/CodeEditor.jsx`) |
 | `MessageThread`, `MessageContent` | what was asked and what came of it ([The messages](#the-messages)) |
 | `NameTagSearch`, `Highlight` | many names as tags under a search, in a fixed number of rows; optional generic badge and filter slots. The search, a compact filter (as wide as its words), the count and the actions share one row, wrapping only when narrow. Option sets show explicit global/local badges and a type selector ([The page of a database](#the-page-of-a-database)) |

@@ -78,12 +78,14 @@ export function PanelSplit({ direction = 'row', first, second, sizeOf = 'first',
     setDrag({ position: state.position });
   };
 
-  // Escape gives the drag up, wherever the keyboard is
+  // Escape gives the drag up, wherever the keyboard is in the window the panes are drawn in (another
+  // window than the main one may hold them: Tsql2CsharpWindow.jsx)
   useEffect(() => {
     if (!drag) return undefined;
+    const view = containerRef.current?.ownerDocument.defaultView ?? window;
     const onKey = (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dragEnd(false); } };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    view.addEventListener('keydown', onKey, true);
+    return () => view.removeEventListener('keydown', onKey, true);
   }, [Boolean(drag)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onKeyDown = (event) => {

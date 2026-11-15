@@ -1,53 +1,37 @@
 # The types of the package db-migration-tool (react-doc main/doc_page_impl_type.md#declaring-a-type).
-# A doc page importing the package (packageList: [{ name: db-migration-tool }], beside cloud-dev-vis,
-# whose components the modes are) has them, so a migration schema needs no declaration of its own.
-#
-# db-migration.project-real is the migration schema of the tool: its modes are the components of
-# cloud-dev-vis, and its items the kinds they draw, with what makes a plan executable as optional keys
-# (doc/README.md#what-the-real-type-adds), so the views draw it as they draw any migration schema.
+# A doc page importing the package (packageList: [{ name: db-migration-tool }]) has them, so the objects
+# the tool writes in the doc page of a workspace need no declaration of their own. The config layers of
+# the tool are an object of the type app-config.config of react-doc's package app-config.
 typeList:
-  - id: db-migration.project-real
-    label: データベース移行（実行用）
-    description: スキーマ・マッピング・計画・レポートをデータ項目として持ち、移行ツールが計画を導出して実行する移行プロジェクト
-    icon: database
-    # the folders its items lie in (react-doc main/doc_page_impl_obj_frontend.md#partitions): the
-    # example data of a demonstration, tracked; the real data of a project, kept out of git with its
-    # item list. A category is the first folder of a path (/example, /real), a partition a folder on
-    # disk: the two are chosen separately
-    partitionList:
-      - { id: example, label: 説明用, description: 説明用・リハーサル用のデータ項目, isDefault: true }
-      - { id: real, label: 実データ, description: 実際の移行のデータ項目。git には含めない, isGitIgnored: true }
-    modeList:
-      - id: explorer
-        label: シーン
-        description: データ項目から生成したシーンを、パスで切り替える。param category は example か real
-        comp: MigrationExplorer
-        param: { category: real }
-        isDefault: true
-      - { id: tour, label: 図のツアー, comp: MigrationTour, param: { category: real }, description: 名前を付けた状態でビューを順に再生する }
-      - { id: items, label: データ項目の一覧, category: edit, comp: MigrationItemList, description: すべてのデータ項目をカテゴリと種類ごとに見る }
-      - { id: edit-table, label: テーブルの編集, category: edit, comp: MigrationSchemaTableEdit, param: { category: real } }
-      - { id: edit-choice, label: 選択肢の編集, category: edit, comp: MigrationSchemaChoiceEdit, param: { category: real } }
-      - { id: edit-mapping-table, label: テーブル対応の編集, category: edit, comp: MigrationMappingTableEdit, param: { category: real } }
-      - { id: edit-mapping-column, label: 列対応の編集, category: edit, comp: MigrationMappingColumnEdit, param: { category: real } }
-      - { id: edit-mapping-choice, label: 選択肢対応の編集, category: edit, comp: MigrationMappingChoiceEdit, param: { category: real } }
-
-  # What the tool read from one database (doc/dmt_impl_schema.md#the-object-of-a-database): the object
-  # of a database, written by the tool itself in the files of the asset layer, so it needs no react-doc
-  # to work. Nobody edits it in the doc page: every item is a reading of the database, a new version
-  # each time it is read. It has no mode of its own yet (the built-in overview lists its items); the app
-  # of the tool is where its canvases are drawn.
-  - id: db-migration.database
-    label: データベース（読み取り結果）
-    description: 移行ツールがデータベースから読み取ったもの。テーブル名の一覧、グローバル選択肢の一覧、キャンバス（スキャンの結果と手で作ったもの）
+  # The workspace of the tool (doc/dmt_core.md#where-it-is-kept): every resource of a workspace as data
+  # items of one object, written by the tool itself in the files of the asset layer, so it needs no
+  # react-doc to work. A resource is one item, or a few under its key ({db}.canvas.{id},
+  # {schema}.table.{t}); relations are written by key. The partition example holds what the example
+  # made (kept by git), real what a person made (kept out of git, the default). It has no mode of its
+  # own yet (the built-in overview lists its items); the app of the tool is where it is drawn.
+  - id: db-migration.workspace
+    label: データベース移行ワークスペース
+    description: 移行ツールのリソース。データベース・接続・プール・読み取り結果・移行スキーマ・移行計画・移行実行・図
     icon: database
     partitionList:
-      - { id: main, label: 読み取り結果, description: ツールがデータベースから読み取ったデータ項目, isDefault: true }
+      - { id: example, label: 例, description: 例が作ったリソース。git に含める }
+      - { id: real, label: 実データ, description: 利用者が作ったリソース。git には含めない, isGitIgnored: true, isDefault: true }
     assetKindList:
-      - { id: table-list, label: テーブル名の一覧, langList: [json], pathPrefix: /name-list/, groupPath: table-list, isIncomingRefused: true }
-      - { id: choice-list, label: グローバル選択肢の一覧, langList: [json], pathPrefix: /name-list/, groupPath: choice-list, isIncomingRefused: true }
-      - { id: option-set-list, label: すべての選択肢の一覧, langList: [json], pathPrefix: /name-list/, groupPath: option-set-list, isIncomingRefused: true }
-      - { id: canvas, label: キャンバス, langList: [json], pathPrefix: /canvas/, groupPath: canvas, isIncomingRefused: true }
+      - { id: database, label: データベース, langList: [yaml], pathPrefix: /database/, isIncomingRefused: true }
+      - { id: connection, label: 接続, langList: [yaml], pathPrefix: /connection/, isIncomingRefused: true }
+      - { id: pool, label: 接続プール, langList: [yaml], pathPrefix: /pool/, isIncomingRefused: true }
+      - { id: table-list, label: テーブル名の一覧, langList: [json], pathPrefix: /database/, isIncomingRefused: true }
+      - { id: choice-list, label: 選択肢の一覧, langList: [json], pathPrefix: /database/, isIncomingRefused: true }
+      - { id: option-set-list, label: すべての選択肢の一覧（以前のスキャン）, langList: [json], pathPrefix: /database/, isIncomingRefused: true }
+      - { id: canvas, label: キャンバス, langList: [json], pathPrefix: /database/, isIncomingRefused: true }
+      - { id: mig-schema, label: 移行スキーマ, langList: [yaml], pathPrefix: /mig-schema/, isIncomingRefused: true }
+      - { id: mig-schema-frozen, label: 固定した読み取り結果, langList: [json], pathPrefix: /mig-schema/, isIncomingRefused: true }
+      - { id: mig-table-map, label: テーブル対応, langList: [yaml], pathPrefix: /mig-schema/, isIncomingRefused: true }
+      - { id: mig-choice-map, label: 選択肢対応, langList: [yaml], pathPrefix: /mig-schema/, isIncomingRefused: true }
+      - { id: mig-plan, label: 移行計画, langList: [json], pathPrefix: /mig-plan/, isIncomingRefused: true }
+      - { id: mig-exec, label: 移行実行, langList: [yaml], pathPrefix: /mig-exec/, isIncomingRefused: true }
+      - { id: diagram, label: 図, langList: [yaml], pathPrefix: /diagram/, isIncomingRefused: true }
+      - { id: diagram-source, label: 図の取り込み元, langList: [yaml], pathPrefix: /diagram-source/, isIncomingRefused: true }
 
   # The SQL queries kept by the SQL to FetchXML tool (doc/s2f_impl_query.md),
   # written by the tool itself in the files of the asset layer, like the object of a database. A query

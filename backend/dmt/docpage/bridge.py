@@ -36,11 +36,12 @@ PACKAGE_DIR = os.path.join(TOOL_MAIN_DIR, 'react-doc-package')
 DOC_ALIAS = 'migration'
 SERVER_LOCK = 'doc-server.lock'
 PACKAGE_LIST_TEXT = """
-# the packages of the migration schema (db-migration-tool doc/dmt_impl_doc_page.md): the views and
-# editors of cloud-dev-vis, and the type db-migration.project-real of db-migration-tool. The tool
-# serves the page with --package-dir naming the folder of the second
+# the packages of the objects of the workspace (db-migration-tool doc/dmt_impl_doc_page.md): the type
+# db-migration.workspace of db-migration-tool (served with --package-dir naming its folder), the config
+# layers of app-config, the card diagrams of cloud-dev-vis
 packageList:
   - name: cloud-dev-vis
+  - name: app-config
   - name: db-migration-tool
 """
 

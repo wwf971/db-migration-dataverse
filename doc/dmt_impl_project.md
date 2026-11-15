@@ -1,33 +1,43 @@
-<!-- The project: the folder of one migration. Parent document: dmt_impl.md -->
+<!-- The project: the folder of one workspace; the workspace object; the resources as a graph; renaming; the layout before. Parent document: dmt_impl.md -->
 
 # The Project: Design
 
-A **project** is the folder of one migration. It is a project because it holds `dmt-project.yaml`; everything else is found in it by convention, and a folder is made by its first item, never empty.
+A **project** is the folder of one workspace of migrations; the app calls it the workspace and never starts from it ([dmt_impl_ui.md](dmt_impl_ui.md)). It is a project because it holds `dmt-project.yaml`; everything else is found in it by convention, and a folder is made by its first item, never empty.
 
 ```text
 {project}/
-  dmt-project.yaml        { id, name, description, docPage: ./doc, schema: { object, category },
-                            sql2fetchxml: { object }, timeCreated }
+  dmt-project.yaml        { id, name, description, docPage: ./doc, workspaceObject: frontend:{id},
+                            configObject: frontend:{id}, sql2fetchxml: { object }, timeCreated }
   .gitignore              what git keeps out (below)
-  doc/                    the doc page of the project (react-doc): its documents, and in .doc-page/ its
-                          frontend objects: the migration schema, and one per database holding what was
-                          read from it, its canvases among it (dmt_impl_doc_page.md, dmt_impl_schema.md)
-  database/{id}.yaml      the databases (dmt_impl_connection.md#databases)
-  connection/{id}.yaml    the connections (dmt_impl_connection.md#connections)
+  doc/                    the doc page of the project (react-doc): in .doc-page/object-frontend/ the
+                          workspace object, the config object, the object of the queries kept
   secret/{id}.yaml        the secrets of the connections, mode 600
-  pool/{id}.yaml          connection pools (dmt_impl_connection.md#connection-pools)
+  run/{partition}/{exec}/ what the runs of an execution did (dmt_impl_execution.md)
   message/message.jsonl   what was asked of the tool and what it answered (dmt_impl_message.md)
-  plan/{id}/plan.yaml     the plans (dmt_impl_plan.md#where-a-plan-lies)
-  execution/{id}--{name}/ the executions, each with its verifications (dmt_impl_execution.md)
+  export/                 the files actions made (an ER diagram, an Excel list)
   local-db/{db}/          local databases of a rehearsal, when the project has any (dmt_impl_connection.md#the-local-database)
+  .legacy/{time}/         the folders of the layout before, moved aside when it was adopted (below)
   doc-server.lock, .log   the react-doc server of the doc page while it runs (dmt_impl_doc_page.md#serving-it)
 ```
 
-- **`schema.object`** names the frontend object of the doc page that is the migration schema (`frontend:{id}`), **`schema.category`** the category of its items a plan reads (`real`, `example`: the first folder of their paths). `schema/bind` sets both.
-- **`sql2fetchxml.object`** names the frontend object holding the SQL queries kept ([The queries kept](s2f_impl_query.md)); it is made by the first query.
 - A project is found the way git finds a repository: the folder named (`--project`, the `project` parameter of an api), else the current folder or the nearest one above holding `dmt-project.yaml`.
-- **What a project kept before** the object of a database held what is read from it (`snapshot/`, `canvas/`) is no longer read, and is removed when the project is met (`Project.legacy_remove`).
-- The doc page is a folder of the project (`docPage`, `./doc` by default), not the project itself: the project holds run data written many times a second (journals, batch files), which the file watcher of react-doc has no reason to see.
+- The doc page is a folder of the project (`docPage`, `./doc` by default), not the project itself: the project holds run data written many times a second (journals, outcomes), which the file watcher of react-doc has no reason to see.
+
+## The workspace object
+
+**Every resource of a workspace is data items of one frontend object** of its doc page, of the type `db-migration.workspace` ([dmt_core.md](dmt_core.md#where-it-is-kept)), named in the project file (`workspaceObject`; found again by its type when the line is lost) and made by the first write. `dmt/core/workspace_object.py` (`WorkspaceObject`, `project.workspace`) reads and writes it over `dmt/schema/frontend_object_write.py`:
+
+| | |
+| --- | --- |
+| `records(kind)`, `record(key)`, `data(key)`, `data_of_version(key, version)`, `version_list(key)` | read: the records of its item lists, the head of an item (parsed once per process while its file stays), a version |
+| `put(kind, key, data, partition?, lang, name, pathList, note)` | an item made (in the partition named, else `real`) or a new version when its text changed |
+| `remove(key)`, `remove_prefix(prefix)` | off its list, marked deleted (its files stay, as the asset layer deletes); a schema and its maps at once |
+| `metadata`, `metadata_set(patch)` | the entry's own record: summaries of the readings of each database (`databaseById`) |
+
+- **The key of a resource is its id**; what it holds lies under it (`{db}.canvas.{id}`, `{schema}.table.{t}`), so a key is unique in the object and a relation is a key.
+- **A resource is an example because it lies in the partition `example`** (`isExample` of what is answered, read from the partition); a resource store makes an item there when asked for an example (`isExample: true`), else in `real`; what is made from a resource goes into its partition (a pool of an example database, the readings of a database, the maps of a schema, the plan of a schema, the execution of a plan).
+- **Read again when changed elsewhere**: an instance remembers the times of the item lists and the entry it read, and reads the object again when another process or instance wrote since.
+- The stores of the resources (`dmt/core/resource.py`: databases, connections, pools) keep the interface they had over files: `ResourceItems(project, kind)` with `id_list`, `read`, `find`, `write`, `remove`.
 
 ## The resources as a graph
 
@@ -37,31 +47,29 @@ A **project** is the folder of one migration. It is a project because it holds `
 /                                   the overview: everything (the project itself is not a node)
 /api, /api/{id}                     the API systems: built in
 /connection, /connection/{id}       a kind of many has a collection, which holds its resources
+/pool, /pool/{id}                   the pools: their kind stands under the connections (its parent)
 /database, /database/{id}
 /database/{id}/canvas/{id}          a database holds its canvases
-/pool, /pool/{id}                   the pools: their kind stands under the connections (its parent)
-/schema                             the migration schema is one
-/plan, /plan/{id}
-/execution, /execution/{id}
-/execution/{id}/plan                an execution holds the plan it runs: its own copy, frozen
-/execution/{id}/verification/{id}   and its verifications
+/mig-schema, /mig-schema/{id}       the migration schemas
+/mig-plan, /mig-plan/{id}           the migration plans
+/mig-exec, /mig-exec/{id}           the migration executions
+/diagram, /diagram/{id}             the diagrams
 
-node   { path, parent, kind, label, text, status?, isCollection? }
+node   { path, parent, kind, label, text, status?, isCollection?, isExample?, state? }
 edge   { source, target, label }: source uses target
-         a database its API system (speaks) and its connections (reached through; also reached
-         through), a pool its database (connections to) and its connections (account), an execution
-         its pools (source through, target through), a plan its
-         two databases (source, target) and the migration schema (derived from); an execution the plan it
-         was made from (made from), which is where its own plan came from, not what it runs
+         a database its API system (speaks) and its connections (reached through; also reached through),
+         a pool its database (connections to) and its connections (account), a schema its databases
+         (source, target), a plan its schema (derived from), an execution its plan (executes) and what
+         is bound to it (source through, target through), a diagram what it explains (explains)
 ```
 
-The queries kept by the SQL to FetchXML tool are a second graph of the same form, with a root of its own (`sql2fetchxml/graph`, `/sql2fetchxml/…`: [As resources](s2f_impl_query.md#as-resources)); `project/graph` does not hold them, so the overview of a migration shows the resources of the migration alone.
+The queries kept by the SQL to FetchXML tool are a second graph of the same form, with a root of its own (`sql2fetchxml/graph`, `/sql2fetchxml/…`: [As resources](s2f_impl_query.md#as-resources)); `project/graph` does not hold them.
 
-A node made by the example says so (`isExample`); an edge that is one of many of a kind says so (`isMany`: the accounts of a pool), for a drawing of everything to leave out. `status` is the state of the thing where it has one (an execution's, a verification's; a plan's worst problem; `pending` for a database nothing was read from and for a schema not bound); an API system says it is built in (`isBuiltIn`) and whether a driver speaks it. A new kind of resource adds its nodes and edges here, and is then in the path bar, the side panel and the overview without more.
+An example says so (`isExample`): the app leaves it out of every drawing of the resources when the config hides the example ([dmt_core_config.md](dmt_core_config.md#the-keys)). An edge that is one of many of a kind says so (`isMany`: the accounts of a pool), for a drawing of everything to leave out. `status` is the state of the thing where it has one (an execution's, a plan's worst problem; `pending` for a database nothing was read from); an API system says it is built in (`isBuiltIn`) and whether a driver speaks it. A new kind of resource adds its nodes and edges here, and is then in the path bar, the side panel and the overview without more.
 
 ## Renaming
 
-**Every resource a person named is renamed the same way, by its path**: `resource/rename { path, name }` (`dmt/core/resource_rename.py`; `dmt rename PATH NAME`; in the app, the pencil beside the name on its page). A name is for people: the id and the path stay, so nothing naming the resource has to follow, and the folder of an execution keeps the name it was made under. A database renamed renames its object, whose folder follows. A query and a group of the SQL to FetchXML tool are renamed the same way, by their paths. What is not renamed says why: an API system is built in, the plan of an execution is frozen.
+**Every resource a person named is renamed the same way, by its path**: `resource/rename { path, name }` (`dmt/core/resource_rename.py`; `dmt rename PATH NAME`; in the app, the pencil beside the name on its page). A name is for people: the id and the path stay, so nothing naming the resource has to follow; the name is a new version of its item (and the name of its record). Every kind a person makes is renamed so: a connection, a database, a pool, a canvas, a migration schema, plan, execution, a diagram; a query and a group of the SQL to FetchXML tool are renamed the same way, by their paths. What is not renamed says why: an API system is built in.
 
 ## The data folder
 
@@ -85,9 +93,15 @@ The `.gitignore` written by `project/init`:
 | --- | --- |
 | `secret/` | always: the secrets of the connections |
 | `*.tmp`, `*.lock` | what a write or a run leaves while it works |
-| `execution/*/data/`, `execution/*/verification/*/data/` | the rows read from a database: real data. A project of example data may keep them |
+| `**/.doc-page/object-frontend/*/item/real/`, `…/item/local/` | the partition `real` of the workspace object (what a person made: real names, real readings) and the local config layers |
+| `run/real/` | the runs of real executions: real records, real conflicts |
+| `.legacy/`, `export/` | what the layout before left, the files actions made |
 
-Everything else (the resources, what was read from the databases, the plans, the journals and results of the executions) is the record of the migration and is meant to be kept. The real items of the migration schema are kept out by the doc page itself, through the partition `real` of the type ([Partitions](dmt_impl_schema.md#what-the-real-type-adds)).
+Everything else (the example, the shared config layers, the doc page) is meant to be kept. The partition `real` holds its items and the item list naming them, so a clone without it has a workspace that simply lacks them.
+
+## The layout before
+
+A project of the layout before the workspace object (each resource a yaml file of its own in `database/`, `connection/`, `pool/`; the readings of a database a frontend object per database; plans and executions of another model in `plan/`, `execution/`) is **adopted when it is opened** (`dmt/core/legacy_adopt.py`): the connections, databases and pools become items (in `example` when they said `isExample`, else `real`; `side`, `schemaDb`, `object` of a database dropped), the items of each database's object move into the workspace object under its key with every version, that object is marked deleted, and the folders are moved to `.legacy/{time}/`. Plans and executions of the model before are not adopted. The migration schema of the model before (an object of `db-migration.project-real`) is left in the doc page, read by nothing; its scenes can be imported as a diagram ([dmt_core_diagram.md](dmt_core_diagram.md)).
 
 ## The apis
 

@@ -16,7 +16,11 @@ export class ApiError extends Error {
 export function backendGet(isRetry = false) {
   if (!backendPromise || isRetry) {
     backendPromise = (async () => {
-      if (window.dmtApp) return window.dmtApp.backend();
+      // the app answers { code, message, data }: where the backend is, or why it did not start
+      if (window.dmtApp) {
+        const answer = await window.dmtApp.backend();
+        return answer.code === 0 ? answer.data : { error: answer.message };
+      }
       const query = new URLSearchParams(window.location.search);
       return { url: query.get('backend') || 'http://127.0.0.1:45300', token: query.get('token') || '' };
     })();

@@ -37,7 +37,7 @@
 
 ## The log
 
-`message/message.jsonl` of the project (`dmt/core/message.py`, `MessageStore`): one message per line, appended, never rewritten; a line cut short by a process that died is passed over. `message/list { target?, thread?, limit }` answers the latest, oldest first: all of them, those sent to a resource and to what it holds (a path and the paths under it), or those of one thread.
+`message/message.jsonl` of the project (`dmt/core/message.py`, `MessageStore`): one message per line, appended, never rewritten; a line cut short by a process that died is passed over. **It is kept on disk for good, until a person empties it**: `message/stat` answers how much it holds (`{ count, byteCount, file }`), and `message/clear { keep? }` removes every message, or all but the latest `keep`, to give the room back (the file is written anew by rename). What is removed is gone: the app says so before it does it. `message/list { target?, thread?, limit }` answers the latest, oldest first: all of them, those sent to a resource and to what it holds (a path and the paths under it), or those of one thread.
 
 ## Actions
 
@@ -57,9 +57,12 @@ def _connection_test(project, target, param):
 | `connection.test` | a connection | WhoAmI and the version of the database | `connection-identity`: the url, the version, the ids of the user, the organization, the business unit |
 | `pool.test` | a connection pool | WhoAmI through every connection of the pool, side by side | `pool-test`: a row per connection (answers or why not, as which user), and how many answer as a user another also is |
 | `database.option-sets.export` | a database | export one saved option-set scan version (`itemKey`, `version`), or scan first with the parameters the export needs | `option-set-excel`: download id, counts, language, exact source item/version and its scan parameters; the plugin renders its download control ([dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md)) |
+| `database.er.export` | a database | the ER diagram of one saved version of a canvas made by a scan (and of the option-set list, or none) as one HTML file; reads nothing from the database | `er-diagram-html`: download id, counts, the exact source (object, item, version of the canvas and of the list) ([dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md)) |
+
+**A note is what the tool keeps of something nobody asked for.** A conversion that failed in SQL to FetchXML is one (`kind: sql2fetchxml.convert`, `status: error`, sent to the page of the text: a playground, a query): its content is the first error, a few fields, and **the context of the conversion** as a block of code ([s2f_impl_ui.md](s2f_impl_ui.md#the-context-of-a-conversion)), so it can be looked at again and copied out for whoever maintains the tool.
 
 Other things done on a resource (reading the schema of a database, checking the migration schema against it, deriving a plan) are to become actions the same way ([TODO](dmt_impl_TODO.md#ui)); a run of an execution has its own journal and stays there.
 
 ## In the app
 
-`view/Message.jsx` ([dmt_impl_ui.md](dmt_impl_ui.md#the-messages)): a request and what stands under it are drawn as one thread, a card with one standard line (the state, the title of the request, the title of the reply, the time it took, when) and the content of the reply under it. The threads of a resource stand on its page; all of them in the panel opened from the header line. A component a content names is looked up in `MESSAGE_COMPONENT`.
+`view/Message.jsx` ([dmt_impl_ui.md](dmt_impl_ui.md#the-messages)): a request and what stands under it are drawn as one thread, a card with one standard line (the state, the title of the request, the title of the reply, the time it took, when) and the content of the reply under it; a note shows what it holds itself. A thread is copied whole, as text, by the button on its line. The panel says how much the log holds on disk, and empties it. The threads of a resource stand on its page; all of them in the panel opened from the header line. A component a content names is looked up in `MESSAGE_COMPONENT`.

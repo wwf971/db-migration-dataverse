@@ -1,4 +1,5 @@
-"""What is read from a database (name lists, scans, canvases), API systems, renaming, the resources as a graph, the data folder."""
+"""What is read from a database (name lists, scans, canvases), the workspace object and its partitions, API systems, renaming,
+the resources as a graph, the layout before adopted, the config, diagrams, the data folder."""
 from __future__ import annotations
 
 import os
@@ -9,8 +10,8 @@ import unittest
 from tests.fixture import ExampleProject
 
 from dmt.api.registry import ApiContext, api_call
-from dmt.plan.derive import plan_derive
-from dmt.plan.store import plan_save
+from dmt.mig.mig_exec import exec_create
+from dmt.mig.mig_plan import plan_derive
 
 
 def call(project, api_name, **param):
@@ -25,6 +26,7 @@ class TestCanvas(unittest.TestCase):
     def setUpClass(cls):
         cls.example = ExampleProject(row_count=10)
         cls.project = cls.example.project
+        cls.sid = cls.example.schema_make()
 
     @classmethod
     def tearDownClass(cls):
@@ -69,7 +71,7 @@ class TestCanvas(unittest.TestCase):
 
     def test_scans_make_name_lists_and_canvases_with_versions(self):
         action_by = {one['id']: one for one in call(self.project, 'database/action/list', id='cloud')['actionList']}
-        self.assertEqual(sorted(action_by), ['scan-all', 'scan-choice-list', 'scan-custom', 'scan-intersect', 'scan-migration', 'scan-system', 'scan-table-list'])
+        self.assertEqual(sorted(action_by), ['scan-all', 'scan-choice-list', 'scan-custom', 'scan-intersect', 'scan-schema', 'scan-system', 'scan-table-list'])
         self.assertTrue(all(one['label'].startswith('Scan: ') for one in action_by.values()))
         # the fixture ran scan-all: its canvas, and the names every scan of tables lists on its way
         self.assertEqual(action_by['scan-all']['product']['kind'], 'canvas')
@@ -140,37 +142,42 @@ class TestCanvas(unittest.TestCase):
         self.assertEqual(change['columnChange'][0]['diff']['maxLength'][1], 999)
         self.assertEqual(change['columnChange'][0]['diff']['name'][1], 'Renamed')
 
-    def test_the_object_of_a_database_is_a_frontend_object(self):
+    def test_what_is_read_lies_in_the_workspace_object_in_the_partition_of_its_database(self):
         from dmt.schema.frontend_object import FrontendObject
-        database = call(self.project, 'database/get', id='legacy')
-        obj = FrontendObject(self.project.doc_dir, database['object'])
-        self.assertEqual(obj.type_id, 'db-migration.database')
-        kind_set = {record['kind'] for record in obj.asset_list}
-        self.assertTrue({'table-list', 'canvas'} <= kind_set)
-        # every asset declares its object and lies in its partition, recorded in the list of that partition
-        for record in obj.asset_list:
-            self.assertEqual(record['partition'], 'main')
-            self.assertEqual(obj.asset_head(record['itemId'])['status'], 'found')
-        # a new name renames it, and its folder follows
-        call(self.project, 'resource/rename', path='/database/legacy', name='Legacy system')
-        database = call(self.project, 'database/get', id='legacy')
-        self.assertEqual(database['name'], 'Legacy system')
-        renamed = FrontendObject(self.project.doc_dir, database['object'])
-        self.assertEqual(renamed.name, 'Legacy system')
-        self.assertTrue(renamed.dir.endswith('--Legacy system'))
-        self.assertEqual(len(renamed.asset_list), len(obj.asset_list))
-        call(self.project, 'resource/rename', path='/database/legacy', name='legacy')
+        ref = self.project.describe()['workspaceObject']
+        obj = FrontendObject(self.project.doc_dir, ref)
+        self.assertEqual(obj.type_id, 'db-migration.workspace')
+        record = {one['key']: one for one in obj.asset_list}
+        self.assertEqual(record['legacy']['kind'], 'database')
+        self.assertEqual(record['legacy.table-list']['kind'], 'table-list')
+        # a person's resources lie in real, kept out of git
+        for key in ('legacy', 'legacy.table-list', 'cloud-local'):
+            self.assertEqual(record[key]['partition'], 'real')
+            self.assertEqual(obj.asset_head(record[key]['itemId'])['status'], 'found')
+        self.assertIn('/database/legacy/table-list', record['legacy.table-list']['pathList'])
+        # a resource made as an example lies in example, and says so
+        made = call(self.project, 'database/create', name='an example', isExample=True)
+        self.assertTrue(made['isExample'])
+        self.assertEqual(made['partition'], 'example')
+        node = next(one for one in call(self.project, 'project/graph')['nodeList'] if one['path'] == f'/database/{made["id"]}')
+        self.assertTrue(node['isExample'])
+        call(self.project, 'database/remove', id=made['id'])
+        # a database is neither source nor target
+        self.assertNotEqual(api_call('database/update', {'id': 'legacy', 'patch': {'side': 'source'}}, ApiContext(self.project.root))['code'], 0)
 
     def test_every_resource_is_renamed_by_its_path(self):
-        plan = plan_save(self.project, plan_derive(self.project, 'legacy', 'cloud', name='p'))
+        sid = self.sid
+        plan = plan_derive(self.project, sid, name='p')
         cid = call(self.project, 'canvas/create', database='legacy', name='c')['id']
-        for path, kind in ((f'/plan/{plan["id"]}', 'plan'), ('/connection/legacy-local', 'connection'), (f'/database/legacy/canvas/{cid}', 'canvas')):
+        for path, kind in ((f'/mig-plan/{plan["id"]}', 'plan'), (f'/mig-schema/{sid}', 'schema'), ('/connection/legacy-local', 'connection'),
+                           (f'/database/legacy/canvas/{cid}', 'canvas'), ('/database/legacy', 'database')):
             call(self.project, 'resource/rename', path=path, name=f'renamed {kind}')
             node = next(one for one in call(self.project, 'project/graph')['nodeList'] if one['path'] == path)
             self.assertEqual(node['label'], f'renamed {kind}')
         self.assertNotEqual(api_call('resource/rename', {'path': '/api/webapi', 'name': 'x'}, ApiContext(self.project.root))['code'], 0)
         self.assertNotEqual(api_call('resource/rename', {'path': '/connection/legacy-local', 'name': ' '}, ApiContext(self.project.root))['code'], 0)
         call(self.project, 'canvas/remove', database='legacy', id=cid)
+        call(self.project, 'resource/rename', path='/database/legacy', name='legacy')
 
     def test_a_database_keeps_its_api_system(self):
         database = call(self.project, 'database/get', id='legacy')
@@ -188,38 +195,121 @@ class TestCanvas(unittest.TestCase):
         call(self.project, 'database/remove', id=made['id'])
         call(self.project, 'connection/remove', id='other')
 
-    def test_a_plan_freezes_the_table_names_of_its_databases(self):
-        plan = plan_derive(self.project, 'legacy', 'cloud', name='p')
-        for side in ('source', 'target'):
-            read = plan[side]['schemaRead']
-            self.assertTrue(read['time'] and read['hash'])
-            self.assertTrue(read['tableNameList']['itemList'])
-            self.assertEqual(set(read['tableNameList']['itemList'][0]), {'logical', 'name'})
-
     def test_graph_names_every_resource_by_its_path(self):
-        plan = plan_save(self.project, plan_derive(self.project, 'legacy', 'cloud', name='p'))
+        sid = self.sid
+        plan = plan_derive(self.project, sid, name='p')
+        execution = exec_create(self.project, plan['id'])
         side = call(self.project, 'canvas/create', database='cloud', name='target side')['id']
+        diagram = call(self.project, 'diagram/create', name='d', format='card-diagram', data={'nodes': [], 'connections': []}, attachList=[f'/mig-schema/{sid}'])
         graph = call(self.project, 'project/graph')
         by_path = {node['path']: node for node in graph['nodeList']}
-        for path in ('/', '/database/legacy', '/connection/legacy-local', '/schema', f'/plan/{plan["id"]}', f'/database/cloud/canvas/{side}', '/api', '/api/local'):
+        for path in ('/', '/database/legacy', '/connection/legacy-local', f'/mig-schema/{sid}', f'/mig-plan/{plan["id"]}', f'/mig-exec/{execution["id"]}',
+                     f'/database/cloud/canvas/{side}', f'/diagram/{diagram["id"]}', '/api', '/api/local'):
             self.assertIn(path, by_path)
         self.assertEqual(by_path['/database/legacy']['parent'], '/database')
-        self.assertEqual(by_path['/database']['parent'], '/')
         self.assertEqual(by_path['/pool']['parent'], '/connection')
-        # a canvas is held by its database; an API system is built in
         self.assertEqual(by_path[f'/database/cloud/canvas/{side}']['parent'], '/database/cloud')
         self.assertTrue(by_path['/api/local']['isBuiltIn'])
+        self.assertEqual(by_path[f'/mig-exec/{execution["id"]}']['state'], 'before')
         edge_set = {(edge['source'], edge['target'], edge['label']) for edge in graph['edgeList']}
         self.assertIn(('/database/legacy', '/connection/legacy-local', 'reached through'), edge_set)
         self.assertIn(('/database/legacy', '/api/local', 'speaks'), edge_set)
-        self.assertIn((f'/plan/{plan["id"]}', '/database/cloud', 'target'), edge_set)
-        # an execution owns its plan, frozen; the plan it was made from is where it came from
-        from dmt.execution.execution import execution_create
-        execution = execution_create(self.project, plan['id'])
-        graph = call(self.project, 'project/graph')
-        owned = next(node for node in graph['nodeList'] if node['path'] == f'/execution/{execution["id"]}/plan')
-        self.assertEqual(owned['parent'], f'/execution/{execution["id"]}')
-        self.assertIn((f'/execution/{execution["id"]}', f'/plan/{plan["id"]}', 'made from'), {(e['source'], e['target'], e['label']) for e in graph['edgeList']})
+        # source and target are what a schema says of its databases
+        self.assertIn((f'/mig-schema/{sid}', '/database/legacy', 'source'), edge_set)
+        self.assertIn((f'/mig-schema/{sid}', '/database/cloud', 'target'), edge_set)
+        self.assertIn((f'/mig-plan/{plan["id"]}', f'/mig-schema/{sid}', 'derived from'), edge_set)
+        self.assertIn((f'/mig-exec/{execution["id"]}', f'/mig-plan/{plan["id"]}', 'executes'), edge_set)
+        self.assertIn((f'/diagram/{diagram["id"]}', f'/mig-schema/{sid}', 'explains'), edge_set)
+
+
+class TestConfig(unittest.TestCase):
+    def test_the_config_is_a_stack_of_layers_in_an_object_of_its_own(self):
+        example = ExampleProject(row_count=1, is_snapshot=False)
+        try:
+            got = call(example.project, 'app-config/get')
+            self.assertEqual(got['value']['example.isHidden'], False)
+            self.assertEqual(got['sourceByKey']['example.isHidden'], {'isDefault': True})
+            self.assertEqual(got['layerList'], [])
+            # the first value made the local layer
+            got = call(example.project, 'app-config/set', key='example.isHidden', value=True)
+            self.assertEqual(got['value']['example.isHidden'], True)
+            self.assertEqual(got['sourceByKey']['example.isHidden'], {'layer': 'local.main', 'partition': 'local'})
+            # a shared layer is below the local one
+            call(example.project, 'app-config/layer/create', partition='shared', label='Team', name='team')
+            got = call(example.project, 'app-config/set', key='migPlan.rangeCount', value=32, layer='shared.team')
+            self.assertEqual(got['layerOrder'], ['shared.team', 'local.main'])
+            self.assertEqual(got['value']['migPlan.rangeCount'], 32)
+            got = call(example.project, 'app-config/set', key='example.isHidden', value=False, layer='shared.team')
+            self.assertEqual(got['value']['example.isHidden'], True)
+            self.assertNotEqual(api_call('app-config/set', {'key': 'migPlan.rangeCount', 'value': 999}, ApiContext(example.root))['code'], 0)
+            self.assertNotEqual(api_call('app-config/set', {'key': 'no.such', 'value': 1}, ApiContext(example.root))['code'], 0)
+            # disabled, a layer gives nothing
+            got = call(example.project, 'app-config/layer/update', layer='local.main', isDisabled=True)
+            self.assertEqual(got['value']['example.isHidden'], False)
+            from dmt.schema.frontend_object import FrontendObject
+            obj = FrontendObject(example.project.doc_dir, got['object'])
+            self.assertEqual(obj.type_id, 'app-config.config')
+            self.assertEqual({one['key']: one['partition'] for one in obj.asset_list},
+                             {'local.main': 'local', 'shared.team': 'shared', 'declare.db-migration-tool': 'shared'})
+        finally:
+            example.close()
+
+
+class TestDiagram(unittest.TestCase):
+    def test_imported_from_a_doc_page_missing_relinked_kept(self):
+        example = ExampleProject(row_count=1, is_snapshot=False)
+        try:
+            folder = example.project.path('other-doc')
+            os.makedirs(folder)
+            block = '<!--renderComp=CardDiagram,title=One-->\n```yaml\nnodes: [{ id: a, position: { x: 0, y: 0 } }]\nconnections: []\n```\n'
+            with open(os.path.join(folder, 'page.md'), 'w') as f:
+                f.write('# A page\n\n' + block + '\ntext\n\n<!--renderComp=CardDiagramSwitch-->\n```yaml\nversion: 1\nsceneList: [{ path: /a, label: A, diagram: { nodes: [] } }]\n```\n')
+            source = call(example.project, 'diagram/source/create', path='./other-doc')
+            offered = call(example.project, 'diagram/source/scan', id=source['id'])['candidateList']
+            self.assertEqual([(one['format'], one['locator'].get('title')) for one in offered], [('card-diagram', 'One'), ('card-diagram-switch', None)])
+            made = call(example.project, 'diagram/import', source=source['id'], locatorList=[one['locator'] for one in offered], attachList=['/database/legacy'])['diagramList']
+            self.assertEqual(len(made), 2)
+            self.assertEqual(call(example.project, 'diagram/get', id=made[0]['id'])['import']['status'], 'found')
+            self.assertEqual([one['id'] for one in call(example.project, 'diagram/list', path='/database/legacy')['diagramList']], [one['id'] for one in made])
+            # the source changed: said, taken on request
+            with open(os.path.join(folder, 'page.md'), 'w') as f:
+                f.write(block.replace('x: 0', 'x: 40'))
+            self.assertEqual(call(example.project, 'diagram/get', id=made[0]['id'])['import']['status'], 'changed')
+            self.assertEqual(call(example.project, 'diagram/import/refresh', id=made[0]['id'])['data']['nodes'][0]['position']['x'], 40)
+            self.assertEqual(call(example.project, 'diagram/get', id=made[1]['id'])['import']['status'], 'not-found')
+            # the doc page moved: missing, drawn from what it took; relinked, found again
+            shutil.move(folder, example.project.path('moved-doc'))
+            got = call(example.project, 'diagram/get', id=made[0]['id'])
+            self.assertEqual(got['import']['status'], 'missing')
+            self.assertEqual(got['data']['nodes'][0]['position']['x'], 40)
+            call(example.project, 'diagram/source/update', id=source['id'], path=example.project.path('moved-doc'))
+            self.assertEqual(call(example.project, 'diagram/get', id=made[0]['id'])['import']['status'], 'found')
+            kept = call(example.project, 'diagram/import/drop', id=made[1]['id'])
+            self.assertEqual(kept['origin'], 'held')
+        finally:
+            example.close()
+
+
+class TestLegacyAdopt(unittest.TestCase):
+    def test_a_project_of_the_layout_before_is_adopted(self):
+        from dmt.core.project import Project, project_init
+        from dmt.util.fileio import yaml_write_atomic
+        root = tempfile.mkdtemp(prefix='dmt-old-')
+        try:
+            project_init(root, 'old')
+            yaml_write_atomic(os.path.join(root, 'connection', 'c1.yaml'), {'name': 'old connection', 'method': 'local', 'url': './x'})
+            yaml_write_atomic(os.path.join(root, 'database', 'd1.yaml'), {'name': 'old db', 'side': 'source', 'schemaDb': 'legacy', 'connection': 'c1', 'api': 'local'})
+            yaml_write_atomic(os.path.join(root, 'database', 'd2.yaml'), {'name': 'old example', 'api': 'local', 'isExample': True})
+            os.makedirs(os.path.join(root, 'plan', 'p1'))
+            project = Project(root)
+            database = call(project, 'database/get', id='d1')
+            self.assertEqual((database['name'], database['connection'], database['partition']), ('old db', 'c1', 'real'))
+            self.assertNotIn('side', database)
+            self.assertEqual(call(project, 'database/get', id='d2')['partition'], 'example')
+            self.assertFalse(os.path.exists(os.path.join(root, 'database')))
+            self.assertTrue(any(os.path.isdir(os.path.join(root, '.legacy', name, 'plan')) for name in os.listdir(os.path.join(root, '.legacy'))))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
 
 
 class TestHome(unittest.TestCase):

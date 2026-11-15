@@ -100,6 +100,30 @@ class MessageStore:
                 out.append(message)
         return out[-max(1, int(limit)):]
 
+    def stat(self) -> dict:
+        """how much the log holds: { count, byteCount, file }"""
+        if not os.path.isfile(self.file):
+            return {'count': 0, 'byteCount': 0, 'file': os.path.relpath(self.file, self.project.root)}
+        with open(self.file, 'rb') as f:
+            count = sum(1 for line in f if line.strip())
+        return {'count': count, 'byteCount': os.path.getsize(self.file), 'file': os.path.relpath(self.file, self.project.root)}
+
+    def clear(self, keep: int = 0) -> dict:
+        """the log emptied, to give its room back: every message, or all but the latest `keep`. What
+        is removed is gone for good. Answers { removed, count, byteCount }"""
+        keep = max(0, int(keep))
+        with _lock:
+            if not os.path.isfile(self.file):
+                return {'removed': 0, **self.stat()}
+            with open(self.file, 'r', encoding='utf-8') as f:
+                line_list = [line for line in f if line.strip()]
+            kept_list = line_list[-keep:] if keep else []
+            temp = self.file + '.tmp'
+            with open(temp, 'w', encoding='utf-8') as f:
+                f.writelines(kept_list)
+            os.replace(temp, self.file)
+        return {'removed': len(line_list) - len(kept_list), **self.stat()}
+
 
 def message_send(project: Project, kind: str, target: str, param: Optional[dict] = None) -> dict:
     """a request sent to a resource, done, and answered: { request, reply }"""

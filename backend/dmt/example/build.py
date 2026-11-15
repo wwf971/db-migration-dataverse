@@ -1,19 +1,18 @@
-"""The example project (doc/dmt_impl_example.md): the example's migration schema made executable,
-and two local databases holding rows shaped like it, so the whole tool can be seen working with no
-Dataverse at hand: derive a plan, execute it, pause and resume it, kill it and resume it, verify it.
+"""The example workspace (doc/dmt_impl_example.md): every resource of the tool made of example data, in
+the partition example of the workspace object, so everything can be seen working with no Dataverse at
+hand: the databases read, a migration schema made from them, a plan, an execution of it, diagrams.
 
-    real_enrich       what the type db-migration.project-real adds to the items of schema-example.yaml, written
-                      as one patch: the values of defaults, operators that do something, how rows of a
-                      table found by columns are found, lengths and required columns of the tables
-    seed_rows         rows of Legacy (the source) and the users of Cloud (the target), with a few rows
-                      meant to fail: an empty required name, a town too long, a user Cloud lacks
-    example_create    the project: its doc page and migration schema through react-doc, the databases,
-                      their connections (local, or the mock Web API), a pool of accounts, the tables of
-                      each read by a scan, a canvas. Every resource is marked isExample, and named after no real system
+    database-legacy.yaml, database-cloud.yaml   the tables of the two databases (the neutral form)
+    seed_rows          rows of Legacy (the source) and what Cloud (the target) has already, with records
+                       meant to fail (a town too long, an empty name the target requires), a user Cloud
+                       lacks, and records found in the target already, the same or not (a conflict)
+    example_create     the workspace: local databases, connections (local, or the mock Web API), a pool
+                       of accounts, the scans, the schema with what a person decided, a plan, an
+                       execution bound to the pool, two diagrams (one held, one imported from the doc
+                       page of the workspace). Names of no real system
 """
 from __future__ import annotations
 
-import copy
 import os
 import random
 import uuid
@@ -23,104 +22,18 @@ import yaml
 
 from dmt.core.project import Project, project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore, PoolStore
-from dmt.docpage.bridge import DocServer, doc_page_init
 from dmt.local.store import LocalDataverse
-from dmt.schema.migration_model import TYPE_REAL, model_build
 from dmt.schema.database_object import DatabaseObject
-from dmt.schema.schema_check import schema_of_model
-from dmt.util.fileio import text_write_atomic, yaml_dump
+from dmt.util.fileio import text_read, text_write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIXTURE = os.path.join(HERE, 'schema-example.yaml')
-
-COLUMN_PATCH = {
-    # (table key, column id): keys set on the column of a schema-table item
-    ('ex.legacy.table.new_memberbasic', 'new_street'): {'maxLength': 75},
-    ('ex.legacy.table.new_memberbasic', 'new_town'): {'maxLength': 100},
-    ('ex.legacy.table.new_memberbasic', 'new_phone'): {'maxLength': 17},
-    ('ex.legacy.table.new_memberbasic', 'new_phonearea'): {'maxLength': 5},
-    ('ex.legacy.table.new_memberbasic', 'new_webjoin'): {'maxLength': 1},
-    ('ex.legacy.table.new_property', 'new_areamailcomment1'): {'maxLength': 40},
-    ('ex.legacy.table.new_property', 'new_address'): {'maxLength': 100},
-    ('ex.connect.table.new_member', 'new_street'): {'maxLength': 50},
-    ('ex.connect.table.new_member', 'new_town'): {'maxLength': 50},
-    ('ex.connect.table.new_member', 'new_phone'): {'maxLength': 15},
-    ('ex.connect.table.new_member', 'new_phone1'): {'maxLength': 5},
-    ('ex.connect.table.new_estate', 'new_areamailcomment1'): {'maxLength': 40},
-    ('ex.connect.table.new_estate', 'new_location'): {'maxLength': 100, 'description': '最大 100 文字（25 文字から拡張済み）'},
-}
-
-TABLE_PATCH = {
-    'ex.legacy.table.new_systemuser_new_area': {'isIntersect': True, 'primaryId': 'new_systemuser_new_areaid', 'relationship': 'new_systemuser_new_area'},
-    'ex.connect.table.new_systemuser_new_area': {'isIntersect': True, 'primaryId': 'new_systemuser_new_areaid', 'relationship': 'new_systemuser_new_area'},
-    'ex.connect.table.new_propertymaster': {'keyList': [['new_code']]},
-}
-
-MAPPING_TABLE_PATCH = {
-    'ex.map.table.systemuser--systemuser': {
-        'write': 'none',
-        'matchColumnList': [{'source': 'domainname', 'target': 'domainname',
-                             'stepList': [{'op': 'upn', 'name': '形式を揃える', 'domainMap': {'CORP': 'example.com'}}]}],
-    },
-    'ex.map.table.new_propertymaster--new_propertymaster': {
-        'write': 'create-missing',
-        'matchColumnList': [{'source': 'new_code', 'target': 'new_code'}],
-    },
-}
-
-MAPPING_COLUMN_PATCH = {
-    # what only a text described now does something
-    'ex.map.column.new_memberbasic--new_member.new_phone': {
-        'stepList': [{'op': 'digits', 'name': '正規化', 'description': 'ハイフンを除く'},
-                     {'op': 'check-length', 'max': 15, 'name': '桁数の確認', 'description': '移行先の 15 字に収まらない行は DLQ'}]},
-    'ex.map.column.new_memberbasic--new_member.new_street': {
-        'stepList': [{'op': 'check-length', 'max': 50, 'name': '桁数の確認', 'description': '移行先は 50 字。超える行は DLQ'}]},
-    'ex.map.column.new_memberbasic--new_member.new_town': {
-        'stepList': [{'op': 'check-length', 'max': 50, 'name': '桁数の確認', 'description': '移行先は 50 字。超える行は課題（DLQ）'}]},
-    'ex.map.column.new_property--new_estate.new_location': {
-        'stepList': [{'op': 'check-length', 'max': 100, 'name': '桁数の確認', 'description': '拡張後の 100 字に収まるか'}]},
-    'ex.map.column.new_property--new_estate.new_areamailcomment1': {'kind': 'copy', 'stepList': [], 'label': 'コピー'},
-    'ex.map.column.new_property--new_estate.new_source': {'value': 'Legacy'},
-    # createdon is kept through overriddencreatedon: the plan writes it there
-    'ex.map.column.new_property--new_estate.createdon': {'kind': 'copy', 'stepList': [], 'label': 'overriddencreatedon で保持'},
-    'ex.map.column.new_memberbasic--new_member.createdon': {'kind': 'copy', 'stepList': [], 'label': 'overriddencreatedon で保持'},
-    # a lookup is resolved by the plan (the same id, or the id map of its table): no step describes it
-    'ex.map.column.new_property--new_estate.new_propertymasterid': {'stepList': [], 'label': 'マスタの GUID 対応表'},
-    'ex.map.column.new_memberbasic--new_member.new_desiredmasterid': {'stepList': [], 'label': 'マスタの GUID 対応表'},
-    'ex.map.column.new_property--new_estate.new_thirdareaid': {'stepList': []},
-    'ex.map.column.new_unit--new_room.new_estateid': {'stepList': []},
-    'ex.map.column.new_systemuser_new_area--new_systemuser_new_area.systemuserid': {'stepList': [], 'label': 'ユーザー名の GUID 対応表'},
-    'ex.map.column.new_systemuser_new_area--new_systemuser_new_area.new_areaid': {'stepList': []},
-}
-
-PLAN_PATCH = {'option': {'batchSize': 50, 'extractPartitionCount': 4, 'maxConcurrency': 6}}
-SYSTEM_PATCH = {'title': 'データベース移行（リハーサル用の例）'}
+# the source of the example is Legacy, its target Cloud: names of no real system
+EXAMPLE_DB = {'source': 'legacy', 'target': 'cloud'}
 
 
-def example_item_list() -> List[dict]:
-    """the items of the example as the views draw them, before what makes them executable (real_enrich)"""
-    with open(FIXTURE, 'r', encoding='utf-8') as f:
-        return yaml.safe_load(f)['itemList']
-
-
-def real_enrich(item_list: List[dict]) -> List[dict]:
-    out = copy.deepcopy(item_list)
-    for item in out:
-        data = item['data']
-        key = item['key']
-        if item['kind'] == 'schema-table':
-            data.update(TABLE_PATCH.get(key, {}))
-            for column in data.get('columnList') or []:
-                column.update(COLUMN_PATCH.get((key, column['id']), {}))
-        elif item['kind'] == 'mapping-table':
-            data.update(MAPPING_TABLE_PATCH.get(key, {}))
-        elif item['kind'] == 'mapping-column':
-            data.update(MAPPING_COLUMN_PATCH.get(key, {}))
-        elif item['kind'] == 'plan':
-            data.update(PLAN_PATCH)
-        elif item['kind'] == 'system':
-            data.update(SYSTEM_PATCH)
-    return out
+def example_schema_read(db: str) -> dict:
+    with open(os.path.join(HERE, f'database-{db}.yaml'), 'r', encoding='utf-8') as f:
+        return yaml.safe_load(f)
 
 
 # ---------- rows
@@ -141,11 +54,13 @@ def seed_rows(row_count: int = 300, seed: int = 7) -> Dict[str, Dict[str, List[d
     cloud: Dict[str, List[dict]] = {}
     user_pw = [{'systemuserid': _guid(rng), 'domainname': f'{d}\\{u}', 'fullname': n, 'internalemailaddress': f'{u}@corp.local'} for d, u, n in USER_LIST]
     legacy['systemuser'] = user_pw
-    # Cloud has the users of its own: other ids, UPNs; the last user of Legacy is not there (a pattern 2 miss)
+    # Cloud has the users of its own: other ids, UPNs; the last user of Legacy is not there
     cloud['systemuser'] = [{'systemuserid': _guid(rng), 'domainname': f'{u}@example.com', 'fullname': n, 'internalemailaddress': f'{u}@example.com'}
-                             for _, u, n in USER_LIST[:-1]] + [{'systemuserid': _guid(rng), 'domainname': 'admin@example.com', 'fullname': '管理者', 'internalemailaddress': 'admin@example.com'}]
+                           for _, u, n in USER_LIST[:-1]] + [{'systemuserid': _guid(rng), 'domainname': 'admin@example.com', 'fullname': '管理者', 'internalemailaddress': 'admin@example.com'}]
     area = [{'new_areaid': _guid(rng), 'new_name': f'{name}エリア'} for name in TOWN_LIST]
     legacy['new_area'] = area
+    # two areas are in Cloud already with the same ids: one the same, one renamed since (a conflict)
+    cloud['new_area'] = [dict(area[0]), {**area[1], 'new_name': f'{area[1]["new_name"]}（改称）'}]
     legacy['new_systemuser_new_area'] = []
     pair_seen = set()
     for user in user_pw:
@@ -156,7 +71,7 @@ def seed_rows(row_count: int = 300, seed: int = 7) -> Dict[str, Dict[str, List[d
             legacy['new_systemuser_new_area'].append({'new_systemuser_new_areaid': _guid(rng), 'systemuserid': user['systemuserid'], 'new_areaid': one['new_areaid']})
     master = [{'new_propertymasterid': _guid(rng), 'new_code': f'B-{i + 1:03d}', 'new_name': f'物件マスタ {i + 1}'} for i in range(20)]
     legacy['new_propertymaster'] = master
-    # half of the masters exist in Cloud already, with ids of their own (create-missing creates the others)
+    # half of the masters exist in Cloud already, with ids of their own: found by their code
     cloud['new_propertymaster'] = [{'new_propertymasterid': _guid(rng), 'new_code': one['new_code'], 'new_name': one['new_name']} for one in master[::2]]
 
     def stamp(index: int) -> str:
@@ -165,7 +80,7 @@ def seed_rows(row_count: int = 300, seed: int = 7) -> Dict[str, Dict[str, List[d
     for i in range(row_count):
         town = f'{rng.choice(TOWN_LIST)}{i % 9 + 1}丁目'
         if i in (17, 211):
-            town = '長い町名の例' * 12  # longer than the 50 characters of Cloud: a dead letter
+            town = '長い町名の例' * 12  # longer than the 50 characters of Cloud: the record fails
         member.append({'new_memberbasicid': _guid(rng), 'createdby': rng.choice(user_pw)['systemuserid'], 'createdon': stamp(i),
                        'modifiedby': rng.choice(user_pw)['systemuserid'], 'modifiedon': stamp(i + 3),
                        'new_desiredmasterid': rng.choice(master)['new_propertymasterid'] if i % 3 else None,
@@ -183,7 +98,7 @@ def seed_rows(row_count: int = 300, seed: int = 7) -> Dict[str, Dict[str, List[d
                      'new_listingstatus': rng.choice([1, 2, 3]), 'importsequencenumber': i})
     legacy['new_property'] = prop
     legacy['new_unit'] = [{'new_unitid': _guid(rng), 'new_number': f'{100 + i % 12 + (i // 12 % 3) * 100}', 'new_propertyid': prop[i // 2]['new_propertyid'],
-                       'new_layout': rng.choice([1, 2, 3])} for i in range(row_count * 2)]
+                           'new_layout': rng.choice([1, 2, 3])} for i in range(row_count * 2)]
     return {'legacy': legacy, 'cloud': cloud}
 
 
@@ -194,50 +109,165 @@ def local_database_create(folder: str, schema: dict, row_by_table: Dict[str, Lis
     return store
 
 
-def example_doc_write(project: Project, object_id: str) -> None:
-    """the documents of the example's doc page: what it is, and the migration schema drawn"""
-    doc = project.doc_dir
-    text_write_atomic(os.path.join(doc, 'index.md'), EXAMPLE_HOME)
-    text_write_atomic(os.path.join(doc, 'schema.md'), EXAMPLE_SCHEMA.replace('{object}', f'frontend:{object_id}'))
-    text_write_atomic(os.path.join(doc, '.doc-page', 'side-panel.yaml'), EXAMPLE_SIDE_PANEL)
+# ---------- what a person decided in the schema, beyond what the names told
+
+def _entry(source=None, target=None, process='copy', **more) -> dict:
+    out = {'process': process, **more}
+    if source:
+        out['source'] = source
+    if target:
+        out['target'] = target
+    return out
 
 
-# the source of the example is Legacy (legacy), its target Cloud (cloud): names of no real system
-EXAMPLE_DB = {'source': 'legacy', 'target': 'cloud'}
+def example_schema_decide(project: Project, sid: str) -> None:
+    from dmt.mig.mig_schema import MigSchema, schema_choice_propose, schema_choice_set, schema_table_set
+    schema = MigSchema(project, sid)
+    choice = {}
+    for source, target in (('new_areamailstatus', 'new_areamailstatus'), ('new_listingstatus', 'new_status'), ('new_layout', 'new_layout')):
+        proposed = schema_choice_propose(project, sid, source, target)
+        choice[source] = schema_choice_set(project, sid, proposed, source.replace('_', '-'))['choiceMap']['key']
+    system = [_entry(name, process='skip', reason='written by the platform') for name in ('createdby', 'modifiedby', 'modifiedon')]
+    schema_table_set(project, sid, 'systemuser', {
+        'target': 'systemuser', 'match': 'key', 'write': 'none', 'note': 'the users exist in Cloud: found by their sign-in name',
+        'matchColumnList': [{'source': 'domainname', 'target': 'domainname', 'stepList': [{'op': 'upn', 'name': 'UPN', 'domainMap': {'CORP': 'example.com'}}]}],
+        'columnList': [_entry(name, process='skip', reason='the users are not migrated, only found') for name in
+                       ('systemuserid', 'domainname', 'fullname', 'internalemailaddress', 'createdon', 'modifiedon', 'overriddencreatedon', 'createdby', 'modifiedby')]})
+    schema_table_set(project, sid, 'new_propertymaster', {
+        'target': 'new_propertymaster', 'match': 'key', 'write': 'create', 'note': 'half of the masters are in Cloud with ids of their own: found by code, the rest created',
+        'matchColumnList': [{'source': 'new_code', 'target': 'new_code'}],
+        'columnList': [_entry('new_propertymasterid', 'new_propertymasterid'), _entry('new_code', 'new_code'), _entry('new_name', 'new_name'),
+                       _entry('createdon', 'createdon'), _entry('overriddencreatedon', process='skip', reason='createdon is written into it'), *system]})
+    schema_table_set(project, sid, 'new_memberbasic', {
+        'target': 'new_member', 'match': 'guid',
+        'columnList': [_entry('new_memberbasicid', 'new_memberid'), _entry('createdon', 'createdon'), *system,
+                       _entry('new_desiredmasterid', 'new_desiredmasterid'), _entry('new_bonusplan', 'new_bonusplan'),
+                       _entry('new_street', 'new_street', stepList=[{'op': 'check-length', 'max': 50, 'name': '桁数の確認'}]),
+                       _entry('new_town', 'new_town', stepList=[{'op': 'check-length', 'max': 50, 'name': '桁数の確認'}]),
+                       _entry('new_phone', 'new_phone', stepList=[{'op': 'digits', 'name': 'ハイフンを除く'}, {'op': 'check-length', 'max': 15}]),
+                       _entry('new_phonearea', 'new_phone1'),
+                       _entry('new_contactmethod', 'new_preferredcontact', 'choice',
+                              choiceMapInline={'optionList': [{'source': 1, 'target': 10}, {'source': 2, 'target': 20}, {'source': 3, 'target': 30}], 'onMissing': 'fail'}),
+                       _entry('importsequencenumber', process='skip', reason='a number of an import of the source'),
+                       _entry('new_webjoin', process='skip', reason='移管対象外: the target keeps no web sign-up flag'),
+                       _entry('overriddencreatedon', process='skip', reason='createdon is written into it')]})
+    schema_table_set(project, sid, 'new_property', {
+        'target': 'new_estate', 'match': 'guid',
+        'columnList': [_entry('new_propertyid', 'new_estateid'), _entry('new_name', 'new_name'), _entry('createdon', 'createdon'), *system,
+                       _entry('new_propertymasterid', 'new_propertymasterid'), _entry('new_thirdareaid', 'new_thirdareaid'),
+                       _entry('new_areamailcomment1', 'new_areamailcomment1'),
+                       _entry('new_areamailstatus', 'new_areamailstatus', 'choice', choiceMap=choice['new_areamailstatus']),
+                       _entry('new_address', 'new_location', stepList=[{'op': 'check-length', 'max': 100}]),
+                       _entry('new_listingstatus', 'new_status', 'choice', choiceMap=choice['new_listingstatus']),
+                       _entry('importsequencenumber', process='skip', reason='a number of an import of the source'),
+                       _entry('overriddencreatedon', process='skip', reason='createdon is written into it'),
+                       _entry(target='new_source', process='const', value='Legacy')]})
+    schema_table_set(project, sid, 'new_unit', {
+        'target': 'new_room', 'match': 'guid',
+        'columnList': [_entry('new_unitid', 'new_roomid'), _entry('new_number', 'new_number'), _entry('new_propertyid', 'new_estateid'),
+                       _entry('new_layout', 'new_layout', 'choice', choiceMap=choice['new_layout']), _entry('createdon', 'createdon'), *system,
+                       _entry('overriddencreatedon', process='skip', reason='createdon is written into it')]})
+    schema_table_set(project, sid, 'new_systemuser_new_area', {
+        'target': 'new_systemuser_new_area', 'match': 'pair', 'write': 'associate', 'note': 'the areas each user is in charge of: associations of the N:N relationship',
+        'columnList': [_entry('new_systemuser_new_areaid', 'new_systemuser_new_areaid'), _entry('systemuserid', 'systemuserid'), _entry('new_areaid', 'new_areaid')]})
+    # the areas keep the proposal (every column of the same name), but the audit columns
+    one = schema.table_map('new_area') or {}
+    schema_table_set(project, sid, 'new_area', {**one, 'columnList': [entry if entry.get('source') != 'overriddencreatedon' else
+                                                                     _entry('overriddencreatedon', process='skip', reason='createdon is written into it')
+                                                                     for entry in one.get('columnList') or []]})
+
+
+# ---------- diagrams
+
+DIAGRAM_RECORD = {
+    'defaults': {'connection': {'renderer': {'type': 'smoothstep'}, 'markerEnd': 'arrowClosed'}},
+    'nodes': [
+        {'id': 'read', 'renderer': {'type': 'card-note'}, 'position': {'x': 0, 'y': 120}, 'size': {'width': 200, 'height': 'auto'},
+         'data': {'title': 'Read a page', 'text': 'records of one range of ids, from the source', 'tone': 'blue'},
+         'handles': [{'id': 'out', 'direction': 'out', 'anchor': {'side': 'right'}}]},
+        {'id': 'convert', 'renderer': {'type': 'card-note'}, 'position': {'x': 280, 'y': 120}, 'size': {'width': 200, 'height': 'auto'},
+         'data': {'title': 'Convert', 'text': 'each column by its table map: steps, option set maps, lookups', 'tone': 'violet'},
+         'handles': [{'id': 'in', 'direction': 'in', 'anchor': {'side': 'left'}}, {'id': 'out', 'direction': 'out', 'anchor': {'side': 'right'}}]},
+        {'id': 'ask', 'renderer': {'type': 'card-note'}, 'position': {'x': 560, 'y': 120}, 'size': {'width': 220, 'height': 'auto'},
+         'data': {'title': 'The same id in the target?', 'text': 'asked for the whole page at once', 'tone': 'amber'},
+         'handles': [{'id': 'in', 'direction': 'in', 'anchor': {'side': 'left'}}, {'id': 'out', 'direction': 'out', 'anchor': {'side': 'right'}}]},
+        {'id': 'created', 'renderer': {'type': 'card-note'}, 'position': {'x': 880, 'y': 0}, 'size': {'width': 200, 'height': 'auto'},
+         'data': {'title': 'created', 'text': 'none there: created with the id of the source', 'tone': 'green'},
+         'handles': [{'id': 'in', 'direction': 'in', 'anchor': {'side': 'left'}}]},
+        {'id': 'same', 'renderer': {'type': 'card-note'}, 'position': {'x': 880, 'y': 130}, 'size': {'width': 200, 'height': 'auto'},
+         'data': {'title': 'same', 'text': 'there, every column equal: nothing done', 'tone': 'slate'},
+         'handles': [{'id': 'in', 'direction': 'in', 'anchor': {'side': 'left'}}]},
+        {'id': 'conflict', 'renderer': {'type': 'card-note'}, 'position': {'x': 880, 'y': 260}, 'size': {'width': 200, 'height': 'auto'},
+         'data': {'title': 'conflict', 'text': 'there, a column differs: logged, never overwritten', 'tone': 'red'},
+         'handles': [{'id': 'in', 'direction': 'in', 'anchor': {'side': 'left'}}]},
+    ],
+    'connections': [
+        {'id': 'read-convert', 'source': {'nodeId': 'read', 'handleId': 'out'}, 'target': {'nodeId': 'convert', 'handleId': 'in'}},
+        {'id': 'convert-ask', 'source': {'nodeId': 'convert', 'handleId': 'out'}, 'target': {'nodeId': 'ask', 'handleId': 'in'}},
+        {'id': 'ask-created', 'source': {'nodeId': 'ask', 'handleId': 'out'}, 'target': {'nodeId': 'created', 'handleId': 'in'}},
+        {'id': 'ask-same', 'source': {'nodeId': 'ask', 'handleId': 'out'}, 'target': {'nodeId': 'same', 'handleId': 'in'}},
+        {'id': 'ask-conflict', 'source': {'nodeId': 'ask', 'handleId': 'out'}, 'target': {'nodeId': 'conflict', 'handleId': 'in'}},
+    ],
+}
+
+EXPLAIN_DOC = """---
+title: How the example migrates
+---
+
+The diagrams of this document are imported by the workspace as diagrams (doc/dmt_core_diagram.md):
+the workspace names this doc page as a source, and each block below as one diagram of it.
+
+<!--renderComp=CardDiagramSwitch,height=420,title=Tables and what they become-->
+```yaml
+version: 1
+sceneList:
+  - path: /tables
+    label: Tables and what they become
+    diagram:
+      defaults:
+        connection: { renderer: { type: smoothstep }, markerEnd: arrowClosed }
+      nodes:
+        - { id: member, renderer: { type: card-note }, position: { x: 0, y: 0 }, size: { width: 200, height: auto }, data: { title: 会員基本情報, text: new_memberbasic, tone: blue }, handles: [{ id: out, direction: out, anchor: { side: right } }] }
+        - { id: property, renderer: { type: card-note }, position: { x: 0, y: 130 }, size: { width: 200, height: auto }, data: { title: 物件基本, text: new_property, tone: blue }, handles: [{ id: out, direction: out, anchor: { side: right } }] }
+        - { id: member2, renderer: { type: card-note }, position: { x: 320, y: 0 }, size: { width: 200, height: auto }, data: { title: 会員情報, text: new_member, tone: green }, handles: [{ id: in, direction: in, anchor: { side: left } }] }
+        - { id: estate, renderer: { type: card-note }, position: { x: 320, y: 130 }, size: { width: 200, height: auto }, data: { title: 物件基本, text: new_estate, tone: green }, handles: [{ id: in, direction: in, anchor: { side: left } }] }
+      connections:
+        - { id: m, source: { nodeId: member, handleId: out }, target: { nodeId: member2, handleId: in } }
+        - { id: p, source: { nodeId: property, handleId: out }, target: { nodeId: estate, handleId: in } }
+```
+
+<!--renderComp=CardDiagram,height=320,title=Users found by key-->
+```yaml
+defaults:
+  connection: { renderer: { type: smoothstep }, markerEnd: arrowClosed }
+nodes:
+  - { id: legacy, renderer: { type: card-note }, position: { x: 0, y: 0 }, size: { width: 220, height: auto }, data: { title: 'CORP\\taro.yamada', text: the sign-in name in Legacy, tone: blue }, handles: [{ id: out, direction: out, anchor: { side: right } }] }
+  - { id: upn, renderer: { type: card-note }, position: { x: 300, y: 0 }, size: { width: 200, height: auto }, data: { title: upn, text: 'DOMAIN\\user → user@domain', tone: violet }, handles: [{ id: in, direction: in, anchor: { side: left } }, { id: out, direction: out, anchor: { side: right } }] }
+  - { id: cloud, renderer: { type: card-note }, position: { x: 580, y: 0 }, size: { width: 220, height: auto }, data: { title: taro.yamada@example.com, text: found in Cloud, its id taken, tone: green }, handles: [{ id: in, direction: in, anchor: { side: left } }] }
+connections:
+  - { id: a, source: { nodeId: legacy, handleId: out }, target: { nodeId: upn, handleId: in } }
+  - { id: b, source: { nodeId: upn, handleId: out }, target: { nodeId: cloud, handleId: in } }
+```
+"""
 
 
 def example_create(folder: str, row_count: int = 300, is_webapi: bool = False, is_server_kept: bool = False) -> dict:
+    """every resource of the example, in the partition example of the workspace object"""
     step = []
-    project = project_init(folder, 'Example', 'Example resources: a migration schema made executable, two local databases of example rows')
-    step.append(f'project       {project.root}')
-    doc_page_init(project, 'db-migration example')
-    step.append(f'doc page      {project.doc_dir} (react-doc init page)')
-    server = DocServer(project)
-    was_running = server.status().get('isRunning')
-    api = server.api()
+    project = project_init(folder, 'Example', 'Example resources: two local databases of example rows, a migration schema, a plan, an execution')
+    step.append(f'workspace     {project.root}')
     try:
-        object_id = api.object_create(TYPE_REAL, 'Example migration', 'The migration schema of the example, made executable')
-        item_list = real_enrich(example_item_list())
-        for item in item_list:
-            api.asset_create(object_id, item['kind'], yaml_dump(item['data']), key=item['key'], name=item['name'], path_list=item['pathList'], partition='example')
-        step.append(f'schema        frontend:{object_id}, {len(item_list)} items of /example (type {TYPE_REAL})')
-        example_doc_write(project, object_id)
-    finally:
-        if not was_running and not is_server_kept:
-            server.stop()
-    project.update({'schema': {'object': f'frontend:{object_id}', 'category': 'example'}})
-    # the databases: made from the migration schema itself, then filled
-    model = model_build('example', [{**item, 'path': item['pathList'][0]} for item in item_list])
+        from dmt.docpage.bridge import doc_page_init
+        doc_page_init(project, 'db-migration example')
+        step.append(f'doc page      {project.doc_dir} (react-doc init page)')
+    except Exception as error:  # no react-doc here: the doc page is a folder the objects lie in
+        step.append(f'doc page      {project.doc_dir} (no react-doc: {getattr(error, "message", error)})')
     row = seed_rows(row_count)
-    row_by_db = {'legacy': row['legacy'], 'cloud': row['cloud']}
     for side, db in EXAMPLE_DB.items():
-        local_database_create(project.path('local-db', side), schema_of_model(model, db), row_by_db[db])
-    step.append(f'databases     local-db/source ({sum(len(v) for v in row_by_db["legacy"].values())} rows), local-db/target ({sum(len(v) for v in row_by_db["cloud"].values())} rows)')
+        local_database_create(project.path('local-db', side), example_schema_read(db), row[db])
+    step.append(f'databases     local-db/source ({sum(len(v) for v in row["legacy"].values())} rows), local-db/target ({sum(len(v) for v in row["cloud"].values())} rows)')
     connections = ConnectionStore(project)
     databases = DatabaseStore(project)
-    # every resource of the example says it is one (isExample), and its id is the tool's. A database
-    # speaks one API system, chosen when it is made: the local one, or (is_webapi) the Web API, which
-    # the mock serves over the same folders
     method = 'webapi' if is_webapi else 'local'
     port = {'source': 45201, 'target': 45202}
 
@@ -246,80 +276,54 @@ def example_create(folder: str, row_count: int = 300, is_webapi: bool = False, i
             return connections.create({'name': name, 'method': 'webapi', 'url': f'http://127.0.0.1:{port[side]}', 'auth': {'kind': 'none'}, 'isExample': True,
                                        'description': f'dmt local serve local-db/{side} --port {port[side]}', **({'option': {'bypassPlugin': True}} if side == 'target' else {})})['id']
         return connections.create({'name': name, 'method': 'local', 'url': f'./local-db/{side}', 'isExample': True})['id']
+    label = {'source': 'Legacy', 'target': 'Cloud'}
     database = {}
-    for side, db in EXAMPLE_DB.items():
-        database[side] = databases.create({'name': f'Example {side}', 'description': f'The {side} of the example: a local database of example rows', 'side': side, 'schemaDb': db, 'isExample': True,
-                                           'api': method, 'connectionList': [connection_make(side, f'Example {side} ({"mock Web API" if is_webapi else "local"})')]})['id']
+    for side in EXAMPLE_DB:
+        database[side] = databases.create({'name': f'Example {label[side]}', 'description': f'A local database of example rows: what the example migrates {"from" if side == "source" else "to"}',
+                                           'isExample': True, 'api': method,
+                                           'connectionList': [connection_make(side, f'Example {label[side]} ({"mock Web API" if is_webapi else "local"})')]})['id']
     step.append(f'connections   to each database one of its API system ({method})' + (': serve them with dmt local serve' if is_webapi else ''))
-    # several accounts of the target, as a pool: what an execution works through side by side
     pool = PoolStore(project).create({'name': 'Example accounts', 'database': database['target'], 'isExample': True,
-                                      'description': 'Four connections to the example target, as four accounts would be: bind it to an execution to see them work side by side',
+                                      'description': 'Four connections to the example target, as four accounts would be: bound to an execution, they work side by side',
                                       'connectionList': [connection_make('target', f'Example account {index}') for index in range(1, 5)]})
     step.append(f'pool          {pool["id"]}: {len(pool["connectionList"])} connections to the target')
-    if not is_webapi:
-        for side in EXAMPLE_DB:
-            known = DatabaseObject(project, database[side])
-            out = known.scan_run('scan-all')
-            known.scan_run('scan-choice-list')
-            step.append(f'scan          {side}: {out["count"]} tables read (Scan: every table)')
-        # something to look at: a canvas of a person on the source, the member table and the one beside it
-        known = DatabaseObject(project, database['source'])
-        logical_list = [one['logical'] for one in (known.name_list_get('table-list') or {}).get('itemList') or []]
-        chosen = ([one for one in logical_list if 'member' in one] + [one for one in logical_list if 'property' in one and 'master' not in one])[:2] or logical_list[:2]
-        canvas = known.canvas_create('Example canvas', 'The member tables of the example source, and what they look up.', chosen, is_example=True)
-        known.canvas_main_set(canvas['id'])
-        step.append(f'canvas        {canvas["id"]}: {", ".join(chosen)}')
-    step.append(f'next          dmt --project {project.root} plan derive {database["source"]} {database["target"]}')
-    return {'project': project.describe(), 'object': f'frontend:{object_id}', 'database': database, 'pool': pool['id'], 'stepList': step}
-
-
-EXAMPLE_HOME = """---
-title: db-migration example
----
-
-A project of db-migration-tool made of example data: the migration schema of the example
-(category `/example`) as an object of the type `db-migration.project-real`,
-with what an execution needs added (values of defaults, operators that do something, how the rows of
-users and of master tables are found), and two local databases holding rows of that shape.
-
-Some rows are meant to fail, so the reports have something to show: a property with no name (the
-target requires one), two members whose town is longer than the target holds, a user the target
-does not have.
-
-- [The migration schema](./schema.md), drawn by the components of cloud-dev-vis
-"""
-
-EXAMPLE_SCHEMA = """---
-title: The migration schema
----
-
-<!--renderComp=ObjectFrontend-->
-```yaml
-object: {object}
-mode: explorer
-param:
-  category: example
-  height: 720
-```
-
-## Its items
-
-<!--renderComp=ObjectFrontend-->
-```yaml
-object: {object}
-mode: items
-param:
-  category: example
-```
-"""
-
-EXAMPLE_SIDE_PANEL = """# The side panel of the doc page (react-doc main/doc_page_impl_side_panel.md)
-sidePanelById:
-  main:
-    tree:
-      - doc: ~migration/index.md
-        text: db-migration example
-        children:
-          - doc: ~migration/schema.md
-            text: The migration schema
-"""
+    out = {'project': project.describe(), 'database': database, 'pool': pool['id'], 'stepList': step}
+    if is_webapi:
+        step.append('next          serve the two databases (dmt local serve), scan them, then make a migration schema of them')
+        return out
+    for side in EXAMPLE_DB:
+        known = DatabaseObject(project, database[side])
+        scanned = known.scan_run('scan-all')
+        known.scan_run('scan-choice-list', param={'scope': 'all', 'columns': True})
+        step.append(f'scan          {label[side]}: {scanned["count"]} tables read (Scan: every table), option sets with their columns')
+    known = DatabaseObject(project, database['source'])
+    canvas = known.canvas_create('Example canvas', 'The member and property tables of the example source, and what they look up.', ['new_memberbasic', 'new_property'], is_example=True)
+    step.append(f'canvas        {canvas["id"]}: new_memberbasic, new_property')
+    from dmt.mig.mig_schema import schema_create
+    from dmt.mig.mig_plan import plan_derive
+    from dmt.mig.mig_exec import exec_create
+    from dmt.mig.diagram import diagram_create, diagram_import, source_create, source_scan
+    source_table = [one['logical'] for one in example_schema_read('legacy')['tableList']]
+    schema = schema_create(project, database['source'], database['target'], 'Example migration', 'Legacy into Cloud: members, properties, rooms, areas, the users found by name',
+                           table_list=source_table)
+    example_schema_decide(project, schema['id'])
+    step.append(f'schema        {schema["id"]}: {len(source_table)} tables of Legacy frozen with what Cloud has')
+    plan = plan_derive(project, schema['id'], 'Example plan', option={
+        'rangeCount': 4, 'pageSize': 50, 'maxConcurrency': 6,
+        'manualList': [{'id': 'plugins-off', 'label': 'Switch off the plugins of the target', 'place': 'before',
+                        'text': 'Or bind accounts whose connections bypass them (bypassPlugin). Say it is done to go on.'}]})
+    step.append(f'plan          {plan["id"]}: {len(plan["actionList"])} actions in {len(plan["groupList"])} groups, executable: {plan["isExecutable"]}')
+    if plan.get('isExecutable'):
+        execution = exec_create(project, plan['id'], 'Example execution', binding={'target': {'pool': pool['id']}})
+        out['exec'] = execution['id']
+        step.append(f'execution     {execution["id"]}: the target worked through the pool')
+    held = diagram_create(project, 'How a record is migrated', 'card-diagram', DIAGRAM_RECORD, [f'/mig-plan/{plan["id"]}'],
+                          'Every record: read, converted, asked for in the target, then created, passed over or logged as a conflict', is_example=True)
+    text_write_atomic(os.path.join(project.doc_dir, 'explain.md'), EXPLAIN_DOC)
+    source = source_create(project, './doc', 'The doc page of the workspace', is_example=True)
+    offered = source_scan(project, source['id'])['candidateList']
+    imported = diagram_import(project, source['id'], [one['locator'] for one in offered if one['locator'].get('document') == 'explain.md'], [f'/mig-schema/{schema["id"]}'])
+    step.append(f'diagrams      {held["id"]} (held), {len(imported)} imported from doc/explain.md')
+    out.update({'schema': schema['id'], 'plan': plan['id']})
+    step.append(f'next          dmt --project {project.root} mig-exec run {out.get("exec")}')
+    return out

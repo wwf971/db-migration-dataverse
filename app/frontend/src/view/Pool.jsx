@@ -31,9 +31,9 @@ export const PoolList = observer(function PoolList() {
       lead={t('A pool is several connections reaching one database, each an account of its own. An execution bound to a pool works through all of them side by side, so it goes as fast as the accounts together are allowed to, not as one is.')}
       action={<ActionButton icon={<AddOutlined />} variant="contained" disabled={store.databaseList.length === 0} onClick={() => store.dialogOpen('pool-create')}>{t('New pool')}</ActionButton>}>
       <Section>
-        {store.poolList.length === 0 && <Empty>{t('No pool yet.')}</Empty>}
+        {store.listShown(store.poolList).length === 0 && <Empty>{t('No pool yet.')}</Empty>}
         <CardColumns minWidth={300}>
-          {store.poolList.map((pool) => (
+          {store.listShown(store.poolList).map((pool) => (
             <Card key={pool.id}>
               <CardActionArea onClick={() => store.go(`/pool/${pool.id}`)} sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', gap: 1.5 }}>
                 <ResourceIcon kind="pool" size={34} />
@@ -68,7 +68,8 @@ export const PoolDetail = observer(function PoolDetail({ id }) {
   if (!detail) return <Page kind="pool" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} />;
   if (detail.error) return <Page kind="pool" title={id} lead={detail.error} />;
   const database = databaseOf(detail.database);
-  const executionList = store.executionList.filter((one) => Object.values(one.poolBySide || {}).includes(id));
+  // the executions binding it to a side, for their next run (doc/dmt_core_mig_exec.md#accounts-bound-run-by-run)
+  const executionList = store.execList.filter((one) => Object.values(one.binding || {}).some((bound) => bound?.pool === id));
   return (
     <Page kind="pool" path={`/pool/${id}`} title={detail.name} isExample={detail.isExample}
       lead={detail.description || t('{count} connections to {name}', { count: detail.connectionList.length, name: database?.name ?? detail.database })}
@@ -98,8 +99,8 @@ export const PoolDetail = observer(function PoolDetail({ id }) {
           {executionList.length === 0 && <Typography variant="body2" color="text.secondary">{t('No execution works through it yet: bind it on the page of an execution.')}</Typography>}
           <Stack spacing={0.25} sx={{ mx: -0.75 }}>
             {executionList.map((one) => (
-              <ButtonBase key={one.id} onClick={() => store.go(`/execution/${one.id}`)} sx={{ justifyContent: 'flex-start', gap: 1, px: 0.75, py: 0.5, borderRadius: 1, '&:hover': { bgcolor: 'action.hover' } }}>
-                <ResourceIcon kind="execution" status={one.status} size={24} />
+              <ButtonBase key={one.id} onClick={() => store.go(`/mig-exec/${one.id}`)} sx={{ justifyContent: 'flex-start', gap: 1, px: 0.75, py: 0.5, borderRadius: 1, '&:hover': { bgcolor: 'action.hover' } }}>
+                <ResourceIcon kind="mig-exec" size={24} />
                 <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 500 }}>{one.name}</Typography>
               </ButtonBase>
             ))}

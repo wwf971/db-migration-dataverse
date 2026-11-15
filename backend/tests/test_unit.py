@@ -1,11 +1,11 @@
-"""The parts alone: files that survive a crash, the operators, ids, the model of the migration schema."""
+"""The parts alone: files that survive a crash, the operators, ids, the readings of the example."""
 from __future__ import annotations
 
 import os
 import tempfile
 import unittest
 
-from dmt.plan.transform import RowError, step_list_apply
+from dmt.mig.transform import RowError, step_list_apply
 from dmt.util.fileio import Journal, jsonl_read, tail_cut
 from dmt.util.ids import guid_partition_bound_list, guid_sort_key
 
@@ -65,13 +65,21 @@ class TestGuidOrder(unittest.TestCase):
 
 
 class TestExampleModel(unittest.TestCase):
-    def test_fixture_reads_without_problems(self):
-        from dmt.example.build import example_item_list, real_enrich
-        from dmt.schema.migration_model import model_build
-        for item_list in (example_item_list(), real_enrich(example_item_list())):
-            model = model_build('example', [{**item, 'path': item['pathList'][0]} for item in item_list])
-            self.assertEqual(model.problem_list, [])
-            self.assertEqual(len(model.mapping_table_by_key), 7)
+    def test_the_tables_of_the_example_read_as_a_schema(self):
+        from dmt.example.build import example_schema_read
+        from dmt.schema.snapshot_format import SchemaIndex
+        for db, table in (('legacy', 'new_memberbasic'), ('cloud', 'new_member')):
+            index = SchemaIndex(example_schema_read(db))
+            self.assertEqual(len(index.table_list()), 7)
+            self.assertTrue(index.table(table)['entitySet'])
+            self.assertIn('new_systemuser_new_area', index.many_to_many_by_intersect)
+
+    def test_range_bounds_up_to_256(self):
+        from dmt.util.ids import range_count_fit
+        self.assertEqual(len(guid_partition_bound_list(256)), 257)
+        self.assertEqual(guid_partition_bound_list(16), guid_partition_bound_list(16))
+        self.assertEqual(guid_partition_bound_list(2)[1], '00000000-0000-0000-0000-800000000000')
+        self.assertEqual((range_count_fit(12), range_count_fit(300), range_count_fit(0)), (8, 256, 1))
 
 
 if __name__ == '__main__':

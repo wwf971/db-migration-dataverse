@@ -42,7 +42,8 @@
         if (isJa) status.textContent = JA.start;
         var show = function (state) { if (state && state.step !== 'ready') status.textContent = (isJa && JA[state.step]) || String(state.text).split('\n')[0]; };
         app.onStatus(show);
-        app.status().then(show);
+        // asked, the app answers { code, message, data }: data is the state
+        app.status().then(function (answer) { if (answer && answer.code === 0) show(answer.data); });
       })();
     </script>
   </body>

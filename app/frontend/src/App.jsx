@@ -19,15 +19,17 @@ import { CanvasDetail } from './view/Canvas.jsx';
 import { ConnectionDetail, ConnectionList } from './view/Connection.jsx';
 import { DatabaseDetail, DatabaseList } from './view/Database.jsx';
 import { DialogHost } from './view/Dialog.jsx';
-import { ExecutionDetail, ExecutionList, VerificationDetail } from './view/Execution.jsx';
+import { DiagramDetail, DiagramList } from './view/Diagram.jsx';
+import { MigExecDetail, MigExecList } from './view/MigExec.jsx';
+import { MigPlanDetail, MigPlanList } from './view/MigPlan.jsx';
+import { MigSchemaDetail, MigSchemaList } from './view/MigSchema.jsx';
 import { Overview } from './view/Overview.jsx';
 import { Header } from './view/Header.jsx';
 import { MessagePanel } from './view/Message.jsx';
-import { PlanDetail, PlanList } from './view/Plan.jsx';
 import { PoolDetail, PoolList } from './view/Pool.jsx';
-import { SchemaView } from './view/Schema.jsx';
 import { Side } from './view/Side.jsx';
 import { Sql2FetchXmlView } from './view/Sql2FetchXml.jsx';
+import { CsharpWindow } from './view/Tsql2CsharpWindow.jsx';
 import { language, t } from './i18n.js';
 
 const Content = observer(function Content() {
@@ -49,11 +51,11 @@ const Content = observer(function Content() {
   if (kind === 'database') return id ? <DatabaseDetail id={id} /> : <DatabaseList />;
   if (kind === 'connection') return id ? <ConnectionDetail id={id} /> : <ConnectionList />;
   if (kind === 'pool') return id ? <PoolDetail id={id} /> : <PoolList />;
-  if (kind === 'schema') return <SchemaView />;
-  if (kind === 'plan') return id ? <PlanDetail id={id} /> : <PlanList />;
-  if (kind === 'execution' && id && sub === 'plan') return <PlanDetail executionId={id} />;
-  if (kind === 'execution' && id && sub === 'verification' && subId) return <VerificationDetail executionId={id} id={subId} />;
-  if (kind === 'execution') return id ? <ExecutionDetail id={id} /> : <ExecutionList />;
+  // the migration (doc/dmt_core.md): schemas, plans, executions; diagrams explaining any resource
+  if (kind === 'mig-schema') return id ? <MigSchemaDetail id={id} sub={sub} subId={subId} /> : <MigSchemaList />;
+  if (kind === 'mig-plan') return id ? <MigPlanDetail id={id} /> : <MigPlanList />;
+  if (kind === 'mig-exec') return id ? <MigExecDetail id={id} /> : <MigExecList />;
+  if (kind === 'diagram') return id ? <DiagramDetail id={id} /> : <DiagramList />;
   return <Overview />;
 });
 
@@ -106,6 +108,8 @@ export const App = observer(function App() {
         second={<Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto', bgcolor: 'background.default' }}><Content /></Box>} />
       <MessagePanel />
       <DialogHost />
+      {/* a C# program shown in a window of its own, whatever page the main window shows */}
+      <CsharpWindow />
       <Notice />
     </Box>
   );

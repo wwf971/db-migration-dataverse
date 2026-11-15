@@ -26,7 +26,8 @@ import { language, t } from '../i18n.js';
 const ROOT = '/overview';
 const VIEW_LIST = [['linked', 'By what hangs together', HubOutlined], ['kind', 'By kind of resource', CategoryOutlined]];
 // what a dashed node of the overview opens (view/Dialog.jsx)
-const ACTION_DIALOG = { connection: 'connection-create', database: 'database-create', pool: 'pool-create', plan: 'plan-derive', execution: 'execution-create' };
+const ACTION_DIALOG = { connection: 'connection-create', database: 'database-create', pool: 'pool-create', 'mig-schema': 'mig-schema-create', 'mig-plan': 'mig-plan-derive',
+  'mig-exec': 'mig-exec-create', diagram: 'diagram-create' };
 
 export function overviewNodeClick(node) {
   if (!node.link) return;
@@ -63,7 +64,7 @@ const OverviewSearchButton = observer(function OverviewSearchButton({ switchStor
 
 export const Overview = observer(function Overview() {
   // the resources of the migration alone: the queries of the SQL tool are not of it
-  const graph = useMemo(() => store.graphOf('migration'), [store.graph]); // eslint-disable-line react-hooks/exhaustive-deps
+  const graph = useMemo(() => store.graphOf('migration'), [store.graph, store.appConfig]); // eslint-disable-line react-hooks/exhaustive-deps
   // the view chosen is remembered (uiState overview.view)
   const view = uiState.get('overview.view');
   const [switchStore, setSwitchStore] = useState(null);

@@ -1,4 +1,4 @@
-"""The apis of what was read from a database (doc/dmt_impl_schema.md#the-object-of-a-database): the
+"""The apis of what was read from a database (doc/dmt_core_database.md#readings): the
 names of its tables and its option sets, its scans, its canvases. Renaming is resource/rename
 (api_project.py), as for every resource."""
 from __future__ import annotations
@@ -7,24 +7,22 @@ from typing import List, Optional
 
 from dmt.api.registry import api
 from dmt.core.error import not_found
-from dmt.plan.derive import schema_model_read
 from dmt.schema.database_object import KIND_CHOICE_LIST, KIND_TABLE_LIST, DatabaseObject, canvas_list_all, scan_progress_get
 from dmt.schema.schema_check import table_view
 
 
 def _schema_table_set(project, database: dict) -> set:
-    """the logical names of the tables of this database the migration schema holds"""
-    if not project.schema.get('object'):
-        return set()
+    """the logical names of the tables of this database a migration schema of the workspace freezes"""
+    from dmt.mig.mig_schema import schema_table_list_of_database
     try:
-        _, model = schema_model_read(project)
-        return {table['logical'] for table in model.table_list_of(database['schemaDb'])}
+        return set(schema_table_list_of_database(project, database['id']))
     except Exception:
         return set()
 
 
 def _full(ctx, known: DatabaseObject, canvas_id: str) -> dict:
-    return {**known.canvas_view(canvas_id, _schema_table_set(ctx.project, known.database)), 'isSchemaBound': bool(ctx.project.schema.get('object'))}
+    table_set = _schema_table_set(ctx.project, known.database)
+    return {**known.canvas_view(canvas_id, table_set), 'isSchemaBound': bool(table_set)}
 
 
 # ---------- the names of the tables and the option sets

@@ -65,14 +65,23 @@ class ApiContext:
 
 
 def api_call(name: str, param: Optional[dict] = None, ctx: Optional[ApiContext] = None) -> dict:
-    _load()
+    # every answer is { code, message, data } and nothing else at the top level, whatever the call was:
+    # an api that fails to load, parameters that are no object, a project that is no path
+    try:
+        _load()
+    except Exception as error:
+        return {'code': -1, 'data': {'trace': traceback.format_exc()[-3000:]}, 'message': f'the apis did not load: {type(error).__name__}: {error}'}
     entry = API_BY_NAME.get(name)
     if not entry:
         return {'code': CODE_NOT_FOUND, 'data': None, 'message': f'no api {name}'}
+    if param is not None and not isinstance(param, dict):
+        return {'code': CODE_INVALID, 'data': None, 'message': f'the parameters of {name} are a JSON object'}
     param = dict(param or {})
     project_root = param.pop('project', None)
     ctx = ctx or ApiContext()
     if project_root:
+        if not isinstance(project_root, str):
+            return {'code': CODE_INVALID, 'data': None, 'message': 'the parameter project is the path of a folder'}
         ctx = ApiContext(os.path.abspath(os.path.expanduser(project_root)), ctx.caller)
     accepted = {p.name for p in entry.param_list}
     is_var = any(p.kind == p.VAR_KEYWORD for p in entry.param_list)
@@ -117,6 +126,6 @@ def _load() -> None:
 
 
 def _load_now() -> None:
-    from dmt.api import api_canvas, api_config, api_execution, api_message, api_plan, api_pool, api_project, api_resource, api_schema, api_sql2fetchxml  # noqa: F401 (registers)
+    from dmt.api import api_canvas, api_config, api_message, api_mig, api_pool, api_project, api_resource, api_sql2fetchxml  # noqa: F401 (registers)
     from dmt.plugins import register
     register()

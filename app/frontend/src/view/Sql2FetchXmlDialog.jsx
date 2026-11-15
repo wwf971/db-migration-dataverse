@@ -1,6 +1,7 @@
 // The forms of the tool SQL to FetchXML (doc/s2f_impl_ui.md), each a dialog
-// over the page as every form of the app is (Dialog.jsx): a query kept, what is said of it (name,
-// description, group, metadata), its versions; a group.
+// over the page as every form of the app is (Dialog.jsx): what is said of a query (name, description,
+// group, metadata), its versions; a group. A query and a group are made without a form: at once,
+// with a name of their own, on their page (sql2fetchxml-store.js queryNew, groupNew).
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -26,10 +27,11 @@ const GROUP_NEW = 'group-new';
 
 // the group chosen, as the form holds it: { choice: '' (none) | a group id | GROUP_NEW, name }; the
 // name is of a new group. The field of the name stands beside the choice, so choosing a new group
-// adds nothing below it
-function GroupField({ value, onChange }) {
+// adds nothing below it. target: what the query is written as: a group is of one conversion, and
+// holds the queries written as it
+function GroupField({ value, onChange, target }) {
   const placeholder = nameDefault('Group', store.sqlGroupList);
-  const optionList = [...store.sqlGroupList.map((one) => ({ value: one.id, label: one.name })), { value: GROUP_NEW, label: t('New group…') }];
+  const optionList = [...store.sqlGroupList.filter((one) => one.target === target).map((one) => ({ value: one.id, label: one.name })), { value: GROUP_NEW, label: t('New group…') }];
   const isNew = value.choice === GROUP_NEW;
   return (
     <Stack direction="row" spacing={1.5}>
@@ -43,26 +45,9 @@ function GroupField({ value, onChange }) {
 }
 
 // what the form sends: the id of the group, made first when it is a new one
-const groupOfField = (value) => (value.choice === GROUP_NEW ? { name: value.name.trim() || nameDefault('Group', store.sqlGroupList) } : value.choice || null);
+const groupOfField = (value, target) => (value.choice === GROUP_NEW ? { name: value.name.trim() || nameDefault('Group', store.sqlGroupList), target } : value.choice || null);
 
 // ---------- a query
-
-// a query kept: of the text given (the one written with nothing kept), or empty, to be written
-function QueryCreate({ sql = '', database = '', group: groupGiven = '', onClose }) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [group, setGroup] = useState({ choice: groupGiven, name: '' });
-  const placeholder = nameDefault('Query', store.sqlQueryList);
-  return (
-    <FormDialog title={t(sql ? 'Keep as a query' : 'New query')} lead={t('A query is kept with a name and a description; every saved change of its text is a version of it, and it can be put in a group.')}
-      actionLabel={t(sql ? 'Keep' : 'Make')} busyKey="sql-query-create" onClose={onClose}
-      onAction={() => sqlStore.queryCreate({ sql, name: name.trim() || placeholder, description, ...(database ? { database } : {}) }, groupOfField(group))}>
-      <NameField value={name} onChange={setName} placeholder={placeholder} />
-      <TextField label={t('Description')} value={description} onChange={(event) => setDescription(event.target.value)} multiline minRows={2} />
-      <GroupField value={group} onChange={setGroup} />
-    </FormDialog>
-  );
-}
 
 // what is said of a query as a whole: none of it is a version
 function QueryEdit({ id, onClose }) {
@@ -75,10 +60,10 @@ function QueryEdit({ id, onClose }) {
   return (
     <FormDialog title={t('Details of the query')} lead={t('What is said of the query as a whole. Its text is changed on its page, where every saved change is a version.')} actionLabel={t('Save')} busyKey="sql-query-edit"
       isDisabled={!name.trim() || Boolean(metadata.error)} onClose={onClose}
-      onAction={() => sqlStore.queryUpdate(id, { name: name.trim(), description, metadata: metadata.value }, groupOfField(group))}>
+      onAction={() => sqlStore.queryUpdate(id, { name: name.trim(), description, metadata: metadata.value }, groupOfField(group, query.target ?? 'fetchxml'))}>
       <NameField value={name} onChange={setName} />
       <TextField label={t('Description')} value={description} onChange={(event) => setDescription(event.target.value)} multiline minRows={2} />
-      <GroupField value={group} onChange={setGroup} />
+      <GroupField value={group} onChange={setGroup} target={query.target ?? 'fetchxml'} />
       <MetadataField value={query.metadata ?? {}} onChange={setMetadata} />
     </FormDialog>
   );
@@ -224,19 +209,6 @@ function MetadataField({ value, onChange }) {
 
 // ---------- a group
 
-function GroupCreate({ onClose }) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const placeholder = nameDefault('Group', store.sqlGroupList);
-  return (
-    <FormDialog title={t('New group')} lead={t('A group keeps queries together. A query is in one group, or in none.')} actionLabel={t('Make')} busyKey="sql-group-create" onClose={onClose}
-      onAction={() => sqlStore.groupAct('sql-group-create', 'sql2fetchxml/group/create', { name: name.trim() || placeholder, description }, { go: (group) => group.path })}>
-      <NameField value={name} onChange={setName} placeholder={placeholder} />
-      <TextField label={t('Description')} value={description} onChange={(event) => setDescription(event.target.value)} multiline minRows={2} />
-    </FormDialog>
-  );
-}
-
 function GroupEdit({ id, onClose }) {
   const group = store.sqlGroupList.find((one) => one.id === id);
   const [name, setName] = useState(group?.name ?? '');
@@ -254,11 +226,16 @@ function GroupEdit({ id, onClose }) {
 function GroupRemove({ id, name, onClose }) {
   return (
     <FormDialog title={t('Remove the group {name}', { name })} lead={t('The group goes; its queries stay, in no group.')} actionLabel={t('Remove')} actionColor="error" busyKey="sql-group-remove" onClose={onClose}
-      onAction={() => sqlStore.groupAct('sql-group-remove', 'sql2fetchxml/group/remove', { id }, { success: 'Removed.', go: `${TOOL['sql2fetchxml'].root}/query` })} />
+      onAction={() => {
+        const group = store.sqlGroupList.find((one) => one.id === id);
+        // from its own page, the reader goes to the conversion it was of; from anywhere else they stay
+        const isShown = store.path === group?.path;
+        return sqlStore.groupAct('sql-group-remove', 'sql2fetchxml/group/remove', { id }, { success: 'Removed.', go: isShown ? `${TOOL['sql2fetchxml'].root}/${group?.target ?? 'fetchxml'}` : null });
+      }} />
   );
 }
 
 export const sql2FetchXmlDialogs = {
-  'sql-query-create': QueryCreate, 'sql-query-edit': QueryEdit, 'sql-query-remove': QueryRemove, 'sql-query-version': QueryVersion,
-  'sql-group-create': GroupCreate, 'sql-group-edit': GroupEdit, 'sql-group-remove': GroupRemove,
+  'sql-query-edit': QueryEdit, 'sql-query-remove': QueryRemove, 'sql-query-version': QueryVersion,
+  'sql-group-edit': GroupEdit, 'sql-group-remove': GroupRemove,
 };

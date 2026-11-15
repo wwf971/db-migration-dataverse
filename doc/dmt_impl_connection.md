@@ -4,8 +4,8 @@
 
 ```text
 /api/webapi              how the tool speaks to it: an API system, built in  ◄─ speaks (for good)
-database/legacy.yaml         what is migrated from: Legacy, the source          ─┐ reached through
-connection/legacy-prod.yaml  how it is reached and as whom: webapi, a url,  ◄┘
+database legacy              a database instance, an item of the workspace     ─┐ reached through
+connection legacy-prod       how it is reached and as whom: webapi, a url,  ◄┘
                          ntlm as CORP\\migrator, options
 secret/legacy-prod.yaml      the password (mode 600, out of git)
         │ driver_of_database
@@ -31,15 +31,11 @@ An **API system** is a way the tool speaks to a database. They are **resources t
 
 ## Databases
 
-A **database** is what is migrated from or to: `{ id, name, description, kind: dataverse, side: source | target, api, connectionList, schemaDb, object, note }`.
+A **database** is a database instance ([dmt_core_database.md](dmt_core_database.md)): `{ id, name, description, kind: dataverse, api, connectionList, note }`, an item of the workspace object. It is **neither source nor target**: a migration schema says which it is, and one database may be the source of a schema and the target of another. What was read from it lies under its key in the same object ([dmt_impl_schema.md](dmt_impl_schema.md#the-object-of-a-database)).
 
-- `object` names the frontend object holding what was read from it ([The object of a database](dmt_impl_schema.md#the-object-of-a-database)), made by its first reading.
+- `connectionList` are the connections reaching it. **A database may be reached by several**: Dataverse can be signed in to in more than one way, and by many accounts. The first is the one it is reached through when nothing says otherwise (`connection` names it; a scan, a canvas, a test, an execution with no pool); `database/bind` makes a connection the first, `database/connection/add`, `/remove` change the others. A rehearsal and the production run are the **same database reached otherwise**: a schema and a plan name databases, not connections, and an execution meets whatever is bound to it when it runs; its first actions check that the tables it meets are still those the schema froze ([check-schema](dmt_core_mig_plan.md#actions)).
 
-- `connectionList` are the connections reaching it. **A database may be reached by several**: Dataverse can be signed in to in more than one way, and by many accounts. The first is the one it is reached through when nothing says otherwise (`connection` names it; a scan, a canvas, a test, an execution with no pool); `database/bind` makes a connection the first, `database/connection/add`, `/remove` change the others. A rehearsal and the production run are the **same database reached otherwise**: a plan names databases, not connections, and an execution meets whatever its databases are reached through when it runs; its first steps check that the schema it meets is still the one the plan was derived from ([check-schema](dmt_impl_execution.md#the-steps)).
-- `schemaDb` is the id of the database in the migration schema (the `db` of its `schema-table` items: `legacy`, `cloud`); absent, the id of the database itself.
-- `side` is a hint for forms (the source and target a plan form proposes).
-
-**Ids are the tool's.** A database, a connection, a canvas, a plan, an execution and a verification each get their id when they are made (`id_new`, `dmt/util/ids.py`: digits and lowercase letters, saying nothing of what it names, sorting by creation), never from a person and never from a name. `create` takes an `id` only for a script that must name what it makes (the example: `legacy`, `cloud`). A resource made without a name gets one of its own, its kind and a number (`Connection 3`, `name_default`); the forms of the app show that name in grey in the field and send it when the field is left empty.
+**Ids are the tool's.** A database, a connection, a pool, a canvas, a migration schema, plan and execution, a diagram each get their id when they are made (`id_new`, `dmt/util/ids.py`: digits and lowercase letters, saying nothing of what it names, sorting by creation), never from a person and never from a name. `create` takes an `id` only for a script that must name what it makes (the example: `legacy`, `cloud`). A resource made without a name gets one of its own, its kind and a number (`Connection 3`, `name_default`); the forms of the app show that name in grey in the field and send it when the field is left empty.
 
 ## Connections
 
@@ -49,7 +45,7 @@ A **connection** is how a database is reached and as whom, a resource of its own
 
 | method | url | what it is |
 | --- | --- | --- |
-| `webapi` | `https://<org>.crm7.dynamics.com`, `http://<server>:<port>/<org>` | the Dataverse Web API (OData v4, `{url}/api/data/v{apiVersion}/`), which an on-premises database (8.0 and later) and the online one both expose: the one method used on both sides ([0-report-xrmtoolbox.md §5](../../0-report-xrmtoolbox.md)) |
+| `webapi` | `https://<org>.crm7.dynamics.com`, `http://<server>:<port>/<org>` | the Dataverse Web API (OData v4, `{url}/api/data/v{apiVersion}/`), which an on-premises database (8.0 and later) and the online one both expose: the one method used on both sides (`@react-doc-db-migration-tool/0-report-xrmtoolbox.md` §5) |
 | `local` | the folder of a local database (relative to the project) | [the local database](#the-local-database), for rehearsals and tests |
 
 ### Authentication
@@ -96,13 +92,13 @@ A token is asked again before it expires and after a 401, from the refresh token
 pool/{id}.yaml    { id, name, description, database, connectionList, workerPerConnection }
 
 connection ◀─┐
-connection ◀─┼─ pool ──▶ database        execution ──▶ pool   (bound per side: source, target)
+connection ◀─┼─ pool ──▶ database        mig-exec ──▶ pool   (bound per side, run by run)
 connection ◀─┘
 ```
 
 - A connection stays what it is: one account, one way in. A pool holds connections, it does not replace them; what is in a pool of a database is also among the connections of that database.
 - `workerPerConnection` (1 to 16, 1 by default) is how many tasks may be in flight through one account at a time. The pool carries `connections × workerPerConnection` **workers** at once; 1 keeps every account within its own limits.
-- **Bound to an execution, per side** (`execution/create { pool: { source?, target? } }`, `execution/update`): a side with a pool is worked through its connections, a side without through the first connection of its database. It is not part of the plan and can be changed between runs ([Working side by side](dmt_impl_execution.md#working-side-by-side)).
+- **Bound to an execution, per side, run by run** (`mig-exec/bind { binding: { source?: { pool }, target?: { pool } } }`): a side with a pool is worked through its connections, a side without through the first connection of its database. It is not part of the plan and is changed whenever no run goes; every run journals what it ran with, and checks every account again first ([dmt_core_mig_exec.md](dmt_core_mig_exec.md#accounts-bound-run-by-run)).
 - `DriverPool` (`dmt/driver/pool.py`) is a driver made of drivers: what works with a driver works with a pool and knows nothing of it. A thread asking it for something is given one of its drivers the first time, in turn, and keeps it; a worker of the engine is a thread, so **each worker works as one account**.
 - Accounts are added many at once: `pool/account/add { id, accountList: [{ user, password }], template }` makes a connection for each, like a connection the pool or its database already has (same database, same way of signing in), its password in its own secret file; a user already there is passed over. In the app: a line per account, pasted.
 - `pool.test` (a [message](dmt_impl_message.md#actions) sent to the pool) asks WhoAmI through every connection side by side: which answer, and whether two answer as the same user, who would then share the limits of one account.
@@ -133,7 +129,7 @@ partition_bound_list(count)                 the bounds dividing every id into co
 
 A driver owns its transport: the requests in flight (`maxConcurrency`), retrying what fails for a reason that passes (429 waits `Retry-After`, 5xx and the network back off), grouping writes. A result that means "it is there already" (a second association, a create of an existing id: `0x80040237`) is a success with `isExisting`, since a write done again after an interruption meets exactly that.
 
-**Ids are ordered as SQL Server orders a uniqueidentifier**: the last group of the text first (`guid_sort_key`). A keyset scan (`id gt {last}` with `$orderby` on the id) is consistent in that order, and so is a partition of the ids by bounds varying only the first digit of the last group (`00000000-0000-0000-0000-8…`): each range is read side by side, with no row read twice or missed.
+**Ids are ordered as SQL Server orders a uniqueidentifier**: the last group of the text first (`guid_sort_key`). A keyset scan (`id gt {last}` with `$orderby` on the id) is consistent in that order, and so is a partition of the ids by bounds varying only the first two digits of the last group (`00000000-0000-0000-0000-80…`, up to 256 ranges): each range is read side by side, with no row read twice or missed.
 
 A new method is a new driver registered by its name (`driver_register`): SQL Server's filtered views for reading Legacy, the SOAP organization service, the TDS endpoint ([TODO](dmt_impl_TODO.md#drivers)). Nothing above changes.
 

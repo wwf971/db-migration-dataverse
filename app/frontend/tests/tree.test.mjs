@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createServer } from 'vite';
+
+// The general tree of the app (components/TreeView.jsx): the rows it draws from the things it is
+// given, what a search leaves of them; and the room the side panel keeps for the tree of a kind.
+let server, treeRowListBuild, matchRangeList, sideDiagramBuild, ResourceGraph, SIDE_ROW, iconTreeFoldOf, iconTreeLayout;
+before(async () => {
+  globalThis.document = { documentElement: { lang: 'en' } };
+  server = await createServer({ configFile: 'frontend/vite.config.mjs', server: { middlewareMode: true, ws: false }, appType: 'custom' });
+  ({ treeRowListBuild, matchRangeList } = await server.ssrLoadModule('/src/components/tree-data.js'));
+  ({ sideDiagramBuild, SIDE_ROW } = await server.ssrLoadModule('/src/graph/side-diagram.js'));
+  ({ ResourceGraph } = await server.ssrLoadModule('/src/resource.js'));
+  ({ iconTreeFoldOf, iconTreeLayout } = await server.ssrLoadModule('/src/components/icon-tree-data.js'));
+});
+after(async () => { await server?.close(); delete globalThis.document; });
+
+const ITEM_LIST = [
+  { id: 'g1', parentId: null, name: 'Checks', isFolder: true },
+  { id: 'q1', parentId: 'g1', name: 'Accounts by owner' },
+  { id: 'q2', parentId: 'g1', name: 'Open cases' },
+  { id: 'q3', parentId: null, name: 'Owners of accounts' },
+  { id: 'g2', parentId: null, name: 'Reports', isFolder: true },
+  { id: 'q4', parentId: 'g2', name: 'Monthly' },
+];
+const said = (built) => built.rowList.map((row) => `${'  '.repeat(row.level)}${row.item.name}${row.isFolder ? (row.isOpen ? ' v' : ' >') : ''}`);
+
+test('the rows of a tree: each thing under its folder, in the order given; a folded folder holds nothing', () => {
+  assert.deepEqual(said(treeRowListBuild(ITEM_LIST, new Set())), ['Checks v', '  Accounts by owner', '  Open cases', 'Owners of accounts', 'Reports v', '  Monthly']);
+  assert.deepEqual(said(treeRowListBuild(ITEM_LIST, new Set(['g1']))), ['Checks >', 'Owners of accounts', 'Reports v', '  Monthly']);
+});
+
+test('a search leaves what matches, the folders it stands in (open, whatever was folded), and what a matching folder holds', () => {
+  // a folded folder opens for the match in it; what does not match is left out, a folder with no match too
+  const found = treeRowListBuild(ITEM_LIST, new Set(['g1']), 'ACCOUNT');
+  assert.deepEqual(said(found), ['Checks v', '  Accounts by owner', 'Owners of accounts']);
+  assert.equal(found.matchCount, 2);
+  assert.deepEqual(found.rowList.map((row) => row.isMatch), [false, true, true]);
+  // a folder that matches is shown with what it holds, as the reader left it
+  assert.deepEqual(said(treeRowListBuild(ITEM_LIST, new Set(), 'reports')), ['Reports v', '  Monthly']);
+  assert.deepEqual(said(treeRowListBuild(ITEM_LIST, new Set(['g2']), 'reports')), ['Reports >']);
+  assert.deepEqual(treeRowListBuild(ITEM_LIST, new Set(), 'nothing like it'), { rowList: [], matchCount: 0 });
+  // where the words stand in a name, every time they do
+  assert.deepEqual(matchRangeList('Accounts of accounts', 'account'), [[0, 7], [12, 19]]);
+  assert.deepEqual(matchRangeList('Accounts', '  '), []);
+});
+
+test('the side panel keeps room for the tree of a kind under its resources, as an item with a branch and a fold; no node for what stands in it', () => {
+  const graph = new ResourceGraph({ nodeList: [
+    { path: '/tool', kind: 'sql2fetchxml', label: 'Tool' },
+    { path: '/tool/a', parent: '/tool', kind: 'sql2fetchxml', label: 'A', isCollection: true, hasTree: true },
+    { path: '/tool/a/playground', parent: '/tool/a', kind: 'playground', label: 'Playground' },
+    { path: '/tool/group/g', parent: '/tool/a', kind: 'sql-group', label: 'Group', isCollection: true, isGroup: true, isTree: true, treeKey: 'group:g' },
+    { path: '/tool/query/q', parent: '/tool/group/g', kind: 'sql-query', label: 'Query', isTree: true, treeKey: 'query:q' },
+    { path: '/tool/b', parent: '/tool', kind: 'tsql2csharp', label: 'B', isCollection: true, hasTree: true },
+    { path: '/tool/b/playground', parent: '/tool/b', kind: 'playground', label: 'Playground' },
+  ] });
+  const yOf = (built, id) => built.diagram.nodes.find((node) => node.id === id).position.y;
+  const flat = sideDiagramBuild(graph, '/tool', 312, [], '/tool');
+  assert.deepEqual(flat.diagram.nodes.map((node) => node.id), ['/tool', '/tool/a', '/tool/a/playground', '/tool/b', '/tool/b/playground']);
+  assert.deepEqual(flat.layout.slotList.map((slot) => [slot.item.id, slot.height]), [['tree:/tool/a', 0], ['tree:/tool/b', 0]]);
+  // the tree of A is 90 high: what stands under it is that much lower (and a gap), the tree itself right under the playground of A
+  const built = sideDiagramBuild(graph, '/tool', 312, [], '/tool', { 'tree:/tool/a': 90 });
+  assert.equal(yOf(built, '/tool/b') - yOf(flat, '/tool/b'), 96);
+  assert.equal(yOf(built, '/tool/a/playground'), yOf(flat, '/tool/a/playground'));
+  const [slotA, slotB] = built.layout.slotList;
+  assert.equal(slotA.y, yOf(flat, '/tool/b'));
+  assert.equal(slotA.y + 96, yOf(built, '/tool/b'));
+  assert.ok(slotB.y > yOf(built, '/tool/b/playground') + SIDE_ROW - 1);
+  // a branch comes down from A to the head of its tree, and stops at the edge of its mark; its fold stands on the fork
+  const branch = built.diagram.connections.find((one) => one.id === 'branch:tree:/tool/a');
+  const fork = branch.route.waypoints[0];
+  assert.equal(branch.target.position.y, fork.y);
+  assert.ok(branch.target.position.x > fork.x && branch.target.position.x < slotA.x + 14);
+  assert.deepEqual(built.layout.foldList.filter((one) => one.id.startsWith('tree:')).map((one) => [one.id, one.x, one.y]), [['tree:/tool/a', fork.x, fork.y], ['tree:/tool/b', ...Object.values(built.diagram.connections.find((one) => one.id === 'branch:tree:/tool/b').route.waypoints[0])]]);
+  // going to a query moves nothing: the tree marks it
+  const shown = sideDiagramBuild(graph, '/tool/query/q', 312, [], '/tool', { 'tree:/tool/a': 90 });
+  assert.deepEqual(shown.diagram.nodes.map((node) => [node.id, node.position.y]), built.diagram.nodes.map((node) => [node.id, node.position.y]));
+  assert.equal(shown.diagram.nodes.some((node) => node.data.isFocus), false);
+  // a kind with a tree folds, even with nothing but its playground; folded, it stands in for the query shown, and keeps no room
+  assert.deepEqual(built.layout.foldList.filter((one) => !one.id.startsWith('tree:')).map((one) => one.isDot), [false, false]);
+  const folded = sideDiagramBuild(graph, '/tool/query/q', 312, ['/tool/a'], '/tool', { 'tree:/tool/a': 90 });
+  assert.deepEqual(folded.layout.slotList.map((slot) => slot.item.id), ['tree:/tool/b']);
+  assert.equal(folded.diagram.nodes.find((node) => node.id === '/tool/a').data.isFocus, true);
+  // the tree folded on its own: its slot stays (its head), said folded
+  const treeFolded = sideDiagramBuild(graph, '/tool/query/q', 312, ['tree:/tool/a'], '/tool', { 'tree:/tool/a': 28 });
+  assert.equal(treeFolded.layout.slotList[0].isFolded, true);
+});
+
+test('an icon tree: which items have a fold, by priority; folded items stand in for what they hold', () => {
+  const itemList = [
+    { id: 'r', parentId: null },
+    { id: 'a', parentId: 'r', isDescendantFoldable: false },
+    { id: 'a1', parentId: 'a' },
+    { id: 'a1x', parentId: 'a1' },
+    { id: 'a2', parentId: 'a', isFoldable: true },
+    { id: 'a2x', parentId: 'a2' },
+    { id: 'b', parentId: 'r' },
+    { id: 'b1', parentId: 'b' },
+    { id: 'c', parentId: 'r', isFoldable: true },
+    { id: 'd', parentId: 'r', isFoldable: false },
+    { id: 'd1', parentId: 'd' },
+  ];
+  const fold = iconTreeFoldOf(itemList);
+  // r: a root has no fork; a: the tree says yes; a1: a says no for all under it; a2: its own yes wins;
+  // b: the tree; b1, a1x, a2x: leaves; c: a leaf saying yes has a dot; d: its own no
+  assert.deepEqual(Object.fromEntries(fold), { r: null, a: 'fold', a1: null, a1x: null, a2: 'fold', a2x: null, b: 'fold', b1: null, c: 'dot', d: null, d1: null });
+  assert.equal(iconTreeFoldOf(itemList, false).get('b'), null);
+  const layout = iconTreeLayout(itemList, { width: 300, foldedIdSet: new Set(['a2', 'b', 'd']), focusId: 'a2x' });
+  assert.deepEqual(layout.rowList.map((row) => row.item.id), ['r', 'a', 'a1', 'a1x', 'a2', 'b', 'c', 'd', 'd1']);
+  assert.equal(layout.shownIdOf('a2x'), 'a2');
+  assert.equal(layout.shownIdOf('b1'), 'b');
+  assert.deepEqual(layout.rowList.filter((row) => row.isFocus).map((row) => row.item.id), ['a2']);
+  // straight branches by default; a slant ends at 45°
+  for (const branch of layout.branchList) assert.equal(branch.fork.y, branch.to.y);
+  const slant = iconTreeLayout(itemList, { width: 300, isSlant: true });
+  for (const branch of slant.branchList) assert.equal(branch.to.x - branch.fork.x, branch.to.y - branch.fork.y);
+});

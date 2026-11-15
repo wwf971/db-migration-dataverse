@@ -1,0 +1,479 @@
+# The tables of the example source (Legacy) in the neutral form of a reading (doc/dmt_core_database.md#readings):
+# what the local database of the example is made of (dmt/example/build.py). Names of no real system.
+format: dmt.schema/1
+tableList:
+- logical: systemuser
+  name: ユーザー
+  entitySet: systemusers
+  primaryId: systemuserid
+  primaryName: fullname
+  isIntersect: false
+  isCustom: false
+  columnList:
+  - logical: systemuserid
+    name: ユーザー
+    type: Uniqueidentifier
+    isRequired: false
+    isPrimaryId: true
+  - logical: domainname
+    name: ユーザー名
+    type: String
+    isRequired: true
+    maxLength: 100
+  - logical: fullname
+    name: 氏名
+    type: String
+    isRequired: false
+    maxLength: 100
+  - logical: internalemailaddress
+    name: メール
+    type: String
+    isRequired: false
+    maxLength: 100
+  - logical: createdon
+    name: Created On
+    type: DateTime
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedon
+    name: Modified On
+    type: DateTime
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: overriddencreatedon
+    name: Record Created On
+    type: DateTime
+    isValidForUpdate: false
+  - logical: createdby
+    name: Created By
+    type: Lookup
+    targetList:
+    - systemuser
+    navigation: createdby
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedby
+    name: Modified By
+    type: Lookup
+    targetList:
+    - systemuser
+    navigation: modifiedby
+    isValidForCreate: false
+    isValidForUpdate: false
+  keyList: []
+- logical: new_area
+  name: エリア
+  entitySet: new_areas
+  primaryId: new_areaid
+  primaryName: new_name
+  isIntersect: false
+  isCustom: true
+  columnList:
+  - logical: new_areaid
+    name: エリア
+    type: Uniqueidentifier
+    isRequired: false
+    isPrimaryId: true
+  - logical: new_name
+    name: エリア名
+    type: String
+    isRequired: true
+    maxLength: 100
+  - logical: createdon
+    name: Created On
+    type: DateTime
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedon
+    name: Modified On
+    type: DateTime
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: overriddencreatedon
+    name: Record Created On
+    type: DateTime
+    isValidForUpdate: false
+  - logical: createdby
+    name: Created By
+    type: Lookup
+    targetList:
+    - systemuser
+    navigation: createdby
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedby
+    name: Modified By
+    type: Lookup
+    targetList:
+    - systemuser
+    navigation: modifiedby
+    isValidForCreate: false
+    isValidForUpdate: false
+  keyList: []
+- logical: new_systemuser_new_area
+  name: 担当エリア（中間テーブル）
+  entitySet: new_systemuser_new_areas
+  primaryId: new_systemuser_new_areaid
+  primaryName: null
+  isIntersect: true
+  isCustom: true
+  columnList:
+  - logical: systemuserid
+    name: ユーザー
+    type: Uniqueidentifier
+    isRequired: true
+  - logical: new_areaid
+    name: エリア
+    type: Uniqueidentifier
+    isRequired: true
+  - logical: new_systemuser_new_areaid
+    name: テーブル ID
+    type: Uniqueidentifier
+    isRequired: false
+    isPrimaryId: true
+  keyList: []
+- logical: new_propertymaster
+  name: 物件マスタ
+  entitySet: new_propertymasters
+  primaryId: new_propertymasterid
+  primaryName: new_name
+  isIntersect: false
+  isCustom: true
+  columnList:
+  - logical: new_propertymasterid
+    name: 物件マスタ
+    type: Uniqueidentifier
+    isRequired: false
+    isPrimaryId: true
+  - logical: new_code
+    name: 物件コード
+    type: String
+    isRequired: true
+    maxLength: 100
+  - logical: new_name
+    name: 物件名称
+    type: String
+    isRequired: false
+    maxLength: 100
+  - logical: createdon
+    name: Created On
+    type: DateTime
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedon
+    name: Modified On
+    type: DateTime
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: overriddencreatedon
+    name: Record Created On
+    type: DateTime
+    isValidForUpdate: false
+  - logical: createdby
+    name: Created By
+    type: Lookup
+    targetList:
+    - systemuser
+    navigation: createdby
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedby
+    name: Modified By
+    type: Lookup
+    targetList:
+    - systemuser
+    navigation: modifiedby
+    isValidForCreate: false
+    isValidForUpdate: false
+  keyList: []
+- logical: new_memberbasic
+  name: 会員基本情報
+  entitySet: new_memberbasics
+  primaryId: new_memberbasicid
+  primaryName: null
+  isIntersect: false
+  isCustom: true
+  columnList:
+  - logical: new_memberbasicid
+    name: 会員基本情報
+    type: Uniqueidentifier
+    isRequired: false
+    isPrimaryId: true
+  - logical: createdby
+    name: 作成者
+    type: Lookup
+    isRequired: false
+    targetList:
+    - systemuser
+    navigation: createdby
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: createdon
+    name: 作成日
+    type: DateTime
+    isRequired: false
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedby
+    name: 更新者
+    type: Lookup
+    isRequired: false
+    targetList:
+    - systemuser
+    navigation: modifiedby
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedon
+    name: 更新日
+    type: DateTime
+    isRequired: false
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: new_desiredmasterid
+    name: 希望物件
+    type: Lookup
+    isRequired: false
+    targetList:
+    - new_propertymaster
+    navigation: new_desiredmasterid
+  - logical: new_bonusplan
+    name: ボーナス支払予定
+    type: Decimal
+    isRequired: false
+  - logical: new_street
+    name: 丁目・番地
+    type: String
+    isRequired: false
+    maxLength: 75
+  - logical: new_town
+    name: 町村名
+    type: String
+    isRequired: false
+    maxLength: 100
+  - logical: new_phone
+    name: 電話番号
+    type: String
+    isRequired: false
+    maxLength: 17
+  - logical: new_phonearea
+    name: 電話番号(市外)
+    type: String
+    isRequired: false
+    maxLength: 5
+  - logical: new_contactmethod
+    name: 連絡方法
+    type: Picklist
+    isRequired: false
+    choice: new_contactmethod
+  - logical: importsequencenumber
+    name: インポート シーケンス番号
+    type: Integer
+    isRequired: false
+  - logical: new_webjoin
+    name: 現場来場Web入会
+    type: String
+    isRequired: false
+    maxLength: 1
+  - logical: overriddencreatedon
+    name: Record Created On
+    type: DateTime
+    isValidForUpdate: false
+  keyList: []
+- logical: new_property
+  name: 物件基本
+  entitySet: new_properties
+  primaryId: new_propertyid
+  primaryName: new_name
+  isIntersect: false
+  isCustom: true
+  columnList:
+  - logical: new_propertyid
+    name: 物件基本
+    type: Uniqueidentifier
+    isRequired: false
+    isPrimaryId: true
+  - logical: new_name
+    name: 物件名
+    type: String
+    isRequired: true
+    maxLength: 100
+  - logical: createdby
+    name: 作成者
+    type: Lookup
+    isRequired: false
+    targetList:
+    - systemuser
+    navigation: createdby
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: createdon
+    name: 作成日
+    type: DateTime
+    isRequired: false
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedby
+    name: 更新者
+    type: Lookup
+    isRequired: false
+    targetList:
+    - systemuser
+    navigation: modifiedby
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedon
+    name: 更新日
+    type: DateTime
+    isRequired: false
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: new_propertymasterid
+    name: 物件マスタ
+    type: Lookup
+    isRequired: false
+    targetList:
+    - new_propertymaster
+    navigation: new_propertymasterid
+  - logical: new_thirdareaid
+    name: 第三階層エリア
+    type: Lookup
+    isRequired: false
+    targetList:
+    - new_area
+    navigation: new_thirdareaid
+  - logical: new_areamailcomment1
+    name: エリアメール用コメント 1
+    type: String
+    isRequired: false
+    maxLength: 40
+  - logical: new_areamailstatus
+    name: エリアメール用ステータス
+    type: Picklist
+    isRequired: false
+    choice: new_areamailstatus
+  - logical: new_address
+    name: 番地
+    type: String
+    isRequired: false
+    maxLength: 100
+  - logical: new_listingstatus
+    name: 掲載状況
+    type: Picklist
+    isRequired: false
+    choice: new_listingstatus
+  - logical: importsequencenumber
+    name: インポート シーケンス番号
+    type: Integer
+    isRequired: false
+  - logical: overriddencreatedon
+    name: Record Created On
+    type: DateTime
+    isValidForUpdate: false
+  keyList: []
+- logical: new_unit
+  name: 部屋
+  entitySet: new_units
+  primaryId: new_unitid
+  primaryName: null
+  isIntersect: false
+  isCustom: true
+  columnList:
+  - logical: new_unitid
+    name: 部屋
+    type: Uniqueidentifier
+    isRequired: false
+    isPrimaryId: true
+  - logical: new_number
+    name: 部屋番号
+    type: String
+    isRequired: false
+    maxLength: 100
+  - logical: new_propertyid
+    name: 物件
+    type: Lookup
+    isRequired: false
+    targetList:
+    - new_property
+    navigation: new_propertyid
+  - logical: new_layout
+    name: 間取り
+    type: Picklist
+    isRequired: false
+    choice: new_layout
+  - logical: createdon
+    name: Created On
+    type: DateTime
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedon
+    name: Modified On
+    type: DateTime
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: overriddencreatedon
+    name: Record Created On
+    type: DateTime
+    isValidForUpdate: false
+  - logical: createdby
+    name: Created By
+    type: Lookup
+    targetList:
+    - systemuser
+    navigation: createdby
+    isValidForCreate: false
+    isValidForUpdate: false
+  - logical: modifiedby
+    name: Modified By
+    type: Lookup
+    targetList:
+    - systemuser
+    navigation: modifiedby
+    isValidForCreate: false
+    isValidForUpdate: false
+  keyList: []
+choiceList:
+- name: new_contactmethod
+  isGlobal: false
+  optionList:
+  - value: 1
+    label: 電話
+  - value: 2
+    label: メール
+  - value: 3
+    label: 郵送
+- name: new_areamailstatus
+  isGlobal: true
+  optionList:
+  - value: 100000000
+    label: 本告期
+  - value: 100000001
+    label: モデルオープン期
+  - value: 100000002
+    label: 資料請求期
+- name: new_listingstatus
+  isGlobal: true
+  optionList:
+  - value: 1
+    label: 準備中
+  - value: 2
+    label: 稼働中
+  - value: 3
+    label: 販売休止
+- name: new_layout
+  isGlobal: true
+  optionList:
+  - value: 1
+    label: 1K
+  - value: 2
+    label: 1LDK
+  - value: 3
+    label: 2LDK
+relationshipManyToManyList:
+- schema: new_systemuser_new_area
+  intersect: new_systemuser_new_area
+  table1: systemuser
+  column1: systemuserid
+  navigation1: new_systemuser_new_area
+  table2: new_area
+  column2: new_areaid
+  navigation2: new_systemuser_new_area

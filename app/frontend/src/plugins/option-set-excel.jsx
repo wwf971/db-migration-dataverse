@@ -31,16 +31,17 @@ const CHECK_SX = { py: 0.5 };
 const FILE_NAME_MAX = 150;
 const FILE_NAME_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
-export function fileNameProblem(name) {
+// extension: what the name ends with, added when it does not (the ER diagram export says .html)
+export function fileNameProblem(name, extension = '.xlsx') {
   const text = name.trim();
   if (!text) return 'Enter a file name.';
-  const full = /\.xlsx$/i.test(text) ? text : `${text}.xlsx`;
-  const stem = full.slice(0, -'.xlsx'.length);
+  const full = text.toLowerCase().endsWith(extension) ? text : `${text}${extension}`;
+  const stem = full.slice(0, -extension.length);
   // eslint-disable-next-line no-control-regex
   if (/[<>:"/\\|?*\u0000-\u001f]/.test(full)) return 'A file name cannot contain < > : " / \\ | ? * or control characters.';
   if (!stem || stem.replace(/[ .]+$/, '') !== stem) return 'A file name cannot end with a dot or space.';
   if (FILE_NAME_RESERVED.test(stem.split('.')[0].trim())) return 'This name is reserved by Windows.';
-  if (full.length > FILE_NAME_MAX) return 'A file name can have at most 150 characters, including .xlsx.';
+  if (full.length > FILE_NAME_MAX) return extension === '.xlsx' ? 'A file name can have at most 150 characters, including .xlsx.' : 'A file name can have at most 150 characters, including its extension.';
   return '';
 }
 

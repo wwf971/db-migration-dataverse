@@ -89,7 +89,7 @@ node script-build/run-build.js --list
 | `node script-build/run-build.js win win-single --target db-migration-tool,sql2fetchxml` | the folder and the two portable files |
 | `npm run build:win -- --target sql2fetchxml` | the same through the scripts of `package.json` (`build:win`, `build:win:single`, `build:mac`, `build:all`) |
 
-A build always starts with the renderer (vite), then packages. The folder of a package holds **the targets asked for and no other**: an executable of a target left out, made by an earlier build, is removed.
+A build always starts with the renderer (vite), then the diagram viewer an exported HTML file holds (`vite.viewer.config.mjs`, into `dist/viewer/`: [The viewer](dmt_impl_plugin_er_diagram_html.md#the-viewer)), then packages. The folder of a package holds **the targets asked for and no other**: an executable of a target left out, made by an earlier build, is removed.
 
 **The time a file of a build was modified says when its content last changed.** electron-builder writes every file anew at each build, Electron's own too, which never change. So a file made again with the same bytes gives way to the one already in the output (`placeKeepingUnchanged`), and keeps its time: after a change of the renderer, the files of the renderer are new and nothing else is. The delivery below goes by that time. `--clear-build-dir` empties the output, so everything is new after it.
 

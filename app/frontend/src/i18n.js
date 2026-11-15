@@ -53,6 +53,14 @@ export const tMissingList = () => [...missing].sort();
 
 const fill = (text, param) => (param ? text.replace(/\{(\w+)\}/g, (whole, key) => (param[key] === undefined || param[key] === null ? whole : String(param[key]))) : text);
 
+// A word that means two things in English (source: where a migration reads, or the text a
+// translation is made from) is told apart by a context: the dictionary holds it as '{context}::{text}'.
+// English shows the text; a language without that entry, its wording of the text alone
+export function tc(text, context, param) {
+  const found = DICTIONARY[language.code]?.[`${context}::${text}`];
+  return found !== undefined ? fill(found, param) : t(text, param);
+}
+
 // anything but a text is given back as it is, so what a component is handed (a node, a number)
 // can go through t without a test
 export function t(text, param) {

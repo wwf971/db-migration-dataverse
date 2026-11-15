@@ -182,6 +182,9 @@ class TestTranslate(unittest.TestCase):
         self.refused('SELECT name FROM account WHERE YEAR(createdon) = 2024', 'is computed', 'YEAR(createdon)')
         self.refused('SELECT name FROM account WHERE name = NULL', 'IS NULL')
         self.refused("UPDATE account SET name = 'x'", 'only SELECT')
+        # a batch of SQL Server: variables, a statement built as text and run by EXEC
+        self.refused("DECLARE @s nvarchar(max) = N'SELECT name FROM account'\nEXEC(@s)", 'T-SQL batch', 'DECLARE')
+        self.refused("EXEC sp_executesql N'SELECT name FROM account'", 'T-SQL batch', 'EXEC')
         self.refused('SELECT name FROM account; SELECT name FROM contact', 'one statement')
         self.refused('SELECT ROW_NUMBER() OVER (ORDER BY name) FROM account', 'is computed')
         self.refused('SELECT name FROM account a, contact c', 'comma')
@@ -232,7 +235,7 @@ class TestQueryStore(unittest.TestCase):
 
     def test_nothing_is_made_before_the_first_query(self):
         self.assertEqual(call(self.project, 'sql2fetchxml/query/list'), {'queryList': [], 'groupList': []})
-        self.assertEqual([one['path'] for one in call(self.project, 'sql2fetchxml/graph')['nodeList']], ['/sql2fetchxml', '/sql2fetchxml/query'])
+        self.assertEqual([one['path'] for one in call(self.project, 'sql2fetchxml/graph')['nodeList']], ['/sql2fetchxml', '/sql2fetchxml/playground', '/sql2fetchxml/fetchxml', '/sql2fetchxml/fetchxml/playground', '/sql2fetchxml/csharp', '/sql2fetchxml/csharp/playground'])
         self.project.reload()
         self.assertNotIn('sql2fetchxml', self.project.data)
 
@@ -280,8 +283,10 @@ class TestQueryStore(unittest.TestCase):
         graph = call(self.project, 'sql2fetchxml/graph')
         parent_by = {node['path']: node['parent'] for node in graph['nodeList']}
         self.assertEqual(parent_by[one['path']], group['path'])
-        self.assertEqual(parent_by[two['path']], '/sql2fetchxml/query')
-        self.assertEqual(parent_by[group['path']], '/sql2fetchxml/query')
+        # a query and a group stand under the conversion they are written as, after its playground
+        self.assertEqual(parent_by[two['path']], '/sql2fetchxml/fetchxml')
+        self.assertEqual(parent_by[group['path']], '/sql2fetchxml/fetchxml')
+        self.assertEqual([node['path'] for node in graph['nodeList'] if node.get('isTree')], [group['path'], one['path'], two['path']])
         self.assertEqual(call(self.project, 'sql2fetchxml/query/list')['groupList'][0]['queryCount'], 1)
         # moved by what is said of it: the path of a query never changes
         call(self.project, 'sql2fetchxml/query/update', id=two['id'], group=group['id'])
@@ -296,6 +301,57 @@ class TestQueryStore(unittest.TestCase):
         self.assertEqual([item['group'] for item in listed['queryList']], [None, None])
         call(self.project, 'sql2fetchxml/query/remove', id=one['id'])
         self.assertEqual([item['id'] for item in call(self.project, 'sql2fetchxml/query/list')['queryList']], [two['id']])
+
+    def test_the_tree_of_a_conversion_is_put_in_order(self):
+        key_of = lambda item, kind='query': f'{kind}:{item["id"]}'  # noqa: E731
+
+        def tree(target='fetchxml'):
+            """the names of the tree of a conversion as it stands: a group with its queries in brackets"""
+            listed = call(self.project, 'sql2fetchxml/graph')['nodeList']
+            top = [node for node in listed if node['parent'] == f'/sql2fetchxml/{target}' and node.get('isTree')]
+            return [node['label'] + (str([one['label'] for one in listed if one['parent'] == node['path']]) if node['kind'] == 'sql-group' else '') for node in top]
+        a = call(self.project, 'sql2fetchxml/query/create', sql='SELECT 1 FROM account', name='a')
+        b = call(self.project, 'sql2fetchxml/query/create', sql='SELECT 2 FROM account', name='b')
+        c = call(self.project, 'sql2fetchxml/query/create', sql='SELECT 3 FROM account', name='c')
+        g = call(self.project, 'sql2fetchxml/group/create', name='g')
+        program = call(self.project, 'sql2fetchxml/query/create', sql='select name from account', name='p', target='csharp')
+        # as they were made: each the last of its conversion
+        self.assertEqual((tree(), tree('csharp')), (['a', 'b', 'c', 'g[]'], ['p']))
+        # put right before another, right after one, and the last
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(c), before=key_of(a))
+        self.assertEqual(tree(), ['c', 'a', 'b', 'g[]'])
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(g, 'group'), after=key_of(c))
+        self.assertEqual(tree(), ['c', 'g[]', 'a', 'b'])
+        moved = call(self.project, 'sql2fetchxml/tree/move', key=key_of(c))
+        self.assertEqual(tree(), ['g[]', 'a', 'b', 'c'])
+        # only what is moved gets another rank
+        ranks = {one['name']: one['rank'] for one in call(self.project, 'sql2fetchxml/query/list')['queryList'] if one['target'] == 'fetchxml'}
+        self.assertEqual((moved['rank'], sorted(ranks, key=ranks.get)), (ranks['c'], ['a', 'b', 'c']))
+        # into a group: the last there, or at the place named
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(a), parent=key_of(g, 'group'))
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(b), parent=key_of(g, 'group'))
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(c), parent=key_of(g, 'group'), before=key_of(b))
+        self.assertEqual(tree(), ["g['a', 'c', 'b']"])
+        self.assertEqual([one['group'] for one in call(self.project, 'sql2fetchxml/query/list')['queryList'] if one['target'] == 'fetchxml'], [g['id']] * 3)
+        # out of it again, among the groups
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(c), before=key_of(g, 'group'))
+        self.assertEqual(tree(), ['c', "g['a', 'b']"])
+        # a group is of one conversion: a query written as another does not stand in it, and a group not in a group
+        for param, word in (({'key': key_of(program), 'parent': key_of(g, 'group')}, 'of its own conversion'), ({'key': key_of(g, 'group'), 'parent': key_of(g, 'group')}, 'not in another group'),
+                            ({'key': key_of(c), 'parent': key_of(g, 'group'), 'before': key_of(program)}, 'does not stand at that place'), ({'key': 'query:none'}, 'nothing in the tree')):
+            answer = api_call('sql2fetchxml/tree/move', param, ApiContext(self.project.root))
+            self.assertNotEqual(answer['code'], 0, param)
+            self.assertIn(word, answer['message'])
+        # written as something else, a query leaves its group and is the last of the other conversion
+        call(self.project, 'sql2fetchxml/query/update', id=a['id'], target='csharp')
+        self.assertEqual((tree(), tree('csharp')), (['c', "g['b']"], ['p', 'a']))
+        self.assertIsNone(call(self.project, 'sql2fetchxml/query/get', id=a['id'])['group'])
+        # a group of the other conversion, made there; a group removed leaves its queries after the rest, in their order
+        other = call(self.project, 'sql2fetchxml/group/create', name='programs', target='csharp')
+        self.assertEqual((other['target'], tree('csharp')), ('csharp', ['p', 'a', 'programs[]']))
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(c), parent=key_of(g, 'group'))
+        call(self.project, 'sql2fetchxml/group/remove', id=g['id'])
+        self.assertEqual(tree(), ['b', 'c'])
 
     def test_what_is_wrong_is_refused(self):
         ctx = ApiContext(self.project.root)

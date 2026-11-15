@@ -185,7 +185,7 @@ function backendSpawn(python) {
     try {
       child = spawn(python.command, argv, {
         cwd: BACKEND_DIR,
-        env: { ...process.env, PYTHONUTF8: '1', DMT_DATA_DIR: DATA_DIR, PYTHONPATH: BACKEND_DIR + (process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : '') },
+        env: { ...process.env, PYTHONUTF8: '1', DMT_DATA_DIR: DATA_DIR, DMT_VIEWER_DIR: path.join(path.dirname(FRONTEND_DIST), 'viewer'), PYTHONPATH: BACKEND_DIR + (process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : '') },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       });
@@ -379,7 +379,12 @@ function windowCreate({ isShown = true } = {}) {
   const url = process.env.DMT_FRONTEND_URL;
   if (url) window.loadURL(url);
   else window.loadFile(FRONTEND_DIST);
-  window.webContents.setWindowOpenHandler(({ url: target }) => {
+  window.webContents.setWindowOpenHandler(({ url: target, frameName }) => {
+    // a part of the page shown in a window of its own (a C# program: frontend/src/view/Tsql2CsharpWindow.jsx):
+    // an empty window the page draws into itself, with the frame of the system, not a child of this one
+    if (frameName === 'dmt-csharp' && (target === 'about:blank' || target === '')) {
+      return { action: 'allow', overrideBrowserWindowOptions: { title: TARGET.name, frame: true, titleBarStyle: 'default', titleBarOverlay: false, autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#f5f5f5', minWidth: 420, minHeight: 320 } };
+    }
     if (/^https?:\/\/localhost:\d+\//.test(target)) return { action: 'allow' };
     if (SIGNIN_URL.test(target)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, title: 'Sign in', parent: window, titleBarStyle: 'default', titleBarOverlay: false, autoHideMenuBar: true, webPreferences: { contextIsolation: true, nodeIntegration: false } } };
     shell.openExternal(target);
@@ -394,20 +399,32 @@ function windowReveal() {
 }
 ipcMain.on('dmt:ready', windowReveal);
 
-// answers once the backend is ready: { url, token, python, dataDir }, or { error }
-ipcMain.handle('dmt:backend', async () => {
+// what the main process answers the page: { code, message, data } as every answer of the tool
+// (doc/dmt_impl_api.md), code 0 with what the handler returned as data, -1 with the message of what it
+// threw. so nothing a handler does reaches the page as a rejected invoke or in a shape of its own
+const ipcAnswer = (handle) => async (...argList) => {
   try {
-    return await backendEnsure();
+    return { code: 0, message: '', data: (await handle(...argList)) ?? null };
   } catch (error) {
-    return { error: error.message };
+    return { code: -1, message: String(error?.message ?? error), data: null };
   }
-});
-ipcMain.handle('dmt:status', () => statusLast);
-ipcMain.handle('dmt:folder-pick', async (event, option = {}) => {
+};
+
+// answers once the backend is ready: data { url, token, python, dataDir }; a failure of the start is the message
+ipcMain.handle('dmt:backend', ipcAnswer(() => backendEnsure()));
+// data { step, text }: what the start is doing
+ipcMain.handle('dmt:status', ipcAnswer(() => statusLast));
+// data { path }: the folder chosen, null when the dialog was cancelled
+ipcMain.handle('dmt:folder-pick', ipcAnswer(async (event, option = {}) => {
   const answer = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'], title: option.title || 'Choose a folder', defaultPath: option.defaultPath });
-  return answer.canceled ? null : answer.filePaths[0];
-});
-ipcMain.handle('dmt:path-open', (event, target) => shell.openPath(String(target)));
+  return { path: answer.canceled ? null : answer.filePaths[0] };
+}));
+// a folder or a file opened by the system: what the system says when it cannot is the message
+ipcMain.handle('dmt:path-open', ipcAnswer(async (event, target) => {
+  const failure = await shell.openPath(String(target));
+  if (failure) throw new Error(failure);
+  return null;
+}));
 
 // the backend starts while Electron does: it needs nothing of it
 backendEnsure();

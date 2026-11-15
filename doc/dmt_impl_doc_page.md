@@ -1,50 +1,46 @@
-<!-- The doc page of a project, through react-doc; the react-doc package of the tool. Parent document: dmt_impl.md -->
+<!-- The doc page of a workspace, through react-doc; the objects the tool writes in its files; the react-doc package of the tool. Parent document: dmt_impl.md -->
 
 # The Doc Page: Design
 
-Every project has a react-doc doc page (`{project}/doc`, alias `migration`): its documents describe the migration, and its frontend object is the migration schema. The tool **wraps** that doc page rather than drawing the schema again: the scenes, the tour and the editors are the components of cloud-dev-vis, and the ui embeds the page.
+Every workspace has a react-doc doc page (`{project}/doc`, alias `migration`). It is **where the objects of the workspace lie**: the workspace object (every resource, [dmt_core.md](dmt_core.md#where-it-is-kept)), the config object ([dmt_core_config.md](dmt_core_config.md)), the object of the SQL queries kept ([s2f_impl_query.md](s2f_impl_query.md)). Its documents may explain the migration, and its diagram blocks may be imported as diagrams of the workspace ([dmt_core_diagram.md](dmt_core_diagram.md)): the example writes one, `explain.md`.
 
 ```text
 dmt/docpage/bridge.py
   doc_page_init     react-doc init page {project}/doc --alias migration, then packageList in its entry
   DocServer         react-doc dev {project}/doc --alias migration --port N --package-dir {tool}/react-doc-package
                     --no-backend: a process of its own, found again by doc-server.lock
-  DocApi            the asset api of that server (/__doc-asset): object-frontend/create, meta/set,
-                    asset/create, item/update
 ```
 
 ## Where react-doc is
 
-`DMT_REACT_DOC` (the folder of a checkout or of an installed copy), else the first folder of `reactDoc.pathCandidateList` in the app's configuration holding its command line (by default `../react-doc`, then `../../react-doc` from the repository: [where react-doc is](dmt_impl_config.md#where-react-doc-is)), else `react-doc` on the PATH. The tool calls react-doc's own command line (`init page`, `dev`), so a doc page of a project is exactly what react-doc makes, and follows it as it changes.
+`DMT_REACT_DOC` (the folder of a checkout or of an installed copy), else the first folder of `reactDoc.pathCandidateList` in the app's configuration holding its command line (by default `../react-doc`, then `../../react-doc` from the repository: [where react-doc is](dmt_impl_config.md#where-react-doc-is)), else `react-doc` on the PATH. The tool calls react-doc's own command line (`init page`, `dev`), so a doc page is exactly what react-doc makes. **Nothing of the tool needs react-doc to run**: a workspace made where react-doc is not found has a doc page folder holding only its objects, which react-doc reads once it is made a doc page (`doc/init`).
 
 ## Serving it
 
-`doc/server/start` starts `react-doc dev` once per project, on a free port of localhost (react-doc's `--host` would open every address, so it is not given), and waits for `/__doc-asset/status`. `doc-server.lock` holds `{ pid, port, url }`, so the next process (the ui, the cli) finds it running; `doc/server/stop` ends it with its process group. The ui shows it in a frame, `?doc=~migration/{document}` opening a document.
-
-## Writing through it
-
-The schema is read from the files (fast, react-doc need not run) and written through the server, so every write goes through the asset layer of react-doc: a version with its hash, the record in the nearest item list, the partition of the type, the checks of `assetKindList`. A write needing the server starts it. A write of an item states the hash of the head it changes (`hashBase`), so a change made meanwhile in the doc page is refused rather than overwritten.
+`doc/server/start` starts `react-doc dev` once per workspace, on a free port of localhost (react-doc's `--host` would open every address, so it is not given), and waits for `/__doc-asset/status`. `doc-server.lock` holds `{ pid, port, url }`, so the next process (the ui, the cli) finds it running; `doc/server/stop` ends it with its process group. The objects of the workspace are then drawn by react-doc as any frontend object (the built-in overview: their items, their partitions, their versions).
 
 ## Objects the tool writes itself
 
-The migration schema is edited by people in the doc page, so the tool writes it through react-doc. **The object of a database** ([dmt_impl_schema.md](dmt_impl_schema.md#the-object-of-a-database)) is different: nobody edits it in the doc page, every item of it is a reading of the database, and the app must work on a machine with no react-doc. **The object of the SQL queries kept** ([s2f_impl.md](s2f_impl_query.md)) is likewise the tool's own: a query is written in the app, each saved change of its text a version. So the tool writes those files itself (`dmt/schema/frontend_object_write.py`), **exactly as the asset layer keeps them** (the storage type file-tree: `object.yaml`, the entry asset, `item-list.yaml` of the partition, `item.yaml` with `versionIdHead` and `versionList [{ versionId, versionIdPrevList, time, note, size, hash }]`, one file per version, sha1 of its text), and react-doc reads them like any object when the doc page is served:
+**Every object of a workspace is written by the tool itself** (`dmt/schema/frontend_object_write.py`), **exactly as the asset layer keeps them** (the storage type file-tree: `object.yaml`, the entry asset, `item-list.yaml` of each partition, `item.yaml` with `versionIdHead` and `versionList [{ versionId, versionIdPrevList, time, note, size, hash }]`, one file per version, sha1 of its text), and react-doc reads them like any object when the doc page is served. Nobody edits them in the doc page: what they hold is edited in the app, through the apis, and each type refuses items coming in from elsewhere (`isIncomingRefused`).
 
-- an asset is never changed in place: a write is a new version, which becomes the head; unchanged text writes nothing;
-- the entry alone is rewritten where it is (it is the layer's own record of the object), and a new name renames the folder;
-- an asset removed leaves its list and is marked deleted, an object removed says `isDeleted`: the files stay, as the asset layer deletes;
+- an item is never changed in place: a write is a new version, which becomes the head; unchanged text writes nothing;
+- the entry alone is rewritten where it is (it is the layer's own record of the object, holding the summaries a list needs), and a new name renames the folder;
+- an item removed leaves its list and is marked deleted, an object removed says `isDeleted`: the files stay, as the asset layer deletes;
+- each partition has its item list at its top (`partition_ensure` makes it with the partition), so a record never lands above it and a partition kept out of git is kept out whole;
 - the object folder may exist before the doc page does (`.doc-page/object-frontend/` made by the first object): `doc/init` takes a folder for a doc page only once it has its `entry.yaml`.
 
-The reader (`dmt/schema/frontend_object.py`) reads an item in json as json and parses a head once per process while its file stays as it is, since the schema of a whole database is one large item.
+The reader (`dmt/schema/frontend_object.py`) reads an item in json as json and parses a head once per process while its file stays as it is, since a reading of a whole database is one large item.
 
 ## The package
 
-`main/react-doc-package/db-migration-tool/` is a react-doc package (`doc-package.yaml`, `type.yaml`, `doc/README.md`) declaring the types **`db-migration.project-real`** ([What the real type adds](dmt_impl_schema.md#what-the-real-type-adds)) and **`db-migration.database`** (one partition `main`; the kinds `table-list`, `choice-list`, `option-set-list`, `canvas`, in json, which nothing but the tool brings in; no mode of its own yet, so the doc page shows it by the built-in overview), and **`db-migration.sql2fetchxml`** (one partition `main`; the kind `sql-query`, whose text is SQL; no mode of its own yet either). The modes of the first are components of cloud-dev-vis, so a doc page imports both, by name:
+`main/react-doc-package/db-migration-tool/` is a react-doc package (`doc-package.yaml`, `type.yaml`, `doc/README.md`) declaring the types **`db-migration.workspace`** (partitions `example`, `real`; the kinds of every resource and reading, [dmt_core.md](dmt_core.md)) and **`db-migration.sql2fetchxml`** (the queries kept). Neither has a mode of its own: the doc page shows them by the built-in overview. The config object is of the type `app-config.config` of react-doc's package `app-config`, which draws it (`AppConfigView`). A doc page imports the packages by name:
 
 ```yaml
 # {project}/doc/.doc-page/entry.yaml, written by doc_page_init
 packageList:
-  - name: cloud-dev-vis          # the views and editors: found among the packages of react-doc
-  - name: db-migration-tool      # the type: found in --package-dir, which the tool passes
+  - name: cloud-dev-vis          # the card diagrams: found among the packages of react-doc
+  - name: app-config             # the config layers: found among the packages of react-doc
+  - name: db-migration-tool      # the types of the tool: found in --package-dir, which the tool passes
 ```
 
 The doc page carries no path to where the tool lies; served by hand, it needs `--package-dir {tool}/main/react-doc-package`.

@@ -237,9 +237,12 @@ def state_replay(event_list: List[dict], lock: Optional[RunLock] = None) -> Inst
             step['status'] = 'failed'
             step['error'] = event.get('error')
         elif kind == 'step-reopen':
+            # done again: the step and its tasks from the start
             step = state.step(event['stepId'])
-            step['status'] = 'pending'
-            step['round'] = event.get('round')
+            for task_id in step['taskIdList']:
+                task = state.task(event['stepId'], task_id)
+                task.update({'status': 'pending', 'result': None, 'checkpoint': None, 'error': None})
+            step.update({'status': 'pending', 'taskDone': 0, 'taskFailed': 0, 'round': event.get('round'), 'error': None})
     holder = lock.read() if lock else None
     state.lock_holder = holder
     if not state.run_list:

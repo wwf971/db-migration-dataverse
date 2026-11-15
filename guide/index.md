@@ -8,7 +8,7 @@ DB Migration Tool moves data from one database to another, from a description of
 
 Each card below is a kind of resource; a line says what one is to the other. **Click a card** to see that kind closer: what it holds, what it needs, what is made from it. The path over the diagram says where you are, and leads back.
 
-<!--renderComp=CardDiagramSwitch,height=460,title=The resources of DB Migration Tool-->
+<!--renderComp=CardDiagramSwitch,height=520,title=The resources of DB Migration Tool-->
 ```yaml
 version: 1
 sceneList:
@@ -16,9 +16,20 @@ sceneList:
   label: Resources
   diagram:
     nodes:
+    - id: api
+      renderer: {type: card-brief}
+      position: {x: 360, y: 0}
+      size: {width: 230, height: auto}
+      data:
+        title: API systems
+        icon: zap
+        tone: amber
+        statList: ['how the tool speaks to a database']
+      handles:
+      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
     - id: connection
       renderer: {type: card-brief}
-      position: {x: 0, y: 0}
+      position: {x: 0, y: 150}
       size: {width: 230, height: auto}
       link: /overview/connection
       data:
@@ -27,13 +38,53 @@ sceneList:
         tone: amber
         statList: ['one account, one way in']
       handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: database
+      renderer: {type: card-brief}
+      position: {x: 360, y: 150}
+      size: {width: 230, height: auto}
+      link: /overview/database
+      data:
+        title: Databases
+        icon: database
+        tone: blue
+        statList: ['database instances, neither source nor target']
+      handles:
+      - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right, direction: in, anchor: {side: right}, isMarkerHidden: true}
+      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: schema
+      renderer: {type: card-brief}
+      position: {x: 720, y: 150}
+      size: {width: 230, height: auto}
+      link: /overview/schema
+      data:
+        title: Migration schemas
+        icon: book
+        tone: violet
+        statList: ['what should happen, on frozen readings']
+      handles:
+      - {id: left, direction: out, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right, direction: in, anchor: {side: right}, isMarkerHidden: true}
+      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: plan
+      renderer: {type: card-brief}
+      position: {x: 1080, y: 150}
+      size: {width: 230, height: auto}
+      link: /overview/plan
+      data:
+        title: Migration plans
+        icon: list-checks
+        tone: slate
+        statList: ['operator nodes and actions']
+      handles:
+      - {id: left, direction: out, anchor: {side: left}, isMarkerHidden: true}
+      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
     - id: pool
       renderer: {type: card-brief}
-      position: {x: 0, y: 230}
+      position: {x: 0, y: 330}
       size: {width: 230, height: auto}
       link: /overview/pool
       data:
@@ -42,149 +93,92 @@ sceneList:
         tone: amber
         statList: ['many accounts, worked side by side']
       handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: database
+      - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
+      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: reading
       renderer: {type: card-brief}
-      position: {x: 330, y: 0}
-      size: {width: 230, height: auto}
-      link: /overview/database
-      data:
-        title: Databases
-        icon: database
-        tone: blue
-        statList: [what is migrated from and to]
-      handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-      - id: bottom
-        direction: out
-        anchor: {side: bottom}
-        isMarkerHidden: true
-    - id: schema
-      renderer: {type: card-brief}
-      position: {x: 660, y: 230}
-      size: {width: 230, height: auto}
-      link: /overview/schema
-      data:
-        title: Migration schema
-        icon: book
-        tone: violet
-        statList: ['what should happen, as data']
-      handles:
-      - id: top
-        direction: out
-        anchor: {side: top}
-        isMarkerHidden: true
-    - id: plan
-      renderer: {type: card-brief}
-      position: {x: 660, y: 0}
-      size: {width: 230, height: auto}
-      link: /overview/plan
-      data:
-        title: Plans
-        icon: list-checks
-        tone: slate
-        statList: [the schema joined with the databases]
-      handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-      - id: bottom
-        direction: in
-        anchor: {side: bottom}
-        isMarkerHidden: true
-    - id: canvas
-      renderer: {type: card-brief}
-      position: {x: 330, y: 230}
+      position: {x: 360, y: 330}
       size: {width: 230, height: auto}
       link: /overview/canvas
       data:
-        title: Canvases
+        title: Readings, canvases
         icon: network
         tone: teal
-        statList: [tables looked at together]
+        statList: ['what was read, a version each time']
       handles:
-      - id: top
-        direction: in
-        anchor: {side: top}
-        isMarkerHidden: true
+      - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
+    - id: diagram
+      renderer: {type: card-brief}
+      position: {x: 720, y: 330}
+      size: {width: 230, height: auto}
+      link: /overview/diagram
+      data:
+        title: Diagrams
+        icon: workflow
+        tone: teal
+        statList: ['explain any resource']
+      handles:
+      - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
     - id: execution
       renderer: {type: card-brief}
-      position: {x: 990, y: 0}
+      position: {x: 1080, y: 330}
       size: {width: 230, height: auto}
       link: /overview/execution
       data:
-        title: Executions
+        title: Migration executions
         icon: play
         tone: green
-        statList: ['a plan run, journaled, resumable']
+        statList: ['a plan run, paused, resumed']
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-      - id: bottom
-        direction: out
-        anchor: {side: bottom}
-        isMarkerHidden: true
-    - id: verification
+      - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
+      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: settings
       renderer: {type: card-brief}
-      position: {x: 990, y: 230}
+      position: {x: 720, y: 470}
       size: {width: 230, height: auto}
-      link: /overview/execution
+      link: /overview/settings
       data:
-        title: Verifications
-        icon: shield
-        tone: green
-        statList: ['what was written, read back']
-      handles:
-      - id: top
-        direction: in
-        anchor: {side: top}
-        isMarkerHidden: true
+        title: Settings
+        icon: settings
+        tone: slate
+        statList: ['layers, stacked; the example shown or not']
     connections:
+    - id: database-api
+      source: {nodeId: database, handleId: top}
+      target: {nodeId: api, handleId: bottom}
+      label: {text: speaks}
     - id: connection-database
       source: {nodeId: connection, handleId: right}
       target: {nodeId: database, handleId: left}
       label: {text: reaches}
-    - id: pool-database
-      source: {nodeId: pool, handleId: right}
-      target: {nodeId: database, handleId: left}
-      label: {text: accounts of}
-    - id: database-canvas
+    - id: pool-connection
+      source: {nodeId: pool, handleId: top}
+      target: {nodeId: connection, handleId: bottom}
+      label: {text: accounts are}
+    - id: database-reading
       source: {nodeId: database, handleId: bottom}
-      target: {nodeId: canvas, handleId: top}
-      label: {text: tables of}
-    - id: database-plan
-      source: {nodeId: database, handleId: right}
-      target: {nodeId: plan, handleId: left}
+      target: {nodeId: reading, handleId: top}
+      label: {text: read into}
+    - id: schema-database
+      source: {nodeId: schema, handleId: left}
+      target: {nodeId: database, handleId: right}
       label: {text: 'source, target'}
-    - id: schema-plan
-      source: {nodeId: schema, handleId: top}
-      target: {nodeId: plan, handleId: bottom}
+    - id: plan-schema
+      source: {nodeId: plan, handleId: left}
+      target: {nodeId: schema, handleId: right}
       label: {text: derived from}
-    - id: plan-execution
-      source: {nodeId: plan, handleId: right}
-      target: {nodeId: execution, handleId: left}
-      label: {text: 'copied, frozen'}
-    - id: execution-verification
+    - id: execution-plan
+      source: {nodeId: execution, handleId: top}
+      target: {nodeId: plan, handleId: bottom}
+      label: {text: executes}
+    - id: execution-pool
       source: {nodeId: execution, handleId: bottom}
-      target: {nodeId: verification, handleId: top}
-      label: {text: holds}
+      target: {nodeId: pool, handleId: bottom}
+      label: {text: bound run by run}
+    - id: diagram-schema
+      source: {nodeId: diagram, handleId: top}
+      target: {nodeId: schema, handleId: bottom}
+      label: {text: explains}
 - path: /overview/connection
   label: A connection
   diagram:
@@ -195,47 +189,33 @@ sceneList:
       size: {width: 230, height: auto}
       data: {title: Secrets, text: 'A password, a client secret, the token a sign-in leaves. In a file of their own, out of git; never in the connection, never in an answer.', tone: red}
       handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: connection
       renderer: {type: card-note}
       position: {x: 320, y: 0}
       size: {width: 230, height: auto}
       data: {title: Connection, text: 'How a database is reached and as whom: a method (the Dataverse Web API), an authentication (a Microsoft account, an app, NTLM), one account.', tone: amber}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
     - id: environment
       renderer: {type: card-note}
-      position: {x: 320, y: 220}
+      position: {x: 320, y: 200}
       size: {width: 230, height: auto}
       data: {title: Environment, text: 'For a Microsoft account the environment may be left unnamed, or named by its id: the url of its database is found when the account connects.', tone: slate}
       handles:
-      - id: top
-        direction: in
-        anchor: {side: top}
-        isMarkerHidden: true
+      - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
     - id: database
       renderer: {type: card-note}
       position: {x: 640, y: 0}
       size: {width: 230, height: auto}
       data: {title: Database, text: 'A database is reached by one connection or by several: other accounts, another method. The first is the one used by default.', tone: blue}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
     - id: back
       renderer: {type: scene-link}
-      position: {x: 0, y: 380}
+      position: {x: 0, y: 360}
       link: /overview
       data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
     connections:
@@ -248,7 +228,7 @@ sceneList:
       target: {nodeId: database, handleId: left}
       label: {text: reaches}
     - id: connection-environment
-      source: {nodeId: connection, handleId: right}
+      source: {nodeId: connection, handleId: bottom}
       target: {nodeId: environment, handleId: top}
       label: {text: names}
 - path: /overview/pool
@@ -261,64 +241,46 @@ sceneList:
       size: {width: 170, height: auto}
       data: {title: Account 1, text: A connection, tone: amber}
       handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: a2
       renderer: {type: card-note}
-      position: {x: 0, y: 110}
+      position: {x: 0, y: 120}
       size: {width: 170, height: auto}
       data: {title: Account 2, text: A connection, tone: amber}
       handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: a3
       renderer: {type: card-note}
-      position: {x: 0, y: 220}
+      position: {x: 0, y: 240}
       size: {width: 170, height: auto}
       data: {title: Account 30, text: A connection, tone: amber}
       handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: pool
       renderer: {type: card-note}
-      position: {x: 280, y: 80}
+      position: {x: 280, y: 100}
       size: {width: 230, height: auto}
       data: {title: Pool, text: 'Connections to one database, each an account of its own. A database limits what one account may ask; thirty accounts are allowed thirty times as much.', tone: amber}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: in1, direction: in, anchor: {side: left, offset: 0.2}, isMarkerHidden: true}
+      - {id: in2, direction: in, anchor: {side: left, offset: 0.5}, isMarkerHidden: true}
+      - {id: in3, direction: in, anchor: {side: left, offset: 0.8}, isMarkerHidden: true}
+      - {id: out1, direction: out, anchor: {side: right, offset: 0.3}, isMarkerHidden: true}
+      - {id: out2, direction: out, anchor: {side: right, offset: 0.7}, isMarkerHidden: true}
     - id: database
       renderer: {type: card-note}
-      position: {x: 610, y: 0}
+      position: {x: 640, y: 20}
       size: {width: 230, height: auto}
       data: {title: Database, text: Every connection of a pool reaches the same database., tone: blue}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
     - id: execution
       renderer: {type: card-note}
-      position: {x: 610, y: 190}
+      position: {x: 640, y: 200}
       size: {width: 230, height: auto}
-      data: {title: Execution, text: 'A pool is bound to a side of an execution (its source, its target). Each worker works as one account, so the limits are met by each apart.', tone: green}
+      data: {title: Migration execution, text: 'A pool is bound to a side of an execution, run by run: after a pause, other accounts may take over. Each worker works as one account, and every account is checked again when a run starts.', tone: green}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
     - id: back
       renderer: {type: scene-link}
       position: {x: 0, y: 400}
@@ -327,21 +289,21 @@ sceneList:
     connections:
     - id: a1-pool
       source: {nodeId: a1, handleId: right}
-      target: {nodeId: pool, handleId: left}
+      target: {nodeId: pool, handleId: in1}
     - id: a2-pool
       source: {nodeId: a2, handleId: right}
-      target: {nodeId: pool, handleId: left}
+      target: {nodeId: pool, handleId: in2}
     - id: a3-pool
       source: {nodeId: a3, handleId: right}
-      target: {nodeId: pool, handleId: left}
+      target: {nodeId: pool, handleId: in3}
     - id: pool-database
-      source: {nodeId: pool, handleId: right}
+      source: {nodeId: pool, handleId: out1}
       target: {nodeId: database, handleId: left}
       label: {text: accounts of}
     - id: pool-execution
-      source: {nodeId: pool, handleId: right}
+      source: {nodeId: pool, handleId: out2}
       target: {nodeId: execution, handleId: left}
-      label: {text: worked through by}
+      label: {text: bound run by run}
 - path: /overview/database
   label: A database
   diagram:
@@ -350,46 +312,50 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 0, y: 60}
       size: {width: 230, height: auto}
-      data: {title: Connections, text: 'One or several. Rebinding changes no plan: an execution checks the schema it meets before it writes.', tone: amber}
+      data: {title: Connections, text: 'One or several, all of the API system the database speaks. Reaching it otherwise changes nothing that was built on it.', tone: amber}
       handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: database
       renderer: {type: card-note}
       position: {x: 320, y: 60}
       size: {width: 230, height: auto}
-      data: {title: Database, text: 'What is migrated from or to: a side (source, target), and its name in the migration schema.', tone: blue}
+      data: {title: Database, text: 'A database instance, speaking one API system for good. It is neither source nor target: a migration schema says which, and one database may be the source of one schema and the target of another.', tone: blue}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: snapshot
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right1, direction: out, anchor: {side: right, offset: 0.3}, isMarkerHidden: true}
+      - {id: right2, direction: out, anchor: {side: right, offset: 0.7}, isMarkerHidden: true}
+      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: reading
       renderer: {type: card-note}
       position: {x: 640, y: 0}
       size: {width: 230, height: auto}
-      data: {title: Scans, text: 'What was read from it, and when: the names of its tables, its option sets, tables with their columns. Run again, a scan makes a new version and says what changed. A plan is derived against what was read.', tone: slate}
+      data: {title: Scans, text: 'What was read from it, and when: the names of its tables, its option sets, tables with their columns. Nothing is read by looking. Run again, a scan makes a new version and says what changed.', tone: slate}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: canvas
       renderer: {type: card-note}
-      position: {x: 640, y: 190}
+      position: {x: 640, y: 170}
       size: {width: 230, height: auto}
+      link: /overview/canvas
       data: {title: Canvases, text: 'Tables as they were read, with the lookups between them and every option set a card: made by a scan, or by hand, adding tables found by a search.', tone: teal}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+    - id: er
+      renderer: {type: card-note}
+      position: {x: 960, y: 0}
+      size: {width: 230, height: auto}
+      data: {title: ER diagram, text: 'One version of a scan of tables and one of the option sets, drawn as one HTML file: the tables and their lookups, a click into a table or an option set, offline. It says which versions it was made from.', tone: teal}
+      handles:
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+    - id: schema
+      renderer: {type: card-note}
+      position: {x: 320, y: 250}
+      size: {width: 230, height: auto}
+      link: /overview/schema
+      data: {title: Migration schemas, text: 'They make it their source, or their target, and freeze what was read of it.', tone: violet}
+      handles:
+      - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
     - id: back
       renderer: {type: scene-link}
       position: {x: 0, y: 380}
@@ -400,159 +366,22 @@ sceneList:
       source: {nodeId: connection, handleId: right}
       target: {nodeId: database, handleId: left}
       label: {text: reach}
-    - id: database-snapshot
-      source: {nodeId: database, handleId: right}
-      target: {nodeId: snapshot, handleId: left}
+    - id: database-reading
+      source: {nodeId: database, handleId: right1}
+      target: {nodeId: reading, handleId: left}
       label: {text: read into}
     - id: database-canvas
-      source: {nodeId: database, handleId: right}
+      source: {nodeId: database, handleId: right2}
       target: {nodeId: canvas, handleId: left}
       label: {text: looked at on}
-- path: /overview/schema
-  label: The migration schema
-  diagram:
-    nodes:
-    - id: snapshot
-      renderer: {type: card-note}
-      position: {x: 0, y: 0}
-      size: {width: 230, height: auto}
-      data: {title: What was read, text: Tables as a database really has them., tone: slate}
-      handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: canvas
-      renderer: {type: card-note}
-      position: {x: 0, y: 150}
-      size: {width: 230, height: auto}
-      data: {title: Canvas, text: A table seen on a canvas can be written into the schema., tone: teal}
-      handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: schema
-      renderer: {type: card-note}
-      position: {x: 320, y: 40}
-      size: {width: 230, height: auto}
-      data: {title: Migration schema, text: 'The tables of both databases; how tables, columns and option sets map; how a row is found in the target. Kept in a doc page, drawn and edited there, every write
-          a version.', tone: violet}
-      handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: plan
-      renderer: {type: card-note}
-      position: {x: 650, y: 70}
-      size: {width: 230, height: auto}
-      data: {title: Plan, text: 'Derived from it, again whenever it changes.', tone: slate}
-      handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-    - id: back
-      renderer: {type: scene-link}
-      position: {x: 0, y: 330}
-      link: /overview
-      data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
-    connections:
-    - id: snapshot-schema
-      source: {nodeId: snapshot, handleId: right}
-      target: {nodeId: schema, handleId: left}
-      label: {text: tables from}
-    - id: canvas-schema
-      source: {nodeId: canvas, handleId: right}
-      target: {nodeId: schema, handleId: left}
-      label: {text: add a table}
-    - id: schema-plan
-      source: {nodeId: schema, handleId: right}
-      target: {nodeId: plan, handleId: left}
-      label: {text: derived from}
-- path: /overview/plan
-  label: A plan
-  diagram:
-    nodes:
-    - id: schema
-      renderer: {type: card-note}
-      position: {x: 0, y: 0}
-      size: {width: 230, height: auto}
-      data: {title: Migration schema, text: What should happen., tone: violet}
-      handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: source
-      renderer: {type: card-note}
-      position: {x: 0, y: 130}
-      size: {width: 230, height: auto}
-      data: {title: Source database, text: 'As it was read: what there really is.', tone: blue}
-      handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: target
-      renderer: {type: card-note}
-      position: {x: 0, y: 260}
-      size: {width: 230, height: auto}
-      data: {title: Target database, text: 'As it was read: where it goes.', tone: blue}
-      handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: plan
-      renderer: {type: card-note}
-      position: {x: 330, y: 90}
-      size: {width: 230, height: auto}
-      data: {title: Plan, text: 'Every name resolved, every lookup with how its target id is found, the order of loading, the steps in phases. What cannot be resolved is a problem of the plan: an error,
-          a warning, a note.', tone: slate}
-      handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: execution
-      renderer: {type: card-note}
-      position: {x: 670, y: 110}
-      size: {width: 230, height: auto}
-      data: {title: Execution, text: Takes a copy of the plan when it is made. The plan itself can be derived again; the copy never changes., tone: green}
-      handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-    - id: back
-      renderer: {type: scene-link}
-      position: {x: 0, y: 430}
-      link: /overview
-      data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
-    connections:
-    - id: schema-plan
-      source: {nodeId: schema, handleId: right}
-      target: {nodeId: plan, handleId: left}
-    - id: source-plan
-      source: {nodeId: source, handleId: right}
-      target: {nodeId: plan, handleId: left}
-    - id: target-plan
-      source: {nodeId: target, handleId: right}
-      target: {nodeId: plan, handleId: left}
-    - id: plan-execution
-      source: {nodeId: plan, handleId: right}
-      target: {nodeId: execution, handleId: left}
-      label: {text: 'copied, frozen'}
+    - id: reading-er
+      source: {nodeId: reading, handleId: right}
+      target: {nodeId: er, handleId: left}
+      label: {text: drawn as}
+    - id: schema-database
+      source: {nodeId: schema, handleId: top}
+      target: {nodeId: database, handleId: bottom}
+      label: {text: 'source, target'}
 - path: /overview/canvas
   label: A canvas
   diagram:
@@ -563,37 +392,26 @@ sceneList:
       size: {width: 230, height: auto}
       data: {title: Database, text: 'One database, which speaks one API system for good.', tone: blue}
       handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: canvas
       renderer: {type: card-note}
       position: {x: 320, y: 0}
       size: {width: 230, height: auto}
       data: {title: Canvas, text: 'Search for a table, add it. The lookups between its tables are drawn; a table looked up from outside is a small card of its name. It keeps what it read and when: read again, it says what changed.', tone: teal}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: schema
       renderer: {type: card-note}
       position: {x: 650, y: 40}
       size: {width: 230, height: auto}
-      data: {title: Migration schema, text: A table found here is written into the schema from here., tone: violet}
+      link: /overview/schema
+      data: {title: Migration schema, text: 'A canvas made by a scan is what a migration schema freezes: the tables it holds, at a version.', tone: violet}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
     - id: back
       renderer: {type: scene-link}
-      position: {x: 0, y: 280}
+      position: {x: 0, y: 300}
       link: /overview
       data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
     connections:
@@ -604,88 +422,447 @@ sceneList:
     - id: canvas-schema
       source: {nodeId: canvas, handleId: right}
       target: {nodeId: schema, handleId: left}
-      label: {text: add a table}
+      label: {text: frozen into}
+- path: /overview/schema
+  label: A migration schema
+  diagram:
+    nodes:
+    - id: source
+      renderer: {type: card-note}
+      position: {x: 0, y: 0}
+      size: {width: 230, height: auto}
+      data: {title: Source database, text: 'Legacy, as it was read: a scan of its tables and its option sets, each at a version.', tone: blue}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: target
+      renderer: {type: card-note}
+      position: {x: 0, y: 230}
+      size: {width: 230, height: auto}
+      data: {title: Target database, text: 'Cloud, as it was read. It may be the same database as the source.', tone: blue}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: frozen
+      renderer: {type: card-note}
+      position: {x: 320, y: 90}
+      size: {width: 240, height: auto}
+      data: {title: Frozen readings, text: 'The tables of concern, those they look up, their option sets: copied, each saying the reading and version it came from. A newer reading changes nothing until the schema is frozen again.', tone: slate}
+      handles:
+      - {id: in1, direction: in, anchor: {side: left, offset: 0.25}, isMarkerHidden: true}
+      - {id: in2, direction: in, anchor: {side: left, offset: 0.75}, isMarkerHidden: true}
+      - {id: out1, direction: out, anchor: {side: right, offset: 0.25}, isMarkerHidden: true}
+      - {id: out2, direction: out, anchor: {side: right, offset: 0.75}, isMarkerHidden: true}
+    - id: table
+      renderer: {type: table}
+      position: {x: 660, y: 0}
+      size: {width: 330, height: auto}
+      data:
+        name: 'Table map: 会員基本情報 → 会員情報'
+        fields: [{id: name, label: Column}, {id: process, label: Process}]
+        rows:
+        - {id: town, name: new_town, process: 'copy · check-length 50'}
+        - {id: phone, name: new_phone, process: 'copy · digits'}
+        - {id: contact, name: new_contactmethod, process: 'choice · a map of its own'}
+        - {id: master, name: new_desiredmasterid, process: 'copy · through the id map'}
+        - {id: webjoin, name: new_webjoin, process: 'skip · 移管対象外'}
+        - {id: createdby, name: createdby, process: 'skip · the platform writes it'}
+      handles:
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: choice
+      renderer: {type: card-note}
+      position: {x: 660, y: 360}
+      size: {width: 330, height: auto}
+      data: {title: Option set maps, text: 'An option set of the source to one of the target, value to value (1 → 10, a value to nothing). A column names a map of the schema, or has one of its own: a local option set usually does.', tone: violet}
+      handles:
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: plan
+      renderer: {type: card-note}
+      position: {x: 1100, y: 150}
+      size: {width: 230, height: auto}
+      link: /overview/plan
+      data: {title: Migration plan, text: 'Derived from it, each item read at its version. What the schema leaves undecided or wrong is a problem of the plan.', tone: slate}
+      handles:
+      - {id: in1, direction: in, anchor: {side: left, offset: 0.3}, isMarkerHidden: true}
+      - {id: in2, direction: in, anchor: {side: left, offset: 0.7}, isMarkerHidden: true}
+    - id: back
+      renderer: {type: scene-link}
+      position: {x: 0, y: 480}
+      link: /overview
+      data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
+    connections:
+    - id: source-frozen
+      source: {nodeId: source, handleId: right}
+      target: {nodeId: frozen, handleId: in1}
+      label: {text: frozen}
+    - id: target-frozen
+      source: {nodeId: target, handleId: right}
+      target: {nodeId: frozen, handleId: in2}
+      label: {text: frozen}
+    - id: frozen-table
+      source: {nodeId: frozen, handleId: out1}
+      target: {nodeId: table, handleId: left}
+      label: {text: a table each}
+    - id: frozen-choice
+      source: {nodeId: frozen, handleId: out2}
+      target: {nodeId: choice, handleId: left}
+      label: {text: option sets}
+    - id: choice-table
+      source: {nodeId: choice, handleId: top}
+      target: {nodeId: table, handleId: bottom}
+      label: {text: named by a column}
+    - id: table-plan
+      source: {nodeId: table, handleId: right}
+      target: {nodeId: plan, handleId: in1}
+    - id: choice-plan
+      source: {nodeId: choice, handleId: right}
+      target: {nodeId: plan, handleId: in2}
+- path: /overview/plan
+  label: A migration plan
+  diagram:
+    nodes:
+    - id: schema
+      renderer: {type: card-note}
+      position: {x: 0, y: 20}
+      size: {width: 230, height: auto}
+      link: /overview/schema
+      data: {title: Migration schema, text: 'What should happen, on frozen readings.', tone: violet}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: read
+      renderer: {type: operator}
+      position: {x: 340, y: 0}
+      size: {width: 200, height: auto}
+      data: {label: Read, description: 'a range of ids of 会員基本情報, a page at a time, in the order of the ids'}
+      handles:
+      - {id: in, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: out, direction: out, anchor: {side: right}, isMarkerHidden: true}
+      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: convert
+      renderer: {type: operator}
+      position: {x: 600, y: 0}
+      size: {width: 200, height: auto}
+      data: {label: Convert, description: 'each column by its map: steps, option set maps, lookups'}
+      handles:
+      - {id: in, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: out, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: write
+      renderer: {type: operator}
+      position: {x: 860, y: 0}
+      size: {width: 200, height: auto}
+      data: {label: Write, description: 'into 会員情報: the same id asked for first, never overwritten'}
+      handles:
+      - {id: in, direction: in, anchor: {side: left}, isMarkerHidden: true}
+    - id: check
+      renderer: {type: card-note}
+      position: {x: 340, y: 170}
+      size: {width: 302, height: auto}
+      data: {title: Checks, text: 'The connections answer, every account bound answers (again at every run), the tables are still as frozen, what the target holds already.', tone: amber}
+      handles:
+      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: manual
+      renderer: {type: card-note}
+      position: {x: 340, y: 300}
+      size: {width: 302, height: auto}
+      data: {title: A manual action, text: 'Something a person does, such as switching off the plugins of the target, and says done. What follows waits.', tone: slate}
+      handles:
+      - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
+      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: migrate
+      renderer: {type: card-matrix}
+      position: {x: 340, y: 430}
+      size: {width: 302, height: auto}
+      data:
+        title: Migrate 会員情報
+        rowHeadWidth: 110
+        cellSize: 24
+        columnHeadDirection: horizontal
+        rowAxisLabel: ranges
+        rowList: [{id: r1, label: '1 – 8'}, {id: r2, label: '9 – 16'}]
+        columnList: [{id: c1, label: '1'}, {id: c2, label: '2'}, {id: c3, label: '3'}, {id: c4, label: '4'}, {id: c5, label: '5'}, {id: c6, label: '6'}, {id: c7, label: '7'}, {id: c8, label: '8'}]
+        cellList:
+        - {row: r1, column: c1, tone: green, title: done}
+        - {row: r1, column: c2, tone: green, title: done}
+        - {row: r1, column: c3, tone: green, title: done}
+        - {row: r1, column: c4, tone: green, title: done}
+        - {row: r1, column: c5, tone: green, title: done}
+        - {row: r1, column: c6, tone: blue, title: ongoing}
+        - {row: r1, column: c7, tone: blue, title: ongoing}
+        - {row: r1, column: c8, tone: blue, title: ongoing}
+        - {row: r2, column: c1, tone: blue, title: ongoing}
+        - {row: r2, column: c2, tone: slate, title: waiting}
+        - {row: r2, column: c3, tone: slate, title: waiting}
+        - {row: r2, column: c4, tone: slate, title: waiting}
+        - {row: r2, column: c5, tone: slate, title: waiting}
+        - {row: r2, column: c6, tone: slate, title: waiting}
+        - {row: r2, column: c7, tone: slate, title: waiting}
+        - {row: r2, column: c8, tone: slate, title: waiting}
+      handles:
+      - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
+      - {id: left, direction: out, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: wrong
+      renderer: {type: card-note}
+      position: {x: 740, y: 440}
+      size: {width: 300, height: auto}
+      data: {title: When something goes wrong, text: 'A record refused: failed, logged with the reason. A record different in the target: a conflict, logged, never overwritten. An action failing, or too many records failing: the execution pauses.', tone: red}
+      handles:
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+    - id: post
+      renderer: {type: card-note}
+      position: {x: 340, y: 620}
+      size: {width: 302, height: auto}
+      data: {title: Checks after, text: 'Every record read accounted for: created, the same, a conflict or failed.', tone: green}
+      handles:
+      - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
+    - id: back
+      renderer: {type: scene-link}
+      position: {x: 0, y: 720}
+      link: /overview
+      data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
+    connections:
+    - id: schema-read
+      source: {nodeId: schema, handleId: right}
+      target: {nodeId: read, handleId: in}
+      label: {text: compiled into}
+    - id: read-convert
+      source: {nodeId: read, handleId: out}
+      target: {nodeId: convert, handleId: in}
+    - id: convert-write
+      source: {nodeId: convert, handleId: out}
+      target: {nodeId: write, handleId: in}
+    - id: check-manual
+      source: {nodeId: check, handleId: bottom}
+      target: {nodeId: manual, handleId: top}
+      label: {text: then}
+    - id: manual-migrate
+      source: {nodeId: manual, handleId: bottom}
+      target: {nodeId: migrate, handleId: top}
+      label: {text: 'then, a range of ids each, side by side'}
+    - id: migrate-read
+      source: {nodeId: migrate, handleId: left}
+      target: {nodeId: read, handleId: bottom}
+      label: {text: each action does}
+      route:
+        anchorList:
+        - {id: a1, along: 0, x: -50, y: 0}
+        - {id: a2, along: 1, x: -50, y: 40}
+    - id: migrate-wrong
+      source: {nodeId: migrate, handleId: right}
+      target: {nodeId: wrong, handleId: left}
+    - id: migrate-post
+      source: {nodeId: migrate, handleId: bottom}
+      target: {nodeId: post, handleId: top}
+      label: {text: then}
 - path: /overview/execution
-  label: An execution
+  label: A migration execution
   diagram:
     nodes:
     - id: plan
       renderer: {type: card-note}
       position: {x: 0, y: 0}
       size: {width: 230, height: auto}
-      data: {title: Plan, text: Where the execution came from., tone: slate}
+      link: /overview/plan
+      data: {title: A version of a plan, text: 'Copied when the execution is made, its hash checked at every run: an execution never runs another plan.', tone: slate}
       handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: pool
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: account
       renderer: {type: card-note}
-      position: {x: 0, y: 160}
+      position: {x: 0, y: 230}
       size: {width: 230, height: auto}
-      data: {title: Connection pools, text: 'Bound per side, changed between runs. Without one, a side is worked through the one connection of its database.', tone: amber}
+      link: /overview/pool
+      data: {title: Accounts, text: 'A pool or a connection per side, bound run by run: changed while no run goes. Every run checks them first, and says which it ran with.', tone: amber}
       handles:
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: execution
       renderer: {type: card-note}
-      position: {x: 330, y: 40}
-      size: {width: 230, height: auto}
-      data: {title: Execution, text: 'Owns its plan: a frozen copy in its own folder. Runs it in phases, journals everything, and can be paused, stopped, killed and resumed from where the journal says it
-          was.', tone: green}
+      position: {x: 320, y: 80}
+      size: {width: 250, height: auto}
+      data: {title: Execution, text: 'Before, ongoing, paused, exited (finished, or ended by a person). Paused by a person, a failure, an abnormality or a crash, it goes on from where it was.', tone: green}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-      - id: right
-        direction: out
-        anchor: {side: right}
-        isMarkerHidden: true
-    - id: task
+      - {id: in1, direction: in, anchor: {side: left, offset: 0.25}, isMarkerHidden: true}
+      - {id: in2, direction: in, anchor: {side: left, offset: 0.75}, isMarkerHidden: true}
+      - {id: out1, direction: out, anchor: {side: right, offset: 0.25}, isMarkerHidden: true}
+      - {id: out2, direction: out, anchor: {side: right, offset: 0.75}, isMarkerHidden: true}
+    - id: record
       renderer: {type: card-note}
-      position: {x: 670, y: 0}
-      size: {width: 230, height: auto}
-      data: {title: Tasks, text: 'A step is tasks: a range read from the source, a batch written to the target. Each is drawn as a block in its state.', tone: green}
+      position: {x: 680, y: 0}
+      size: {width: 270, height: auto}
+      data: {title: A record, text: 'The target is asked for the same id. None: created. Every column equal: the same, nothing done. A column different: a conflict, logged with each column, never overwritten. Refused: failed, with the reason.', tone: blue}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
-    - id: verification
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+    - id: log
       renderer: {type: card-note}
-      position: {x: 670, y: 190}
-      size: {width: 230, height: auto}
-      data: {title: Verifications, text: 'Under the execution: what it wrote is read back and compared with what its plan computes again.', tone: green}
+      position: {x: 680, y: 260}
+      size: {width: 270, height: auto}
+      data: {title: The log, text: 'Runs and actions as a journal, the outcome of every record. A pause ends each action at its next page; the next run goes on from there, and a record done twice is the same.', tone: teal}
       handles:
-      - id: left
-        direction: in
-        anchor: {side: left}
-        isMarkerHidden: true
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: heatmap
+      renderer: {type: card-matrix}
+      position: {x: 664, y: 440}
+      size: {width: 302, height: auto}
+      data:
+        title: Migrate 会員情報
+        rowHeadWidth: 110
+        cellSize: 24
+        columnHeadDirection: horizontal
+        rowAxisLabel: ranges
+        rowList: [{id: r1, label: '1 – 8'}, {id: r2, label: '9 – 16'}]
+        columnList: [{id: c1, label: '1'}, {id: c2, label: '2'}, {id: c3, label: '3'}, {id: c4, label: '4'}, {id: c5, label: '5'}, {id: c6, label: '6'}, {id: c7, label: '7'}, {id: c8, label: '8'}]
+        cellList:
+        - {row: r1, column: c1, tone: green, title: done}
+        - {row: r1, column: c2, tone: green, title: done}
+        - {row: r1, column: c3, tone: green, title: done}
+        - {row: r1, column: c4, tone: red, title: 'done, with records failed'}
+        - {row: r1, column: c5, tone: green, title: done}
+        - {row: r1, column: c6, tone: green, title: done}
+        - {row: r1, column: c7, tone: amber, title: 'paused at a page'}
+        - {row: r1, column: c8, tone: amber, title: 'paused at a page'}
+        - {row: r2, column: c1, tone: slate, title: waiting}
+        - {row: r2, column: c2, tone: slate, title: waiting}
+        - {row: r2, column: c3, tone: slate, title: waiting}
+        - {row: r2, column: c4, tone: slate, title: waiting}
+        - {row: r2, column: c5, tone: slate, title: waiting}
+        - {row: r2, column: c6, tone: slate, title: waiting}
+        - {row: r2, column: c7, tone: slate, title: waiting}
+        - {row: r2, column: c8, tone: slate, title: waiting}
+      handles:
+      - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
+    - id: back
+      renderer: {type: scene-link}
+      position: {x: 0, y: 460}
+      link: /overview
+      data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
+    connections:
+    - id: plan-execution
+      source: {nodeId: plan, handleId: right}
+      target: {nodeId: execution, handleId: in1}
+      label: {text: runs}
+    - id: account-execution
+      source: {nodeId: account, handleId: right}
+      target: {nodeId: execution, handleId: in2}
+      label: {text: worked through}
+    - id: execution-record
+      source: {nodeId: execution, handleId: out1}
+      target: {nodeId: record, handleId: left}
+      label: {text: every record}
+    - id: execution-log
+      source: {nodeId: execution, handleId: out2}
+      target: {nodeId: log, handleId: left}
+      label: {text: kept in}
+    - id: log-heatmap
+      source: {nodeId: log, handleId: bottom}
+      target: {nodeId: heatmap, handleId: top}
+      label: {text: drawn as}
+- path: /overview/diagram
+  label: A diagram
+  diagram:
+    nodes:
+    - id: source
+      renderer: {type: card-note}
+      position: {x: 0, y: 0}
+      size: {width: 230, height: auto}
+      data: {title: A doc page, text: 'Or a file, named by a path relative to the workspace or absolute: its diagram blocks, its migration objects. One source gives many diagrams.', tone: slate}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: imported
+      renderer: {type: card-note}
+      position: {x: 380, y: 0}
+      size: {width: 250, height: auto}
+      data: {title: Imported, text: 'It keeps what it took. Looked at, it checks its source: the same; changed (Update); missing or not found: drawn from what it took, and relinked to another path.', tone: teal}
+      handles:
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: held
+      renderer: {type: card-note}
+      position: {x: 380, y: 200}
+      size: {width: 250, height: auto}
+      data: {title: Held, text: 'Its own data: written in the app, or an import let go.', tone: teal}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: resource
+      renderer: {type: card-note}
+      position: {x: 740, y: 90}
+      size: {width: 240, height: auto}
+      data: {title: Any resource, text: 'A schema, a plan, a database, an execution: shown under Diagrams on its page. A diagram is never needed: nothing reads it but a person.', tone: violet}
+      handles:
+      - {id: in1, direction: in, anchor: {side: left, offset: 0.3}, isMarkerHidden: true}
+      - {id: in2, direction: in, anchor: {side: left, offset: 0.7}, isMarkerHidden: true}
+    - id: back
+      renderer: {type: scene-link}
+      position: {x: 0, y: 380}
+      link: /overview
+      data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
+    connections:
+    - id: source-imported
+      source: {nodeId: source, handleId: right}
+      target: {nodeId: imported, handleId: left}
+      label: {text: imported from}
+    - id: imported-resource
+      source: {nodeId: imported, handleId: right}
+      target: {nodeId: resource, handleId: in1}
+      label: {text: explains}
+    - id: held-resource
+      source: {nodeId: held, handleId: right}
+      target: {nodeId: resource, handleId: in2}
+      label: {text: explains}
+- path: /overview/settings
+  label: The settings
+  diagram:
+    nodes:
+    - id: shared
+      renderer: {type: card-note}
+      position: {x: 0, y: 0}
+      size: {width: 230, height: auto}
+      data: {title: Shared layers, text: 'Kept with the workspace by git: what everyone working on it shares. Any number of them, in order.', tone: slate}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: local
+      renderer: {type: card-note}
+      position: {x: 0, y: 220}
+      size: {width: 230, height: auto}
+      data: {title: Local layer, text: 'This checkout''s own, kept out of git: made by the first change.', tone: amber}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: final
+      renderer: {type: card-note}
+      position: {x: 320, y: 90}
+      size: {width: 250, height: auto}
+      data: {title: The settings as they are, text: 'The defaults, then each layer in order, a later one winning. Each value says which layer gave it.', tone: green}
+      handles:
+      - {id: in1, direction: in, anchor: {side: left, offset: 0.3}, isMarkerHidden: true}
+      - {id: in2, direction: in, anchor: {side: left, offset: 0.7}, isMarkerHidden: true}
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: hide
+      renderer: {type: card-note}
+      position: {x: 680, y: 90}
+      size: {width: 240, height: auto}
+      data: {title: Hide the example, text: 'The resources of the example leave the side panel, the overview and the lists. A path to one still opens it.', tone: violet}
+      handles:
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
     - id: back
       renderer: {type: scene-link}
       position: {x: 0, y: 400}
       link: /overview
       data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
     connections:
-    - id: plan-execution
-      source: {nodeId: plan, handleId: right}
-      target: {nodeId: execution, handleId: left}
-      label: {text: 'copied, frozen'}
-    - id: pool-execution
-      source: {nodeId: pool, handleId: right}
-      target: {nodeId: execution, handleId: left}
-      label: {text: worked through}
-    - id: execution-task
-      source: {nodeId: execution, handleId: right}
-      target: {nodeId: task, handleId: left}
-      label: {text: runs}
-    - id: execution-verification
-      source: {nodeId: execution, handleId: right}
-      target: {nodeId: verification, handleId: left}
-      label: {text: holds}
+    - id: shared-final
+      source: {nodeId: shared, handleId: right}
+      target: {nodeId: final, handleId: in1}
+      label: {text: first}
+    - id: local-final
+      source: {nodeId: local, handleId: right}
+      target: {nodeId: final, handleId: in2}
+      label: {text: 'then, winning'}
+    - id: final-hide
+      source: {nodeId: final, handleId: right}
+      target: {nodeId: hide, handleId: left}
+      label: {text: for one}
 ```
 
 ## In the order you would meet them
@@ -693,15 +870,15 @@ sceneList:
 | | Resource | What you do with it |
 | --- | --- | --- |
 | 1 | **Connection** | Say how a database is reached and as whom. For Dataverse online: a Microsoft account, by user and password or by signing in on Microsoft's page. |
-| 2 | **Database** | Register what is migrated from and to, choosing the API system the tool speaks to it (kept for good), and read from it what is needed: the names of its tables, the tables of the migration schema (a scan), or tables one by one on a canvas. |
-| 3 | **Canvas** | Look at tables of a database together; write the ones that matter into the migration schema. |
-| 4 | **Migration schema** | Describe what should happen: how tables, columns and option sets map, how a row is found in the target. |
-| 5 | **Plan** | Derive it from the schema and the two databases; read its problems before anything runs. |
-| 6 | **Connection pool** | When one account is too slow: many accounts of the target, worked side by side. |
-| 7 | **Execution** | Run a frozen copy of a plan, in phases; pause, resume; watch its tasks as blocks. |
-| 8 | **Verification** | Read back what an execution wrote and compare it. |
+| 2 | **Database** | Register a database instance, choosing the API system the tool speaks to it (kept for good), and read from it what is needed: the names of its tables, its option sets, its tables with their columns (a scan). It is neither source nor target: that is said by a migration schema. |
+| 3 | **Canvas** | Look at tables of a database together; download its ER diagram as one HTML file. |
+| 4 | **Migration schema** | Make it from two databases (the same one may be both): it freezes what was read of them. Then decide what the names could not tell: the target table of each source table, how each column is processed (copied, through an option set map, a constant, or left out: 移管対象外), how each option set maps. |
+| 5 | **Migration plan** | Derive it from a schema: checks, batches of records by ranges of ids, checks after; add manual actions; read its problems before anything runs. |
+| 6 | **Connection pool** | When one account is too slow: many accounts, worked side by side. |
+| 7 | **Migration execution** | Run a plan, bound to accounts; pause it, bind other accounts, run it again; read its conflicts and what failed, record by record. |
+| 8 | **Diagram** | Attach an explanation to any resource, drawn in the app or imported from a doc page. |
 
-To try all of it without a Dataverse: the menu **⋯** of the app, *Example resources…*.
+To try all of it without a Dataverse: the menu **⋯** of the app, *Example resources…*. It makes a workspace of made-up data: two databases read, a migration schema of them, a plan with a manual action, an execution of it bound to a pool of four accounts, diagrams held and imported. Everything it makes is marked as an example, and **⋯** › *Settings…* › *Hide the example* takes it out of the side panel, the overview and the lists.
 
 ## The other tool: SQL to FetchXML
 
@@ -723,10 +900,33 @@ WHERE statecode = 0          ──▶      <entity name="account">
 | **Write** | Type the statement at the left; the FetchXML appears at the right as you type, or, with **Translation** set to *Manual*, when you press **Translate** (Ctrl/⌘+Enter). Under them, what the translation has to say, each line going to its place in the text. |
 | **Read the hints** | A statement that is valid SQL but says something FetchXML has no way to say (for example `HAVING`, a computed column) is marked *beyond FetchXML*: the part is underlined, and its line says what to do instead. A statement that is not SQL yet is marked *SQL error*. |
 | **Make room** | Drag the edge between the SQL and the FetchXML, the edge above the hints, or the right edge of the side panel; a double click on an edge gives its default back. The app is as you left it the next time: the sizes, the window, what is folded (**⋯** › *Remembered layout…* shows it, and resets it). |
-| **Group** | When keeping a query, choose its group, or *New group…* to make one with it. |
-| **Keep** | *Keep as a query…* gives the statement a name and a description. A query kept is changed on its own page: **Save** makes a version, with a note of what changed, and **Versions** reads an older one or makes it the text again. |
+| **Keep** | The page is a **playground**: *Save as a query* makes a query of what it holds and shows it, named *Query 1*, *Query 2* …, while the playground starts again from its example; *New FetchXML query* in the list of queries makes one with an example in it. A query kept is renamed by the pencil beside its name and changed on its own page: **Save** makes a version, with a note of what changed, **Versions** reads an older one or makes it the text again, and **Example…** fills it with an example (*Revert* gives the saved text back). |
 | **Describe** | *Details…* of a query: its description, its group, and metadata of your own (names with values, or JSON). |
 | **Group** | Queries that belong together are put in a group; a query is in one group or in none. |
 | **Look names up** | *Names from…* chooses a database of the workspace: the translation then checks table and column names against what was read of it, and `COUNT(*)` counts its real primary key. Nothing is read from the database for this. |
 
 It only translates: the query is sent by whatever you paste it into. It is not the *TDS endpoint* listed among the API systems, which is real SQL run by an online database.
+
+### When one query is not enough: T-SQL to C#
+
+A script that ran on the SQL Server of an on-premises database often says more than one FetchXML query can: it is a **batch** (a statement put together as text in variables and run by `EXEC`), it computes columns, turns rows into columns, joins the result of another query. The page **T-SQL to C#** of the same tool writes such a script as a **C# program** that asks Dataverse the FetchXML queries it needs and computes the rest itself, to be built and scheduled as a batch.
+
+```text
+declare @sql nvarchar(max) = N'select …'          1 Read answers ┄┄┄┄┄┄┄┄┄┄┄┐      Batch.cs
+exec(@sql)                                 ──▶    2 Keep the rows of WHERE   ▼      Query/01-a.fetchxml
+                                                  │            3 Read details       Query/02-….fetchxml
+                                                  4 Join ◀─────┘                    Program.cs, Runtime/…
+T-SQL, as it ran on the database                  the steps, in the order they run   the files of the program
+```
+
+| | What you do there |
+| --- | --- |
+| **Write** | Paste the T-SQL at the left (**Example…** puts one there, from a single statement to a batch run by `EXEC`). At the right, **Show** *Steps*, *Files*, or both, side by side or one over the other: the reads and the steps as a diagram in the order they run, and the folder of the program. |
+| **Follow a step** | Drag the steps to move them, the wheel to zoom. Click a step: a small card beside it links to its T-SQL and its C#, and both are selected in the T-SQL and in the files (*Go to the code* at the top right of the steps turns that off). All that is said of the step, its code with it, stands under the steps, and folds away by its title line. |
+| **Another window** | The files of the program can be shown in a window of their own, beside or on another screen (the button beside the folder's name); the T-SQL and the steps stay in the main window, and closing that window brings the files back. |
+| **Read the hints** | What the conversion decided is listed under the texts: a column taken for a label, a view of the database left out. A part that has no rule yet is an error with its place: nothing is guessed, and the program is written once none is left. |
+| **Decide** | The options (the button beside *Show*): the SDK the program connects with, how joined tables are read, and which columns ending in `name` are labels. |
+| **Save** | The button at the right of the panel writes the program as a folder (a zip in a browser). Its `README.md` says how to build, set and schedule it, and what to check. |
+| **Keep** | *Save as a query*, as for a statement (this page is a playground too): a query kept says what it is **written as**, a FetchXML query or a C# program. *New C# program* in the list of queries makes one at once, with an example in it. |
+
+The program has not run against your data when it is written: build it and run it beside the original on the same data, and compare the rows, before it replaces the original.

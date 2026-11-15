@@ -73,3 +73,12 @@
 .dmt-diagram.is-pan > .doc-switch { border: 0; border-radius: 0; background: none; }
 /* the search bar of a page that is a canvas: under the page's own controls at the top right (Overview.jsx) */
 .dmt-diagram.is-pan div.doc-diagram-search-bar { top: 62px; right: 16px; }
+/* the zoom buttons of a canvas in the colors of the page when it is dark: React Flow says dark by a
+   class of its own (colorMode), which the framework does not set, so its buttons stayed white */
+.dark .dmt-diagram .react-flow {
+  --xy-controls-button-background-color: var(--color-fd-popover);
+  --xy-controls-button-background-color-hover: var(--color-fd-muted);
+  --xy-controls-button-color: var(--color-fd-foreground);
+  --xy-controls-button-color-hover: var(--color-fd-foreground);
+  --xy-controls-button-border-color: var(--color-fd-border);
+}

@@ -194,10 +194,7 @@ def snapshot_read(known: DatabaseObject, version: Optional[str] = None, item_key
         version = next(one['versionId'] for one in versions if one['isHead'])
     if not isinstance(version, str) or not any(one['versionId'] == version for one in versions):
         raise invalid('Choose a saved option-set scan version')
-    record = known.obj.record_of(item_key)
-    folder = known.obj.item_dir_of(record['itemId'])
-    with open(os.path.join(folder, version + '.json'), encoding='utf-8') as stream:
-        snapshot = json.load(stream)
+    snapshot = known.item_data_of(item_key, version)
     if snapshot.get('format') != NAME_LIST_FORMAT or snapshot.get('kind') != item_key:
         raise invalid('Excel input must match the selected option-set scan data item')
     # option-set lists saved before local ones could be scanned into them held global ones only, unmarked

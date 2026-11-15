@@ -10,7 +10,7 @@
 //                       name (MESSAGE_COMPONENT), for what deserves a drawing of its own
 //   MessageSection      the threads of a resource, on its page
 //   MessagePanel        every thread, in a panel at the right of the window
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { pluginMessageComponents } from '../plugins/index.jsx';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
@@ -19,17 +19,21 @@ import CircularProgress from '@mui/material/CircularProgress';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
+import Tooltip from '@mui/material/Tooltip';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
+import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
+import DeleteSweepOutlined from '@mui/icons-material/DeleteSweepOutlined';
 import ErrorOutline from '@mui/icons-material/ErrorOutline';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import { BlockMap } from '../components/BlockMap.jsx';
 import { POOL_STATE_LIST, poolBlockMap } from '../blockmap/block-data.js';
-import { DataTable, Empty, ResourceIcon, ResourceLink, Section, timeShort } from '../components/index.jsx';
+import { textCopy } from '../components/LogList.jsx';
+import { DataTable, Empty, FormDialog, ResourceIcon, ResourceLink, Section, timeShort } from '../components/index.jsx';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
 import { HEADER_HEIGHT } from './Header.jsx';
@@ -56,6 +60,25 @@ export function messageThreadList(messageList, target) {
     out.push({ ...thread, root, last, status, time: (last ?? root).time });
   }
   return out.reverse();
+}
+
+// A thread as a text, to be sent to someone: its standard line, then what each message under it
+// holds, block by block. A block of code is the text itself (the context of a failed conversion)
+export function messageThreadText(thread) {
+  const { root, status } = thread;
+  const lineList = [`${root.title} [${status}]`, `${root.time} · ${root.kind} · ${root.target || '/'}`];
+  const blockText = (block) => {
+    if (block.type === 'text' || block.type === 'code') return block.text ?? '';
+    if (block.type === 'fields') return (block.itemList ?? []).map((one) => `${one.label}: ${one.value}`).join('\n');
+    if (block.type === 'table') return [(block.columnList ?? []).map((one) => one.title).join('\t'), ...(block.rowList ?? []).map((row) => (block.columnList ?? []).map((one) => String(row[one.key] ?? '')).join('\t'))].join('\n');
+    if (block.type === 'component') return Object.entries(block.data ?? {}).map(([label, value]) => `${label}: ${typeof value === 'object' ? JSON.stringify(value) : value}`).join('\n');
+    return '';
+  };
+  for (const message of root.role === 'request' ? thread.replyList : [root, ...thread.replyList]) {
+    if (message !== root) lineList.push('', `${message.title} [${message.status ?? ''}] ${message.time}`);
+    lineList.push('', ...(message.content ?? []).map(blockText).filter(Boolean));
+  }
+  return `${lineList.join('\n')}\n`;
 }
 
 // ---------- content
@@ -143,7 +166,9 @@ export const MessageThread = observer(function MessageThread({ thread, isTargetS
   const [isOpen, setIsOpen] = useState(isOpenInitial);
   const { root, last, status } = thread;
   const target = store.graph.get(root.target);
-  const hasBody = thread.replyList.length > 0;
+  // what stands under the standard line: the replies of a request; of a note, what the note itself holds
+  const bodyList = root.role === 'request' ? thread.replyList : [root, ...thread.replyList].filter((one) => (one.content ?? []).length > 0);
+  const hasBody = bodyList.length > 0;
   const timeText = [elapsedText(last?.elapsedMs), timeShort(thread.time)].filter(Boolean).join(' · ');
   return (
     <Box sx={{ border: 1, borderColor: status === 'error' ? 'color-mix(in srgb, var(--mui-palette-error-main) 45%, transparent)' : 'divider', borderRadius: 1.5, bgcolor: 'background.paper', overflow: 'hidden' }}>
@@ -168,13 +193,18 @@ export const MessageThread = observer(function MessageThread({ thread, isTargetS
           )}
         </Box>
         {!isTargetShown && <Typography variant="caption" color="text.disabled" noWrap sx={{ flex: 'none', fontVariantNumeric: 'tabular-nums' }}>{timeText}</Typography>}
+        {/* the whole of it as a text: what a failed conversion left here is sent on this way */}
+        <Tooltip title={t('Copy this message, with all it holds')} disableInteractive>
+          <IconButton size="small" aria-label={t('Copy this message, with all it holds')} onClick={(event) => { event.stopPropagation(); textCopy(messageThreadText(thread), event.currentTarget, 'The message is copied.'); }}
+            sx={{ flex: 'none', p: 0.375, color: 'text.secondary' }}><ContentCopyOutlined sx={{ fontSize: 15 }} /></IconButton>
+        </Tooltip>
         {hasBody && <ExpandMore sx={{ fontSize: 18, color: 'text.secondary', flex: 'none', transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />}
       </ButtonBase>
       {isOpen && hasBody && (
         <Stack spacing={1.25} sx={{ px: 1.5, pb: 1.5, pt: 1.25, borderTop: 1, borderColor: 'divider' }}>
-          {thread.replyList.map((reply) => (
+          {bodyList.map((reply) => (
             <Box key={reply.id}>
-              {thread.replyList.length > 1 && <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>{t(reply.title)} · {timeShort(reply.time)}</Typography>}
+              {bodyList.length > 1 && <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>{t(reply.title)} · {timeShort(reply.time)}</Typography>}
               <MessageContent content={reply.content} />
             </Box>
           ))}
@@ -201,6 +231,40 @@ export const MessageSection = observer(function MessageSection({ target, countMa
 
 // ---------- the panel of every message
 
+const sizeText = (byteCount) => (byteCount < 1024 ? `${byteCount} B` : byteCount < 1024 * 1024 ? `${(byteCount / 1024).toFixed(1)} KB` : `${(byteCount / 1024 / 1024).toFixed(1)} MB`);
+
+// The log itself, under the head of the panel: how many messages it keeps on disk and how much room
+// they take, and the button that empties it. The log is kept for good until then
+const MessageLogLine = observer(function MessageLogLine() {
+  const [stat, setStat] = useState(null);
+  const count = store.messageList.length;
+  useEffect(() => {
+    let isCurrent = true;
+    store.messageStat().then((next) => { if (isCurrent) setStat(next); }, () => {});
+    return () => { isCurrent = false; };
+  }, [count]);
+  return (
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 2, py: 0.5, borderBottom: 1, borderColor: 'divider', minHeight: 34 }}>
+      <Typography noWrap variant="caption" color="text.secondary" title={stat?.file} sx={{ flex: 1, minWidth: 0 }}>
+        {stat ? t('{count} messages kept on disk, {size}', { count: stat.count, size: sizeText(stat.byteCount) }) : ''}
+      </Typography>
+      <Tooltip title={t('Empty the log, to give its room back')} disableInteractive>
+        <span><IconButton size="small" aria-label={t('Empty the log, to give its room back')} disabled={!stat || stat.count === 0} onClick={() => store.dialogOpen('message-clear', { count: stat.count, size: sizeText(stat.byteCount) })}>
+          <DeleteSweepOutlined sx={{ fontSize: 17 }} />
+        </IconButton></span>
+      </Tooltip>
+    </Stack>
+  );
+});
+
+// the form that empties the log: what goes is gone for good
+export function MessageClear({ count, size, onClose }) {
+  return (
+    <FormDialog title={t('Empty the messages')} lead={t('The {count} messages kept ({size}) are removed from the disk for good: what was asked, what came of it, and what failed conversions left. Copy first what is still needed.', { count, size })}
+      actionLabel={t('Empty')} actionColor="error" busyKey="message-clear" onClose={onClose} onAction={() => store.messageClear()} />
+  );
+}
+
 export const MessagePanel = observer(function MessagePanel() {
   const panel = store.messagePanel;
   const isOpen = Boolean(panel);
@@ -220,6 +284,7 @@ export const MessagePanel = observer(function MessagePanel() {
         )}
         <IconButton size="small" onClick={store.messagePanelClose} aria-label={t('Close')}><CloseOutlined sx={{ fontSize: 18 }} /></IconButton>
       </Stack>
+      {isOpen && <MessageLogLine />}
       <Stack spacing={1} sx={{ p: 2, overflowY: 'auto', flex: 1 }}>
         {threadList.length === 0 && <Empty>{t('Nothing was asked yet. What is done on a resource (a connection tested) is kept here, with what came of it.')}</Empty>}
         {threadList.map((thread, index) => <MessageThread key={`${thread.id}:${thread.status}`} thread={thread} isTargetShown={!scope || thread.root.target !== scope} isOpenInitial={index === 0} />)}

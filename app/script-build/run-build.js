@@ -41,6 +41,9 @@ function main() {
   const targetList = appTargetListChoose(targetListAll, targetIdList);
 
   run(bin('vite'), ['build', '--config', 'frontend/vite.config.mjs']);
+  // the diagram viewer, which an exported HTML file holds (doc/dmt_impl_plugin_er_diagram_html.md#the-viewer):
+  // after the renderer, whose build empties dist/; it lies in dist/viewer/, so the packages carry it
+  run(bin('vite'), ['build', '--config', 'frontend/vite.viewer.config.mjs']);
   for (const name of packageNameList) {
     const pack = packageMap[name];
     if (isBuildDirCleared) fs.rmSync(path.join(APP_DIR, pack.outputDir), { recursive: true, force: true });

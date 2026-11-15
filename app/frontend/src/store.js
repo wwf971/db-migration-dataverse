@@ -27,6 +27,19 @@ const hashPathGet = () => {
   return target.toolList.includes(toolOfPath(path)) ? path : TOOL[target.toolList[0]].root;
 };
 
+// a text of the backend counting something ("6 connections", "1 pool") with another count, the word
+// in the number it takes
+const PLURAL_BY_WORD = { canvas: 'canvases' };
+function countTextSet(text, count) {
+  const found = /^(\d+) (\S+)(.*)$/.exec(String(text || ''));
+  if (!found) return text;
+  const [, number, word, rest] = found;
+  if (Number(number) === count) return text;
+  const plural = Object.values(PLURAL_BY_WORD).includes(word) || (Number(number) !== 1 && word.endsWith('s'));
+  const singular = plural ? (Object.keys(PLURAL_BY_WORD).find((one) => PLURAL_BY_WORD[one] === word) ?? word.replace(/s$/, '')) : word;
+  return `${count} ${count === 1 ? singular : PLURAL_BY_WORD[singular] ?? `${singular}s`}${rest}`;
+}
+
 export class AppStore {
   backend = null;
   // null: starting; true; false: it could not start (backendError says why)
@@ -53,14 +66,17 @@ export class AppStore {
   connectionList = [];
   poolList = [];
   apiList = [];
+  // the migration (doc/dmt_core.md): its schemas, plans, executions, and the diagrams explaining anything
+  schemaList = [];
   planList = [];
-  executionList = [];
+  execList = [];
+  diagramList = [];
+  // the config of the workspace (doc/dmt_core_config.md): { value, sourceByKey, layerList, declareList, problemList }
+  appConfig = null;
   // the queries kept by the tool SQL to FetchXML, and their groups (sql2fetchxml-store.js works on them)
   sqlQueryList = [];
   sqlGroupList = [];
-  schema = null;
   methodInfo = null;
-  docServer = null;
   busy = {};
   notice = null;
   // the form open over the page: { name, param } (view/Dialog.jsx)
@@ -95,10 +111,47 @@ export class AppStore {
     return toolOfPath(this.path);
   }
 
+  // a value of the config of the workspace: its final value, else the default the backend declared
+  configValue(key) {
+    return this.appConfig?.value?.[key];
+  }
+
+  // the example left out (config example.isHidden): what a drawing of the resources shows, the side
+  // panel and the overview. The graph itself keeps everything, so a path to an example still opens it
+  get graphShown() {
+    if (!this.configValue('example.isHidden')) return this.graph;
+    const kept = this.graph.nodeList.filter((node) => !node.isExample);
+    // a collection counts what it shows: "6 connections" of which 6 are examples says "0 connections"
+    const nodeList = kept.map((node) => {
+      if (!node.isCollection) return node;
+      const count = kept.filter((one) => one.parent === node.path && !one.isCollection).length;
+      return { ...node, text: countTextSet(node.text, count) };
+    });
+    const pathSet = new Set(nodeList.map((node) => node.path));
+    return new ResourceGraph({ nodeList, edgeList: this.graph.edgeList.filter((edge) => pathSet.has(edge.source) && pathSet.has(edge.target)) });
+  }
+
+  // a list of resources as shown: without the example when it is hidden
+  listShown(list) {
+    return this.configValue('example.isHidden') ? list.filter((one) => !one.isExample) : list;
+  }
+
+  async configSet(key, value, layer) {
+    const appConfig = await this.call('app-config/set', { key, value, ...(layer ? { layer } : {}) });
+    this.appConfigPut(appConfig);
+    return appConfig;
+  }
+
+  // the config as the backend answered it last (app-config/get, /set, /layer/*)
+  appConfigPut(appConfig) {
+    this.appConfig = appConfig;
+  }
+
   // the graph of one tool alone: its resources and the uses between them. The graph of the store holds
   // every tool (one root each); a drawing of everything of a tool, like the overview, takes its own
+  // (without the example when it is hidden)
   graphOf(tool) {
-    const nodeList = this.graph.nodeList.filter((node) => toolOfPath(node.path) === tool);
+    const nodeList = this.graphShown.nodeList.filter((node) => toolOfPath(node.path) === tool);
     const pathSet = new Set(nodeList.map((node) => node.path));
     return new ResourceGraph({ nodeList, edgeList: this.graph.edgeList.filter((edge) => pathSet.has(edge.source) && pathSet.has(edge.target)) });
   }
@@ -127,6 +180,15 @@ export class AppStore {
     window.location.hash = `#${path}`;
   }
 
+  // a path that stands for another (the root of a tool opening its first page, a path of an older
+  // design): the other in its place, as if it had been gone to, and nothing left in the history
+  pathReplace(target) {
+    const path = pathNormalize(target);
+    if (path === this.path) return;
+    this.path = path;
+    window.history.replaceState(null, '', `#${path}`);
+  }
+
   back() {
     if (this.historyList.length === 0) return;
     this.forwardList = [this.path, ...this.forwardList];
@@ -152,7 +214,7 @@ export class AppStore {
 
   async start() {
     const unlisten = window.dmtApp?.onStatus?.((status) => runInAction(() => { this.startStatus = status.text; }));
-    window.dmtApp?.status?.().then((status) => runInAction(() => { if (this.isBackendUp === null) this.startStatus = status.text; }));
+    window.dmtApp?.status?.().then((answer) => runInAction(() => { if (this.isBackendUp === null && answer.code === 0) this.startStatus = answer.data.text; }));
     try {
       const backend = await backendGet(true);
       if (backend.error) throw new Error(backend.error);
@@ -245,6 +307,28 @@ export class AppStore {
     this.messagePanel = null;
   }
 
+  // something worth keeping that nobody asked for (a conversion that failed): written in the log, and shown with the rest
+  async messageNote(note) {
+    const message = await this.call('message/note', note);
+    runInAction(() => { this.messageList = [...this.messageList, message]; });
+    return message;
+  }
+
+  // how much the log holds on disk: { count, byteCount, file }
+  messageStat() {
+    return this.call('message/stat');
+  }
+
+  // the log emptied, to give its room back: what is removed is gone for good
+  messageClear() {
+    return this.run('message-clear', async () => {
+      const out = await this.call('message/clear');
+      runInAction(() => { this.messageList = this.messageList.filter((one) => one.isPending); });
+      this.dialogClose();
+      return out;
+    }, (out) => t('{count} messages removed.', { count: out.removed }));
+  }
+
   get messageErrorCount() {
     const last = new Map();
     for (const message of this.messageList) if (message.role !== 'request') last.set(message.thread, message.status);
@@ -283,25 +367,27 @@ export class AppStore {
       isSql ? this.call('sql2fetchxml/query/list').catch(() => ({ queryList: [], groupList: [] })) : { queryList: [], groupList: [] },
     ]);
     if (!isMigration) {
-      const database = await this.call('database/list').catch(() => ({ databaseList: [] }));
+      const [database, message] = await Promise.all([this.call('database/list').catch(() => ({ databaseList: [] })), this.call('message/list').catch(() => ({ messageList: [] }))]);
       runInAction(() => {
         this.graph = new ResourceGraph(sqlGraph);
         this.refreshCount += 1;
         this.databaseList = database.databaseList;
         this.sqlQueryList = sqlQuery.queryList;
         this.sqlGroupList = sqlQuery.groupList;
+        this.messageList = [...message.messageList, ...this.messageList.filter((one) => one.isPending)];
       });
       return;
     }
-    const [graph, database, connection, api, plan, execution, schema, docServer, message, pool] = await Promise.all([
+    const [graph, database, connection, api, schema, plan, exec, diagram, appConfig, message, pool] = await Promise.all([
       this.call('project/graph').catch(() => ({ nodeList: [], edgeList: [] })),
       this.call('database/list').catch(() => ({ databaseList: [] })),
       this.call('connection/list').catch(() => ({ connectionList: [] })),
       apiCall('api/system/list').catch(() => ({ apiList: [] })),
-      this.call('plan/list').catch(() => ({ planList: [] })),
-      this.call('execution/list').catch(() => ({ executionList: [] })),
-      this.call('schema/get').catch((error) => ({ error: error.message })),
-      this.call('doc/server/status').catch(() => null),
+      this.call('mig-schema/list').catch(() => ({ schemaList: [] })),
+      this.call('mig-plan/list').catch(() => ({ planList: [] })),
+      this.call('mig-exec/list').catch(() => ({ execList: [] })),
+      this.call('diagram/list').catch(() => ({ diagramList: [] })),
+      this.call('app-config/get').catch(() => null),
       this.call('message/list').catch(() => ({ messageList: [] })),
       this.call('pool/list').catch(() => ({ poolList: [] })),
     ]);
@@ -315,10 +401,11 @@ export class AppStore {
       this.connectionList = connection.connectionList;
       this.apiList = api.apiList;
       this.poolList = pool.poolList;
+      this.schemaList = schema.schemaList;
       this.planList = plan.planList;
-      this.executionList = execution.executionList;
-      this.schema = schema;
-      this.docServer = docServer;
+      this.execList = exec.execList;
+      this.diagramList = diagram.diagramList;
+      this.appConfig = appConfig;
       // the requests still running here are not in the log yet
       this.messageList = [...message.messageList, ...this.messageList.filter((one) => one.isPending)];
     });
@@ -330,7 +417,7 @@ export class AppStore {
   }
 
   get isAnyRunning() {
-    return this.executionList.some((one) => one.status === 'running');
+    return this.execList.some((one) => one.state === 'ongoing');
   }
 }
 

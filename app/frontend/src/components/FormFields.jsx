@@ -14,7 +14,7 @@ export function FolderField({ label, value, onChange, placeholder, helperText })
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
       <TextField label={label} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} helperText={helperText} />
-      {isApp() && <Button sx={{ flex: 'none' }} startIcon={<FolderOpenOutlined />} onClick={async () => { const picked = await window.dmtApp.folderPick(); if (picked) onChange(picked); }}>{t('Choose…')}</Button>}
+      {isApp() && <Button sx={{ flex: 'none' }} startIcon={<FolderOpenOutlined />} onClick={async () => { const picked = (await window.dmtApp.folderPick()).data?.path; if (picked) onChange(picked); }}>{t('Choose…')}</Button>}
     </Stack>
   );
 }

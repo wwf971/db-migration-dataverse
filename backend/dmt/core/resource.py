@@ -16,13 +16,13 @@ import os
 from typing import Dict, List, Optional
 
 from dmt.core.error import conflict, invalid, not_found
-from dmt.core.project import FOLDER_CONNECTION, FOLDER_DATABASE, FOLDER_POOL, FOLDER_SECRET, Project
+from dmt.core.project import FOLDER_SECRET, Project
+from dmt.core.workspace_object import PARTITION_EXAMPLE, partition_of_flag
 from dmt.driver.api_system import API_SYSTEM_DEFAULT, API_SYSTEM_ID_LIST
 from dmt.util.fileio import yaml_read, yaml_write_atomic
 from dmt.util.ids import id_new, name_default, slug_check, time_now
 
 DATABASE_KIND_LIST = ['dataverse']
-DATABASE_SIDE_LIST = ['', 'source', 'target']
 
 # the ways a database is reached (doc/dmt_impl_connection.md#methods); the drivers are in dmt/driver
 CONNECTION_METHOD_LIST = ['webapi', 'local']
@@ -41,34 +41,33 @@ CONNECTION_OPTION_DEFAULT = {
     'bypassPlugin': False,         # MSCRM.BypassCustomPluginExecution on writes
 }
 
-DATABASE_HEADER = 'A database of the project (doc/dmt_impl_connection.md#databases): what is migrated from or to.'
-CONNECTION_HEADER = ('A connection of the project (doc/dmt_impl_connection.md#connections): how a database is reached\n'
-                     'and as whom. Secrets are not written here: secret/{id}.yaml, or env:NAME / file:/path.')
 
 
-class ResourceFolder:
-    """one yaml file per resource, named by its id"""
+class ResourceItems:
+    """the resources of one kind: items of the workspace object, keyed by their ids
+    (dmt/core/workspace_object.py). A resource is an example because it lies in the partition example;
+    what it says of itself is its data, its id the key"""
 
-    def __init__(self, project: Project, folder: str, kind: str, header: str):
+    def __init__(self, project: Project, kind: str, path_root: str = ''):
         self.project = project
-        self.dir = project.path(folder)
         self.kind = kind
-        self.header = header
+        self.path_root = path_root or f'/{kind}'
 
-    def file_of(self, rid: str) -> str:
-        return os.path.join(self.dir, f'{rid}.yaml')
+    @property
+    def workspace(self):
+        return self.project.workspace
 
     def id_list(self) -> List[str]:
-        if not os.path.isdir(self.dir):
-            return []
-        return sorted(name[:-5] for name in os.listdir(self.dir) if name.endswith('.yaml') and not name.startswith('.'))
+        return [one['key'] for one in self.workspace.records(self.kind)]
 
     def read(self, rid: str) -> dict:
-        file = self.file_of(rid)
-        if not os.path.isfile(file):
+        record = self.workspace.record(rid)
+        if not record or record.get('kind') != self.kind:
             raise not_found(f'no {self.kind} {rid}')
-        data = yaml_read(file, {}) or {}
+        data = dict(self.workspace.data(rid) or {})
         data['id'] = rid
+        data['partition'] = record.get('partition') or ''
+        data['isExample'] = record.get('partition') == PARTITION_EXAMPLE
         return data
 
     def find(self, rid: str) -> Optional[dict]:
@@ -77,15 +76,16 @@ class ResourceFolder:
         except Exception:
             return None
 
-    def write(self, data: dict) -> None:
+    def write(self, data: dict, partition: Optional[str] = None, note: str = '') -> None:
         rid = slug_check(str(data.get('id') or ''), f'the id of a {self.kind}')
-        yaml_write_atomic(self.file_of(rid), data, header=self.header)
+        body = {key: value for key, value in data.items() if key not in ('id', 'partition', 'isExample') and value is not None}
+        if partition is None and not self.workspace.has(rid):
+            partition = partition_of_flag(data.get('isExample'))
+        self.workspace.put(self.kind, rid, body, partition=partition, name=str(data.get('name') or rid), path_list=[f'{self.path_root}/{rid}'], note=note)
 
     def remove(self, rid: str) -> None:
-        file = self.file_of(rid)
-        if not os.path.isfile(file):
-            raise not_found(f'no {self.kind} {rid}')
-        os.remove(file)
+        self.read(rid)
+        self.workspace.remove(rid)
 
 
 def _clean(data: dict, key_list: List[str]) -> dict:
@@ -94,18 +94,19 @@ def _clean(data: dict, key_list: List[str]) -> dict:
 
 # ---------- databases
 
-# schemaDb: the id of this database in the migration schema (the db of its schema-table items, legacy /
-# cloud); absent, the id of the database itself
+# a database is neither source nor target: a migration schema says which it is (doc/dmt_core_database.md)
 # connectionList: the connections reaching it, the first the one it is reached through when nothing
-# says otherwise (connection names that one too, as before there were several). isExample: made by
-# the example. api: the API system the tool speaks to it, chosen when the database is made and kept.
-# object: the frontend object holding what was read from it (dmt/schema/database_object.py)
-DATABASE_KEY_LIST = ['id', 'name', 'description', 'kind', 'side', 'api', 'connection', 'connectionList', 'schemaDb', 'object', 'note', 'isExample', 'timeCreated', 'timeUpdated']
+# says otherwise (connection names that one too). isExample: made by the example, said by its
+# partition. api: the API system the tool speaks to it, chosen when the database is made and kept
+DATABASE_KEY_LIST = ['id', 'name', 'description', 'kind', 'api', 'connection', 'connectionList', 'note', 'isExample', 'timeCreated', 'timeUpdated']
+# what a database said of itself before (side, its id in the migration schema, its own object): dropped
+DATABASE_KEY_GONE = {'side': 'a database is neither source nor target: a migration schema says which it is',
+                     'schemaDb': 'a migration schema names its databases by their ids', 'object': 'what is read from a database lies in the workspace object'}
 
 
 class DatabaseStore:
     def __init__(self, project: Project):
-        self.folder = ResourceFolder(project, FOLDER_DATABASE, 'database', DATABASE_HEADER)
+        self.folder = ResourceItems(project, 'database')
         self.project = project
 
     def list(self) -> List[dict]:
@@ -115,9 +116,8 @@ class DatabaseStore:
         return self.describe(self.folder.read(rid))
 
     def describe(self, data: dict) -> dict:
-        out = {'kind': 'dataverse', 'side': '', 'connection': '', 'name': data.get('id'), 'description': ''}
-        out.update(data)
-        out.setdefault('schemaDb', data.get('id'))
+        out = {'kind': 'dataverse', 'connection': '', 'name': data.get('id'), 'description': ''}
+        out.update({key: value for key, value in data.items() if key not in DATABASE_KEY_GONE})
         out['connectionList'] = connection_list_of(data)
         out['connection'] = out['connectionList'][0] if out['connectionList'] else ''
         out['api'] = self.api_of(data)
@@ -137,8 +137,6 @@ class DatabaseStore:
     def check(self, data: dict) -> None:
         if data.get('kind', 'dataverse') not in DATABASE_KIND_LIST:
             raise invalid(f'a database kind is one of {DATABASE_KIND_LIST}')
-        if data.get('side', '') not in DATABASE_SIDE_LIST:
-            raise invalid('side is source, target or empty')
         api = self.api_of(data)
         if api not in API_SYSTEM_ID_LIST:
             raise invalid(f'the API system of a database is one of {API_SYSTEM_ID_LIST}')
@@ -156,6 +154,9 @@ class DatabaseStore:
         rid = slug_check(str(data.get('id') or id_new()), 'the id of a database')
         if self.folder.find(rid):
             raise conflict(f'the database {rid} exists already')
+        for key in DATABASE_KEY_GONE:
+            if data.get(key):
+                raise invalid(f'a database has no {key} any more: {DATABASE_KEY_GONE[key]}')
         record = {**_clean(data, DATABASE_KEY_LIST), 'id': rid}
         if not record.get('name'):
             # an id named by the caller is its name too; one given here says nothing, so the name is made
@@ -173,6 +174,10 @@ class DatabaseStore:
         before = connection_list_of(record)
         for key, value in patch.items():
             if key in ('id', 'timeCreated'):
+                continue
+            if key in DATABASE_KEY_GONE:
+                if value:
+                    raise invalid(f'a database has no {key} any more: {DATABASE_KEY_GONE[key]}')
                 continue
             if key == 'api':
                 if value != self.api_of(record):
@@ -250,7 +255,7 @@ CONNECTION_KEY_LIST = ['id', 'name', 'description', 'method', 'url', 'apiVersion
 class ConnectionStore:
     def __init__(self, project: Project):
         self.project = project
-        self.folder = ResourceFolder(project, FOLDER_CONNECTION, 'connection', CONNECTION_HEADER)
+        self.folder = ResourceItems(project, 'connection')
         self.secret_dir = project.path(FOLDER_SECRET)
 
     def list(self) -> List[dict]:
@@ -389,8 +394,6 @@ class ConnectionStore:
 
 # ---------- connection pools
 
-POOL_HEADER = ('A connection pool of the project (doc/dmt_impl_connection.md#connection-pools): several connections\n'
-               'reaching one database, each an account of its own, for an execution to work through side by side.')
 POOL_KEY_LIST = ['id', 'name', 'description', 'database', 'connectionList', 'workerPerConnection', 'isExample', 'timeCreated', 'timeUpdated']
 POOL_WORKER_MAX = 16
 
@@ -398,7 +401,7 @@ POOL_WORKER_MAX = 16
 class PoolStore:
     def __init__(self, project: Project):
         self.project = project
-        self.folder = ResourceFolder(project, FOLDER_POOL, 'pool', POOL_HEADER)
+        self.folder = ResourceItems(project, 'pool')
 
     def list(self) -> List[dict]:
         return [self.describe(self.folder.read(rid)) for rid in self.folder.id_list()]
@@ -443,6 +446,10 @@ class PoolStore:
         record['connectionList'] = list(record.get('connectionList') or [])
         record.setdefault('workerPerConnection', 1)
         record['timeCreated'] = time_now()
+        # what is made from a resource goes into its partition: a pool of an example database is an example
+        database = DatabaseStore(self.project).folder.find(str(record.get('database') or ''))
+        if database and 'isExample' not in data:
+            record['isExample'] = database.get('isExample')
         return self._write(record)
 
     def update(self, rid: str, patch: dict) -> dict:

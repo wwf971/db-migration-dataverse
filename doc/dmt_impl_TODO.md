@@ -10,29 +10,26 @@ Grouped by layer; the design documents point here. When an item is built, remove
 - **A lookup written empty on update** (`DELETE {set}({id})/{navigation}/$ref`); a lookup of several target tables (Customer, Owner) chosen by the value.
 - **`CreateMultiple` / `UpsertMultiple`** where the target has them, beside `$batch`.
 
-## schema
+## core model
+
+- **A migration schema**: proposals of table maps between tables of other names (by display name, by columns in common); a column of a table map that reads two source columns (`format` covers only text); a filter of the source records per table (only active ones, a date range) as part of a table map; users mapped by an explicit table (`DOMAIN\user` → UPN where the names differ), not only by an operator; special tables (`activityparty`, `annotation` with its file, `connection`, currencies).
+- **A migration plan**: the audit columns (createdby, modifiedby, modifiedon) restored after the migration (impersonation, `MSCRMCallerID`) as actions of their own; manual actions placed between any two groups, not only before and after the migration.
+- **An execution**: the records failed, done again as a new round of the actions holding them, after the source is fixed, without a new execution; a conflict resolved by a person (taken, the target's kept) and logged; the report of an execution published as an item, so a doc page draws it.
+- **Diagrams**: a diagram made in the app with the visual editor of the framework (today: its yaml); an animation block naming files of its doc page imported with them.
+- **The config**: a layer of a partition bound to a remote storage point (an organization's defaults); the declarations shown in the doc page by react-doc's `AppConfigView` (they are written into the object already).
+- **The layout before**: the migration schema of the model before (`db-migration.project-real`) proposed as a schema of the new model, not only as a diagram.
+
+## readings
 
 - The data of each kind checked against a schema of its own (react-doc TODO `object-frontend-schema`).
-- `schema/import` of the mappings themselves: proposing table and column mappings by logical names.
-- A diff of the migration schema against what was read of a database shown in the doc page, not only in the tool.
-- **The object of a database in the doc page**: a mode of `db-migration.database` drawing its canvases there (the built-in overview lists its items today); react-doc checking the data of its kinds.
 - **Old versions of a large canvas** (the whole schema of a database is tens of megabytes a version) thinned out, keeping their changes; a scan stopped while it runs, and its progress kept in its message.
 - A canvas of a person holding a global option set no column of its tables uses; a canvas across two databases.
 
-## plan
-
-- **plan-post**: the audit columns (createdby, modifiedby, modifiedon) restored after the load (impersonation, `MSCRMCallerID`), and master references set after the migration when the master is loaded by another process; today a master found by key is mapped in the load itself.
-- A filter of the source rows per table (only active rows, a date range).
-- Users mapped by an explicit table (`DOMAIN\user` → UPN where the names differ), not only by an operator.
-- Special tables: `activityparty`, `annotation` with its file, `connection`, currencies.
-
 ## execution
 
-- **Dead letters tried again**: a new round of the batches holding them, after the source is fixed, without a new execution.
-- **Loads streaming behind their extract**, batch by batch, instead of after the whole extract of the table.
-- **Pools, further**: a verification worked through a pool too (it reads through the first connection of the target today); which connection did a task, kept with the task and shown on its block; an account that keeps being throttled or refused taken out of the turn while a run goes on; adapting the concurrency to `x-ms-dop-hint` and to 429s; pools from the command line (`dmt call pool/…` today).
-- **Plugin steps switched off and on** by the plan (`sdkmessageprocessingstep.statecode`), beside the bypass header.
-- Publishing the run and verification reports into the migration schema as its `report-run` and `report-verify` items (they already have their shapes), so the doc page draws the real run.
+- **Reading the next page while the last is written**, and `CreateMultiple` where the target has it.
+- **Pools, further**: which account did an action, kept with its outcomes and shown on its cell; an account that keeps being throttled or refused taken out of the turn while a run goes on; adapting the concurrency to `x-ms-dop-hint` and to 429s.
+- **Plugin steps switched off and on** by the plan (`sdkmessageprocessingstep.statecode`) as actions, beside the bypass header.
 
 ## sql2fetchxml
 
@@ -42,15 +39,17 @@ Grouped by layer; the design documents point here. When an item is built, remove
 - Option set labels in conditions (`statuscodename = 'Active'`) looked up in the option sets read from the database; names completed while typing, from what was read of the database.
 - A mode of `db-migration.sql2fetchxml` in the doc page, drawing a query with its FetchXML there; an export and import of queries as `.sql` files.
 - The words of the problems in the language of the app.
+- **tsql2csharp** ([s2f_impl_tsql2csharp.md](s2f_impl_tsql2csharp.md)): a plan run by the tool itself through a connection of the workspace, and its rows compared with the original's on the source database; rules for a query that answers a value (`(SELECT MAX(x) FROM t)`), a query inside a condition that groups, stands in `HAVING` or in the `ON` of a `LEFT JOIN` naming both sides, `UNION`, `RIGHT` and `FULL JOIN`, `APPLY` of a query, `UNPIVOT`, the other metadata views; `IF ... ELSE` and an `IF` that does anything but add a test to a text; a read narrowed by a test added by `IF` (it is tested after reading: the table is read whole when the value is given too); a variable given a value written out kept as a setting of the program with that value as its default; the label of a column passed through two `SELECT`s; the window functions that have none yet (a frame of rows, a running aggregate, `LAG`, `LEAD`, `NTILE`, one beside `GROUP BY`); a query in `FROM` answering `t.*` that is left joined, groups or names an aggregate, or holds a column written without its table (read as its table only where it is the first table or inner joined); the read of a table shared by the joins of one `SELECT` shared across common table expressions too; a plan of very many steps shown readable at first sight (fitted whole, a plan of seventy steps is small until it is zoomed); a narrowing pushed into a read through a common table expression; the other targets of the same plan (a FetchXML report, a plugin, JavaScript).
+- **The tree of a conversion, further**: groups in groups; several rows picked and moved or removed at once; a row dragged from the tree of one conversion to that of the other (it changes what the query is written as: today the switch on its page); the keyboard moving a row (Alt+arrows).
+- **The lines of what a conversion says** cannot be selected as text by dragging (picking lines is what the pointer does there: a line is copied whole); the context of a conversion sent straight to where it is reported, instead of copied by hand.
 - **One executable shared by the build targets** (a small launcher starting the first with `--target`), if the size of a second executable matters ([One folder, several executables](dmt_impl_build.md#one-folder-several-executables)).
 
 ## ui
 
-- More of what is done on a resource as messages ([dmt_impl_message.md](dmt_impl_message.md#actions)): reading a schema, checking the migration schema, deriving a plan; the notices of the app kept as notes; old messages moved out of the log by month.
+- More of what is done on a resource as messages ([dmt_impl_message.md](dmt_impl_message.md#actions)): checking a migration schema, deriving a plan; the notices of the app kept as notes; old messages moved out of the log by month.
 - The reasons of errors, which the backend words in English, in the language of the app (a code and its values instead of a sentence).
-- The plan and an execution as scenes (the order of loading, the phases and steps with their progress), drawn in the app with the card diagram framework as the migration schema is, rather than as tables.
 - The scene shown of a canvas in the path of the app, so back and forward go through scenes too, and a link names a table of a canvas.
 - A canvas of a person read again while it has unsaved changes keeps them (today the drawing is loaded anew); its lines routed around the cards a new table lands among.
 - The window of the app remembered (its size and place), and a second window on another project.
-- A diff of two versions of a canvas chosen freely (the changes between neighbours are kept), and of two plans, in the app.
+- A diff of two versions of a canvas chosen freely (the changes between neighbours are kept), of two versions of a plan, of two frozen readings of a schema, in the app.
 - The app with a python of its own, so a machine needs none.

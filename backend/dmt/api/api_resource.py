@@ -83,18 +83,17 @@ def api_database_get(ctx, id: str):
 
 
 @api('database/create')
-def api_database_create(ctx, id: str = '', name: str = '', description: str = '', side: str = '', connection: str = '', schemaDb: str = '', note: str = '', api: str = ''):
+def api_database_create(ctx, id: str = '', name: str = '', description: str = '', connection: str = '', note: str = '', api: str = '', isExample: bool = False):
     """a new database; without id it is given one, without name a name of its own (Database 2). api:
-    the API system the tool speaks to it, kept for good (absent: what its connection speaks, else webapi)"""
-    data = {'id': id, 'name': name, 'description': description, 'side': side, 'note': note}
+    the API system the tool speaks to it, kept for good (absent: what its connection speaks, else webapi).
+    A database is neither source nor target: a migration schema says which it is"""
+    data = {'id': id, 'name': name, 'description': description, 'note': note, 'isExample': isExample}
     if api:
         if not next((one for one in api_system_available_list() if one['id'] == api and one['isAvailable']), None):
             raise invalid(f'the API system {api} is not available: {[one["id"] for one in api_system_available_list() if one["isAvailable"]]}')
         data['api'] = api
     if connection:
         data['connection'] = connection
-    if schemaDb:
-        data['schemaDb'] = schemaDb
     return DatabaseStore(ctx.project).create(data)
 
 
@@ -115,7 +114,7 @@ def api_database_bind(ctx, id: str, connection: Optional[str] = None):
 
 @api('database/remove')
 def api_database_remove(ctx, id: str):
-    """a database removed; what was read from it stays on disk, its object marked deleted"""
+    """a database removed with its readings (off the lists of the workspace object, their files kept, marked deleted)"""
     DatabaseObject(ctx.project, id).remove()
     DatabaseStore(ctx.project).remove(id)
     return {}

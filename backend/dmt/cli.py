@@ -18,7 +18,11 @@ from dmt.api.registry import ApiContext, api_call
 
 
 class CliError(Exception):
-    pass
+    # code, data: of the answer of the api that failed, for --json, which prints the answer as it is
+    def __init__(self, message: str, code: int = -1, data: Any = None):
+        super().__init__(message)
+        self.code = code
+        self.data = data
 
 
 def _option_parse(item_list: Optional[List[str]]) -> dict:
@@ -52,14 +56,23 @@ class Cli:
     def call(self, api_name: str, **param) -> Any:
         answer = api_call(api_name, {key: value for key, value in param.items() if value is not None}, self.ctx)
         if answer['code'] != 0:
-            raise CliError(f'{api_name}: {answer["message"]}')
+            raise CliError(f'{api_name}: {answer["message"]}', answer['code'], answer.get('data'))
         return answer['data']
 
+    # --json: the answer as every transport gives it, { code, message, data }, so a program reading the
+    # output reads one shape for a success and a failure (main prints the failure). without it: for a person
     def out(self, data: Any, human=None) -> None:
-        if self.args.json or human is None:
+        if self.args.json:
+            print(json.dumps({'code': 0, 'message': '', 'data': data}, ensure_ascii=False, indent=1))
+        elif human is None:
             print(json.dumps(data, ensure_ascii=False, indent=1))
         else:
             human(data)
+
+    # a command that answers nothing: --json still prints that it was done
+    def done(self) -> None:
+        if self.args.json:
+            self.out(None)
 
 
 def _progress_printer():
@@ -89,7 +102,7 @@ def _progress_printer():
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog='dmt', description='db-migration-tool: migrate between two Dataverse databases from a migration schema kept in a react-doc doc page')
+    parser = argparse.ArgumentParser(prog='dmt', description='db-migration-tool: migrate between two Dataverse databases, by a migration schema, a plan and its executions (doc/dmt_core.md)')
     parser.add_argument('--project', help='the folder of the project (default: the one holding the current folder)')
     parser.add_argument('--json', action='store_true', help='print answers as JSON')
     sub = parser.add_subparsers(dest='group')
@@ -116,9 +129,7 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('id')
     one.add_argument('--name', default='')
     one.add_argument('--description', default='')
-    one.add_argument('--side', default='', choices=['', 'source', 'target'])
     one.add_argument('--connection', default='')
-    one.add_argument('--schema-db', default='')
     one = p.add_parser('bind')
     one.add_argument('id')
     one.add_argument('connection', nargs='?')
@@ -154,7 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('scan', help='what is read from a database: the names of its tables, its option sets, tables into a canvas').add_subparsers(dest='command')
     one = p.add_parser('list', help='the scans of a database, each with what it made last')
     one.add_argument('database')
-    one = p.add_parser('run', help='a scan run now: scan-table-list, scan-choice-list, scan-all, scan-custom, scan-system, scan-intersect, scan-migration')
+    one = p.add_parser('run', help='a scan run now: scan-table-list, scan-choice-list, scan-all, scan-custom, scan-system, scan-intersect, scan-schema')
     one.add_argument('database')
     one.add_argument('action')
     one = p.add_parser('tables', help='the names of the tables as they were listed last')
@@ -169,31 +180,25 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('path')
     one.add_argument('name')
 
-    p = sub.add_parser('schema', help='the migration schema').add_subparsers(dest='command')
+    p = sub.add_parser('mig-schema', help='migration schemas').add_subparsers(dest='command')
+    p.add_parser('list')
     one = p.add_parser('show')
-    one.add_argument('--category')
-    p.add_parser('objects')
-    one = p.add_parser('bind')
-    one.add_argument('object')
-    one.add_argument('--category', default='real')
-    one = p.add_parser('create')
-    one.add_argument('name')
-    one.add_argument('--category', default='real')
-    one = p.add_parser('items')
-    one.add_argument('--category')
-    one.add_argument('--kind')
-    one = p.add_parser('check')
-    one.add_argument('database')
-    one.add_argument('--category')
-    one = p.add_parser('import')
-    one.add_argument('database')
+    one.add_argument('id')
+    one = p.add_parser('create', help='a schema made from two databases: tables of concern frozen, maps proposed')
+    one.add_argument('source')
+    one.add_argument('target')
+    one.add_argument('--name', default='')
+    one.add_argument('--table', action='append', help='a table of concern (default: the custom tables found by name on both)')
+    one = p.add_parser('add', help='tables of concern added')
+    one.add_argument('id')
     one.add_argument('table', nargs='+')
-    one.add_argument('--category')
-    one = p.add_parser('copy')
-    one.add_argument('doc_page')
-    one.add_argument('object')
-    one.add_argument('--from-category', default='example')
-    one.add_argument('--to-category', default='example')
+    one = p.add_parser('freeze', help='a side frozen again from the newest readings')
+    one.add_argument('id')
+    one.add_argument('side', choices=['source', 'target'])
+    one = p.add_parser('check')
+    one.add_argument('id')
+    one = p.add_parser('remove')
+    one.add_argument('id')
 
     p = sub.add_parser('canvas', help='canvases: tables of a database looked at together').add_subparsers(dest='command')
     one = p.add_parser('list')
@@ -233,6 +238,12 @@ def build_parser() -> argparse.ArgumentParser:
     one = p.add_parser('translate', help='a SELECT statement written as FetchXML: from a file, or from stdin (-)')
     one.add_argument('file', nargs='?', default='-')
     one.add_argument('--database', help='a database of the project whose names, as read last, are looked up')
+    one = p.add_parser('tsql2csharp', help='T-SQL (a statement, or a batch run by EXEC) as a C# program reading Dataverse: its steps, and with --out its folder')
+    one.add_argument('file', nargs='?', default='-')
+    one.add_argument('--name', default='', help='what the program is called')
+    one.add_argument('--out', help='a folder there is: the program is written as a folder in it')
+    one.add_argument('--sdk', choices=['dataverse-client', 'xrm-tooling'], help='the SDK the program connects with (.NET 8 online; .NET Framework 4.8 on-premises and online)')
+    one.add_argument('--database', help='a database of the project whose names, as read last, are looked up')
     p.add_parser('list', help='the queries kept, with their groups')
     one = p.add_parser('show', help='a query kept: its text and the FetchXML it becomes')
     one.add_argument('id')
@@ -244,13 +255,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_parser('status')
     p.add_parser('stop')
 
-    p = sub.add_parser('plan', help='plans').add_subparsers(dest='command')
+    p = sub.add_parser('mig-plan', help='migration plans').add_subparsers(dest='command')
     one = p.add_parser('derive')
-    one.add_argument('source')
-    one.add_argument('target')
-    one.add_argument('--category')
+    one.add_argument('schema')
     one.add_argument('--name', default='')
-    one.add_argument('--option', action='append', help='key=value: batchSize, extractPartitionCount, maxConcurrency ...')
+    one.add_argument('--into', help='derived again into this plan (a new version)')
+    one.add_argument('--option', action='append', help='key=value: rangeCount, pageSize, maxConcurrency, retryMax ...')
     one.add_argument('--dry-run', action='store_true', help='derive and show, keep nothing')
     p.add_parser('list')
     one = p.add_parser('show')
@@ -258,49 +268,48 @@ def build_parser() -> argparse.ArgumentParser:
     one = p.add_parser('remove')
     one.add_argument('id')
 
-    p = sub.add_parser('execution', help='executions of plans').add_subparsers(dest='command')
+    p = sub.add_parser('mig-exec', help='migration executions').add_subparsers(dest='command')
     one = p.add_parser('create')
     one.add_argument('plan')
     one.add_argument('--name', default='')
+    one.add_argument('--source-pool')
+    one.add_argument('--target-pool')
     one.add_argument('--max-concurrency', type=int)
-    one.add_argument('--breakpoint', action='append', help='a step or a phase after which the run pauses')
     p.add_parser('list')
     one = p.add_parser('show')
     one.add_argument('id')
-    one = p.add_parser('run', help='runs or resumes; ctrl-c pauses, twice stops')
+    one = p.add_parser('bind', help='what works each side from the next run on')
     one.add_argument('id')
-    one.add_argument('--until-step')
-    one.add_argument('--until-phase')
-    one.add_argument('--step-limit', type=int)
-    one.add_argument('--breakpoint', action='append')
+    one.add_argument('--source-pool')
+    one.add_argument('--target-pool')
+    one.add_argument('--max-concurrency', type=int)
+    one = p.add_parser('run', help='runs or goes on; ctrl-c pauses (the actions end at their next page)')
+    one.add_argument('id')
+    one.add_argument('--until-action')
+    one.add_argument('--action-limit', type=int)
     one.add_argument('--detach', action='store_true', help='in a process of its own')
-    for name in ('pause', 'stop', 'report', 'dlq'):
+    for name in ('pause', 'report'):
         one = p.add_parser(name)
         one.add_argument('id')
+    one = p.add_parser('exit', help='ended by a person: no run after it')
+    one.add_argument('id')
+    one.add_argument('--note', default='')
+    one = p.add_parser('done', help='a manual action said done')
+    one.add_argument('id')
+    one.add_argument('action')
+    one = p.add_parser('outcome', help='the outcomes of records')
+    one.add_argument('id')
+    one.add_argument('--action')
+    one.add_argument('--outcome', choices=['created', 'same', 'conflict', 'failed'])
     one = p.add_parser('log')
     one.add_argument('id')
     one.add_argument('--since', type=int, default=0)
     one.add_argument('--follow', action='store_true')
 
-    p = sub.add_parser('verification', help='verifications of executions').add_subparsers(dest='command')
-    one = p.add_parser('create')
-    one.add_argument('execution')
-    one.add_argument('--name', default='')
-    one.add_argument('--sample-rate', type=float)
-    one = p.add_parser('list')
-    one.add_argument('execution')
-    for name in ('show', 'run', 'report', 'pause'):
-        one = p.add_parser(name)
-        one.add_argument('execution')
-        one.add_argument('id')
-        if name == 'run':
-            one.add_argument('--detach', action='store_true')
-
     p = sub.add_parser('local', help='local databases: rehearsals, tests').add_subparsers(dest='command')
-    one = p.add_parser('create', help='a local database whose schema is one database of the migration schema')
+    one = p.add_parser('create', help='a local database whose tables are those read of a database of the workspace')
     one.add_argument('dir')
-    one.add_argument('--from-schema', required=True, help='the db of the migration schema (legacy, cloud)')
-    one.add_argument('--category')
+    one.add_argument('--from-database', required=True, help='the database whose readings give the tables')
     one = p.add_parser('serve', help='the mock Web API over a local database')
     one.add_argument('dir')
     one.add_argument('--port', type=int, default=0)
@@ -325,7 +334,12 @@ def run_command(cli: Cli) -> int:
     a = cli.args
     group, command = a.group, getattr(a, 'command', None)
     if group == 'call':
-        answer = api_call(a.name, json.loads(a.param), cli.ctx)
+        try:
+            param = json.loads(a.param)
+        except ValueError as error:
+            answer = {'code': -1, 'data': None, 'message': f'the parameters are a JSON object: {error}'}
+        else:
+            answer = api_call(a.name, param, cli.ctx)
         print(json.dumps(answer, ensure_ascii=False, indent=1))
         return 0 if answer['code'] == 0 else 1
     if group == 'apis':
@@ -355,15 +369,16 @@ def run_command(cli: Cli) -> int:
         if command == 'list':
             data = cli.call('database/list')
             cli.out(data, lambda d: _print_table([{**one, 'tables': (one.get('tableList') or {}).get('count', ''), 'read': one.get('timeRead') or ''} for one in d['databaseList']],
-                                                 ['id', 'name', 'side', 'api', 'schemaDb', 'connection', 'tables', 'read']))
+                                                 ['id', 'name', 'partition', 'api', 'connection', 'tables', 'read']))
         elif command == 'show':
             cli.out(cli.call('database/get', id=a.id))
         elif command == 'add':
-            cli.out(cli.call('database/create', id=a.id, name=a.name, description=a.description, side=a.side, connection=a.connection, schemaDb=a.schema_db))
+            cli.out(cli.call('database/create', id=a.id, name=a.name, description=a.description, connection=a.connection))
         elif command == 'bind':
             cli.out(cli.call('database/bind', id=a.id, connection=a.connection))
         elif command == 'remove':
             cli.call('database/remove', id=a.id)
+            cli.done()
         return 0
     if group == 'connection':
         if command == 'list':
@@ -403,6 +418,7 @@ def run_command(cli: Cli) -> int:
             cli.out(cli.call('connection/test', id=a.id))
         elif command == 'remove':
             cli.call('connection/remove', id=a.id)
+            cli.done()
         return 0
     if group == 'scan':
         if command == 'list':
@@ -425,27 +441,23 @@ def run_command(cli: Cli) -> int:
     if group == 'rename':
         cli.out(cli.call('resource/rename', path=a.path, name=a.name))
         return 0
-    if group == 'schema':
-        if command == 'show':
-            cli.out(cli.call('schema/get', category=a.category))
-        elif command == 'objects':
-            data = cli.call('schema/object/list')
-            cli.out(data, lambda d: _print_table(d['objectList'], ['id', 'name', 'type']))
-        elif command == 'bind':
-            cli.out(cli.call('schema/bind', object=a.object, category=a.category))
+    if group == 'mig-schema':
+        if command == 'list':
+            cli.out(cli.call('mig-schema/list'), lambda d: _print_table([{**one, 'source': (one.get('source') or {}).get('database'), 'target': (one.get('target') or {}).get('database')}
+                                                                     for one in d['schemaList']], ['id', 'name', 'source', 'target', 'tableMapCount', 'choiceMapCount', 'partition']))
+        elif command == 'show':
+            cli.out(cli.call('mig-schema/get', id=a.id), _schema_print)
         elif command == 'create':
-            cli.out(cli.call('schema/create', name=a.name, category=a.category))
-        elif command == 'items':
-            data = cli.call('schema/item/list', category=a.category, kind=a.kind)
-            cli.out(data, lambda d: _print_table(d['itemList'], ['kind', 'key', 'name', 'path']))
+            cli.out(cli.call('mig-schema/create', source=a.source, target=a.target, name=a.name, tableList=a.table), _schema_print)
+        elif command == 'add':
+            cli.out(cli.call('mig-schema/table/add', id=a.id, tableList=a.table), _schema_print)
+        elif command == 'freeze':
+            cli.out(cli.call('mig-schema/freeze', id=a.id, side=a.side), lambda d: print(f'{d["changeCount"]} changes: {json.dumps(d["diff"], ensure_ascii=False)}'))
         elif command == 'check':
-            data = cli.call('schema/check', database=a.database, category=a.category)
-            cli.out(data, lambda d: (_print_table(d['problemList'], ['level', 'table', 'column', 'message']),
-                                     print(f'{d["errorCount"]} errors, {len(d["problemList"]) - d["errorCount"]} warnings, {d["tableCount"]} tables checked')))
-        elif command == 'import':
-            cli.out(cli.call('schema/import', database=a.database, tableList=a.table, category=a.category))
-        elif command == 'copy':
-            cli.out(cli.call('schema/copy', fromDocPage=a.doc_page, fromObject=a.object, fromCategory=a.from_category, toCategory=a.to_category))
+            cli.out(cli.call('mig-schema/check', id=a.id), lambda d: _print_table(d['problemList'], ['level', 'where', 'message']))
+        elif command == 'remove':
+            cli.call('mig-schema/remove', id=a.id)
+            cli.done()
         return 0
     if group == 'canvas':
         if command == 'list':
@@ -483,24 +495,22 @@ def run_command(cli: Cli) -> int:
         param = {'port': a.port} if command == 'serve' else {}
         cli.out(cli.call(name, **param))
         return 0
-    if group == 'plan':
+    if group == 'mig-plan':
         if command == 'derive':
-            data = cli.call('plan/derive', source=a.source, target=a.target, category=a.category, name=a.name,
-                            option=_option_parse(a.option) or None, isSaved=not a.dry_run)
+            data = cli.call('mig-plan/derive', schema=a.schema, name=a.name, id=a.into, option=_option_parse(a.option) or None, isSaved=not a.dry_run)
             cli.out(data, _plan_print)
         elif command == 'list':
-            data = cli.call('plan/list')
-            cli.out(data, lambda d: _print_table([{**one, 'executable': one['isExecutable'], 'problem': ' '.join(f'{k} {v}' for k, v in one['problemCount'].items() if v)}
-                                                  for one in d['planList']], ['id', 'name', 'timeCreated', 'tableCount', 'stepCount', 'executable', 'problem']))
+            data = cli.call('mig-plan/list')
+            cli.out(data, lambda d: _print_table([{**one, 'executable': one.get('isExecutable'), 'problem': ' '.join(f'{k} {v}' for k, v in (one.get('problemCount') or {}).items() if v)}
+                                                  for one in d['planList']], ['id', 'name', 'tableCount', 'actionCount', 'executable', 'problem']))
         elif command == 'show':
-            cli.out(cli.call('plan/get', id=a.id), _plan_print)
+            cli.out(cli.call('mig-plan/get', id=a.id), _plan_print)
         elif command == 'remove':
-            cli.call('plan/remove', id=a.id)
+            cli.call('mig-plan/remove', id=a.id)
+            cli.done()
         return 0
-    if group == 'execution':
-        return _execution_command(cli, command)
-    if group == 'verification':
-        return _verification_command(cli, command)
+    if group == 'mig-exec':
+        return _exec_command(cli, command)
     if group == 'local':
         return _local_command(cli, command)
     build_parser().print_help()
@@ -521,6 +531,24 @@ def _sql_command(cli: Cli, command: str) -> int:
         data = cli.call('sql2fetchxml/translate', sql=sql, **({'database': a.database} if a.database else {}))
         cli.out(data, translation_print)
         return 0 if data['isOk'] else 1
+    if command == 'tsql2csharp':
+        sql = sys.stdin.read() if a.file == '-' else open(a.file, 'r', encoding='utf-8').read()
+        param = {'sql': sql, 'name': a.name, **({'option': {'sdk': a.sdk}} if a.sdk else {}), **({'database': a.database} if a.database else {})}
+        data = cli.call('sql2fetchxml/tsql2csharp/convert', **param)
+        if data['isConverted'] and a.out:
+            data['export'] = cli.call('sql2fetchxml/tsql2csharp/export', dir=a.out, **param)
+
+        def conversion_print(d: dict) -> None:
+            for step in (d['plan'] or {}).get('stepList', []):
+                print(f'{step["index"]:>3}  {step["title"]}: {step["text"]}')
+            if d.get('export'):
+                print(f'{d["export"]["fileCount"]} files written to {d["export"]["dir"]}')
+            elif d['isConverted']:
+                print('files: ' + ', '.join(file['path'] for file in d['fileList']))
+            for problem in d['problemList']:
+                print(f'{problem["level"]} {problem["line"]}:{problem["column"]} {problem["text"]}', file=sys.stderr)
+        cli.out(data, conversion_print)
+        return 0 if data['isConverted'] else 1
     if command == 'list':
         data = cli.call('sql2fetchxml/query/list')
         group_name = {one['id']: one['name'] for one in data['groupList']}
@@ -535,71 +563,87 @@ def _sql_command(cli: Cli, command: str) -> int:
     return 1
 
 
+def _schema_print(data: dict) -> None:
+    print(f'schema {data["id"]}: {data["name"]}  {data["source"].get("name")} → {data["target"].get("name")}  ({data.get("partition")})')
+    _print_table([{'source': one['key'], 'target': one.get('target') or '', 'match': one.get('match'), 'skipped': bool(one.get('isSkipped')),
+                   **{process: sum(1 for entry in one.get('columnList') or [] if entry.get('process') == process) for process in ('copy', 'choice', 'const', 'skip', 'undecided')}}
+                  for one in data.get('tableMapList') or []], ['source', 'target', 'match', 'skipped', 'copy', 'choice', 'const', 'skip', 'undecided'])
+    if data.get('choiceMapList'):
+        _print_table([{'key': one['key'], 'source': (one.get('source') or {}).get('choice'), 'target': (one.get('target') or {}).get('choice'),
+                       'options': len(one.get('optionList') or [])} for one in data['choiceMapList']], ['key', 'source', 'target', 'options'])
+    if data.get('problemList'):
+        _print_table(data['problemList'], ['level', 'where', 'message'])
+
+
 def _plan_print(data: dict) -> None:
-    plan, summary = data['plan'], data['summary']
-    print(f'plan {summary.get("id") or "(not kept)"}: {summary["name"]}  executable: {summary["isExecutable"]}')
-    print('tables, in the order of loading:')
-    _print_table([{'rank': t['rank'], 'table': t['pair'], 'match': t['match'], 'write': t['write'], 'columns': len(t['columnList']),
-                   'abandoned': len(t['abandonList'])} for t in plan['tableList']], ['rank', 'table', 'match', 'write', 'columns', 'abandoned'])
-    print('phases:')
-    for phase in plan['phaseList']:
-        print(f'  {phase["id"]}: ' + ', '.join(step['id'] for step in phase['stepList']))
-    problem = plan['problemList']
-    if problem:
-        print('problems:')
-        _print_table(problem, ['level', 'where', 'message'])
+    print(f'plan {data.get("id") or "(not kept)"}: {data.get("name")}  executable: {data.get("isExecutable")}')
+    _print_table([{'rank': t.get('rank'), 'source': t['source']['logical'], 'target': t['target']['logical'], 'match': t['match'], 'write': t['write'],
+                   'columns': t['columnCount'], 'fixup': t['fixupCount']} for t in data.get('tableList') or []], ['rank', 'source', 'target', 'match', 'write', 'columns', 'fixup'])
+    print('groups of actions:')
+    for group in data.get('groupList') or []:
+        print(f'  {group["id"]:<36} {len(group["actionIdList"]):>4} actions  after: {", ".join(group.get("dependsOn") or []) or "-"}')
+    if data.get('problemList'):
+        _print_table(data['problemList'], ['level', 'where', 'message'])
 
 
-def _execution_print(data: dict) -> None:
-    print(f'execution {data["id"]}: {data.get("name")}  status: {data["status"]}  plan {data["plan"].get("id")}')
-    for phase in data.get('phaseList') or []:
-        print(f'  {phase["id"]}')
-        for step in phase['stepList']:
-            stat = ', '.join(f'{k} {v}' for k, v in (step.get('stat') or {}).items() if not isinstance(v, (dict, list)))
-            print(f'    {step["status"]:<8} {step["id"]:<52} {step["taskDone"]}/{step["taskTotal"]} tasks  {stat}' + (f'  ERROR {step["error"]}' if step.get('error') else ''))
+def _exec_print(data: dict) -> None:
+    print(f'execution {data["id"]}: {data.get("name")}  {data["state"]}{" (" + data["reason"] + ")" if data.get("reason") else ""}  plan {data["plan"].get("key")}')
+    print(f'  records: {data["count"]}   actions {data["progress"]["actionDone"]}/{data["progress"]["actionTotal"]}')
+    for action_id, one in (data.get('actionById') or {}).items():
+        if one['status'] != 'pending':
+            print(f'    {one["status"]:<8} {action_id:<48} {one.get("count") or ""}' + (f'  ERROR {one["error"]}' if one.get('error') else ''))
 
 
-def _execution_command(cli: Cli, command: str) -> int:
+def _binding_of(a) -> Optional[dict]:
+    out = {}
+    for side in ('source', 'target'):
+        pool = getattr(a, f'{side}_pool', None)
+        if pool:
+            out[side] = {'pool': pool}
+    return out or None
+
+
+def _exec_command(cli: Cli, command: str) -> int:
     a = cli.args
     if command == 'create':
-        option = {}
-        if a.max_concurrency:
-            option['maxConcurrency'] = a.max_concurrency
-        if a.breakpoint:
-            option['breakpointList'] = a.breakpoint
-        data = cli.call('execution/create', plan=a.plan, name=a.name, option=option or None)
-        cli.out(data, lambda d: print(f'created the execution {d["id"]} in {d["dir"]}'))
+        data = cli.call('mig-exec/create', plan=a.plan, name=a.name, binding=_binding_of(a), maxConcurrency=a.max_concurrency)
+        cli.out(data, lambda d: print(f'made the execution {d["id"]} in {d["dir"]}'))
     elif command == 'list':
-        data = cli.call('execution/list')
-        cli.out(data, lambda d: _print_table([{**one, 'progress': f'{(one.get("progress") or {}).get("stepDone", "?")}/{(one.get("progress") or {}).get("stepTotal", "?")}',
-                                               'plan': (one.get('plan') or {}).get('id')} for one in d['executionList']],
-                                             ['id', 'name', 'status', 'progress', 'plan', 'timeCreated']))
+        data = cli.call('mig-exec/list')
+        cli.out(data, lambda d: _print_table([{**one, 'progress': f'{(one.get("progress") or {}).get("actionDone", "?")}/{(one.get("progress") or {}).get("actionTotal", "?")}',
+                                               'plan': (one.get('plan') or {}).get('key')} for one in d['execList']],
+                                             ['id', 'name', 'state', 'reason', 'progress', 'plan', 'timeCreated']))
     elif command == 'show':
-        cli.out(cli.call('execution/get', id=a.id), _execution_print)
+        cli.out(cli.call('mig-exec/get', id=a.id), _exec_print)
+    elif command == 'bind':
+        cli.out(cli.call('mig-exec/bind', id=a.id, binding=_binding_of(a) or {}, maxConcurrency=a.max_concurrency), _exec_print)
     elif command == 'run':
-        scope = {'untilStep': a.until_step, 'untilPhase': a.until_phase, 'stepLimit': a.step_limit, 'breakpointList': a.breakpoint}
         if a.detach:
-            cli.out(cli.call('execution/run', id=a.id, isDetached=True, **scope))
+            cli.out(cli.call('mig-exec/run', id=a.id, isDetached=True, untilAction=a.until_action, actionLimit=a.action_limit))
             return 0
-        from dmt.execution.execution import Execution
-        from dmt.execution.runner import execution_run
+        from dmt.mig.mig_exec import MigExec
         from dmt.run.engine import signal_install
-        execution = Execution(cli.ctx.project, a.id)
-        result = execution_run(execution, {k: v for k, v in scope.items() if v}, on_event=None if a.json else _progress_printer(), signal_handler=signal_install)
+        scope = {key: value for key, value in (('untilStep', a.until_action), ('stepLimit', a.action_limit)) if value is not None}
+        result = MigExec(cli.ctx.project, a.id).run(scope, on_event=None if a.json else _progress_printer(), signal_handler=signal_install)
         cli.out(result, lambda d: print(f'run {d["runId"]} ended: {d["reason"]}' + (f'\n{d["error"]}' if d.get('error') else '')))
-        return 0 if result['reason'] in ('completed', 'paused', 'scope', 'breakpoint') else 2
-    elif command in ('pause', 'stop'):
-        cli.out(cli.call(f'execution/{command}', id=a.id))
+        return 0 if result['reason'] in ('completed', 'paused', 'stopped', 'scope') else 2
+    elif command == 'pause':
+        cli.out(cli.call('mig-exec/pause', id=a.id))
+    elif command == 'exit':
+        cli.out(cli.call('mig-exec/exit', id=a.id, note=a.note), _exec_print)
+    elif command == 'done':
+        cli.out(cli.call('mig-exec/manual/done', id=a.id, action=a.action), _exec_print)
     elif command == 'report':
-        cli.out(cli.call('execution/report', id=a.id), lambda d: (print(f'status {d["status"]}: {d["stat"]}'),
-                                                                   _print_table(d['tableList'], ['label', 'status', 'rowCount', 'success', 'dlq'])))
-    elif command == 'dlq':
-        data = cli.call('execution/dlq', id=a.id)
-        cli.out(data, lambda d: _print_table(d['dlqList'], ['stepId', 'batch', 'sourceId', 'error']))
+        cli.out(cli.call('mig-exec/report', id=a.id), lambda d: (print(f'{d["state"]} {d["reason"]}: {d["count"]}'),
+                                                               _print_table(d['tableList'], ['table', 'created', 'same', 'conflict', 'failed'])))
+    elif command == 'outcome':
+        data = cli.call('mig-exec/outcome/list', id=a.id, action=a.action, outcome=a.outcome)
+        cli.out(data, lambda d: _print_table([{**one, 'detail': one.get('reason') or json.dumps(one.get('diff') or '', ensure_ascii=False)[:120]}
+                                              for one in d['outcomeList']], ['action', 'id', 'outcome', 'detail']))
     elif command == 'log':
         since = a.since
         while True:
-            data = cli.call('execution/event/list', id=a.id, since=since)
+            data = cli.call('mig-exec/event/list', id=a.id, since=since)
             for event in data['eventList']:
                 print(json.dumps(event, ensure_ascii=False))
             since = data['next']
@@ -609,46 +653,15 @@ def _execution_command(cli: Cli, command: str) -> int:
     return 0
 
 
-def _verification_command(cli: Cli, command: str) -> int:
-    a = cli.args
-    if command == 'create':
-        option = {'sampleRate': a.sample_rate} if a.sample_rate else None
-        data = cli.call('verification/create', execution=a.execution, name=a.name, option=option)
-        cli.out(data, lambda d: print(f'created the verification {d["id"]} in {d["dir"]}'))
-    elif command == 'list':
-        data = cli.call('verification/list', execution=a.execution)
-        cli.out(data, lambda d: _print_table(d['verificationList'], ['id', 'name', 'status', 'timeCreated']))
-    elif command == 'show':
-        cli.out(cli.call('verification/get', execution=a.execution, id=a.id))
-    elif command == 'pause':
-        cli.out(cli.call('verification/pause', execution=a.execution, id=a.id))
-    elif command == 'run':
-        if a.detach:
-            cli.out(cli.call('verification/run', execution=a.execution, id=a.id, isDetached=True))
-            return 0
-        from dmt.execution.execution import Execution
-        from dmt.run.engine import signal_install
-        from dmt.verification.verification import Verification
-        verification = Verification(Execution(cli.ctx.project, a.execution), a.id)
-        result = verification.run(on_event=None if a.json else _progress_printer(), signal_handler=signal_install)
-        cli.out(result, lambda d: print(f'run {d["runId"]} ended: {d["reason"]}'))
-    elif command == 'report':
-        data = cli.call('verification/report', execution=a.execution, id=a.id)
-        cli.out(data, lambda d: (print(f'status {d["status"]}: {d["stat"]}'), _print_table(d['checkList'], ['check', 'table', 'result']),
-                                 _print_table(d['exceptionList'][:30], ['check', 'table', 'key', 'reason'])))
-    return 0
-
-
 def _local_command(cli: Cli, command: str) -> int:
     a = cli.args
     if command == 'create':
         from dmt.local.store import LocalDataverse
-        from dmt.plan.derive import schema_model_read
-        from dmt.schema.schema_check import schema_of_model
-        _, model = schema_model_read(cli.ctx.project, a.category)
-        schema = schema_of_model(model, a.from_schema)
+        from dmt.schema.database_object import DatabaseObject
+        schema = DatabaseObject(cli.ctx.project, a.from_database).schema_known()['schema']
         LocalDataverse.create(os.path.abspath(a.dir), schema)
-        print(f'a local database of {len(schema["tableList"])} tables in {os.path.abspath(a.dir)}')
+        cli.out({'dir': os.path.abspath(a.dir), 'tableCount': len(schema['tableList'])},
+                lambda d: print(f'a local database of {d["tableCount"]} tables in {d["dir"]}'))
         return 0
     if command == 'serve':
         from dmt.local.mock_webapi import MockServer
@@ -673,5 +686,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         return run_command(Cli(args))
     except CliError as error:
-        print(f'dmt: {error}', file=sys.stderr)
+        # --json: the failure in the shape of every answer, on the output a program reads
+        if args.json:
+            print(json.dumps({'code': error.code, 'message': str(error), 'data': error.data}, ensure_ascii=False, indent=1))
+        else:
+            print(f'dmt: {error}', file=sys.stderr)
         return 1

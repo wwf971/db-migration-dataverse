@@ -3,8 +3,13 @@
 http    POST /api/{name}, the parameters as a JSON object; GET /health. Bound to 127.0.0.1; with a token,
         every call carries it in X-Dmt-Token (the ui gets it from the process that started the server),
         so another page of the browser cannot call the tool. Prints one line {"event": "ready", "port"}
-        once it listens, for whoever started it.
-stdio   one JSON object per line in { id, name, param }, one per line out { id, code, data, message }.
+        once it listens, for whoever started it (an event, not an answer).
+stdio   one JSON object per line in { id, name, param }, one per line out { id, answer }: the answer is the
+        answer of the api, and the line around it says which call it answers, since calls are answered
+        as they finish.
+
+Every answer of a transport is { code, message, data } and nothing else at its top level: also for a
+method the server does not take, a request it cannot read, and a failure nobody foresaw.
 """
 from __future__ import annotations
 
@@ -27,19 +32,39 @@ class _HttpHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def _send(self, status: int, data) -> None:
-        raw = json.dumps(data, ensure_ascii=False).encode('utf-8')
+    # data None: an answer without a body (a preflight)
+    def _send(self, status: int, data=None) -> None:
+        raw = b''
+        if data is not None:
+            try:
+                raw = json.dumps(data, ensure_ascii=False).encode('utf-8')
+            except (TypeError, ValueError) as error:
+                status = 500
+                raw = json.dumps({'code': -1, 'data': None, 'message': f'the answer could not be written as JSON: {error}'}).encode('utf-8')
         self.send_response(status)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        if raw:
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(raw)))
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Dmt-Token')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
         self.end_headers()
-        self.wfile.write(raw)
+        if raw and self.command != 'HEAD':
+            self.wfile.write(raw)
+
+    # what the http server of the standard library answers itself (a request line it cannot read, a
+    # method without a handler): in the one shape too, not as its html page
+    def send_error(self, code, message=None, explain=None):
+        self.close_connection = True
+        self._send(code, {'code': -1, 'data': None, 'message': message or explain or f'http {code}'})
 
     def do_OPTIONS(self):
-        self._send(204, {})
+        self._send(204)
+
+    def _method_refuse(self):
+        self._send(405, {'code': -1, 'data': None, 'message': f'{self.command} is not taken: POST /api/{{name}}, GET /health'})
+
+    do_PUT = do_DELETE = do_PATCH = do_HEAD = _method_refuse
 
     def do_GET(self):
         if self.path.split('?')[0] == '/health':
@@ -48,6 +73,13 @@ class _HttpHandler(BaseHTTPRequestHandler):
         self._send(404, {'code': -2, 'data': None, 'message': 'POST /api/{name}'})
 
     def do_POST(self):
+        try:
+            self._post()
+        except Exception as error:
+            # a failure nobody foresaw is answered, not left as a closed connection
+            self._send(500, {'code': -1, 'data': None, 'message': f'{type(error).__name__}: {error}'})
+
+    def _post(self):
         path = self.path.split('?')[0]
         if not path.startswith('/api/'):
             self._send(404, {'code': -2, 'data': None, 'message': 'POST /api/{name}'})
@@ -55,7 +87,11 @@ class _HttpHandler(BaseHTTPRequestHandler):
         if self.token and self.headers.get('X-Dmt-Token') != self.token:
             self._send(401, {'code': -4, 'data': None, 'message': 'the token is missing or wrong'})
             return
-        length = int(self.headers.get('Content-Length') or 0)
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            self._send(400, {'code': -1, 'data': None, 'message': 'Content-Length is a number'})
+            return
         try:
             param = json.loads(self.rfile.read(length) or b'{}') if length else {}
         except ValueError:
@@ -88,12 +124,23 @@ def http_serve(port: int = 0, token: Optional[str] = None, project_root: Optiona
 def stdio_serve(project_root: Optional[str] = None) -> None:
     lock = threading.Lock()
 
-    def answer(call: dict) -> None:
-        out = api_call(str(call.get('name') or ''), call.get('param') or {}, ApiContext(project_root, caller='stdio'))
-        out['id'] = call.get('id')
+    # one line out: { id, answer }. the answer is the answer of the api as every transport gives it,
+    # { code, message, data }; the line around it names the call, since calls are answered as they finish
+    def line_write(call_id, answer_of_api: dict) -> None:
+        try:
+            text = json.dumps({'id': call_id, 'answer': answer_of_api}, ensure_ascii=False)
+        except (TypeError, ValueError) as error:
+            text = json.dumps({'id': call_id, 'answer': {'code': -1, 'data': None, 'message': f'the answer could not be written as JSON: {error}'}})
         with lock:
-            sys.stdout.write(json.dumps(out, ensure_ascii=False) + '\n')
+            sys.stdout.write(text + '\n')
             sys.stdout.flush()
+
+    def answer(call: dict) -> None:
+        try:
+            out = api_call(str(call.get('name') or ''), call.get('param'), ApiContext(project_root, caller='stdio'))
+        except Exception as error:
+            out = {'code': -1, 'data': None, 'message': f'{type(error).__name__}: {error}'}
+        line_write(call.get('id'), out)
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -101,8 +148,8 @@ def stdio_serve(project_root: Optional[str] = None) -> None:
         try:
             call = json.loads(line)
         except ValueError:
-            with lock:
-                sys.stdout.write(json.dumps({'id': None, 'code': -1, 'data': None, 'message': 'a line is one JSON object'}) + '\n')
-                sys.stdout.flush()
+            call = None
+        if not isinstance(call, dict):
+            line_write(None, {'code': -1, 'data': None, 'message': 'a line is one JSON object { id, name, param }'})
             continue
         threading.Thread(target=answer, args=(call,), daemon=True).start()

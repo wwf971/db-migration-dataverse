@@ -107,16 +107,25 @@ def guid_sort_key(guid: str) -> str:
 
 def guid_partition_bound_list(count: int) -> list:
     """count + 1 bounds dividing every id into count ranges [bound[i], bound[i+1]) in the order of
-    guid_sort_key: they vary the first digit of the last group, which that order reads first.
-    None stands for no bound."""
+    guid_sort_key: they vary the first two digits of the last group, which that order reads first.
+    count is a power of two up to 256; None stands for no bound."""
     if count <= 1:
         return [None, None]
-    if 16 % count:
-        raise ValueError('a partition count is 1, 2, 4, 8 or 16')
-    step = 16 // count
+    if count > 256 or 256 % count:
+        raise ValueError('a partition count is a power of two from 1 to 256')
+    step = 256 // count
     bound_list = [None]
     for index in range(1, count):
-        digit = _ALPHABET[index * step]
-        bound_list.append(f'00000000-0000-0000-0000-{digit}00000000000')
+        value = index * step
+        bound_list.append(f'00000000-0000-0000-0000-{_ALPHABET[value // 16]}{_ALPHABET[value % 16]}0000000000')
     bound_list.append(None)
     return bound_list
+
+
+def range_count_fit(count) -> int:
+    """the power of two from 1 to 256 nearest below a count of ranges"""
+    count = max(1, min(256, int(count or 1)))
+    fit = 1
+    while fit * 2 <= count:
+        fit *= 2
+    return fit

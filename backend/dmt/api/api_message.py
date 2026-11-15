@@ -25,3 +25,13 @@ def api_message_note(ctx, title: str, target: str = '/', content: Optional[list]
 @api('message/action/list', 'the kinds of request there are, each with its title and the kind of resource it is sent to', is_project=False)
 def api_message_action_list(ctx):
     return {'actionList': [{'kind': one.kind, 'title': one.title, 'targetKind': one.target_kind} for one in ACTION_BY_KIND.values()]}
+
+
+@api('message/stat', 'how much the log holds: { count, byteCount, file }')
+def api_message_stat(ctx):
+    return MessageStore(ctx.project).stat()
+
+
+@api('message/clear', 'the log emptied, to give its room back: every message, or all but the latest keep. What is removed is gone for good: { removed, count, byteCount }')
+def api_message_clear(ctx, keep: int = 0):
+    return MessageStore(ctx.project).clear(keep)

@@ -1,12 +1,14 @@
 // A text of code written or read, with its words colored by what they are (doc/dmt_impl_ui.md#pieces):
-// SQL, XML. It is CodeMirror 6 inside a box of the page: the text is the page's (value, onChange),
+// SQL, XML, C#, JSON, settings. It is CodeMirror 6 inside a box of the page: the text is the page's (value, onChange),
 // like the value of a field; the colors are the theme's, light and dark.
 //
-//   <CodeEditor value onChange? lang="sql|xml|text" isReadOnly? problemList? selection? placeholder? onSave? label />
+//   <CodeEditor value onChange? lang="sql|xml|csharp|json|settings|text" isReadOnly? problemList? selection? placeholder? onSave? label />
 //     problemList   [{ level: error | warning | note, text, offset, length }]: underlined where they
 //                   stand, said when the pointer rests on one
-//     selection     { offset, length, nonce }: the place the editor is asked to go to and show; a new
-//                   nonce asks again
+//     selection     { offset, length, nonce, isTop?, isFocus? }: the place the editor is asked to go to and
+//                   show, selected; a new nonce asks again. isTop: shown at the top of the box (the start of
+//                   something to read on from). isFocus false: the keyboard stays where it is (the place is
+//                   shown because something else was chosen)
 //     onSave        what Ctrl/⌘+S does
 //     onRun         what Ctrl/⌘+Enter does
 import { useEffect, useRef } from 'react';
@@ -14,11 +16,15 @@ import Box from '@mui/material/Box';
 import { basicSetup } from 'codemirror';
 import { Annotation, Compartment, EditorState, Prec } from '@codemirror/state';
 import { EditorView, keymap, placeholder as placeholderOf } from '@codemirror/view';
-import { syntaxHighlighting } from '@codemirror/language';
+import { StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { MSSQL, sql } from '@codemirror/lang-sql';
 import { xml } from '@codemirror/lang-xml';
+import { csharp } from '@codemirror/legacy-modes/mode/clike';
+import { json } from '@codemirror/legacy-modes/mode/javascript';
+import { properties } from '@codemirror/legacy-modes/mode/properties';
 import { setDiagnostics } from '@codemirror/lint';
 import { classHighlighter } from '@lezer/highlight';
+import { sqlInText } from './code-sql-text.js';
 
 export function CodeEditor({ value = '', onChange, lang = 'sql', isReadOnly = false, problemList, selection, placeholder, onSave, onRun, label }) {
   const hostRef = useRef(null);
@@ -37,7 +43,7 @@ export function CodeEditor({ value = '', onChange, lang = 'sql', isReadOnly = fa
         doc: value,
         extensions: [
           basicSetup,
-          lang === 'xml' ? xml() : lang === 'sql' ? sql({ dialect: MSSQL, upperCaseKeywords: true }) : [],
+          LANGUAGE[lang]?.() ?? [],
           syntaxHighlighting(classHighlighter),
           // before the keys of the editor itself, which give Mod-Enter a new line
           Prec.highest(keymap.of([{ key: 'Mod-s', run: () => { propRef.current.onSave?.(); return true; } }, { key: 'Mod-Enter', run: () => { propRef.current.onRun?.(); return Boolean(propRef.current.onRun); } }])),
@@ -82,12 +88,23 @@ export function CodeEditor({ value = '', onChange, lang = 'sql', isReadOnly = fa
     if (!view || !selection) return;
     const size = view.state.doc.length;
     const from = Math.min(selection.offset, size);
-    view.dispatch({ selection: { anchor: from, head: Math.min(from + (selection.length || 0), size) }, scrollIntoView: true });
-    view.focus();
+    view.dispatch({ selection: { anchor: from, head: Math.min(from + (selection.length || 0), size) }, scrollIntoView: !selection.isTop,
+      effects: selection.isTop ? EditorView.scrollIntoView(from, { y: 'start', yMargin: 6 }) : [] });
+    if (selection.isFocus !== false) view.focus();
   }, [selection?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <Box ref={hostRef} sx={EDITOR_SX} />;
 }
+
+// the words of a language, by its name; a text of another kind is shown plain
+const LANGUAGE = {
+  // SQL held in a text of SQL (the statement a batch runs by EXEC) is colored as SQL too: code-sql-text.js
+  sql: () => [sql({ dialect: MSSQL, upperCaseKeywords: true }), sqlInText],
+  xml: () => xml(),
+  csharp: () => StreamLanguage.define(csharp),
+  json: () => StreamLanguage.define(json),
+  settings: () => StreamLanguage.define(properties),
+};
 
 // marks a change the page made to the text, so it is not reported back as one typed
 const externalChange = Annotation.define();
@@ -103,25 +120,48 @@ const EDITOR_SX = (theme) => ({
   '& .cm-editor.cm-focused': { outline: 'none' },
   '& .cm-scroller': { fontFamily: MONO, lineHeight: 1.55 },
   '& .cm-content': { caretColor: theme.vars.palette.text.primary, py: 1 },
-  '& .cm-gutters': { bgcolor: 'transparent', color: 'text.disabled', border: 'none' },
+  // the color of the box it stands in, not none: a long line scrolled sideways goes under the numbers
+  '& .cm-gutters': { bgcolor: 'background.paper', color: 'text.disabled', border: 'none' },
   '& .cm-activeLine, & .cm-activeLineGutter': { bgcolor: 'action.hover' },
+  // a selection is seen when the keyboard is elsewhere too: a place gone to from another pane
+  '& .cm-selectionBackground': { background: 'rgba(43, 127, 255, 0.16) !important' },
+  '& .cm-editor.cm-focused .cm-selectionBackground, & .cm-content ::selection': { background: 'rgba(43, 127, 255, 0.26) !important' },
   '& .cm-placeholder': { color: 'text.disabled' },
   '& .cm-tooltip': { bgcolor: 'background.paper', color: 'text.primary', border: 1, borderColor: 'divider', borderRadius: 1, fontFamily: theme.typography.fontFamily, fontSize: 12.5 },
   '& .cm-tooltip-autocomplete ul li[aria-selected]': { bgcolor: 'action.selected', color: 'text.primary' },
   '& .cm-panels': { bgcolor: 'background.paper', color: 'text.primary', fontFamily: theme.typography.fontFamily },
   '& .cm-diagnostic': { py: 0.5, px: 1 },
+  // a comment is green, as in the tools of SQL Server and of .NET, and nothing else is: a text is red-brown
   '& .tok-keyword': { color: '#7c3aed' },
-  '& .tok-string, & .tok-string2': { color: '#0a7a3e' },
+  '& .tok-string, & .tok-string2': { color: '#a31515' },
+  // SQL inside a text (code-sql-text.js): the color of code, on a faint tint saying it is a text. The
+  // editor may draw the span of the text (.tok-string) inside the span of the SQL or around it: the
+  // color of the text is let go inside, and each part colors whatever is drawn within it
+  '& .cm-sql-text': { color: theme.vars.palette.text.primary, bgcolor: 'rgba(163, 21, 21, 0.035)' },
+  '& .cm-sql-text .tok-string, & .tok-string .cm-sql-text': { color: theme.vars.palette.text.primary },
+  '& .cm-sql-keyword, & .cm-sql-keyword *': { color: '#7c3aed !important' },
+  '& .cm-sql-comment, & .cm-sql-comment *': { color: '#3f8f3a !important', fontStyle: 'italic' },
+  '& .cm-sql-string, & .cm-sql-string *': { color: '#a31515 !important' },
+  '& .cm-sql-number, & .cm-sql-number *': { color: '#b45309 !important' },
+  '& .cm-sql-variable, & .cm-sql-variable *': { color: '#0b61c9 !important' },
+  '& .tok-variableName': { color: '#0b61c9' },
   '& .tok-number, & .tok-bool, & .tok-atom': { color: '#b45309' },
-  '& .tok-comment': { color: '#8a8a8a', fontStyle: 'italic' },
+  '& .tok-comment': { color: '#3f8f3a', fontStyle: 'italic' },
   '& .tok-typeName': { color: '#0b61c9' },
   '& .tok-propertyName': { color: '#9a5b00' },
   '& .tok-punctuation, & .tok-operator, & .tok-meta': { color: theme.vars.palette.text.secondary },
   ...theme.applyStyles('dark', {
     '& .tok-keyword': { color: '#c4a7ff' },
-    '& .tok-string, & .tok-string2': { color: '#7ee2a8' },
+    '& .tok-string, & .tok-string2': { color: '#f0a07a' },
+    '& .cm-sql-text': { bgcolor: 'rgba(240, 160, 122, 0.05)' },
+    '& .cm-sql-keyword, & .cm-sql-keyword *': { color: '#c4a7ff !important' },
+    '& .cm-sql-comment, & .cm-sql-comment *': { color: '#7fbf6e !important' },
+    '& .cm-sql-string, & .cm-sql-string *': { color: '#f0a07a !important' },
+    '& .cm-sql-number, & .cm-sql-number *': { color: '#ffb86b !important' },
+    '& .cm-sql-variable, & .cm-sql-variable *': { color: '#7ab7ff !important' },
+    '& .tok-variableName': { color: '#7ab7ff' },
     '& .tok-number, & .tok-bool, & .tok-atom': { color: '#ffb86b' },
-    '& .tok-comment': { color: '#7d7d7d', fontStyle: 'italic' },
+    '& .tok-comment': { color: '#7fbf6e', fontStyle: 'italic' },
     '& .tok-typeName': { color: '#7ab7ff' },
     '& .tok-propertyName': { color: '#e3b341' },
   }),

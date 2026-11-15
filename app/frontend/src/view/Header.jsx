@@ -27,6 +27,7 @@ import ArrowUpward from '@mui/icons-material/ArrowUpward';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
 import AspectRatioOutlined from '@mui/icons-material/AspectRatioOutlined';
+import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import CheckOutlined from '@mui/icons-material/CheckOutlined';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ForumOutlined from '@mui/icons-material/ForumOutlined';
@@ -42,6 +43,7 @@ import { isApp } from '../api.js';
 import { ResourceIcon } from '../components/index.jsx';
 import { LANGUAGE_LIST, language, t } from '../i18n.js';
 import { KIND } from '../resource.js';
+import { sqlStore } from '../sql2fetchxml-store.js';
 import { store } from '../store.js';
 import { target, targetIconUrl } from '../target.js';
 import { TOOL } from '../tool.js';
@@ -117,8 +119,11 @@ const HeaderPath = observer(function HeaderPath() {
 
 // something new of a kind: the forms a level below the pages (view/Dialog.jsx)
 const NEW_LIST_BY_TOOL = {
-  migration: [['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create'], ['pool', 'Connection pool', 'pool-create'], ['canvas', 'Canvas of a database', 'canvas-create'], ['plan', 'Plan, derived from the schema', 'plan-derive'], ['execution', 'Execution of a plan', 'execution-create']],
-  'sql2fetchxml': [['sql-query', 'Query', 'sql-query-create'], ['sql-group', 'Group of queries', 'sql-group-create']],
+  migration: [['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create'], ['pool', 'Connection pool', 'pool-create'], ['canvas', 'Canvas of a database', 'canvas-create'],
+    ['mig-schema', 'Migration schema, of two databases', 'mig-schema-create'], ['mig-plan', 'Migration plan, derived from a schema', 'mig-plan-derive'], ['mig-exec', 'Migration execution of a plan', 'mig-exec-create'],
+    ['diagram', 'Diagram, held or imported', 'diagram-create']],
+  // made at once, with no form: each is shown on its page
+  'sql2fetchxml': [['sql-query', 'FetchXML query', () => sqlStore.queryNew('fetchxml')], ['tsql2csharp', 'C# program from T-SQL', () => sqlStore.queryNew('csharp')], ['sql-group', 'Group of queries', () => sqlStore.groupNew()]],
 };
 
 // the tools of the app, when it holds several: one is shown at a time, each where the reader left it
@@ -152,15 +157,13 @@ const HeaderMenus = observer(function HeaderMenus() {
     <>
       <HeaderButton title={t('New…')} disabled={!workspace} onClick={(event) => setNewAnchor(event.currentTarget)}><AddOutlined sx={{ fontSize: 18 }} /></HeaderButton>
       <HeaderButton title={t('Read everything again')} disabled={!workspace} onClick={() => store.run('refresh', store.refresh)}><RefreshOutlined sx={{ fontSize: 17 }} /></HeaderButton>
-      {/* the messages are of the resources of the migration: the SQL tool sends none */}
-      {store.tool === 'migration' && (
-        <HeaderButton title={t('Messages: what was asked, and what came of it')} onClick={() => store.messagePanelOpen(store.path, store.path === store.root)}>
-          <Box sx={{ position: 'relative', display: 'flex' }}>
-            <ForumOutlined sx={{ fontSize: 17 }} />
-            {store.messageErrorCount > 0 && <Box sx={{ position: 'absolute', right: -3, top: -2, width: 7, height: 7, borderRadius: '50%', bgcolor: 'error.main' }} />}
-          </Box>
-        </HeaderButton>
-      )}
+      {/* the messages of the workspace, in either tool: what was asked of a resource of the migration, what a failed conversion left */}
+      <HeaderButton title={t('Messages: what was asked, and what came of it')} disabled={!workspace} onClick={() => store.messagePanelOpen(store.path, store.path === store.root)}>
+        <Box sx={{ position: 'relative', display: 'flex' }}>
+          <ForumOutlined sx={{ fontSize: 17 }} />
+          {store.messageErrorCount > 0 && <Box sx={{ position: 'absolute', right: -3, top: -2, width: 7, height: 7, borderRadius: '50%', bgcolor: 'error.main' }} />}
+        </Box>
+      </HeaderButton>
       <HeaderButton title={t('More')} onClick={(event) => setMoreAnchor(event.currentTarget)}><MoreHoriz sx={{ fontSize: 18 }} /></HeaderButton>
       <Tooltip title={store.isBackendUp ? t('The backend runs: dmt {version}, {python}', { version: backend?.version ?? '', python: backend?.python ?? '' }) : store.isBackendUp === false ? t('The backend is down') : t('The backend is starting')} disableInteractive>
         <Box sx={{ ...NO_DRAG, width: 20, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -169,7 +172,7 @@ const HeaderMenus = observer(function HeaderMenus() {
       </Tooltip>
       <Menu anchorEl={newAnchor} open={Boolean(newAnchor)} onClose={() => setNewAnchor(null)} onClick={() => setNewAnchor(null)}>
         {NEW_LIST_BY_TOOL[store.tool].map(([kind, label, dialog]) => (
-          <MenuItem key={kind} dense onClick={() => store.dialogOpen(dialog)}><ListItemIcon><ResourceIcon kind={kind} size={22} /></ListItemIcon>{t(label)}</MenuItem>
+          <MenuItem key={kind} dense onClick={() => (typeof dialog === 'function' ? dialog() : store.dialogOpen(dialog))}><ListItemIcon><ResourceIcon kind={kind} size={22} /></ListItemIcon>{t(label)}</MenuItem>
         ))}
       </Menu>
       <Menu anchorEl={moreAnchor} open={Boolean(moreAnchor)} onClose={() => setMoreAnchor(null)} onClick={() => setMoreAnchor(null)} slotProps={{ paper: { sx: { maxWidth: 420 } } }}>
@@ -182,6 +185,7 @@ const HeaderMenus = observer(function HeaderMenus() {
         )}
         <MenuItem dense onClick={() => store.dialogOpen('workspace-open')}><ListItemIcon><SwapHorizOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Work in another folder…')}</MenuItem>
         {/* the shape the app was left in, and its stale entries (doc/dmt_impl_config.md#remembered-state) */}
+        {store.tool === 'migration' && <MenuItem dense onClick={() => store.dialogOpen('app-config')}><ListItemIcon><TuneOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Settings…')}</MenuItem>}
         <MenuItem dense onClick={() => store.dialogOpen('ui-state')}><ListItemIcon><AspectRatioOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Remembered layout…')}</MenuItem>
         {store.tool === 'migration' && <Divider />}
         {store.tool === 'migration' && <MenuItem dense onClick={() => store.dialogOpen('workspace-example')}><ListItemIcon><ScienceOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Example resources…')}</MenuItem>}

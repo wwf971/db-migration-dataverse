@@ -1,6 +1,7 @@
-"""The object of a database (doc/dmt_impl_schema.md#the-object-of-a-database): everything the tool read
-from a database, kept as the data items of one frontend object of the doc page of the project, of the
-type db-migration.database (react-doc-package/db-migration-tool/type.yaml).
+"""The readings of a database (doc/dmt_core_database.md#readings): everything the tool read from a
+database, kept as data items of the workspace object (dmt/core/workspace_object.py), under the key of
+the database ({db}.table-list, {db}.choice-list, {db}.canvas.{id}), in the partition of the database.
+The methods here take the keys without the database ({db}. is added): table-list, canvas.{id}.
 
     table-list     one item: the names of every table (logical, display, entity set ...), no columns.
                    Every reading is a new version, the head the one searched
@@ -32,14 +33,12 @@ from dmt.core.project import Project
 from dmt.core.resource import DatabaseStore
 from dmt.driver.base import DriverError
 from dmt.schema.frontend_object import FrontendObject
-from dmt.schema.frontend_object_write import ObjectWriter, object_create, partition_ensure
+from dmt.schema.frontend_object_write import ObjectWriter
 from dmt.schema.schema_check import schema_diff, schema_diff_count, schema_hash
-from dmt.schema.schema_write import SYSTEM_COLUMN_SKIP, choice_item_build, table_item_build
+from dmt.schema.schema_item import SYSTEM_COLUMN_SKIP, choice_item_build, table_item_build
 from dmt.schema.snapshot_format import CHOICE_TYPE_SET, SCHEMA_FORMAT, SchemaIndex
 from dmt.util.ids import id_new, name_default, time_now
 
-TYPE_DATABASE = 'db-migration.database'
-PARTITION = 'main'
 KIND_TABLE_LIST = 'table-list'
 KIND_CHOICE_LIST = 'choice-list'
 KIND_CANVAS = 'canvas'
@@ -70,8 +69,8 @@ SCAN_ACTION_LIST = [
      'description': 'The tables the platform brings (systemuser, team, businessunit ...).'},
     {'id': 'scan-intersect', 'label': 'Scan: N:N relationship tables', 'product': KIND_CANVAS,
      'description': 'The intersect tables of the many-to-many relationships.'},
-    {'id': 'scan-migration', 'label': 'Scan: tables of the migration schema', 'product': KIND_CANVAS,
-     'description': 'The tables the migration schema names for this database, and those they look up: what a plan needs.'},
+    {'id': 'scan-schema', 'label': 'Scan: tables of the migration schemas', 'product': KIND_CANVAS,
+     'description': 'The tables the migration schemas of the workspace name on this database, and those they look up.'},
 ]
 SCAN_ACTION_BY_ID = {one['id']: one for one in SCAN_ACTION_LIST}
 NAME_LIST_LABEL_BY_KIND = {KIND_TABLE_LIST: 'Table names', KIND_CHOICE_LIST: 'Option sets'}
@@ -160,52 +159,56 @@ class DatabaseObject:
         self.project = project
         self.database = DatabaseStore(project).get(database_id)
         self.id = self.database['id']
-        self._obj: Optional[FrontendObject] = None
-        self._is_obj_read = False
+        self.workspace = project.workspace
+        # what is read from a database lies in its partition
+        self.partition = self.database.get('partition') or 'real'
 
-    # ---------- the object
+    # ---------- the workspace object, the keys of this database in it
     @property
     def obj(self) -> Optional[FrontendObject]:
-        """the frontend object, or None while nothing was read from the database"""
-        if not self._is_obj_read:
-            self._is_obj_read = True
-            ref = self.database.get('object')
-            if ref:
-                try:
-                    self._obj = FrontendObject(self.project.doc_dir, ref)
-                except Exception:
-                    self._obj = None
-        return self._obj
+        """the workspace object, or None while nothing was written"""
+        return self.workspace.obj
 
     def writer(self) -> ObjectWriter:
-        """the writes of the object, which is made by its first one"""
-        if not self.obj:
-            name = self.database.get('name') or self.id
-            created = object_create(self.project.doc_dir, TYPE_DATABASE, name, f'What was read from the database {name}: the names of its tables, its option sets, its canvases',
-                                    {'database': self.id})
-            partition_ensure(created, PARTITION)
-            DatabaseStore(self.project).update(self.id, {'object': created.ref})
-            self.database['object'] = created.ref
-            self._obj = created
-        return ObjectWriter(self.project.doc_dir, self._obj.id)
+        return self.workspace.writer()
 
     def _written(self, writer: ObjectWriter) -> None:
-        self._obj = FrontendObject(self.project.doc_dir, writer.obj.id)
+        self.workspace.reread(writer)
+
+    def _k(self, key: str) -> str:
+        """the key in the workspace object of a key of this database (table-list, canvas.{id})"""
+        return f'{self.id}.{key}'
+
+    def _record(self, key: str) -> Optional[dict]:
+        return self.obj.record_of(self._k(key)) if self.obj else None
 
     @property
     def metadata(self) -> dict:
-        return dict((self.obj.entry.get('metadata') or {}) if self.obj else {})
+        """what the entry of the workspace object keeps of this database (summaries of its readings)"""
+        return dict(((self.workspace.metadata.get('databaseById') or {}).get(self.id)) or {})
+
+    def _meta_set(self, writer: ObjectWriter, patch: dict) -> None:
+        mine = self.metadata
+        for key, value in patch.items():
+            if value is None:
+                mine.pop(key, None)
+            else:
+                mine[key] = value
+        by_id = dict(self.workspace.metadata.get('databaseById') or {})
+        by_id[self.id] = mine
+        writer.entry_set(metadata={'databaseById': by_id})
+        self._written(writer)
 
     def rename(self, name: str) -> None:
-        if self.obj:
-            writer = self.writer()
-            writer.entry_set(name=name)
-            self._written(writer)
+        """the readings are named by the key of the database: nothing follows a new name"""
+        return None
 
     def remove(self) -> None:
-        """the object of a database that goes: it stops existing, its files stay"""
-        if self.obj:
-            self.writer().object_delete()
+        """the readings of a database that goes: off the lists, their files stay"""
+        self.workspace.remove_prefix(f'{self.id}.')
+        by_id = dict(self.workspace.metadata.get('databaseById') or {})
+        if by_id.pop(self.id, None) is not None:
+            self.workspace.metadata_set({'databaseById': by_id})
 
     # ---------- reading the database
     def _driver(self):
@@ -238,7 +241,7 @@ class DatabaseObject:
 
     def name_list_get(self, kind: str) -> Optional[dict]:
         """the head of a name list: { time, source, itemList, change }, or None when it was never read"""
-        return self.obj.data_of(self._name_list_key(kind)) if self.obj else None
+        return self.obj.data_of(self._k(self._name_list_key(kind))) if self.obj else None
 
     def name_list_write(self, kind: str, item_list: List[dict], source: dict, scan: Optional[dict] = None) -> dict:
         """a new version of a name list; an option-set list says with which parameters it was scanned
@@ -257,18 +260,19 @@ class DatabaseObject:
             note += f' {choice_scan_tag(scan)}'
         writer = self.writer()
         label = NAME_LIST_LABEL_BY_KIND[kind]
-        if writer.obj.record_of(key):
-            writer.asset_update(key, _json_text(doc), note=note)
+        if writer.obj.record_of(self._k(key)):
+            writer.asset_update(self._k(key), _json_text(doc), note=note)
         else:
-            writer.asset_create(kind, key, _json_text(doc), lang='json', name=label, path_list=[f'/name-list/{kind}'], partition=PARTITION, note=note)
-        writer.entry_set(metadata={kind: {'time': doc['time'], 'count': len(item_list)}})
-        self._written(writer)
+            writer.asset_create(kind, self._k(key), _json_text(doc), lang='json', name=f'{self.database.get("name") or self.id}: {label}',
+                                path_list=[f'/database/{self.id}/{kind}'], partition=self.partition, note=note)
+            self._written(writer)
+        self._meta_set(writer, {kind: {'time': doc['time'], 'count': len(item_list)}})
         return doc
 
     def name_list_summary(self, kind: str) -> dict:
         """{ time, count, versionCount } of a name list; time None when it was never read"""
         meta = self.metadata.get(kind) or {}
-        version_count = len(self.obj.version_list_of(kind)) if self.obj and meta else 0
+        version_count = len(self.obj.version_list_of(self._k(kind))) if self.obj and meta else 0
         return {'time': meta.get('time'), 'count': meta.get('count') or 0, 'versionCount': version_count}
 
     def table_name_by_logical(self) -> Dict[str, str]:
@@ -279,7 +283,8 @@ class DatabaseObject:
         """the canvases as a list shows them, without reading what they hold"""
         by_id = self.metadata.get('canvasById') or {}
         main = self.canvas_main_id()
-        out = [{'id': canvas_id, 'database': self.id, 'isMain': canvas_id == main, **summary} for canvas_id, summary in by_id.items()]
+        # an example because its database lies in the partition example
+        out = [{'id': canvas_id, 'database': self.id, 'isMain': canvas_id == main, **summary, 'isExample': self.partition == 'example'} for canvas_id, summary in by_id.items()]
         return sorted(out, key=lambda one: (one.get('origin') != 'action', one.get('timeCreated') or ''))
 
     def canvas_main_id(self) -> Optional[str]:
@@ -291,7 +296,7 @@ class DatabaseObject:
         return next(iter(by_id), None)
 
     def canvas_doc(self, canvas_id: str) -> dict:
-        doc = self.obj.data_of(_canvas_key(canvas_id)) if self.obj else None
+        doc = self.obj.data_of(self._k(_canvas_key(canvas_id))) if self.obj else None
         if not doc:
             raise not_found(f'the database {self.database.get("name") or self.id} has no canvas {canvas_id}')
         return doc
@@ -299,7 +304,7 @@ class DatabaseObject:
     def _canvas_write(self, doc: dict, note: str) -> dict:
         """a canvas written: a new version of its item (the item, for a new one), its line in the entry"""
         doc = {**doc, 'format': CANVAS_FORMAT}
-        key = _canvas_key(doc['id'])
+        key = self._k(_canvas_key(doc['id']))
         writer = self.writer()
         text = _json_text(doc)
         if writer.obj.record_of(key):
@@ -307,11 +312,11 @@ class DatabaseObject:
             if (writer.obj.record_of(key) or {}).get('name') != doc['name']:
                 writer.asset_meta_set(key, name=doc['name'])
         else:
-            writer.asset_create(KIND_CANVAS, key, text, lang='json', name=doc['name'], path_list=[f'/canvas/{doc["id"]}'], partition=PARTITION, note=note)
+            writer.asset_create(KIND_CANVAS, key, text, lang='json', name=doc['name'], path_list=[f'/database/{self.id}/canvas/{doc["id"]}'], partition=self.partition, note=note)
+        self._written(writer)
         by_id = dict(self.metadata.get('canvasById') or {})
         by_id[doc['id']] = self._canvas_summary(doc, len(writer.obj.version_list_of(key)))
-        writer.entry_set(metadata={'canvasById': by_id})
-        self._written(writer)
+        self._meta_set(writer, {'canvasById': by_id})
         return doc
 
     @staticmethod
@@ -324,20 +329,20 @@ class DatabaseObject:
 
     # ---------- the versions of a data item: the table names, the option sets, a canvas
     def _item_key(self, key: str) -> str:
-        if not self.obj or not self.obj.record_of(key):
+        if not self._record(key):
             raise not_found(f'the database {self.database.get("name") or self.id} has no data item {key}')
         return key
 
     def item_version_list(self, key: str) -> List[dict]:
         """the versions of a data item, the head first in time order: [{ versionId, time, note, size, hash, isHead }]"""
-        return self.obj.version_list_of(self._item_key(key))
+        return self.obj.version_list_of(self._k(self._item_key(key)))
 
     def item_detail(self, key: str, version_id: Optional[str] = None, preview_max: int = 6000) -> dict:
         """a data item as the asset layer keeps it: its record, its item file (language, times, head,
         events), its versions, and the start of the data of one version (the head without one)"""
         import os
         from dmt.util.fileio import text_read, yaml_read
-        record = self.obj.record_of(self._item_key(key))
+        record = self._record(self._item_key(key))
         folder = self.obj.item_dir_of(record['itemId'])
         meta = yaml_read(os.path.join(folder, 'item.yaml'), {}) or {}
         chosen = version_id or meta.get('versionIdHead')
@@ -350,36 +355,51 @@ class DatabaseObject:
         return {'key': key, 'kind': record.get('kind'), 'name': record.get('name') or '', 'pathList': record.get('pathList') or [], 'itemId': record['itemId'],
                 'object': self.obj.ref, 'objectName': self.obj.name, 'partition': record.get('partition') or '', 'dir': os.path.relpath(folder, self.project.root),
                 'lang': meta.get('lang'), 'timeCreated': meta.get('timeCreated'), 'versionIdHead': meta.get('versionIdHead'), 'isLocked': bool(meta.get('isLocked')),
-                'versionList': self.obj.version_list_of(key), 'eventList': list(reversed(meta.get('eventList') or []))[:30],
+                'versionList': self.obj.version_list_of(self._k(key)), 'eventList': list(reversed(meta.get('eventList') or []))[:30],
                 'version': chosen, 'dataSize': size, 'dataPreview': preview, 'isDataCut': size > len(preview.encode('utf-8'))}
+
+    def item_data_of(self, key: str, version_id: Optional[str] = None):
+        """the data of one version of a data item, parsed (the head without one): what an export or a
+        freeze reads, naming the version it read"""
+        import os
+        from dmt.util.fileio import yaml_read
+        record = self._record(self._item_key(key))
+        folder = self.obj.item_dir_of(record['itemId'])
+        meta = yaml_read(os.path.join(folder, 'item.yaml'), {}) or {}
+        chosen = version_id or meta.get('versionIdHead')
+        file = os.path.join(folder, f'{chosen}.{meta.get("fileExt") or "yaml"}')
+        if not os.path.isfile(file):
+            raise not_found(f'the data item {key} has no version {chosen}')
+        with open(file, 'r', encoding='utf-8') as f:
+            text = f.read()
+        return json.loads(text) if file.endswith('.json') else yaml_read(file, None)
 
     def _item_summary_refresh(self, writer: ObjectWriter, key: str) -> None:
         """what the entry keeps of an item, read again from its head: after the head moved or a version left"""
         self._written(writer)
-        doc = self.obj.data_of(key) or {}
-        count = len(self.obj.version_list_of(key))
+        doc = self.obj.data_of(self._k(key)) or {}
+        count = len(self.obj.version_list_of(self._k(key)))
         if key in NAME_LIST_LABEL_BY_KIND:
-            writer.entry_set(metadata={key: {'time': doc.get('time'), 'count': len(doc.get('itemList') or [])}})
+            self._meta_set(writer, {key: {'time': doc.get('time'), 'count': len(doc.get('itemList') or [])}})
         else:
             by_id = dict(self.metadata.get('canvasById') or {})
             by_id[doc['id']] = self._canvas_summary(doc, count)
-            writer.entry_set(metadata={'canvasById': by_id})
-            if (writer.obj.record_of(key) or {}).get('name') != doc['name']:
-                writer.asset_meta_set(key, name=doc['name'])
-        self._written(writer)
+            if (writer.obj.record_of(self._k(key)) or {}).get('name') != doc['name']:
+                writer.asset_meta_set(self._k(key), name=doc['name'])
+            self._meta_set(writer, {'canvasById': by_id})
 
     def item_head_set(self, key: str, version_id: str) -> List[dict]:
         """the head of a data item moved to one of its versions: what is searched, drawn and planned
         against from now on. A later reading is a version made from it"""
         writer = self.writer()
-        writer.asset_head_set(self._item_key(key), version_id)
+        writer.asset_head_set(self._k(self._item_key(key)), version_id)
         self._item_summary_refresh(writer, key)
         return self.item_version_list(key)
 
     def item_version_remove(self, key: str, version_id: str) -> List[dict]:
         """a version of a data item removed for good (never its head, never its only one)"""
         writer = self.writer()
-        writer.asset_version_remove(self._item_key(key), version_id)
+        writer.asset_version_remove(self._k(self._item_key(key)), version_id)
         self._item_summary_refresh(writer, key)
         return self.item_version_list(key)
 
@@ -405,17 +425,15 @@ class DatabaseObject:
     def canvas_remove(self, canvas_id: str) -> None:
         self.canvas_doc(canvas_id)
         writer = self.writer()
-        writer.asset_remove(_canvas_key(canvas_id))
+        writer.asset_remove(self._k(_canvas_key(canvas_id)))
+        self._written(writer)
         by_id = dict(self.metadata.get('canvasById') or {})
         by_id.pop(canvas_id, None)
-        writer.entry_set(metadata={'canvasById': by_id, **({'canvasMain': None} if self.metadata.get('canvasMain') == canvas_id else {})})
-        self._written(writer)
+        self._meta_set(writer, {'canvasById': by_id, **({'canvasMain': None} if self.metadata.get('canvasMain') == canvas_id else {})})
 
     def canvas_main_set(self, canvas_id: str) -> None:
         self.canvas_doc(canvas_id)
-        writer = self.writer()
-        writer.entry_set(metadata={'canvasMain': canvas_id})
-        self._written(writer)
+        self._meta_set(self.writer(), {'canvasMain': canvas_id})
 
     def canvas_duplicate(self, canvas_id: str, name: str = '') -> dict:
         """a copy a person may change: of a canvas of their own, or of what a scan made"""
@@ -535,21 +553,13 @@ class DatabaseObject:
             out.append({**action, 'productKind': action['product'], 'product': product})
         return out
 
-    def _migration_table_list(self) -> List[str]:
-        """the tables the migration schema names for this database, and those they look up"""
-        from dmt.plan.derive import schema_model_read
-        try:
-            _, model = schema_model_read(self.project)
-        except Exception as error:
-            raise invalid(f'the migration schema cannot be read: {getattr(error, "message", error)}')
-        db = self.database['schemaDb']
-        out = {table['logical'] for table in model.table_list_of(db)}
-        for table in model.table_list_of(db):
-            for column in table['columnList']:
-                if column.get('lookup') in model.table_by_key:
-                    out.add(model.table_by_key[column['lookup']]['logical'])
+    def _schema_table_list(self) -> List[str]:
+        """the tables the migration schemas of the workspace name on this database (as source or as
+        target), and those they look up as frozen"""
+        from dmt.mig.mig_schema import schema_table_list_of_database
+        out = schema_table_list_of_database(self.project, self.id)
         if not out:
-            raise invalid(f'the migration schema has no table of the database {db}')
+            raise invalid('no migration schema of the workspace names a table of this database')
         return sorted(out)
 
     def scan_run(self, action_id: str, progress: Optional[Callable] = None, param: Optional[dict] = None) -> dict:
@@ -602,9 +612,9 @@ class DatabaseObject:
             name_doc = self.name_list_write(KIND_TABLE_LIST, name_list, source)
             if action['product'] == KIND_TABLE_LIST:
                 return {'action': action_id, 'kind': KIND_TABLE_LIST, 'count': len(name_list), 'nameList': {'time': name_doc['time'], 'change': name_doc['change']}}
-            if action_id == 'scan-migration':
+            if action_id == 'scan-schema':
                 existing = {one['logical'] for one in name_list}
-                wanted = [logical for logical in self._migration_table_list() if logical in existing]
+                wanted = [logical for logical in self._schema_table_list() if logical in existing]
             else:
                 keep = {'scan-all': lambda one: True, 'scan-custom': lambda one: one.get('isCustom') and not one.get('isIntersect'),
                         'scan-system': lambda one: not one.get('isCustom') and not one.get('isIntersect'), 'scan-intersect': lambda one: one.get('isIntersect')}[action_id]
@@ -699,7 +709,7 @@ class DatabaseObject:
         the migration schema, so the views of cloud-dev-vis draw a canvas with the code drawing the
         schema; externalList: the tables looked up from the canvas and not on it"""
         doc = self.canvas_doc(canvas_id)
-        db = self.database['schemaDb']
+        db = self.id
         index = SchemaIndex(doc.get('schema') or {})
         name_by = self.table_name_by_logical()
         present = [table['logical'] for table in index.table_list()]
@@ -729,7 +739,7 @@ class DatabaseObject:
         meta.update({'database': self.id, 'isMain': self.canvas_main_id() == canvas_id, 'tableCount': len(present), 'choiceCount': len(choice_needed)})
         return {'canvas': meta, 'database': self.database, 'itemList': item_list, 'tableList': table_list,
                 'externalList': sorted(external.values(), key=lambda one: one['logical']), 'diagram': doc.get('diagram'),
-                'changeList': doc.get('changeList') or [], 'versionList': self.obj.version_list_of(_canvas_key(canvas_id))}
+                'changeList': doc.get('changeList') or [], 'versionList': self.obj.version_list_of(self._k(_canvas_key(canvas_id)))}
 
 
 def canvas_list_all(project: Project) -> List[dict]:

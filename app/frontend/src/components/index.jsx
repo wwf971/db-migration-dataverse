@@ -76,7 +76,9 @@ export const FormDialog = observer(function FormDialog({ title, lead, children, 
     observerRef.current = null;
     if (isDetail || !paper || typeof ResizeObserver === 'undefined') return;
     let heightMax = 0;
-    observerRef.current = new ResizeObserver(() => {
+    // watched in the window the dialog opens in (it may be another than the main one)
+    const Observer = paper.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver;
+    observerRef.current = new Observer(() => {
       const height = paper.offsetHeight;
       if (height <= heightMax) return;
       heightMax = height;
@@ -485,16 +487,5 @@ export function useInterval(fn, ms, isActive = true) {
   }, [ms, isActive]);
 }
 
-// a time as the app shows it, always with the zone it was written in: 2026-11-10 23:38:30 +09.
-// Read from the text itself (ISO 8601 with an offset, or the stamp of an asset, 20261105_13012598+09),
-// so it says the same on every machine
-export function timeShort(text) {
-  if (!text) return '';
-  const value = String(text);
-  const stamp = value.match(/^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\d*([+-]\d{2,4})?$/);
-  if (stamp) return `${stamp[1]}-${stamp[2]}-${stamp[3]} ${stamp[4]}:${stamp[5]}:${stamp[6]}${stamp[7] ? ` ${stamp[7]}` : ''}`;
-  const iso = value.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/);
-  if (!iso) return value.replace('T', ' ').slice(0, 19);
-  const zone = !iso[4] ? '' : iso[4] === 'Z' ? ' +00' : ` ${iso[4].replace(':', '').replace(/00$/, '')}`;
-  return `${iso[1]} ${iso[2]}${iso[3] ?? ':00'}${zone}`;
-}
+// a time as the app shows it, always with its zone (time-text.js)
+export { timeShort } from './time-text.js';

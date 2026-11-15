@@ -87,6 +87,9 @@ test('option tags visibly distinguish types and export columns can be reordered'
   assert.doesNotMatch(table, /<button[^>]*\bdisabled\b[^>]*aria-label="Move Alpha down"/);
   assert.equal(fileNameProblem('Option sets 2026'), '');
   for (const bad of ['', 'a/b', 'what?', 'CON', 'trailing.', 'x'.repeat(150)]) assert.notEqual(fileNameProblem(bad), '', bad);
+  // the ER diagram export names an .html file by the same rules
+  assert.equal(fileNameProblem('er-legacy 2026', '.html'), '');
+  assert.notEqual(fileNameProblem('x'.repeat(146), '.html'), '');
 });
 
 test('option-set downloads use an icon menu beside the section heading', async () => {

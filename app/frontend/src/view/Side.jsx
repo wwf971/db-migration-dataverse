@@ -1,21 +1,20 @@
 // The side panel (doc/dmt_impl_ui_side.md): the tree of every resource, the same whatever is shown;
-// the one shown is marked in it, with dashed lines to what it uses and what uses it. It is a diagram
-// of icon nodes built from the graph of the resources by graph/side-diagram.js; a click on a node
-// goes there. The kinds of its first level are folded and opened by the small buttons standing on
-// the line from the overview, which are the panel's own (what is folded is remembered).
+// the one shown is marked in it, with dashed lines to what it uses and what uses it. It is the
+// general IconTree, its items built from the graph of the resources by graph/side-diagram.js; a click
+// on a node goes there. The kinds are folded and opened by the small buttons on the forks of the
+// line from the overview (what is folded is remembered), and so is the tree of a kind (Queries).
 // Shown and hidden from the header line.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
-import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
-import AddOutlined from '@mui/icons-material/AddOutlined';
 import KeyboardDoubleArrowLeft from '@mui/icons-material/KeyboardDoubleArrowLeft';
 import KeyboardDoubleArrowRight from '@mui/icons-material/KeyboardDoubleArrowRight';
-import RemoveOutlined from '@mui/icons-material/RemoveOutlined';
-import { DiagramStill } from '../diagram/DiagramHost.jsx';
-import { sideDiagramBuild } from '../graph/side-diagram.js';
+import { IconTree } from '../components/IconTree.jsx';
+import { DEFAULTS } from '../graph/graph-diagram.js';
+import { SIDE_IS_SLANT, SIDE_TREE_OPTION, sideItemIdOf, sideItemListBuild, sideNodeOf, sideRelationFinish } from '../graph/side-diagram.js';
+import { SIDE_TREE_BY_KIND } from './side-tree.js';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { t } from '../i18n.js';
@@ -23,42 +22,36 @@ import { t } from '../i18n.js';
 // its width is the reader's (uiState side.width): the edge between it and the page is dragged (App.jsx)
 const RAIL_WIDTH = 36;
 const PADDING_X = 14;
-const PADDING_DIAGRAM = 4;
-const FOLD_SIZE = 13;
 
 
 const SideGraph = observer(function SideGraph() {
-  const { graph, path, root } = store;
-  const width = uiState.get('side.width');
-  // the kinds folded: remembered (uiState side.foldedList)
-  const collapsedSet = useMemo(() => new Set(uiState.get('side.foldedList')), [uiState.get('side.foldedList')]); // eslint-disable-line react-hooks/exhaustive-deps
-  // where the point (0, 0) of the diagram is drawn: the diagram starts at what is drawn farthest
-  // left, which moves with the one shown (its larger mark), so the folds are placed from here
-  const [origin, setOrigin] = useState({ x: PADDING_DIAGRAM, y: PADDING_DIAGRAM });
-  const onOrigin = useCallback((next) => setOrigin((old) => (old.x === next.x && old.y === next.y ? old : next)), []);
+  // without the example when the config hides it (store.graphShown)
+  const { graphShown: graph, path, root } = store;
+  const width = uiState.get('side.width') - PADDING_X * 2 - 8;
+  // the items folded: remembered (uiState side.foldedList)
+  const foldedIdList = uiState.get('side.foldedList');
   const hostRef = useRef(null);
-  const built = useMemo(() => sideDiagramBuild(graph, path, width - PADDING_X * 2 - 8, collapsedSet, root), [graph, path, collapsedSet, root, width]);
+  const itemList = useMemo(() => sideItemListBuild(graph, root), [graph, root]);
+  const focusId = useMemo(() => sideItemIdOf(graph, graph.get(path) ? path : root), [graph, path, root]);
+  const diagramFinish = useMemo(() => sideRelationFinish(graph, path, width), [graph, path, width]);
+  const slotOf = useCallback((item, { isFolded, onFoldedChange }) => {
+    const kind = graph.get(item.kindPath);
+    const Tree = SIDE_TREE_BY_KIND[kind?.kind];
+    return Tree ? <Tree node={kind} isFolded={isFolded} onFoldedChange={onFoldedChange} /> : null;
+  }, [graph]);
+  const labelOf = useCallback((item) => t(item.resource?.label ?? ''), []);
   // the one shown is brought into sight when it is out of it; nothing moves otherwise
   useEffect(() => {
-    const frame = requestAnimationFrame(() => hostRef.current?.querySelector('.doc-card-icon.is-focus')?.scrollIntoView({ block: 'nearest' }));
+    const frame = requestAnimationFrame(() => hostRef.current?.querySelector('.doc-card-icon.is-focus, [role="treeitem"][aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }));
     return () => cancelAnimationFrame(frame);
-  }, [path, built]);
-  if (!built) return null;
-  const toggle = (kindPath) => {
-    const next = new Set(collapsedSet);
-    if (next.has(kindPath)) next.delete(kindPath); else next.add(kindPath);
-    uiState.set('side.foldedList', [...next]);
-  };
+  }, [path, itemList, foldedIdList]);
+  if (itemList.length === 0) return null;
   return (
-    <Box ref={hostRef} sx={{ position: 'relative' }}>
-      <DiagramStill diagram={built.diagram} padding={PADDING_DIAGRAM} onOrigin={onOrigin} onNodeClick={(node) => { if (node.link) { store.go(node.link); store.sideOverlayClose(); } }} />
-      {built.toggleList.map((one) => (
-        <ButtonBase key={one.path} data-kind-path={one.path} disabled={one.isDisabled} onClick={() => toggle(one.path)} title={t(one.isCollapsed ? 'Open' : 'Fold')} aria-label={`${t(one.isCollapsed ? 'Open' : 'Fold')} ${t(graph.get(one.path).label)}`} aria-expanded={one.isDisabled ? undefined : !one.isCollapsed}
-          sx={{ position: 'absolute', left: origin.x + one.x - FOLD_SIZE / 2, top: origin.y + one.y - FOLD_SIZE / 2, width: FOLD_SIZE, height: FOLD_SIZE, borderRadius: '3px', border: 1, borderColor: 'text.disabled',
-            bgcolor: 'background.default', color: 'text.secondary', '&:hover': { borderColor: 'text.primary', color: 'text.primary' } }}>
-          {one.isCollapsed || one.isDisabled ? <AddOutlined sx={{ fontSize: 11 }} /> : <RemoveOutlined sx={{ fontSize: 11 }} />}
-        </ButtonBase>
-      ))}
+    <Box ref={hostRef}>
+      <IconTree itemList={itemList} nodeOf={sideNodeOf} width={width} focusId={focusId} isSlant={SIDE_IS_SLANT} option={SIDE_TREE_OPTION} defaults={DEFAULTS}
+        foldedIdList={foldedIdList} onFoldedChange={(list) => uiState.set('side.foldedList', list)}
+        slotOf={slotOf} diagramFinish={diagramFinish} labelOf={labelOf}
+        onNodeClick={(node) => { if (node.link) { store.go(node.link); store.sideOverlayClose(); } }} />
     </Box>
   );
 });

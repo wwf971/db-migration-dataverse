@@ -62,7 +62,7 @@ export const canvasPathOf = (database, id) => `/database/${database}/canvas/${id
 // the model the views of cloud-dev-vis draw, from the items of a canvas
 function canvasModelOf(data) {
   const model = migrationModelBuild('canvas', data.itemList);
-  const db = data.database.schemaDb;
+  const db = data.database.id;
   model.system = { ...model.system, source: { id: db, name: data.database.name } };
   return { model, db };
 }
@@ -177,7 +177,7 @@ const CanvasEditor = observer(function CanvasEditor({ data, loadKey, barElement,
     setStatus({ status: 'submitting', message: '' });
     try {
       const diagram = yamlParse(report.raw);
-      const next = await store.call('canvas/save', { database, id: dataRef.current.canvas.id, diagram, tableList: migrationCanvasTableListOf(diagram, dataRef.current.database.schemaDb) });
+      const next = await store.call('canvas/save', { database, id: dataRef.current.canvas.id, diagram, tableList: migrationCanvasTableListOf(diagram, dataRef.current.database.id) });
       setStatus({ status: 'editing', message: '' });
       onDone(next);
       store.refresh();

@@ -1,46 +1,50 @@
-"""The resources of a project as a graph (doc/dmt_impl_project.md#the-resources-as-a-graph): every
-resource has a path, the path of what holds it is its parent, and it may use other resources.
-The path system of the ui and of the command line is this one.
+"""The resources of a workspace as a graph (doc/dmt_impl_project.md#the-resources-as-a-graph): every
+resource has a path, the path of what holds it is its parent, and it may use other resources. The path
+system of the ui and of the command line is this one.
 
     /                                   everything: the overview (the workspace is not a resource)
     /api, /api/{id}                     the API systems: built in, not made by anyone
     /connection, /connection/{id}       the connections
+    /pool, /pool/{id}                   the connection pools (their kind stands under the connections)
     /database, /database/{id}           the databases
     /database/{id}/canvas/{id}          the canvases of a database: what a scan made, what a person made
-    /pool, /pool/{id}                   the connection pools
-    /schema                             the migration schema
-    /plan, /plan/{id}                   the plans
-    /execution, /execution/{id}         the executions
-    /execution/{id}/plan                the plan an execution owns: its copy, frozen
-    /execution/{id}/verification/{id}   the verifications of an execution
+    /mig-schema, /mig-schema/{id}       the migration schemas
+    /mig-plan, /mig-plan/{id}           the migration plans
+    /mig-exec, /mig-exec/{id}           the migration executions
+    /diagram, /diagram/{id}             the diagrams
 
-    node   { path, parent, kind, label, text, status?, isCollection? }
+    node   { path, parent, kind, label, text, status?, isCollection?, isExample? }
     edge   { source, target, label }: source uses target (a database its API system and its connections,
-           a plan its databases and the migration schema; an execution was made from a plan)
+           a schema its source and target databases, a plan its schema, an execution its plan and the
+           accounts bound to it, a diagram what it explains)
 """
 from __future__ import annotations
 
 from typing import List
 
-from dmt.core.project import Project
 from dmt.core.resource import ConnectionStore, DatabaseStore, PoolStore
-from dmt.execution.execution import Execution, execution_list
-from dmt.plan.store import plan_list
 from dmt.driver.registry import api_system_available_list
+from dmt.mig.diagram import diagram_list
+from dmt.mig.mig_exec import exec_list
+from dmt.mig.mig_plan import plan_list
+from dmt.mig.mig_schema import schema_list
 from dmt.schema.database_object import KIND_TABLE_LIST, DatabaseObject
-from dmt.verification.verification import verification_list
 
-COLLECTION_LIST = [('api', 'API systems'), ('connection', 'Connections'), ('database', 'Databases'), ('pool', 'Connection pools'), ('schema', 'Migration schema'),
-                   ('plan', 'Plans'), ('execution', 'Executions')]
-# what a resource holds one level down: /execution/{id}/verification/{id}, /database/{id}/canvas/{id}
-HELD_KIND_LIST = ['verification', 'canvas']
+COLLECTION_LIST = [('api', 'API systems'), ('connection', 'Connections'), ('pool', 'Connection pools'), ('database', 'Databases'),
+                   ('mig-schema', 'Migration schemas'), ('mig-plan', 'Migration plans'), ('mig-exec', 'Migration executions'), ('diagram', 'Diagrams')]
+# what a resource holds one level down: /database/{id}/canvas/{id}
+HELD_KIND_LIST = ['canvas']
+# what a held diagram is, in words (the format of its data: dmt_core_diagram.md)
+FORMAT_TEXT = {'card-diagram': 'a diagram', 'card-diagram-switch': 'scenes', 'card-diagram-animation': 'an animation', 'migration-scenes': 'migration scenes'}
+EXEC_STATUS = {('before', ''): 'created', ('ongoing', ''): 'running', ('ongoing', 'waiting'): 'waiting', ('exited', 'finished'): 'completed',
+               ('exited', 'ended'): 'stopped'}
 
 
 def _count(number: int, word: str, plural: str = '') -> str:
     return f'{number} {word if number == 1 else plural or word + "s"}'
 
 
-def project_graph(project: Project) -> dict:
+def project_graph(project) -> dict:
     node_list: List[dict] = [{'path': '/', 'parent': None, 'kind': 'home', 'label': 'Overview', 'text': ''}]
     edge_list: List[dict] = []
 
@@ -58,6 +62,16 @@ def project_graph(project: Project) -> dict:
     node('/connection', 'connection', 'Connections', _count(len(connection_list), 'connection'), isCollection=True)
     for one in connection_list:
         node(f'/connection/{one["id"]}', 'connection', one.get('name') or one['id'], one.get('method') or '', isExample=bool(one.get('isExample')))
+    pool_list = PoolStore(project).list()
+    # a pool is made of connections: its kind stands under theirs
+    node('/pool', 'pool', 'Connection pools', _count(len(pool_list), 'pool'), isCollection=True)
+    node_list[-1]['parent'] = '/connection'
+    for one in pool_list:
+        node(f'/pool/{one["id"]}', 'pool', one.get('name') or one['id'], f'{_count(len(one["connectionList"]), "connection")} · {_count(one["workerCount"], "worker")}',
+             isExample=bool(one.get('isExample')))
+        edge_list.append({'source': f'/pool/{one["id"]}', 'target': f'/database/{one["database"]}', 'label': 'connections to'})
+        for connection in one['connectionList']:
+            edge_list.append({'source': f'/pool/{one["id"]}', 'target': f'/connection/{connection}', 'label': 'account', 'isMany': True})
     database_list = DatabaseStore(project).list()
     node('/database', 'database', 'Databases', _count(len(database_list), 'database'), isCollection=True)
     for one in database_list:
@@ -65,58 +79,57 @@ def project_graph(project: Project) -> dict:
         name_list = known.name_list_summary(KIND_TABLE_LIST)
         canvas_list = known.canvas_summary_list()
         is_read = bool(name_list['time'] or canvas_list)
-        text = ' · '.join(part for part in (one.get('side'), _count(name_list['count'], 'table') if name_list['time'] else ('nothing read yet' if not is_read else '')) if part)
-        node(f'/database/{one["id"]}', 'database', one.get('name') or one['id'], text, status='' if is_read else 'pending', side=one.get('side') or '', isExample=bool(one.get('isExample')))
+        text = _count(name_list['count'], 'table') if name_list['time'] else ('nothing read yet' if not is_read else f'{_count(len(canvas_list), "canvas", "canvases")}')
+        node(f'/database/{one["id"]}', 'database', one.get('name') or one['id'], text, status='' if is_read else 'pending', isExample=bool(one.get('isExample')))
         edge_list.append({'source': f'/database/{one["id"]}', 'target': f'/api/{one["api"]}', 'label': 'speaks'})
         for index, connection in enumerate(one['connectionList']):
             # isMany: one of many of a kind (the accounts of a pool), which a drawing of everything leaves out
-            edge_list.append({'source': f'/database/{one["id"]}', 'target': f'/connection/{connection}', 'label': 'reached through' if index == 0 else 'also reached through', 'isMany': index > 0})
+            edge_list.append({'source': f'/database/{one["id"]}', 'target': f'/connection/{connection}', 'label': 'reached through' if index == 0 else 'also reached through',
+                              'isMany': index > 0})
         for canvas in canvas_list:
             text = ' · '.join(part for part in ('scan' if canvas.get('origin') == 'action' else '', _count(canvas.get('tableCount') or 0, 'table'), 'main' if canvas.get('isMain') else '') if part)
-            node(f'/database/{one["id"]}/canvas/{canvas["id"]}', 'canvas', canvas.get('name') or canvas['id'], text, isExample=bool(canvas.get('isExample') or one.get('isExample')),
+            node(f'/database/{one["id"]}/canvas/{canvas["id"]}', 'canvas', canvas.get('name') or canvas['id'], text, isExample=bool(one.get('isExample')),
                  origin=canvas.get('origin'), isMain=bool(canvas.get('isMain')))
-    pool_list = PoolStore(project).list()
-    # a pool is made of connections: its kind stands under theirs
-    node('/pool', 'pool', 'Connection pools', _count(len(pool_list), 'pool'), isCollection=True)
-    node_list[-1]['parent'] = '/connection'
-    for one in pool_list:
-        node(f'/pool/{one["id"]}', 'pool', one.get('name') or one['id'], f'{_count(len(one["connectionList"]), "connection")} · {_count(one["workerCount"], "worker")}', isExample=bool(one.get('isExample')))
-        edge_list.append({'source': f'/pool/{one["id"]}', 'target': f'/database/{one["database"]}', 'label': 'connections to'})
-        for connection in one['connectionList']:
-            edge_list.append({'source': f'/pool/{one["id"]}', 'target': f'/connection/{connection}', 'label': 'account', 'isMany': True})
-    schema = project.schema
-    node('/schema', 'schema', 'Migration schema', f'/{schema.get("category") or "real"}' if schema.get('object') else 'not bound', status='' if schema.get('object') else 'pending')
-    plans = plan_list(project)
-    node('/plan', 'plan', 'Plans', _count(len(plans), 'plan'), isCollection=True)
-    for one in plans:
-        problem = one.get('problemCount') or {}
-        status = 'failed' if problem.get('error') else 'warning' if problem.get('warning') else 'done'
-        node(f'/plan/{one["id"]}', 'plan', one.get('name') or one['id'], _count(one.get('tableCount') or 0, 'table'), status=status)
+    schemas = schema_list(project)
+    node('/mig-schema', 'mig-schema', 'Migration schemas', _count(len(schemas), 'schema'), isCollection=True)
+    for one in schemas:
+        node(f'/mig-schema/{one["id"]}', 'mig-schema', one.get('name') or one['id'], _count(one.get('tableMapCount') or 0, 'table'), isExample=bool(one.get('isExample')))
         for side in ('source', 'target'):
             database = (one.get(side) or {}).get('database')
             if database:
-                edge_list.append({'source': f'/plan/{one["id"]}', 'target': f'/database/{database}', 'label': side})
-        edge_list.append({'source': f'/plan/{one["id"]}', 'target': '/schema', 'label': 'derived from'})
-    executions = execution_list(project)
-    node('/execution', 'execution', 'Executions', _count(len(executions), 'execution'), isCollection=True)
+                edge_list.append({'source': f'/mig-schema/{one["id"]}', 'target': f'/database/{database}', 'label': side})
+    plans = plan_list(project)
+    node('/mig-plan', 'mig-plan', 'Migration plans', _count(len(plans), 'plan'), isCollection=True)
+    for one in plans:
+        problem = one.get('problemCount') or {}
+        status = 'failed' if problem.get('error') or one.get('problem') else 'warning' if problem.get('warning') else 'done'
+        node(f'/mig-plan/{one["id"]}', 'mig-plan', one.get('name') or one['id'], _count(one.get('actionCount') or 0, 'action'), status=status, isExample=bool(one.get('isExample')))
+        schema = (one.get('schema') or {}).get('key')
+        if schema:
+            edge_list.append({'source': f'/mig-plan/{one["id"]}', 'target': f'/mig-schema/{schema}', 'label': 'derived from'})
+    executions = exec_list(project)
+    node('/mig-exec', 'mig-exec', 'Migration executions', _count(len(executions), 'execution'), isCollection=True)
     for one in executions:
         progress = one.get('progress') or {}
-        text = f'{progress.get("stepDone", 0)} of {progress.get("stepTotal", 0)} steps' if progress else (one.get('problem') or '')
-        node(f'/execution/{one["id"]}', 'execution', one.get('name') or one['id'], text, status=one.get('status') or '')
-        # an execution owns the plan it runs: a copy made when it was made, and frozen. The plan it
-        # was copied from is only where it came from
-        plan_meta = one.get('plan') or {}
-        if plan_meta:
-            node(f'/execution/{one["id"]}/plan', 'plan', plan_meta.get('name') or 'plan', 'its plan, frozen', isFrozen=True)
-        if plan_meta.get('id'):
-            edge_list.append({'source': f'/execution/{one["id"]}', 'target': f'/plan/{plan_meta["id"]}', 'label': 'made from'})
-        for side, pool_id in (one.get('poolBySide') or {}).items():
-            edge_list.append({'source': f'/execution/{one["id"]}', 'target': f'/pool/{pool_id}', 'label': f'{side} through'})
-        try:
-            for verification in verification_list(Execution(project, one['id'])):
-                node(f'/execution/{one["id"]}/verification/{verification["id"]}', 'verification', verification.get('name') or verification['id'],
-                     verification.get('status') or '', status=verification.get('status') or '')
-        except Exception:
-            continue
+        text = f'{progress.get("actionDone", 0)} of {progress.get("actionTotal", 0)} actions' if progress else (one.get('problem') or '')
+        status = EXEC_STATUS.get((one.get('state'), one.get('reason') or ''), 'paused' if one.get('state') == 'paused' else '')
+        if one.get('state') == 'paused' and one.get('reason') in ('failed', 'abnormal', 'crash'):
+            status = 'interrupted' if one['reason'] == 'crash' else 'failed'
+        node(f'/mig-exec/{one["id"]}', 'mig-exec', one.get('name') or one['id'], text, status=status, state=one.get('state'), isExample=bool(one.get('isExample')))
+        plan = (one.get('plan') or {}).get('key')
+        if plan:
+            edge_list.append({'source': f'/mig-exec/{one["id"]}', 'target': f'/mig-plan/{plan}', 'label': 'executes'})
+        for side, bound in (one.get('binding') or {}).items():
+            if (bound or {}).get('pool'):
+                edge_list.append({'source': f'/mig-exec/{one["id"]}', 'target': f'/pool/{bound["pool"]}', 'label': f'{side} through'})
+            elif (bound or {}).get('connection'):
+                edge_list.append({'source': f'/mig-exec/{one["id"]}', 'target': f'/connection/{bound["connection"]}', 'label': f'{side} through'})
+    diagrams = diagram_list(project)
+    node('/diagram', 'diagram', 'Diagrams', _count(len(diagrams), 'diagram'), isCollection=True)
+    for one in diagrams:
+        text = 'imported' if one.get('origin') == 'import' else FORMAT_TEXT.get(one.get('format') or '', one.get('format') or '')
+        node(f'/diagram/{one["id"]}', 'diagram', one.get('name') or one['id'], text, isExample=bool(one.get('isExample')))
+        for path in one.get('attachList') or []:
+            edge_list.append({'source': f'/diagram/{one["id"]}', 'target': path, 'label': 'explains'})
     path_set = {one['path'] for one in node_list}
     return {'nodeList': node_list, 'edgeList': [edge for edge in edge_list if edge['source'] in path_set and edge['target'] in path_set]}

@@ -1,10 +1,10 @@
 // The side panel (doc/dmt_impl_ui_side.md): the tree of every resource, the same whatever is shown.
 //
 //   ◯ Overview
-//   ⊟╲                              the first level: the kinds, each folded or open by its reader. A
-//   │ ◯ API systems                 child hangs on a line down from its parent that enters it on a slant
-//   │   └─◯ Dataverse Web API       of 45°; the fold of a kind is where its slant leaves the trunk
-//   ⊟─◯ Connections                 a kind made of two sorts says so: its instances, and the kind
+//   ⊟──◯ API systems                the first level: the kinds, each folded or open by its reader. A
+//   │   └─◯ Dataverse Web API       child hangs on a line down from its parent that enters it
+//   │                               horizontally; the fold of a kind is where its branch leaves the trunk
+//   ⊟──◯ Connections                a kind made of two sorts says so: its instances, and the kind
 //   │   ├─◯ Instances               under it (pools)
 //   │   │   ├─◯ aa ◂┄┄┄┄┄┄┄┄┄┐
 //   │   │   └─◯ account 1     ┆     the one shown is marked where it stands, and a dashed line along
@@ -15,146 +15,127 @@
 //
 // What is drawn depends on the resources there are and on what the reader folded, never on which
 // one is shown: going anywhere moves the mark and the dashed lines, and nothing else.
+//
+// The tree itself (places, branches, folds, the one standing in for what is folded) is the general
+// IconTree (components/icon-tree-data.js); what is here is what its items are: the list of them
+// (sideItemListBuild), how one is drawn (sideNodeOf) and the dashed lines of the one shown
+// (sideRelationFinish).
+//
+// A kind may hold a tree of its own beside its resources (hasTree: the queries and the groups of a
+// conversion, drawn as folders and files): it is a slot of the IconTree, an item under the kind
+// like its resources, filled by a TreeView whose head is a folder (Queries) where the branch ends.
+// What stands in such a tree (isTree in the graph) is no item of the IconTree.
 import { t } from '../i18n.js';
+import { iconTreeBuild } from '../components/icon-tree-data.js';
+import { treeHeadMarkOf } from '../components/tree-data.js';
 import { DEFAULTS, LINE, LINE_RELATED, handleOf, iconNodeBuild, lineOf, textHandleFinish, titleRiseOf } from './graph-diagram.js';
 
 export const SIDE_ROW = 36;
-const ROW_GAP = 2;
-const INDENT = 20;
-// the first level stands farther right than a step: its slant leaves the trunk where the fold of the
-// kind stands (the middle of the fold is the fork), and runs far enough past the fold to be seen.
-// The slant leaves a square fold through its corner
-const KIND_X = 30;
-// room under the overview, so the fold of the first kind stands clear of its mark (and of the ring of
-// the mark when the overview is shown)
-const ROOT_GAP = 20;
 const TRUNK_ROOM = 14;
-// the middle of the mark of an icon node from its left; the mark of the one shown is larger, and
-// its node is moved left by half the difference, so its middle is where any other's is
-const MARK_MIDDLE = 13;
-const FOCUS_SHIFT = 3;
-const KIND_ORDER = ['api', 'connection', 'database', 'schema', 'plan', 'execution', 'sql-query'];
+const KIND_ORDER = ['api', 'connection', 'database', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram', 'playground-list', 'sql2fetchxml', 'tsql2csharp', 'sql-query'];
+// the head of the tree of a kind (Queries) stands where the mark of a node would: its fold is the IconTree's
+export const SIDE_TREE_HEAD = { rowHeight: 28, isHeadArrowShown: false };
 
-// graph: a ResourceGraph; path: the resource shown; width: the room of the panel; collapsedSet: the
-// paths of the kinds the reader folded; rootPath: the root of the tree drawn (the landing page of a tool). Answers { diagram, toggleList: [{ path, x, y, isCollapsed }] }:
-// the diagram, and where the folds of the first level stand in it (the middle of each)
-export function sideDiagramBuild(graph, path, width, collapsedSet = new Set(), rootPath = '/') {
+// how the IconTree of the panel is drawn: straight branches; a fold on every kind (a dot when it holds
+// nothing), on the tree of a kind, and nowhere else
+export const SIDE_TREE_OPTION = { row: SIDE_ROW, rowGap: 2, indent: 20, foldIndent: 30, rightRoom: TRUNK_ROOM, slotGap: 6, lineStyle: LINE };
+export const SIDE_IS_SLANT = false;
+
+// the items of the panel's IconTree, from the graph: [{ id, parentId, resource, text?, isFoldable?, slot? }].
+// A resource is its path; the instances of a kind made of two sorts are instance:{kind}; the tree of a kind tree:{kind}
+export function sideItemListBuild(graph, rootPath = '/') {
   const root = graph.get(rootPath);
-  if (!root) return null;
-  const focus = graph.get(path) ?? root;
-  const nodes = [];
-  const connections = [];
-  const toggleList = [];
-  const handleByNode = new Map();
-  const handleAdd = (node, handle) => {
-    const list = handleByNode.get(node.id) ?? [];
-    if (!list.some((item) => item.id === handle.id)) list.push(handle);
-    handleByNode.set(node.id, list);
-    return handle.id;
-  };
-  // where a node stands, whoever is shown: its level and its row. The node itself is moved for the
-  // larger mark of the one shown; every line is computed from here
-  const placeByNode = new Map();
-  const nodeByPath = new Map();
-  let row = 0;
-  const xRight = width - TRUNK_ROOM;
-  const rowAdd = (node, level, resourcePath) => {
-    const x = level === 0 ? 0 : KIND_X + (level - 1) * INDENT;
-    const y = row * (SIDE_ROW + ROW_GAP) + (row > 0 ? ROOT_GAP : 0);
-    const shift = node.data.isFocus ? FOCUS_SHIFT : 0;
-    node.size = { width: xRight - x + shift, height: SIDE_ROW };
-    node.position = { x: x - shift, y };
-    placeByNode.set(node, { x, y, middle: y + SIDE_ROW / 2 });
-    nodes.push(node);
-    if (resourcePath) nodeByPath.set(resourcePath, node);
-    row += 1;
-    return node;
-  };
-  // a child under its parent: down from the mark of the parent, then into the mark of the child on a
-  // slant of 45 degrees. The lines of one parent share the way down. Both places are those of the
-  // level and the row, so the line is the same whoever is shown
-  const forkOf = (parent, child) => {
-    const xDown = placeByNode.get(parent).x + MARK_MIDDLE;
-    const to = placeByNode.get(child);
-    return { x: xDown, y: to.middle - (to.x + MARK_MIDDLE - xDown) };
-  };
-  const branch = (parent, child) => {
-    // This static tree has fixed circle centers: a point endpoint keeps the diagonal aimed
-    // at the center even when the focus mark grows, rather than ending at its bounding box.
-    connections.push({ id: `branch:${child.id}`, source: { nodeId: parent.id, handleId: handleAdd(parent, handleOf('down', 'out', 'bottom')) },
-      target: { position: { x: placeByNode.get(child).x + MARK_MIDDLE, y: placeByNode.get(child).middle } }, style: LINE,
-      renderer: { type: 'polyline' }, route: { waypoints: [forkOf(parent, child)] } });
-  };
-  const nodeOf = (resource, { id, label, text } = {}) => iconNodeBuild(label ? { ...resource, label } : resource, { id: id ?? `r:${resource.path}`, width: 0, height: SIDE_ROW, text, isFocus: resource === focus, isBadgeUnder: true });
-  const resourceAdd = (resource, level, parent) => {
-    const node = rowAdd(nodeOf(resource), level, resource.path);
-    branch(parent, node);
+  if (!root) return [];
+  const itemList = [{ id: rootPath, parentId: null, resource: root, text: '', isDescendantFoldable: false }];
+  const resourceAdd = (resource, parentId) => {
+    itemList.push({ id: resource.path, parentId, resource });
     // what it holds, under it
-    for (const held of graph.childListOf(resource.path)) branch(node, rowAdd(nodeOf(held), level + 1, held.path));
+    for (const held of graph.childListOf(resource.path)) itemList.push({ id: held.path, parentId: resource.path, resource: held });
   };
-
-  const rootNode = rowAdd(nodeOf(root, { text: '' }), 0, rootPath);
   const kindList = graph.childListOf(rootPath).sort((one, two) => KIND_ORDER.indexOf(one.kind) - KIND_ORDER.indexOf(two.kind));
-  // a kind folded stands for everything under it: the one shown, the ends of its lines
-  const standInByPath = new Map();
   for (const kind of kindList) {
-    const subList = graph.childListOf(kind.path).filter((one) => one.isCollection);
-    const resourceList = graph.childListOf(kind.path).filter((one) => !one.isCollection);
-    const isFoldable = kind.isCollection && (resourceList.length > 0 || subList.length > 0);
-    const isCollapsed = isFoldable && collapsedSet.has(kind.path);
-    const insideList = [...resourceList, ...subList, ...subList.flatMap((sub) => graph.childListOf(sub.path))].flatMap((one) => [one, ...graph.childListOf(one.path)]);
-    const kindNode = rowAdd(iconNodeBuild(kind, { id: `r:${kind.path}`, width: 0, height: SIDE_ROW, text: kind.isCollection ? kind.text : '', isBadgeUnder: true,
-      isFocus: kind === focus || (isCollapsed && insideList.includes(focus)) }), 1, kind.path);
-    branch(rootNode, kindNode);
-    // the fold stands on the fork, where the slant into the kind leaves the trunk
-    toggleList.push({ path: kind.path, ...forkOf(rootNode, kindNode), isCollapsed, isDisabled: !isFoldable });
-    if (isCollapsed) {
-      for (const one of insideList) standInByPath.set(one.path, kindNode);
-      continue;
-    }
+    const subList = graph.childListOf(kind.path).filter((one) => one.isCollection && !one.isTree);
+    const resourceList = graph.childListOf(kind.path).filter((one) => !one.isCollection && !one.isTree);
+    itemList.push({ id: kind.path, parentId: rootPath, resource: kind, text: kind.isCollection ? kind.text : '', isFoldable: true });
     if (subList.length === 0) {
-      for (const resource of resourceList) resourceAdd(resource, 2, kindNode);
-      continue;
+      for (const resource of resourceList) resourceAdd(resource, kind.path);
+    } else {
+      // a kind made of two sorts: its own instances (named by the kind when it has a word for them), then each kind under it
+      const instanceId = `instance:${kind.path}`;
+      itemList.push({ id: instanceId, parentId: kind.path, resource: { ...kind, label: kind.labelOwn ?? 'Instances' }, text: '' });
+      for (const resource of resourceList) resourceAdd(resource, instanceId);
+      for (const sub of subList) {
+        itemList.push({ id: sub.path, parentId: kind.path, resource: sub.kind === 'pool' ? { ...sub, label: 'Pools' } : sub });
+        for (const resource of graph.childListOf(sub.path)) resourceAdd(resource, sub.path);
+      }
     }
-    // a kind made of two sorts: its own instances (named by the kind when it has a word for them), then each kind under it
-    const instanceNode = rowAdd(iconNodeBuild({ ...kind, label: kind.labelOwn ?? 'Instances' }, { id: `instance:${kind.path}`, width: 0, height: SIDE_ROW, text: '', isBadgeUnder: true }), 2, null);
-    branch(kindNode, instanceNode);
-    for (const resource of resourceList) resourceAdd(resource, 3, instanceNode);
-    for (const sub of subList) {
-      const subNode = rowAdd(nodeOf(sub, { label: sub.kind === 'pool' ? 'Pools' : undefined }), 2, sub.path);
-      branch(kindNode, subNode);
-      for (const resource of graph.childListOf(sub.path)) resourceAdd(resource, 3, subNode);
-    }
+    // the tree of the kind, under its resources
+    if (kind.hasTree) itemList.push({ id: `tree:${kind.path}`, parentId: kind.path, kindPath: kind.path, isFoldable: true, slot: { mark: treeHeadMarkOf(SIDE_TREE_HEAD) } });
   }
+  return itemList;
+}
 
-  // ----- how the one shown is joined: a dashed line along the right edge to each, the arrow at what is used
-  const visibleOf = (resourcePath) => nodeByPath.get(resourcePath) ?? standInByPath.get(resourcePath) ?? null;
-  const focusNode = visibleOf(focus.path);
-  const xTrunk = width - 4;
-  const relationSeen = new Set();
-  const relationAdd = (userPath, usedPath, label, isFocusUser) => {
-    const source = visibleOf(userPath);
-    const target = visibleOf(usedPath);
-    if (!source || !target || source === target || relationSeen.has(`${source.id}>${target.id}`)) return;
-    relationSeen.add(`${source.id}>${target.id}`);
-    const other = isFocusUser ? target : source;
-    // under the name of the other end: how it is joined to the one shown (not on a kind standing in for it)
-    if (nodeByPath.get(isFocusUser ? usedPath : userPath) === other) other.data = { ...other.data, text: t(label) };
-    connections.push({ ...lineOf(`relation:${source.id}>${target.id}`, [source.id, handleAdd(source, handleOf('relation', 'out', 'right', 'text'))], [target.id, handleAdd(target, handleOf('related', 'in', 'right', 'text'))], LINE_RELATED),
-      renderer: { type: 'polyline' }, route: { waypoints: [] }, markerEnd: 'arrowClosed', ends: [source, target] });
-  };
-  if (focusNode && nodeByPath.get(focus.path) === focusNode && !focus.isCollection) {
+// the item standing for a resource: itself, or for what stands in the tree of a kind, that tree
+export function sideItemIdOf(graph, path) {
+  const resource = graph.get(path);
+  if (!resource?.isTree) return path;
+  const kind = graph.chainOf(path).reverse().find((one) => one.hasTree);
+  return kind ? `tree:${kind.path}` : null;
+}
+
+export function sideNodeOf(item, { isFocus }) {
+  return iconNodeBuild(item.resource, { id: item.id, width: 0, height: SIDE_ROW, text: item.text, isFocus, isBadgeUnder: true });
+}
+
+// how the one shown is joined: a dashed line along the right edge to each, the arrow at what is used.
+// width: the width of the tree
+export function sideRelationFinish(graph, path, width) {
+  return (diagram, layout) => {
+    const focus = graph.get(path);
+    const rowById = new Map(layout.rowList.map((row) => [row.item.id, row]));
+    const shownRowOf = (resourcePath) => {
+      const id = sideItemIdOf(graph, resourcePath);
+      return id === null ? null : rowById.get(layout.shownIdOf(id)) ?? null;
+    };
+    const handleAdd = (node, handle) => {
+      node.handles = node.handles ?? [];
+      if (!node.handles.some((item) => item.id === handle.id)) node.handles.push(handle);
+      return handle.id;
+    };
+    const focusRow = focus ? shownRowOf(focus.path) : null;
+    // only for a resource drawn as itself: a kind, the overview or one folded away has none
+    if (!focusRow || focusRow.item.id !== focus.path || focus.isCollection) return;
+    const xTrunk = width - 4;
+    const seen = new Set();
+    const endList = [];
+    const relationAdd = (userPath, usedPath, label, isFocusUser) => {
+      const source = shownRowOf(userPath);
+      const target = shownRowOf(usedPath);
+      if (!source || !target || source === target || seen.has(`${source.item.id}>${target.item.id}`)) return;
+      seen.add(`${source.item.id}>${target.item.id}`);
+      const other = isFocusUser ? target : source;
+      // under the name of the other end: how it is joined to the one shown (not on a kind standing in for it)
+      if (other.item.id === (isFocusUser ? usedPath : userPath)) other.node.data = { ...other.node.data, text: t(label) };
+      const line = { ...lineOf(`relation:${source.item.id}>${target.item.id}`, [source.node.id, handleAdd(source.node, handleOf('relation', 'out', 'right', 'text'))], [target.node.id, handleAdd(target.node, handleOf('related', 'in', 'right', 'text'))], LINE_RELATED),
+        renderer: { type: 'polyline' }, route: { waypoints: [] }, markerEnd: 'arrowClosed' };
+      diagram.connections.push(line);
+      endList.push([line, source, target]);
+    };
     for (const edge of graph.edgeList) {
       if (edge.source === focus.path) relationAdd(edge.source, edge.target, edge.label, true);
       else if (edge.target === focus.path) relationAdd(edge.source, edge.target, edge.label, false);
     }
-  }
-  for (const node of nodes) if (handleByNode.has(node.id)) { node.handles = handleByNode.get(node.id); textHandleFinish(node); }
-  // the trunk of a relation meets each end at the height of its title, once what each says is known
-  for (const connection of connections) {
-    if (!connection.ends) continue;
-    connection.route.waypoints = connection.ends.map((end) => ({ x: xTrunk, y: placeByNode.get(end).middle - titleRiseOf(end.data) }));
-    delete connection.ends;
-  }
-  return { diagram: { defaults: DEFAULTS, nodes, connections }, toggleList };
+    for (const node of diagram.nodes) if (node.handles?.length) textHandleFinish(node);
+    // the trunk of a relation meets each end at the height of its title, once what each says is known
+    for (const [line, ...endPair] of endList) line.route.waypoints = endPair.map((end) => ({ x: xTrunk, y: end.middle - titleRiseOf(end.node.data) }));
+  };
+}
+
+// the whole panel at once, as Side.jsx draws it (for tests, and anything drawing it without React).
+// foldedIdList: the items folded; slotHeightById: how high the tree of each kind is, as the panel measured it
+export function sideDiagramBuild(graph, path, width, foldedIdList = [], rootPath = '/', slotHeightById = {}) {
+  const itemList = sideItemListBuild(graph, rootPath);
+  if (itemList.length === 0) return null;
+  return iconTreeBuild(itemList, { ...SIDE_TREE_OPTION, isSlant: SIDE_IS_SLANT, defaults: DEFAULTS, nodeOf: sideNodeOf, diagramFinish: sideRelationFinish(graph, path, width),
+    width, foldedIdSet: new Set(foldedIdList), focusId: sideItemIdOf(graph, graph.get(path) ? path : rootPath), slotHeightById });
 }

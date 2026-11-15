@@ -29,7 +29,7 @@ export const ConnectionList = observer(function ConnectionList() {
       lead={t('How a database is reached and as whom. A connection is a resource of its own, bound to a database; its secrets are never in its file: they lie in secret/ (out of git), or it names env:NAME / file:/path.')}
       action={<ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('connection-create')}>{t('New connection')}</ActionButton>}>
       <Section>
-        <DataTable tableId="connection" rowList={store.connectionList} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/connection/${row.id}`)} empty={t('No connection yet.')}
+        <DataTable tableId="connection" rowList={store.listShown(store.connectionList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/connection/${row.id}`)} empty={t('No connection yet.')}
           columnList={[{ key: 'name', title: 'Connection', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> }, { key: 'method', title: 'Method', isNoWrap: true }, { key: 'url', title: 'Url' },
             { key: 'auth', title: 'Authentication', render: (row) => (row.method === 'webapi' ? authLabelOf(row.auth?.kind) : '') }, { key: 'databaseList', title: 'Reaches', render: (row) => <ResourceLinkList pathList={row.databaseList.map((one) => `/database/${one}`)} /> }]} />
       </Section>
@@ -92,10 +92,10 @@ export const ConnectionDetail = observer(function ConnectionDetail({ id }) {
           <Stack spacing={0.25} sx={{ mx: -0.75 }}>
             {databaseList.map((database) => (
               <ButtonBase key={database.id} onClick={() => store.go(`/database/${database.id}`)} sx={{ justifyContent: 'flex-start', gap: 1, px: 0.75, py: 0.5, borderRadius: 1, textAlign: 'left', '&:hover': { bgcolor: 'action.hover' } }}>
-                <ResourceIcon kind="database" status={database.snapshotLast ? '' : 'pending'} size={24} />
+                <ResourceIcon kind="database" status={database.tableList?.time ? '' : 'pending'} size={24} />
                 <Box sx={{ minWidth: 0 }}>
                   <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 500 }}>{database.name}</Typography>
-                  <Typography noWrap variant="caption" color="text.secondary" component="div">{[database.side, database.snapshotLast ? t('{count} tables', { count: database.snapshotLast.tableCount }) : t('schema not read')].filter(Boolean).join(' · ')}</Typography>
+                  <Typography noWrap variant="caption" color="text.secondary" component="div">{database.tableList?.time ? t('{count} tables', { count: database.tableList.count }) : t('schema not read')}</Typography>
                 </Box>
               </ButtonBase>
             ))}

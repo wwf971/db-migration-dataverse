@@ -9,9 +9,8 @@ from tests.fixture import ExampleProject
 from dmt.api.registry import ApiContext, api_call
 from dmt.core.resource import DatabaseStore
 from dmt.driver.pool import DriverPool
-from dmt.execution.execution import Execution
-from dmt.plan.derive import plan_derive
-from dmt.plan.store import plan_save
+from dmt.mig.mig_exec import MigExec
+from dmt.mig.mig_plan import plan_derive
 
 
 class Member:
@@ -84,20 +83,29 @@ class TestPool(unittest.TestCase):
         self.assertNotEqual(api_call('database/connection/remove', {'id': 'cloud', 'connection': added['createdList'][0]}, ApiContext(self.project.root))['code'], 0)
         tested = self.call('message/send', kind='pool.test', target=f'/pool/{pool["id"]}')['reply']
         self.assertEqual((tested['status'], len(tested['content'][0]['data']['rowList'])), ('ok', 4))
-        plan = plan_save(self.project, plan_derive(self.project, 'legacy', 'cloud', name='p'))
+        plan = plan_derive(self.project, self.example.schema_make(), name='p', option={'rangeCount': 4, 'pageSize': 10})
+        self.assertTrue(plan['isExecutable'], plan['problemList'])
+        execution = self.call('mig-exec/create', plan=plan['id'])
         # a pool of the other database is refused
-        self.assertNotEqual(api_call('execution/create', {'plan': plan['id'], 'pool': {'source': pool['id']}}, ApiContext(self.project.root))['code'], 0)
-        execution = self.call('execution/create', plan=plan['id'], pool={'target': pool['id']})
-        self.assertEqual(execution['poolBySide'], {'target': pool['id']})
-        self.assertIn((f'/execution/{execution["id"]}', f'/pool/{pool["id"]}', 'target through'), {(e['source'], e['target'], e['label']) for e in self.call('project/graph')['edgeList']})
-        result = Execution(self.project, execution['id']).run()
+        self.assertNotEqual(api_call('mig-exec/bind', {'id': execution['id'], 'binding': {'source': {'pool': pool['id']}}}, ApiContext(self.project.root))['code'], 0)
+        execution = self.call('mig-exec/bind', id=execution['id'], binding={'target': {'pool': pool['id']}})
+        self.assertEqual(execution['binding'], {'target': {'pool': pool['id']}})
+        self.assertEqual(execution['bindingDescribe']['actionAtOnce'], 4)
+        self.assertIn((f'/mig-exec/{execution["id"]}', f'/pool/{pool["id"]}', 'target through'), {(e['source'], e['target'], e['label']) for e in self.call('project/graph')['edgeList']})
+        one = MigExec(self.project, execution['id'])
+        for step in one.step_list():
+            if step['kind'] == 'manual':
+                one.manual_done(step['id'])
+        result = one.run({})
         self.assertEqual(result['reason'], 'completed', result)
-        run_end = [event for event in Execution(self.project, execution['id']).instance.event_list() if event['type'] == 'run-end'][-1]
+        run_end = [event for event in one.instance.event_list() if event['type'] == 'run-end'][-1]
         # every connection of the pool did some of the work
-        self.assertTrue(all(run_end['stat'][one]['request'] > 0 for one in added['createdList']), run_end['stat'])
-        # the tasks of a step are listed one by one, for what draws them
-        detail = self.call('execution/get', id=execution['id'])
-        load = next(step for phase in detail['phaseList'] for step in phase['stepList'] if step['kind'] == 'load')
-        self.assertTrue(load['taskList'] and all(task['status'] == 'done' and 'rowCount' in task for task in load['taskList']))
-        # between runs the pool and the options change; the plan never does
-        self.assertEqual(self.call('execution/update', id=execution['id'], pool={'target': None}, option={'maxConcurrency': 3})['poolBySide'], {})
+        self.assertTrue(all(run_end['stat'][connection]['request'] > 0 for connection in added['createdList']), run_end['stat'])
+        # every account answered the account check, as itself
+        account = next(event for event in one.instance.event_list() if event['type'] == 'task-done' and event['stepId'] == 'check-account.target')
+        self.assertEqual(len(account['result']['accountList']), 4)
+        # the actions are listed one by one, for what draws them
+        detail = self.call('mig-exec/get', id=execution['id'])
+        self.assertTrue(all(info['status'] == 'done' for info in detail['actionById'].values()))
+        # an execution over is bound no more
+        self.assertNotEqual(api_call('mig-exec/bind', {'id': execution['id'], 'binding': {}}, ApiContext(self.project.root))['code'], 0)

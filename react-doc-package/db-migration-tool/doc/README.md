@@ -1,30 +1,23 @@
 # db-migration-tool
 
-The react-doc package of db-migration-tool: it declares the type of a migration schema the tool can execute, **`db-migration.project-real`** (`type.yaml`). It has no components: the modes of the type are those of the package **cloud-dev-vis** (`MigrationExplorer`, `MigrationTour`, the editors: `doc/power-platform-migration.md` there), so a doc page imports both.
+The react-doc package of db-migration-tool: it declares the types of the frontend objects the tool writes in the doc page of a workspace (`type.yaml`). It has no components: the tool writes these objects itself, in the files of react-doc's asset layer, and draws them in its app; a doc page shows them in the built-in overview of an object.
 
 ```yaml
-# .doc-page/entry.yaml of the doc page of a project
+# .doc-page/entry.yaml of the doc page of a workspace
 packageList:
   - name: cloud-dev-vis
-  - name: db-migration-tool     # found through --package-dir {db-migration-tool}/main/react-doc-package
+  - name: app-config             # the config layers of the tool (type app-config.config)
+  - name: db-migration-tool      # found through --package-dir {db-migration-tool}/main/react-doc-package
 ```
 
-## What the real type adds
+## The workspace
 
-Its partitions and modes are those cloud-dev-vis draws a migration schema with. What makes a plan executable is in the data, as optional keys of the kinds of power-platform-migration.md, so the views draw its items as any migration schema:
+**`db-migration.workspace`** is every resource of a workspace (db-migration-tool `main/doc/dmt_core.md`): databases, connections, connection pools, what was read from each database (table lists, option-set lists, canvases, a version per reading), migration schemas with their frozen readings and maps, migration plans, migration executions, diagrams and the places they are imported from. One object per workspace; a resource is one item, or a few under its key (`{db}.canvas.{id}`, `{schema}.table.{t}`), and relations are written by key.
 
-- `schema-table`: `entitySet`, `primaryId`, `isIntersect`, `relationship`, `keyList`; a column's `maxLength`;
-- `mapping-table`: `write` (`upsert`, `create-missing`, `none`, `associate`), `matchColumnList` (the columns finding a row of a table matched by key, through operators), `isSkipped`;
-- `mapping-column`: operators that do something in `stepList` (`digits`, `check-length`, `upn`, `trim`, `replace`, `format` …), `value` of a default, `onMissing`;
-- `plan`: `option`, the options of the plans derived from the schema.
+Its two partitions split the resources by where they come from: **`example`** (what the example made, kept by git) and **`real`** (what a person made, kept out of git, the default). An item made from another lies in its partition.
 
-The whole of it, and how a plan is derived from it: db-migration-tool `main/doc/dmt_impl_schema.md#what-the-real-type-adds` and `main/doc/dmt_impl_plan.md`.
+Nothing else is ever written into it (`isIncomingRefused`): no item of another object refers into it, and nobody edits it in the doc page. Secrets and the run data of executions are not items: the tool keeps them beside the doc page (`main/doc/dmt_core.md#where-it-is-kept`).
 
-## What was read from a database
+## The SQL queries
 
-The second type, **`db-migration.database`**, is what the tool read from one database: a project's doc page has one object of it per database. Its items are readings, each a new version when the database is read again, in one partition (`main`):
-
-- `table-list`, `choice-list` (json, under `/name-list/`): the names of the tables and of the global option sets;
-- `canvas` (json, under `/canvas/`): a canvas of tables, made by a scan or by hand in the app.
-
-The tool writes these items itself, in the files of the asset layer, so it needs no react-doc for them, and nobody edits them in the doc page (`isIncomingRefused`: no other item refers into them). The type has no mode of its own yet; the doc page lists its items in the built-in overview, and the app is where its canvases are drawn. How it is read and written: db-migration-tool `main/doc/dmt_impl_schema.md#the-object-of-a-database`.
+**`db-migration.sql2fetchxml`** is the SQL queries kept by the SQL to FetchXML tool (`main/doc/s2f_impl_query.md`).

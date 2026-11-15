@@ -1,8 +1,9 @@
 import { ActionMenu } from '../components/index.jsx';
 import { store } from '../store.js';
 import { optionSetExcel } from './option-set-excel.jsx';
+import { erDiagramHtml } from './er-diagram-html.jsx';
 
-export const pluginList = [optionSetExcel];
+export const pluginList = [optionSetExcel, erDiagramHtml];
 export const pluginDialogs = Object.assign({}, ...pluginList.map((plugin) => plugin.dialogs));
 export const pluginMessageComponents = Object.assign({}, ...pluginList.map((plugin) => plugin.messageComponents));
 

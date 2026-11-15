@@ -1,6 +1,10 @@
 // What the renderer may ask of the app (doc/dmt_impl_ui.md#the-start): where the backend is
 // (answered once it is ready), what its start is doing, and the few things a browser cannot do. In a
 // browser the page reads the backend from its url instead.
+//
+// What is asked (backend, status, folderPick, pathOpen) is answered { code, message, data } as every
+// answer of the tool: data { url, token, python, dataDir }, { step, text }, { path } (null: cancelled),
+// null. What is told without being asked (onStatus, onWindowBounds, onFlush) is an event, with its own value.
 const { contextBridge, ipcRenderer } = require('electron');
 
 // the build target this executable is (doc/dmt_impl_build.md#build-targets): the main process says it as an argument of the page

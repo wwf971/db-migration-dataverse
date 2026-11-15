@@ -14,7 +14,7 @@ before(async () => {
 });
 after(async () => { await server?.close(); delete globalThis.document; });
 
-test('every first-level row has a fold at its fork; branches aim at fixed circle centers', () => {
+test('every first-level row has a fold or a dot at its fork; branches are straight and aim at fixed circle centers', () => {
   const kinds = ['api', 'connection', 'database', 'schema', 'plan', 'execution'];
   const graph = new ResourceGraph({ nodeList: [
     { path: '/', kind: 'home', label: 'Overview' },
@@ -23,25 +23,27 @@ test('every first-level row has a fold at its fork; branches aim at fixed circle
   ] });
   const initial = sideDiagramBuild(graph, '/', 312);
   for (const focus of ['/', '/database', '/database/one']) {
-    const built = sideDiagramBuild(graph, focus, 312);
-    assert.equal(built.toggleList.length, kinds.length);
-    for (const toggle of built.toggleList) {
-      const branch = built.diagram.connections.find((one) => one.id === `branch:r:${toggle.path}`);
-      assert.deepEqual(branch.route.waypoints[0], { x: toggle.x, y: toggle.y });
-      assert.equal(toggle.isDisabled, toggle.path !== '/database');
+    const { diagram, layout } = sideDiagramBuild(graph, focus, 312);
+    assert.equal(layout.foldList.length, kinds.length);
+    for (const fold of layout.foldList) {
+      const branch = diagram.connections.find((one) => one.id === `branch:${fold.id}`);
+      assert.deepEqual(branch.route.waypoints[0], { x: fold.x, y: fold.y });
+      assert.equal(fold.isDot, fold.id !== '/database');
     }
-    for (const branch of built.diagram.connections) {
-      const node = built.diagram.nodes.find((one) => branch.id === `branch:${one.id}`);
+    for (const branch of diagram.connections) {
+      const node = diagram.nodes.find((one) => branch.id === `branch:${one.id}`);
       const center = { x: node.position.x + (node.data.isFocus ? 16 : 13), y: node.position.y + 18 };
       assert.deepEqual(branch.target.position, center);
+      // straight: the fork is level with the middle of the child, under the middle of the parent
       const fork = branch.route.waypoints[0];
-      assert.equal(center.x - fork.x, center.y - fork.y);
+      assert.equal(fork.y, center.y);
+      assert.equal(fork.x, branch.source.position.x);
       assert.deepEqual(branch.route, initial.diagram.connections.find((one) => one.id === branch.id).route);
     }
   }
-  const collapsed = sideDiagramBuild(graph, '/database/one', 312, new Set(['/database']));
-  assert.ok(!collapsed.diagram.nodes.some((node) => node.id === 'r:/database/one'));
-  assert.ok(collapsed.diagram.nodes.find((node) => node.id === 'r:/database').data.isFocus);
+  const collapsed = sideDiagramBuild(graph, '/database/one', 312, ['/database']).diagram;
+  assert.ok(!collapsed.nodes.some((node) => node.id === '/database/one'));
+  assert.ok(collapsed.nodes.find((node) => node.id === '/database').data.isFocus);
 });
 
 test('sidebar relations attach to text while the tree retains fixed geometry', () => {

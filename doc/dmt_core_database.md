@@ -1,0 +1,63 @@
+<!-- The database instance: what it is, what was read from it (readings), what is done to it (scans, the ER diagram). Parent document: dmt_core.md. How it is reached: dmt_core_connection.md and dmt_impl_connection.md -->
+
+# Database
+
+A **database** (`/database/{id}`) is one Dataverse database instance: `{ name, description, kind: dataverse, api, connectionList, note }`, an item of kind `database` of the workspace object. It is **neither a source nor a target**: a migration schema makes it one or the other ([dmt_core_mig_schema.md](dmt_core_mig_schema.md)). It speaks one API system for good (`api`) and is reached through its connections, the first by default ([dmt_core_connection.md](dmt_core_connection.md)).
+
+## Readings
+
+**Nothing is read from a database by looking at it.** Reading is an action a person runs; each reading is kept with when it was made, and says what the database *was*: it may have drifted since. Every reading of a database is an item of the workspace object, in the partition of the database, under its key:
+
+| kind | key | holds | versions |
+| --- | --- | --- | --- |
+| `table-list` | `{db}.table-list` | the names of every table, no columns: `{ time, source, itemList: [{ logical, name, entitySet, primaryId, isIntersect, isCustom }], change }` | a version per reading, `change { added, removed }` since the one before |
+| `choice-list` | `{db}.choice-list` | option sets with their options: `itemList: [{ name, displayName, isGlobal, optionList, isBoolean?, usageList? }]`, `scan { scope, columns }` | a version per reading, the note ending with its parameters (`-global-nocols`, `-all-cols` …) |
+| `canvas` | `{db}.canvas.{id}` | [a canvas](#canvases) | every reading, every saved drawing |
+
+**The versions are kept, and a person chooses among them**, by the rules of react-doc's asset layer: the head is what is searched, drawn and frozen by default; it may be moved to an older version, an old version removed for good (never the head). What a later resource takes from a reading it names by item and version: a migration schema ([frozen readings](dmt_core_mig_schema.md#frozen-readings)), an export.
+
+What a table is, as read, in every reading (the **neutral form**, `dmt/schema/snapshot_format.py`, the words of Dataverse without the shape of any of its apis):
+
+```text
+{ format: dmt.schema/1,
+  tableList: [{ logical, name, entitySet, primaryId, primaryName, isIntersect, isCustom,
+                columnList: [{ logical, name, type, isRequired, maxLength?, isValidForCreate, isValidForUpdate,
+                               targetList?, navigation?, navigationByTarget?, choice? }],
+                keyList: [{ logical, columnList }] }],
+  relationshipManyToManyList: [{ schema, intersect, table1, column1, navigation1, table2, column2, navigation2 }],
+  choiceList: [{ name, displayName?, isGlobal, optionList: [{ value, label }] }] }
+```
+
+## Scans
+
+A **scan** is an action of a database that reads from it and keeps what it read (`database/action/run`, the message `database.scan`). A scan of tables makes **its** canvas, one per scan, read again by running it again:
+
+| scan | reads | makes |
+| --- | --- | --- |
+| `scan-table-list` | the names of every table (one request) | a version of `table-list` |
+| `scan-choice-list` | option sets; `scope` `global` (default) or `all` (the local sets of every table too), `columns` `false` (default) or `true` (the columns using each set) | a version of `choice-list` |
+| `scan-all` | every table with its columns, local option sets, keys, relationships; every global option set | the canvas *Scan: every table* |
+| `scan-custom`, `scan-system`, `scan-intersect` | the custom tables; the system's; the intersect tables of N:N relationships | a canvas each |
+| `scan-schema` | the tables the migration schemas of the workspace name on this database, and those they look up | a canvas |
+
+Every scan of tables lists the names first, so the list is never older than a canvas. A scan of many tables takes minutes on a real database: `database/action/progress` says where one is, and one database runs one scan at a time.
+
+## Canvases
+
+A **canvas** (`/database/{db}/canvas/{id}`) is tables of a database with their columns, the option sets they use and their relationships, as read, and how they are drawn. Its origin is `action` (a scan made it: read-only, its scenes generated) or `user` (a person adds tables, read from the database then, and places their cards).
+
+```text
+{ format: dmt.canvas/1, id, name, description, origin, action?, time, timeCreated, source: { connection, method, url, version },
+  schema: { tableList, choiceList, relationshipManyToManyList },  tableTime: { logical: time },
+  diagram: { nodes, connections } | null, isSystemColumnShown, changeList: [...] }
+```
+
+A table put on a canvas is read then, with every option set its columns use; reading a canvas again keeps what changed (`changeList`). One canvas is the main one of its database: the one its page shows. `canvas/duplicate` copies any canvas into one of a person.
+
+## The ER diagram, as a file
+
+`database.er.export` (a message action; a plugin: [dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md)) draws the ER diagram of a database from **one table reading** (a canvas made by a scan, at a version) and **one option-set reading** (a version of `choice-list`, or none) into **one HTML file**: the scenes of the flexible switch, the tables and their lookups, a click opening a table or an option set, offline. Nothing is read from the database. Its reply, the file and a sidecar name exactly what it was made from: the object, the items and their versions.
+
+## The apis
+
+`database/list`, `database/get`, `database/create`, `database/update`, `database/remove`, `database/bind`, `database/connection/add | remove`; of its readings: `database/table/list { id }`, `database/table/get { id, table, isLive? }`, `database/choice/list`, `database/choice/get`, `database/action/list | run | progress`, `database/item/get`, `database/item/version/list`, `database/item/head/set`, `database/item/version/remove`, `canvas/list | get | create | update | table/add | table/remove | save | refresh | duplicate | main/set | remove`. Implementation: `backend/dmt/core/resource.py` (the record), `backend/dmt/schema/database_object.py` (the readings).

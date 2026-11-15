@@ -1,0 +1,45 @@
+# The examples of sql2fetchxml (doc/s2f_impl.md#examples): what a new query is made with, and what a
+# person can put in the place of a text at any time. The first of a target is the one a new query of
+# it starts with. Every name in them is invented (a course catalogue of a training company): none is
+# of a real system.
+#
+#   id        a name of the file: {id}.sql
+#   target    fetchxml: a SELECT one FetchXML query says; csharp: T-SQL a C# program says (tsql2csharp)
+exampleList:
+  - id: fetchxml-account
+    target: fetchxml
+    name: Accounts with their contact
+    description: a join, tests of WHERE, a FetchXML operator written as a function, an order, TOP
+  - id: fetchxml-count
+    target: fetchxml
+    name: Enrollments per course
+    description: an aggregate grouped by a column and by the month of a date
+  - id: fetchxml-exists
+    target: fetchxml
+    name: Courses with a waiting list
+    description: a query inside WHERE (EXISTS), NOT IN, LIKE
+
+  - id: csharp-enrollment
+    target: csharp
+    name: Enrollments of this week
+    description: one statement; labels of choices and lookups, a computed column, a date of Japan
+  - id: csharp-total
+    target: csharp
+    name: Seats taken per course
+    description: variables of a batch, a join of two tables, GROUP BY, HAVING, ORDER BY, TOP
+  - id: csharp-survey
+    target: csharp
+    name: Course survey answers
+    description: a statement built as text in variables and run by EXEC; a pivot of answers in a common table expression; StringMap and EntityView; a report pre-filter
+  - id: csharp-question
+    target: csharp
+    name: Survey answers by question
+    description: one join per number of a question, read once for all of them; ROW_NUMBER and PIVOT; a report pre-filter that joins another table
+  - id: csharp-topic
+    target: csharp
+    name: Enrollments by topic
+    description: values given by a report screen, each a test added by IF only when it is given; STRING_SPLIT; a query in FROM answering *; the label of a column of a common table expression
+  - id: csharp-picture
+    target: csharp
+    name: Courses with their latest picture
+    description: a query inside a condition (NOT EXISTS in the ON of a join, IN in WHERE); a file name put together with CONVERT, REPLACE, RIGHT, CHARINDEX and REVERSE

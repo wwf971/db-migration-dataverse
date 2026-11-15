@@ -13,6 +13,9 @@ at once; a step whose tasks are all done is finished by its handler.
                    ends failed. A next run tries again
     killed         nothing to do now: the next run finds the lock of a dead process, journals
                    run-interrupted, and goes on from the journal
+    per run        steps done again by every run (reopenList: an account check, as the accounts may
+                   have changed): reopened when the run starts, and until they are done again no
+                   task of another step starts (a gate)
 
 A handler (StepHandler) knows a kind of step; the engine knows none.
 """
@@ -107,7 +110,9 @@ class TaskContext:
 class Engine:
     def __init__(self, instance: Instance, step_list: List[dict], handler_by_kind: Dict[str, StepHandler],
                  option: Optional[dict] = None, scope: Optional[dict] = None, shared: Optional[dict] = None,
-                 on_event: Optional[Callable[[dict], None]] = None):
+                 on_event: Optional[Callable[[dict], None]] = None, reopen_list: Optional[List[str]] = None, run_start: Optional[dict] = None):
+        self.reopen_list = [one for one in reopen_list or [] if any(step['id'] == one for step in step_list)]
+        self.run_start = run_start or {}
         self.instance = instance
         self.step_list = step_list
         self.step_by_id = {step['id']: step for step in step_list}
@@ -204,7 +209,10 @@ class Engine:
                 if not run['reason']:
                     self.event('run-interrupted', runId=run['runId'], note='found unfinished by the next run')
             self.event('run-start', pid=os.getpid(), host=socket.gethostname(), scope=self.scope,
-                       lockGone=gone, option=self.option)
+                       lockGone=gone, option=self.option, **self.run_start)
+            for step_id in self.reopen_list:
+                if state.step(step_id)['status'] in ('done', 'running', 'failed'):
+                    self.event('step-reopen', stepId=step_id, round=self.run_id)
             reason, error = self._loop()
         except Exception as caught:  # the engine itself failed: said, and the next run goes on
             reason, error = 'failed', f'{caught}\n{traceback.format_exc()}'
@@ -313,7 +321,8 @@ class Engine:
                     for task in task_list:
                         state.task(step['id'], task['id'])
                     step_started_count += 1
-                # tasks to run
+                # tasks to run: while a step of every run is not done again, only its tasks
+                gate = self._gate_of(state)
                 slot = max_concurrency - len(in_flight)
                 if slot > 0:
                     for step in self.step_list:
@@ -321,6 +330,8 @@ class Engine:
                             break
                         step_state = state.step_by_id.get(step['id'])
                         if not step_state or step_state['status'] != 'running':
+                            continue
+                        if gate and step['id'] not in gate:
                             continue
                         handler = self.handler_by_kind[step['kind']]
                         limit = handler.task_concurrency(step)
@@ -362,6 +373,17 @@ class Engine:
                 self.stop()
                 wait(list(in_flight), timeout=30)
             pool.shutdown(wait=False)
+
+    def _gate_of(self, state) -> set:
+        """the steps of every run not done again yet, with what they depend on: only these run"""
+        out, todo = set(), [step_id for step_id in self.reopen_list if state.step(step_id)['status'] != 'done']
+        while todo:
+            one = todo.pop()
+            if one in out or one not in self.step_by_id:
+                continue
+            out.add(one)
+            todo.extend(self.step_by_id[one].get('dependsOn') or [])
+        return out
 
     def _task_by_id(self, step: dict, handler: StepHandler) -> Dict[str, dict]:
         """the tasks of a started step: as made in this run, or made again (deterministic) on resume"""

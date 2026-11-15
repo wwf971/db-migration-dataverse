@@ -29,7 +29,7 @@ entryList:
   - key: side.foldedList
     type: string-list
     default: []
-    description: the kinds folded in the tree of the side panel, by their paths
+    description: the items folded in the tree of the side panel; a resource by its path, the tree of a kind (Queries) as tree:{path}
 
   - key: overview.view
     type: enum
@@ -39,7 +39,7 @@ entryList:
 
   - key: table.width.{id}
     type: number-map
-    idList: [connection, database, database-scan, execution, plan, sql-group, sql-group-query, sql-query]
+    idList: [connection, database, database-scan, execution, plan, sql-group, sql-group-query, sql-playground, sql-query]
     default: null
     description: the widths a reader gave the columns of a table, by column; a table of the app keeps them by its tableId
 
@@ -58,3 +58,49 @@ entryList:
     valueList: [auto, manual]
     default: auto
     description: whether a statement is translated after every edit (auto) or when Translate is pressed (manual)
+
+  - key: s2f.csharp.textRatio
+    type: ratio
+    default: 0.4
+    description: the part of the width the T-SQL has, beside the C# program it is written as
+  - key: s2f.csharp.paneList
+    type: string-list
+    default: [plan]
+    description: what is shown of a C# program, one or both - plan (the reads and the steps in the order they run), file (its files)
+  - key: s2f.csharp.layout
+    type: enum
+    valueList: [row, column]
+    default: row
+    description: how the plan and the files of a C# program stand when both are shown - side by side (row) or one over the other (column)
+  - key: s2f.csharp.paneRatio
+    type: ratio
+    default: 0.5
+    description: the part of the room the plan has, beside or over the files of a C# program
+  - key: s2f.csharp.isFollow
+    type: boolean
+    default: true
+    description: choosing a step of a C# program goes to its code - its place in the T-SQL, and its method in the files
+  - key: s2f.csharp.popupWindow
+    type: window
+    default: null
+    description: the size and place of the window a C# program is shown in, apart from the main window
+  - key: s2f.csharp.isDetailShown
+    type: boolean
+    default: true
+    description: what is said of the step chosen is shown under the plan of a C# program, or folded to its title line
+  - key: s2f.csharp.detailHeight
+    type: number
+    min: 80
+    max: 900
+    default: 232
+    description: the height of what is said of the step chosen, under the plan of a C# program
+  - key: s2f.csharp.treeWidth
+    type: number
+    min: 140
+    max: 560
+    default: 216
+    description: the width of the folder of a C# program, beside the file shown
+  - key: s2f.tree.foldedList
+    type: string-list
+    default: []
+    description: the groups folded in the trees of the queries kept, in the side panel (group:{id})

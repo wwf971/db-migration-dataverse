@@ -1,5 +1,6 @@
-// Databases (doc/dmt_impl_ui.md#the-page-of-a-database): what is migrated from and to. The page of
-// one says what it is (its API system, its connections, its place in the migration) and what was
+// Databases (doc/dmt_impl_ui.md#the-page-of-a-database, doc/dmt_core_database.md): database instances.
+// The page of one says what it is (its API system, its connections, the migration schemas it is the
+// source or the target of: a role of the schema, not of the database) and what was
 // read from it: the names of its tables and its option sets as tags under a search, its main
 // canvas, and its scans and canvases as a table. Nothing is read from the database by opening the
 // page: reading is an action, and everything read says when it was.
@@ -22,7 +23,6 @@ import AddOutlined from '@mui/icons-material/AddOutlined';
 import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
 import CableOutlined from '@mui/icons-material/CableOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
-import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import LayersOutlined from '@mui/icons-material/LayersOutlined';
 import OpenInFullOutlined from '@mui/icons-material/OpenInFullOutlined';
@@ -34,10 +34,15 @@ import { ActionButton, ActionMenu, DataTable, Empty, ExampleMark, KeyValue, Name
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { CanvasLook, canvasPathOf } from './Canvas.jsx';
+import { DiagramAttachedSection } from './Diagram.jsx';
 import { MessageSection } from './Message.jsx';
 import { NameTagSearch } from '../components/NameTag.jsx';
 
 const Never = () => <Typography component="span" variant="inherit" color="text.secondary">{t('never')}</Typography>;
+
+// the migration schemas a database is the source or the target of: a role each schema gives it
+const schemaListOf = (id) => store.schemaList.filter((one) => one.source?.database === id || one.target?.database === id);
+const roleOf = (schema, id) => (schema.source?.database === id && schema.target?.database === id ? 'source and target' : schema.source?.database === id ? 'source' : 'target');
 
 export const DatabaseList = observer(function DatabaseList() {
   return (
@@ -45,10 +50,11 @@ export const DatabaseList = observer(function DatabaseList() {
       lead={t('What is migrated from and to. A database speaks one API system, chosen when it is made, and is reached by one or several connections of it: a rehearsal and the production run are the same database, reached otherwise.')}
       action={<ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('database-create')}>{t('New database')}</ActionButton>}>
       <Section>
-        <DataTable tableId="database" rowList={store.databaseList} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/database/${row.id}`)} empty={t('No database yet.')}
+        <DataTable tableId="database" rowList={store.listShown(store.databaseList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/database/${row.id}`)} empty={t('No database yet.')}
           columnList={[
-            { key: 'name', title: 'Database', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> }, { key: 'side', title: 'Side', isNoWrap: true }, { key: 'api', title: 'API system', isNoWrap: true, render: (row) => <ResourceLink path={`/api/${row.api}`} /> },
-            { key: 'schemaDb', title: 'In the schema', isNoWrap: true }, { key: 'connection', title: 'Connections', render: (row) => <ResourceLinkList pathList={(row.connectionList || []).slice(0, 3).map((one) => `/connection/${one}`)} /> },
+            { key: 'name', title: 'Database', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> }, { key: 'api', title: 'API system', isNoWrap: true, render: (row) => <ResourceLink path={`/api/${row.api}`} /> },
+            { key: 'schema', title: 'In migration schemas', render: (row) => <ResourceLinkList pathList={schemaListOf(row.id).map((one) => `/mig-schema/${one.id}`)} /> },
+            { key: 'connection', title: 'Connections', render: (row) => <ResourceLinkList pathList={(row.connectionList || []).slice(0, 3).map((one) => `/connection/${one}`)} /> },
             { key: 'tableList', title: 'Tables listed', isNum: true, render: (row) => (row.tableList?.time ? row.tableList.count : <Never />) },
             { key: 'timeRead', title: 'Read last', isNoWrap: true, render: (row) => (row.timeRead ? timeShort(row.timeRead) : <Never />) },
           ]} />
@@ -157,7 +163,6 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
   const [choiceType, setChoiceType] = useState('all');
   const [actionList, setActionList] = useState([]);
   const [progress, setProgress] = useState(null);
-  const [check, setCheck] = useState(null);
   const path = `/database/${id}`;
   const load = useCallback(async () => {
     const [data, table, choice, action] = await Promise.all([
@@ -171,7 +176,7 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
     setChoiceData(choice);
     setActionList(action.actionList);
   }, [id]);
-  useEffect(() => { setCheck(null); setDetail(null); }, [id]);
+  useEffect(() => { setDetail(null); }, [id]);
   useEffect(() => { load(); }, [load, store.refreshCount]);
   const isScanning = actionList.some((action) => Boolean(store.busy[`scan:${id}:${action.id}`]));
   useInterval(() => { store.call('database/action/progress', { id }).then((out) => setProgress(out.progress)).catch(() => {}); }, 900, isScanning);
@@ -184,7 +189,6 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
   if (detail.error) return <Page kind="database" title={id} lead={detail.error} />;
   const connectionList = (detail.connectionList || []).map((one) => store.connectionList.find((connection) => connection.id === one)).filter(Boolean);
   const poolList = store.poolList.filter((one) => one.database === id);
-  const warningCount = check ? check.problemList.length - check.errorCount : 0;
   const api = store.apiList.find((one) => one.id === detail.api);
   // a scan is a request sent to the database: its reply stays under Activity
   const scan = (action, param) => store.run(`scan:${id}:${action}`, async () => {
@@ -207,7 +211,6 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
     <Page kind="database" path={path} title={detail.name} isExample={detail.isExample} isWide
       badge={<>
         <Chip icon={<ResourceIcon kind="api" size={18} />} label={api?.name ?? detail.api} onClick={() => store.go(`/api/${detail.api}`)} sx={{ pl: 0.5 }} />
-        {detail.side ? <StatusChip label={detail.side} /> : null}
       </>}
       lead={detail.description}
       action={<ActionButton icon={<DeleteOutline />} color="error" busyKey="db-remove" onClick={() => store.dialogOpen('database-remove', { id, name: detail.name })}>{t('Remove')}</ActionButton>}>
@@ -242,25 +245,24 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
         <Card><CardContent>
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.75, minHeight: 32 }}>
             <Typography variant="subtitle2">{t('In the migration')}</Typography>
-            <Tooltip title={t(detail.timeRead ? '' : 'Nothing was read from the database yet.')} disableInteractive>
-              <span><ActionButton icon={<FactCheckOutlined />} busyKey="check" disabled={!detail.timeRead} onClick={() => store.run('check', async () => setCheck(await store.call('schema/check', { database: id })))}>{t('Check the migration schema')}</ActionButton></span>
-            </Tooltip>
+            <ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('mig-schema-create', { source: id })}>{t('New migration schema')}</ActionButton>
           </Stack>
-          <KeyValue item={[['Side', detail.side || 'none'], ['In the schema', detail.schemaDb],
-            ['API system', <span key="api">{api?.name ?? detail.api} <Typography component="span" variant="inherit" color="text.secondary">· {t('chosen when the database was made')}</Typography></span>],
-            ['Read last', detail.timeRead ? timeShort(detail.timeRead) : 'never']]} />
+          {schemaListOf(id).length === 0 && <Typography variant="body2" color="text.secondary">{t('No migration schema names it yet: a schema makes a database its source or its target.')}</Typography>}
+          <Stack spacing={0.25} sx={{ mx: -0.75, maxHeight: 180, overflowY: 'auto' }}>
+            {schemaListOf(id).map((one) => (
+              <ButtonBase key={one.id} onClick={() => store.go(`/mig-schema/${one.id}`)} sx={{ justifyContent: 'flex-start', gap: 1, px: 0.75, py: 0.5, borderRadius: 1, textAlign: 'left', '&:hover': { bgcolor: 'action.hover' } }}>
+                <ResourceIcon kind="mig-schema" size={24} />
+                <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 500, minWidth: 0, flex: 1 }}>{one.name}</Typography>
+                <StatusChip label={t(roleOf(one, id))} />
+              </ButtonBase>
+            ))}
+          </Stack>
+          <Box sx={{ mt: 1.25 }}>
+            <KeyValue item={[['API system', <span key="api">{api?.name ?? detail.api} <Typography component="span" variant="inherit" color="text.secondary">· {t('chosen when the database was made')}</Typography></span>],
+              ['Read last', detail.timeRead ? timeShort(detail.timeRead) : 'never']]} />
+          </Box>
         </CardContent></Card>
       </CardColumns>
-      {check && (
-        <Box sx={{ mt: 2 }}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
-            <Typography variant="body2">{t('{count} tables of the migration schema checked against what was read {time}:', { count: check.tableCount, time: timeShort(check.schemaRead.time) })}</Typography>
-            <StatusChip color={check.errorCount ? 'error' : 'success'} label={t('{count} errors', { count: check.errorCount })} />
-            <StatusChip color={warningCount ? 'warning' : 'default'} label={t('{count} warnings', { count: warningCount })} />
-          </Stack>
-          {check.problemList.length > 0 && <DataTable rowList={check.problemList} columnList={[{ key: 'level', title: 'Level', render: (row) => <StatusChip status={row.level} /> }, { key: 'table', title: 'Table' }, { key: 'column', title: 'Column' }, { key: 'message', title: 'What' }]} />}
-        </Box>
-      )}
       <Section title={t('Tables')}
         lead={tableData?.time ? t('The names of every table as they were listed {time}. A dot marks a table whose columns were read; a click shows it. The database may have changed since.', { time: timeShort(tableData.time) }) : t('The names of its tables were not listed yet: one request reads them all, without their columns.')}>
         <NameTagSearch itemList={tableItemList} placeholder={t('Find a table')} onChoose={(item) => store.dialogOpen('table-detail', { database: id, table: item.id })}
@@ -276,7 +278,8 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
           empty={t('No option set of this type.')} emptySearch={listButton('scan-choice-list', 'Read the option sets again')}
           trailing={listButton('scan-choice-list', 'Read global option sets')} />
       </Section>
-      <Section title={t('Main canvas')} lead={t('The canvas this page shows: tables with their columns, the lookups between them, every option set a card of its own.')}>
+      <Section title={t('Main canvas')} titleAction={<PluginActionMenu resource="database" slot="canvas" context={{ database: id }} label="Download the ER diagram" icon={<FileDownloadOutlined fontSize="small" />} disabled={isScanning} />}
+        lead={t('The canvas this page shows: tables with their columns, the lookups between them, every option set a card of its own.')}>
         <MainCanvas id={id} detail={detail} onMain={mainSet} />
       </Section>
       <Section title={t('Scans and canvases')}
@@ -284,6 +287,7 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
         action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('canvas-create', { database: id })}>{t('New canvas')}</ActionButton>}>
         <ProductTable id={id} detail={detail} actionList={actionList} progress={progress} onScan={scan} onMain={mainSet} />
       </Section>
+      <DiagramAttachedSection path={path} />
       <MessageSection target={path} />
     </Page>
   );

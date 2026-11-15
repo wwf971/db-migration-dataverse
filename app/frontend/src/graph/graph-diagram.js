@@ -32,6 +32,8 @@ const remPx = () => (typeof getComputedStyle === 'undefined' || typeof document 
 const isUnderOf = (data) => Boolean(data.text) || Boolean(data.badge && data.isBadgeUnder);
 // where on the anchor `text` (as high as the words) the middle of the title is
 export const titleOffsetOf = (data) => (isUnderOf(data) ? TITLE_REM / 2 / (TITLE_REM + UNDER_REM) : 0.5);
+// where on the anchor `text` the middle of the line under the title is (the middle of the words when there is none)
+export const underOffsetOf = (data) => (isUnderOf(data) ? (TITLE_REM + UNDER_REM / 2) / (TITLE_REM + UNDER_REM) : 0.5);
 // how far above the middle of the node the middle of the title is, in px
 export const titleRiseOf = (data) => (isUnderOf(data) ? (UNDER_REM / 2) * remPx() : 0);
 // handles on the anchor `text` take the offset of the title, from what the node finally says
@@ -65,8 +67,8 @@ const INDENT = 22;
 const MARK = 26;
 // the blocks, in the columns a migration goes through: what is reached, what is described and
 // looked at, what is derived, what is run
-const COLUMN_LIST = [['api', 'connection', 'pool'], ['database', 'schema'], ['plan'], ['execution']];
-const BLOCK_ACTION = { connection: 'New connection', pool: 'New pool', database: 'New database', plan: 'Derive a plan', execution: 'New execution' };
+const COLUMN_LIST = [['api', 'connection', 'pool'], ['database', 'mig-schema'], ['mig-plan', 'diagram'], ['mig-exec']];
+const BLOCK_ACTION = { connection: 'New connection', pool: 'New pool', database: 'New database', 'mig-schema': 'New migration schema', 'mig-plan': 'Derive a plan', 'mig-exec': 'New execution', diagram: 'New diagram' };
 
 export function overviewDiagramBuild(graph) {
   const nodes = [];
@@ -188,7 +190,7 @@ const LINKED_GAP_X = 96;
 const LINKED_GAP_Y = 26;
 const LINKED_PAD = 18;
 const LINKED_ALONE_HEIGHT = 250;
-const KIND_ORDER = ['api', 'connection', 'pool', 'database', 'schema', 'plan', 'execution'];
+const KIND_ORDER = ['api', 'connection', 'pool', 'database', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram'];
 
 // The resources as groups of what is joined by a use (the connected components of the graph): in a
 // group, what is used stands at the left of what uses it, and as near its height as the others

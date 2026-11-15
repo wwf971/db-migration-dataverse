@@ -10,19 +10,24 @@ export const KIND = {
   connection: { icon: 'plug', tone: 'amber', one: 'Connection', many: 'Connections', what: 'How a database is reached, and as whom.' },
   pool: { icon: 'layers', tone: 'amber', one: 'Connection pool', many: 'Connection pools', what: 'Several connections to one database, worked through side by side.' },
   database: { icon: 'database', tone: 'blue', one: 'Database', many: 'Databases', what: 'What is migrated from and to.' },
-  schema: { icon: 'book', tone: 'violet', one: 'Migration schema', what: 'What should happen, as data.' },
   canvas: { icon: 'network', tone: 'teal', one: 'Canvas', what: 'Tables of a database as they were read, looked at together.' },
-  plan: { icon: 'list-checks', tone: 'slate', one: 'Plan', many: 'Plans', what: 'The schema joined with what the databases are.' },
-  execution: { icon: 'play', tone: 'green', one: 'Execution', many: 'Executions', what: 'A plan run, journaled, resumable.' },
-  verification: { icon: 'shield', tone: 'green', one: 'Verification', many: 'Verifications' },
+  // the migration (doc/dmt_core.md): a schema between two databases, a plan derived from it, its executions
+  'mig-schema': { icon: 'book', tone: 'violet', one: 'Migration schema', many: 'Migration schemas', what: 'What should happen between a source and a target database, on frozen readings of both.' },
+  'mig-plan': { icon: 'list-checks', tone: 'slate', one: 'Migration plan', many: 'Migration plans', what: 'How it happens: operator nodes and actions with dependencies.' },
+  'mig-exec': { icon: 'play', tone: 'green', one: 'Migration execution', many: 'Migration executions', what: 'A plan run: accounts bound run by run, the log of its actions.' },
+  diagram: { icon: 'workflow', tone: 'teal', one: 'Diagram', many: 'Diagrams', what: 'An explanation drawn as a card diagram, attached to what it explains.' },
   // the tool SQL to FetchXML (tool.js): its root, the queries kept, their groups
   'sql2fetchxml': { icon: 'arrow-right-left', tone: 'blue', one: 'SQL to FetchXML' },
+  // a playground, first under its conversion; the overview of the playgrounds, pointing at each
+  playground: { icon: 'boxes', tone: 'blue', one: 'Playground', what: 'Where a text is written and tried, then saved as a query.' },
+  'playground-list': { icon: 'dashboard', tone: 'slate', one: 'Playgrounds', what: 'The playgrounds of the conversions.' },
+  tsql2csharp: { icon: 'workflow', tone: 'violet', one: 'T-SQL to C#', what: 'T-SQL that ran on the SQL Server of the database, written as a C# program that runs as a batch.' },
   'sql-query': { icon: 'file', tone: 'teal', one: 'Query', many: 'Queries', what: 'A SELECT statement kept, with the versions of its text.' },
   'sql-group': { icon: 'folder', tone: 'slate', one: 'Group', many: 'Groups', what: 'Queries kept together.' },
 };
 
 // the state of a thing as the tone of a dot
-const STATUS_TONE = { running: 'blue', completed: 'green', done: 'green', paused: 'amber', stopped: 'amber', warning: 'amber', created: 'slate', interrupted: 'red', failed: 'red', pending: 'slate' };
+const STATUS_TONE = { running: 'blue', waiting: 'violet', completed: 'green', done: 'green', paused: 'amber', stopped: 'amber', warning: 'amber', created: 'slate', interrupted: 'red', failed: 'red', pending: 'slate' };
 export const statusToneOf = (status) => (status ? STATUS_TONE[status] ?? '' : '');
 
 export const pathNormalize = (path) => `/${String(path || '').split('/').filter(Boolean).map(decodeURIComponent).join('/')}`;
@@ -32,11 +37,11 @@ export const pathSegmentList = (path) => pathNormalize(path).split('/').filter(B
 export const pathIsRenamable = (path) => {
   const [kind, id, sub, subId] = pathSegmentList(path);
   if (kind === 'sql2fetchxml') return (id === 'query' || id === 'group') && Boolean(sub) && !subId;
-  if (!id || kind === 'api' || kind === 'schema') return false;
-  return !sub || ((sub === 'canvas' || sub === 'verification') && Boolean(subId));
+  if (!id || kind === 'api') return false;
+  return !sub || (sub === 'canvas' && Boolean(subId));
 };
 
-// what a path names: { kind, id, sub, subId }: /execution/{id}/verification/{subId}, /database/{id}/canvas/{subId}
+// what a path names: { kind, id, sub, subId }: /database/{id}/canvas/{subId}, /mig-schema/{id}/table/{subId}
 export function pathRead(path) {
   const [kind = '', id = '', sub = '', subId = ''] = pathSegmentList(path);
   return { kind, id, sub, subId };

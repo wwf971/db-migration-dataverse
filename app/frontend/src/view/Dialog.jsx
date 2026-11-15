@@ -18,22 +18,21 @@ import { apiCall } from '../api.js';
 import { ActionButton, DataTable, DetailDialog, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { CheckList, FolderField, NameField, nameDefault } from '../components/FormFields.jsx';
 import { sql2FetchXmlDialogs } from './Sql2FetchXmlDialog.jsx';
+import { MessageClear } from './Message.jsx';
 import { UiStateDetail } from './UiStateDialog.jsx';
 import { environmentRead } from '../environment.js';
 import { KIND } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { pluginDialogs } from '../plugins/index.jsx';
+import { act } from './dialog-act.js';
+import { AppConfigDialog } from './AppConfigDialog.jsx';
+import { diagramDialogs } from './Diagram.jsx';
+import { migExecDialogs } from './MigExec.jsx';
+import { migPlanDialogs } from './MigPlan.jsx';
+import { migSchemaDialogs } from './MigSchema.jsx';
 
-// does it, reads everything again, closes, and goes to what was made
-const act = (key, fn, { success, go } = {}) => store.run(key, async () => {
-  const out = await fn();
-  await store.refresh();
-  store.dialogClose();
-  const target = typeof go === 'function' ? go(out) : go;
-  if (target) store.go(target);
-  return out;
-}, success);
+// does it, reads everything again, closes, and goes to what was made (dialog-act.js)
 
 // ---------- the workspace (the folder the resources lie in; reached from the menu of the header)
 
@@ -318,7 +317,6 @@ function ConnectionOption({ id, onClose }) {
 
 // ---------- databases
 
-const SIDE_OPTION = [{ value: 'source', label: 'source' }, { value: 'target', label: 'target' }];
 const connectionOptionList = () => store.connectionList.map((one) => ({ value: one.id, label: `${one.name} (${one.method}, ${one.url})` }));
 
 // connection: made from the page of a connection, and bound to it. api: made from the page of an
@@ -326,24 +324,16 @@ const connectionOptionList = () => store.connectionList.map((one) => ({ value: o
 // connection speaks
 function DatabaseCreate({ connection: connectionGiven = '', api: apiGiven = '', onClose }) {
   const methodOf = (connection) => store.connectionList.find((one) => one.id === connection)?.method;
-  const [form, setForm] = useState({ name: '', side: '', connection: connectionGiven, schemaDb: '', api: methodOf(connectionGiven) || apiGiven || 'webapi' });
+  const [form, setForm] = useState({ name: '', connection: connectionGiven, api: methodOf(connectionGiven) || apiGiven || 'webapi' });
   const placeholder = nameDefault('Database', store.databaseList);
-  // the databases the migration schema speaks of: the one of the side chosen is proposed
-  const system = store.schema?.model?.system || {};
-  const schemaDbList = ['source', 'target'].filter((side) => system[side]?.id).map((side) => ({ value: system[side].id, label: t('{name} ({id}), the {side} of the migration schema', { name: system[side].name || system[side].id, id: system[side].id, side: t(side) }) }));
-  const sideSet = (side) => setForm({ ...form, side, schemaDb: system[side]?.id || form.schemaDb });
   const apiSet = (api) => setForm({ ...form, api, connection: methodOf(form.connection) === api ? form.connection : '' });
   return (
-    <FormDialog title={t('New database')} lead={t('What is migrated from or to. It speaks one API system, chosen now and kept for good, and is reached by connections of it: a rehearsal and the production run are the same database, reached otherwise.')} actionLabel={t('Register')} busyKey="db-create" onClose={onClose}
+    <FormDialog title={t('New database')} lead={t('A database instance. Whether it is migrated from or to is said by a migration schema, not by the database. It speaks one API system, chosen now and kept for good, and is reached by connections of it: a rehearsal and the production run are the same database, reached otherwise.')} actionLabel={t('Register')} busyKey="db-create" onClose={onClose}
       onAction={() => act('db-create', () => store.call('database/create', { ...form, name: form.name.trim() || placeholder }), { success: 'Registered.', go: (out) => `/database/${out.id}` })}>
       <NameField value={form.name} onChange={(name) => setForm({ ...form, name })} placeholder={placeholder} />
       <TextField select label={t('API system')} value={form.api} onChange={(e) => apiSet(e.target.value)} helperText={t('How the tool speaks to it. It cannot be changed afterwards.')}>
         {store.apiList.map((one) => <MenuItem key={one.id} value={one.id} disabled={!one.isAvailable}>{t(one.name)}{one.isAvailable ? '' : ` — ${t('not available yet')}`}</MenuItem>)}
       </TextField>
-      <SelectField label={t('Side')} value={form.side} onChange={sideSet} optionList={SIDE_OPTION} emptyLabel={t('none')} />
-      {schemaDbList.length > 0
-        ? <SelectField label={t('In the migration schema')} value={form.schemaDb} onChange={(schemaDb) => setForm({ ...form, schemaDb })} emptyLabel={t('not in it')} optionList={schemaDbList} />
-        : <TextField label={t('In the migration schema')} value={form.schemaDb} onChange={(e) => setForm({ ...form, schemaDb: e.target.value })} helperText={t('the name its tables are written under in the migration schema (the db of its schema-table items); may be given later')} />}
       <SelectField label={t('Connection')} value={form.connection} onChange={(connection) => setForm({ ...form, connection })} emptyLabel={t('none yet')} optionList={connectionOptionList().filter((one) => methodOf(one.value) === form.api)} />
     </FormDialog>
   );
@@ -438,38 +428,6 @@ function PoolAccountAdd({ id, onClose }) {
       {templateList.length === 0 && <Typography variant="body2" color="error">{t('The pool and its database have no connection yet to make the others like: add one to the database first.')}</Typography>}
       <SelectField label={t('Like the connection')} value={template} onChange={setTemplate} optionList={templateList.map((one) => ({ value: one.id, label: one.name }))} />
       <TextField label={t('Accounts')} multiline minRows={6} maxRows={14} value={text} onChange={(e) => setText(e.target.value)} placeholder={'worker01@company.com  password\nworker02@company.com  password'} slotProps={{ inputLabel: { shrink: true } }} />
-    </FormDialog>
-  );
-}
-
-// how an execution works side by side: the pool of each side, and how many tasks at once
-function ExecutionParallel({ id, onClose }) {
-  const [data, setData] = useState(null);
-  const [pool, setPool] = useState({});
-  const [taskAtOnce, setTaskAtOnce] = useState('');
-  useEffect(() => {
-    store.call('execution/get', { id }).then((out) => {
-      setData(out);
-      setPool({ source: out.parallel.sideBy.source.pool || '', target: out.parallel.sideBy.target.pool || '' });
-      setTaskAtOnce(out.option?.maxConcurrency ?? '');
-    }).catch((error) => { store.noticeSet('error', error.message); store.dialogClose(); });
-  }, [id]);
-  if (!data) return null;
-  const workerCount = Math.max(0, ...['source', 'target'].map((side) => store.poolList.find((one) => one.id === pool[side])?.workerCount || 0));
-  return (
-    <FormDialog title={t('Parallelism of {name}', { name: data.name })} lead={t('A side worked through a pool is worked through all its accounts side by side, each worker as one account, so the limits of an account are met by each apart. It can be changed between runs; the plan never changes.')}
-      actionLabel={t('Save')} busyKey="exec-parallel" onClose={onClose}
-      onAction={() => act('exec-parallel', () => store.call('execution/update', { id, pool: { source: pool.source || null, target: pool.target || null }, option: { maxConcurrency: taskAtOnce === '' ? null : Math.max(1, Number(taskAtOnce) || 1) } }), { success: 'Saved.' })}>
-      {['source', 'target'].map((side) => {
-        const databaseId = data.parallel.sideBy[side].database;
-        const database = store.databaseList.find((one) => one.id === databaseId);
-        return (
-          <SelectField key={side} label={t(side === 'source' ? 'The source, {name}, through' : 'The target, {name}, through', { name: database?.name ?? databaseId })} value={pool[side]} onChange={(value) => setPool({ ...pool, [side]: value })}
-            emptyLabel={t('its one connection')} optionList={store.poolList.filter((one) => one.database === databaseId).map((one) => ({ value: one.id, label: t('the pool {name} ({count} workers)', { name: one.name, count: one.workerCount }) }))} />
-        );
-      })}
-      <TextField label={t('Tasks at once')} type="number" value={taskAtOnce} onChange={(e) => setTaskAtOnce(e.target.value)} placeholder={String(workerCount || data.parallel.taskAtOnce)} slotProps={{ inputLabel: { shrink: true } }}
-        helperText={workerCount ? t('Empty: as many as the pools have workers ({count}).', { count: workerCount }) : t('Empty: what the plan says.')} />
     </FormDialog>
   );
 }
@@ -670,113 +628,17 @@ function ChoiceDetail({ database, name, onClose }) {
 
 // ---------- plans and executions
 
-const PLAN_OPTION_LIST = [['batchSize', 'rows per batch'], ['extractPartitionCount', 'id ranges read side by side (1, 2, 4, 8, 16)'], ['maxConcurrency', 'tasks at once'],
-  ['taskRetryMax', 'attempts of a task'], ['onLookupMissing', 'fail or null'], ['sampleRate', 'share a verification reads back']];
-
-function PlanDerive({ onClose }) {
-  const [form, setForm] = useState({ source: store.databaseList.find((db) => db.side === 'source')?.id || '', target: store.databaseList.find((db) => db.side === 'target')?.id || '', name: '' });
-  const [option, setOption] = useState({});
-  const databaseOption = store.databaseList.map((db) => ({ value: db.id, label: `${db.name} (${db.id})` }));
-  return (
-    <FormDialog title={t('Derive a plan')} width="md" lead={t('The migration schema joined with what the two databases really are (as they were read): every name resolved, every lookup with how its target id is found, the steps of an execution in phases.')}
-      actionLabel={t('Derive')} busyKey="derive" isDisabled={!form.source || !form.target} onClose={onClose}
-      onAction={() => act('derive', () => {
-        const clean = {};
-        for (const [key, value] of Object.entries(option)) if (value !== '') clean[key] = Number.isNaN(Number(value)) ? value : Number(value);
-        return store.call('plan/derive', { ...form, name: form.name.trim() || nameDefault('Plan', store.planList), option: clean });
-      }, { go: (out) => `/plan/${out.summary.id}` })}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <SelectField label={t('From')} value={form.source} onChange={(value) => setForm({ ...form, source: value })} optionList={databaseOption} />
-        <ChevronRight color="action" />
-        <SelectField label={t('To')} value={form.target} onChange={(value) => setForm({ ...form, target: value })} optionList={databaseOption} />
-      </Stack>
-      <NameField autoFocus={false} value={form.name} onChange={(name) => setForm({ ...form, name })} placeholder={nameDefault('Plan', store.planList)} />
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-        {PLAN_OPTION_LIST.map(([key, hint]) => <TextField key={key} label={key} value={option[key] ?? ''} helperText={hint} onChange={(e) => setOption({ ...option, [key]: e.target.value })} />)}
-      </Box>
-      <Typography variant="caption" color="text.secondary">{t('An option left empty comes from the plan item of the schema, else its default.')}</Typography>
-    </FormDialog>
-  );
-}
-
-function ExecutionCreate({ plan: planGiven, onClose }) {
-  const planList = store.planList.filter((one) => one.isExecutable);
-  const [form, setForm] = useState({ plan: planGiven || planList[0]?.id || '', name: '' });
-  // named after its plan, with a number when that plan has executions already
-  const planName = store.planList.find((one) => one.id === form.plan)?.name || 'Execution';
-  const executionName = store.executionList.some((one) => one.name === planName) ? nameDefault(planName, store.executionList) : planName;
-  return (
-    <FormDialog title={t('New execution')} lead={t('An execution runs one plan: a locked copy of it in a folder of its own, with a journal of everything it does. It starts nothing until it is run.')} actionLabel={t('Create')} busyKey="exec-create" isDisabled={!form.plan} onClose={onClose}
-      onAction={() => act('exec-create', () => store.call('execution/create', { ...form, name: form.name.trim() || executionName }), { go: (out) => `/execution/${out.id}` })}>
-      {planList.length === 0 && <Typography variant="body2" color="text.secondary">{t('No executable plan yet: derive one first.')}</Typography>}
-      <SelectField label={t('Plan')} value={form.plan} onChange={(plan) => setForm({ ...form, plan })} optionList={planList.map((one) => ({ value: one.id, label: `${one.name} (${one.tableCount} tables)` }))} />
-      <NameField autoFocus={false} value={form.name} onChange={(name) => setForm({ ...form, name })} placeholder={executionName} />
-    </FormDialog>
-  );
-}
-
-// ---------- the migration schema
-
-function SchemaCreate({ onClose }) {
-  const [name, setName] = useState('');
-  return (
-    <FormDialog title={t('New migration schema')} lead={t('A new frontend object of the type db-migration.project-real on the doc page of the workspace, made by react-doc, and bound.')} actionLabel={t('Create')} busyKey="schema-create" isDisabled={!name} onClose={onClose}
-      onAction={() => act('schema-create', () => store.call('schema/create', { name }), { success: 'Made by react-doc, and bound.' })}>
-      <TextField autoFocus label={t('Name')} value={name} onChange={(e) => setName(e.target.value)} />
-    </FormDialog>
-  );
-}
-
-function SchemaImport({ database: databaseGiven, tableList: tableListGiven, onClose }) {
-  const [database, setDatabase] = useState(databaseGiven || '');
-  const [tableList, setTableList] = useState(tableListGiven || []);
-  const [readList, setReadList] = useState([]);
-  useEffect(() => {
-    if (!database) { setReadList([]); return; }
-    // the tables whose columns were read: only those can be written
-    store.call('database/table/list', { id: database }).then((data) => setReadList(data.tableList.filter((one) => one.timeRead))).catch(() => setReadList([]));
-  }, [database]);
-  return (
-    <FormDialog title={t('Tables into the migration schema')} lead={t('Tables as a database really has them (as they were read last), written into the migration schema as schema-table items (and their option sets): new ones created, existing ones updated. Through react-doc, so each write is a version.')}
-      actionLabel={t('Write into the schema')} busyKey="import" isDisabled={!database || !tableList.length} onClose={onClose}
-      onAction={() => act('import', () => store.call('schema/import', { database, tableList }), { success: (out) => t('{created} created, {updated} updated, {skipped} unchanged.', { created: out.created.length, updated: out.updated.length, skipped: out.skipped.length }) })}>
-      <SelectField label={t('Database')} value={database} onChange={(value) => { setDatabase(value); setTableList([]); }} emptyLabel={t('choose')}
-        optionList={store.databaseList.filter((db) => db.timeRead).map((db) => ({ value: db.id, label: t('{name} (read {time})', { name: db.name, time: timeShort(db.timeRead) }) }))} />
-      <TextField select label={t('Tables')} value={tableList} disabled={!readList.length} helperText={database && !readList.length ? t('No table of this database was read yet: run a scan, or put tables on a canvas.') : undefined}
-        slotProps={{ select: { multiple: true, renderValue: (value) => value.join(', ') } }} onChange={(e) => setTableList(e.target.value)}>
-        {readList.map((one) => <MenuItem key={one.logical} value={one.logical}>{one.logical} — {one.name}</MenuItem>)}
-      </TextField>
-    </FormDialog>
-  );
-}
-
-function SchemaCopy({ onClose }) {
-  const [copy, setCopy] = useState({ fromDocPage: '', fromObject: '', fromCategory: 'example', toCategory: 'example' });
-  return (
-    <FormDialog title={t('Items from another object')} lead={t('The items of a category of another frontend object, of any doc page, copied into the migration schema.')} actionLabel={t('Copy')} busyKey="copy" isDisabled={!copy.fromDocPage || !copy.fromObject} onClose={onClose}
-      onAction={() => act('copy', () => store.call('schema/copy', copy), { success: (out) => t('{created} copied, {skipped} there already.', { created: out.created.length, skipped: out.skipped.length }) })}>
-      <FolderField label={t('Doc page')} value={copy.fromDocPage} onChange={(fromDocPage) => setCopy({ ...copy, fromDocPage })} placeholder={t('the folder of another doc page')} />
-      <TextField label={t('Object')} value={copy.fromObject} onChange={(e) => setCopy({ ...copy, fromObject: e.target.value })} placeholder={t('frontend:{id}')} />
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <TextField label={t('From the category')} value={copy.fromCategory} onChange={(e) => setCopy({ ...copy, fromCategory: e.target.value })} />
-        <Typography color="text.secondary">→</Typography>
-        <TextField label={t('Into the category')} value={copy.toCategory} onChange={(e) => setCopy({ ...copy, toCategory: e.target.value })} />
-      </Stack>
-    </FormDialog>
-  );
-}
-
 const DIALOG_BY_ID = {
   ...pluginDialogs,
   ...sql2FetchXmlDialogs,
-  'ui-state': UiStateDetail,
+  'ui-state': UiStateDetail, 'message-clear': MessageClear,
   'workspace-open': WorkspaceOpen, 'workspace-example': WorkspaceExample,
   'connection-create': ConnectionCreate, 'connection-edit': ConnectionEdit, 'connection-secret': ConnectionSecret, 'connection-signin': ConnectionSignin, 'connection-environment': ConnectionEnvironment, 'connection-option': ConnectionOption,
   'database-create': DatabaseCreate, 'database-bind': DatabaseBind, 'database-remove': DatabaseRemove, rename: Rename,
   'canvas-create': CanvasCreate, 'canvas-remove': CanvasRemove, 'canvas-change': CanvasChange, 'item-version': ItemDetail, 'table-detail': TableDetail, 'choice-detail': ChoiceDetail,
-  'plan-derive': PlanDerive, 'execution-create': ExecutionCreate, 'execution-parallel': ExecutionParallel,
   'pool-create': PoolCreate, 'pool-edit': PoolEdit, 'pool-account-add': PoolAccountAdd,
-  'schema-create': SchemaCreate, 'schema-import': SchemaImport, 'schema-copy': SchemaCopy,
+  'app-config': AppConfigDialog,
+  ...migSchemaDialogs, ...migPlanDialogs, ...migExecDialogs, ...diagramDialogs,
 };
 
 export const DialogHost = observer(function DialogHost() {
