@@ -123,7 +123,8 @@ const NEW_LIST_BY_TOOL = {
     ['mig-schema', 'Migration schema, of two databases', 'mig-schema-create'], ['mig-plan', 'Migration plan, derived from a schema', 'mig-plan-derive'], ['mig-exec', 'Migration execution of a plan', 'mig-exec-create'],
     ['diagram', 'Diagram, held or imported', 'diagram-create']],
   // made at once, with no form: each is shown on its page
-  'sql2fetchxml': [['sql-query', 'FetchXML query', () => sqlStore.queryNew('fetchxml')], ['tsql2csharp', 'C# program from T-SQL', () => sqlStore.queryNew('csharp')], ['sql-group', 'Group of queries', () => sqlStore.groupNew()]],
+  'sql2fetchxml': [['tsql-text', 'T-SQL text', () => sqlStore.tsqlNew()], ['sql-query', 'FetchXML query', () => sqlStore.queryNew('fetchxml')], ['tsql2csharp', 'C# program from T-SQL', () => sqlStore.queryNew('csharp')],
+    ['tsql2javascript', 'JavaScript program from T-SQL', () => sqlStore.queryNew('javascript')], ['sql-group', 'Group of queries', () => sqlStore.groupNew()]],
 };
 
 // the tools of the app, when it holds several: one is shown at a time, each where the reader left it

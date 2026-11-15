@@ -1,6 +1,7 @@
-// T-SQL to C# (doc/s2f_impl_ui.md#a-c-program): what a T-SQL text is written as when one FetchXML
-// query cannot say it: a C# program that runs the queries it needs and computes the rest
-// (sql2fetchxml/tsql2csharp/convert). It stands where the FetchXML of a statement stands, beside the
+// T-SQL to C# and T-SQL to JavaScript (doc/s2f_impl_ui.md#a-program): what a T-SQL text is written as
+// when one FetchXML query cannot say it: a program that runs the queries it needs and computes the
+// rest, in C# (sql2fetchxml/tsql2csharp/convert) or in JavaScript (sql2fetchxml/tsql2javascript/convert):
+// the same plan, another language and another API. It stands where the FetchXML of a statement stands, beside the
 // text (view/Sql2FetchXml.jsx), and shows the program two ways, one or both at once, side by side
 // or one over the other, the files in a window of their own if the reader wants (Tsql2CsharpWindow.jsx):
 //
@@ -50,7 +51,7 @@ import { ActionButton, FormDialog, SelectField, StatusChip } from '../components
 import { DiagramPan } from '../diagram/DiagramHost.jsx';
 import { planDiagramBuild, planNodeId } from '../graph/tsql2csharp-diagram.js';
 import { language, t } from '../i18n.js';
-import { CSHARP_OPTION_DEFAULT, PANE_LIST, SCRATCH_CSHARP, sqlStore } from '../sql2fetchxml-store.js';
+import { OPTION_DEFAULT, PANE_LIST, PROGRAM, PROGRAM_TARGET_LIST, isScratch, sqlStore } from '../sql2fetchxml-store.js';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 
@@ -148,7 +149,7 @@ function WindowButton({ draftKey, sx }) {
 export const CsharpBody = observer(function CsharpBody({ draftKey, isStaleSaid, isEmpty }) {
   const translation = sqlStore.translationById[draftKey];
   const result = translation?.result;
-  if (!result?.isConverted) return <CsharpHint result={result} error={translation?.error} isEmpty={isEmpty} />;
+  if (!result?.isConverted) return <CsharpHint result={result} error={translation?.error} isEmpty={isEmpty} target={sqlStore.targetOf(draftKey)} />;
   const paneList = (uiState.get('s2f.csharp.paneList') ?? ['plan']).filter((pane) => !(pane === 'file' && sqlStore.isFileElsewhere(draftKey)));
   const isRow = uiState.get('s2f.csharp.layout') !== 'column';
   const plan = <PlanView draftKey={draftKey} result={result} />;
@@ -180,12 +181,12 @@ const PANE_SX = { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', bgcolor: 
 
 // In place of the program, when there is none: why. T-SQL that is valid and has a part with no rule
 // is told apart from a text that is not T-SQL yet
-function CsharpHint({ result, error, isEmpty }) {
+function CsharpHint({ result, error, isEmpty, target = 'csharp' }) {
   const errorList = (result?.problemList ?? []).filter((one) => one.level === 'error');
   const ruleList = errorList.filter((one) => one.kind !== 'sql');
   let title = '';
   let text = error || '';
-  if (!error && result && isEmpty) text = t('The C# program is written here.');
+  if (!error && result && isEmpty) text = t(target === 'javascript' ? 'The JavaScript program is written here.' : 'The C# program is written here.');
   else if (!error && result && result.isSqlValid) {
     title = t('Valid T-SQL, with parts that have no rule yet');
     text = t('Some of the text has no rule for writing it as a program ({count} places). Nothing is guessed: each is listed below with its place and what to do, and the program is written once none is left.', { count: ruleList.length });
@@ -360,6 +361,8 @@ const KIND_LABEL = { read: 'read', filter: 'filter', join: 'join', exists: 'exis
 const StepDetail = observer(function StepDetail({ draftKey, result, step, isFolded = false }) {
   const read = step && result.plan.readList.find((one) => one.id === step.read);
   const code = step && !read ? stepCodeOf(result, step) : '';
+  // the code of a step is in the language of the program
+  const program = PROGRAM[sqlStore.targetOf(draftKey)] ?? PROGRAM.csharp;
   const toggleLabel = isFolded ? t('Show what is said of the step') : t('Fold what is said of the step');
   return (
     <Box sx={{ flex: isFolded ? 'none' : 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', borderTop: 1, borderColor: 'divider' }}>
@@ -391,7 +394,7 @@ const StepDetail = observer(function StepDetail({ draftKey, result, step, isFold
           </Box>
           {(read || code) && (
             <Box sx={{ flex: 1, minHeight: 0, borderTop: 1, borderColor: 'divider' }}>
-              <CodeEditor key={read ? 'xml' : 'csharp'} lang={read ? 'xml' : 'csharp'} label={read ? 'FetchXML' : 'C#'} value={read ? read.fetchXml : code} isReadOnly />
+              <CodeEditor key={read ? 'xml' : program.lang} lang={read ? 'xml' : program.lang} label={read ? 'FetchXML' : t(program.label)} value={read ? read.fetchXml : code} isReadOnly />
             </Box>
           )}
         </>
@@ -400,7 +403,7 @@ const StepDetail = observer(function StepDetail({ draftKey, result, step, isFold
   );
 });
 
-// the method of a step in Batch.cs, from its comment to its closing brace
+// the method of a step in Batch.cs (the function in batch.js), from its comment to its closing brace
 function stepCodeOf(result, step) {
   if (!step.fileLine) return '';
   const lineList = (result.fileList.find((one) => one.path === step.file)?.text ?? '').split('\n');
@@ -450,7 +453,7 @@ export const FileView = observer(function FileView({ draftKey, result, isWindow 
 });
 
 // the language of a file as the editor colors it
-const LANG_OF = { csharp: 'csharp', xml: 'xml', sql: 'sql', json: 'json', text: 'settings' };
+const LANG_OF = { csharp: 'csharp', javascript: 'javascript', xml: 'xml', sql: 'sql', json: 'json', text: 'settings' };
 // The folder of the program: its folders, each folded or open, and its files, drawn by the general
 // tree of the app (components/TreeView.jsx): the same tree as the queries kept of the side panel,
 // here with nothing to rename or to move. A file is shown by a click; the words under the pointer
@@ -491,28 +494,37 @@ const SDK_LIST = [
   { value: 'dataverse-client', label: '.NET 8, Dataverse ServiceClient: online' },
   { value: 'xrm-tooling', label: '.NET Framework 4.8, CrmServiceClient: on-premises and online' },
 ];
+// where a program in JavaScript runs, and with what it reads Dataverse (tsql_javascript.py RUNTIME)
+const JAVASCRIPT_RUNTIME_LIST = [
+  { value: 'node-webapi', label: 'Node.js 18 or later, Dataverse Web API v9.2 (fetch): online' },
+];
 
 // The options of the conversion of a text: asked once, applied together. A column whose name ends in
 // "name" is listed with what it was taken for, since only a person knows a guess is wrong
 const CsharpOption = observer(function CsharpOption({ draftKey, onClose }) {
   const draft = sqlStore.draftById[draftKey];
   const result = sqlStore.translationById[draftKey]?.result;
-  const [option, setOption] = useState(() => ({ ...CSHARP_OPTION_DEFAULT, ...(draft?.option ?? {}) }));
+  const target = PROGRAM_TARGET_LIST.includes(draft?.target) ? draft.target : 'csharp';
+  const [option, setOption] = useState(() => ({ ...OPTION_DEFAULT[target], ...(draft?.option ?? {}) }));
   const [name, setName] = useState(draft?.name ?? '');
   if (!draft) return null;
-  const isScratch = draftKey === SCRATCH_CSHARP;
+  const isScratchDraft = isScratch(draftKey);
   const nameColumnList = result?.plan?.nameColumnList ?? [];
   const set = (patch) => setOption((old) => ({ ...old, ...patch }));
   const linkMax = Number(option.linkEntityMax);
   return (
-    <FormDialog title={t('Options of the conversion')} lead={t('What is decided when the T-SQL is written as a C# program. The program is written again with them.')} actionLabel={t('Apply')}
+    <FormDialog title={t('Options of the conversion')} lead={t(target === 'javascript' ? 'What is decided when the T-SQL is written as a JavaScript program. The program is written again with them.'
+      : 'What is decided when the T-SQL is written as a C# program. The program is written again with them.')} actionLabel={t('Apply')}
       isDisabled={!Number.isInteger(linkMax) || linkMax < 0 || linkMax > 15} onClose={onClose}
-      onAction={async () => { await sqlStore.csharpOptionSet(draftKey, { ...option, linkEntityMax: linkMax }, isScratch ? name.trim() : undefined); onClose(); }}>
-      {isScratch && (
+      onAction={async () => { await sqlStore.programOptionSet(draftKey, { ...option, linkEntityMax: linkMax }, isScratchDraft ? name.trim() : undefined); onClose(); }}>
+      {isScratchDraft && (
         <TextField label={t('Name of the program')} value={name} onChange={(event) => setName(event.target.value)} placeholder="TsqlBatch"
           helperText={t('Its folder, its project and its namespace are called by it, in letters and digits.')} slotProps={{ inputLabel: { shrink: true } }} />
       )}
-      <SelectField label={t('SDK the program connects with')} value={option.sdk} onChange={(sdk) => set({ sdk })} optionList={SDK_LIST.map((one) => ({ value: one.value, label: t(one.label) }))} />
+      {target === 'javascript' ? (
+        <SelectField label={t('Where the program runs, and the API it reads Dataverse with')} value={option.runtime} onChange={(runtime) => set({ runtime })}
+          optionList={JAVASCRIPT_RUNTIME_LIST.map((one) => ({ value: one.value, label: t(one.label) }))} />
+      ) : <SelectField label={t('SDK the program connects with')} value={option.sdk} onChange={(sdk) => set({ sdk })} optionList={SDK_LIST.map((one) => ({ value: one.value, label: t(one.label) }))} />}
       <OptionSwitch label={t('Read only the rows a join needs')} isOn={option.isKeyedRead} onChange={(isKeyedRead) => set({ isKeyedRead })}
         text={t('A table joined to rows already read is asked for the rows of their keys, some keys at a time. Off: the whole table is read, in one go.')} />
       <OptionSwitch label={t('Join a table that may have several rows as a link-entity')} isOn={option.isLinkMany} onChange={(isLinkMany) => set({ isLinkMany })}
@@ -550,7 +562,12 @@ function OptionSwitch({ label, text, isOn, onChange }) {
   );
 }
 
-// the button of a text refused as one FetchXML query because it is a batch: written as a program instead
+// the buttons of a text refused as one FetchXML query because it is a batch: written as a program instead, in either language
 export function CsharpTakeButton({ sql }) {
-  return <ActionButton variant="contained" onClick={() => sqlStore.csharpScratchTake(sql)}>Write it as a C# program</ActionButton>;
+  return (
+    <Stack direction="row" spacing={1}>
+      <ActionButton variant="contained" onClick={() => sqlStore.programScratchTake(sql, 'csharp')}>Write it as a C# program</ActionButton>
+      <ActionButton onClick={() => sqlStore.programScratchTake(sql, 'javascript')}>As a JavaScript program</ActionButton>
+    </Stack>
+  );
 }

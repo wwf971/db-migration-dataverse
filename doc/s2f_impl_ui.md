@@ -1,4 +1,4 @@
-<!-- sql2fetchxml: the tool in the app: its pages, the text and what it is written as (a FetchXML query, a C# program with its plan and its files), when a text is translated, the hints, the panes resized. Parent document: s2f_impl.md -->
+<!-- sql2fetchxml: the tool in the app: its landing page, its pages, the text and where it comes from (written here, or a version of a T-SQL text, frozen), what it is written as (a FetchXML query, a C# or JavaScript program with its plan and its files), the T-SQL texts, the runtimes, when a text is translated, the hints, the panes resized. Parent document: s2f_impl.md -->
 
 # sql2fetchxml, the Tool in the App: Design
 
@@ -7,9 +7,13 @@ One of [the tools of the app](dmt_impl_ui.md#the-tools), under the root `/sql2fe
 ```text
 app/frontend/src/
   view/Sql2FetchXml.jsx         the pages, and the pieces of a page where a text is written
-  view/Sql2FetchXmlDialog.jsx   the forms: a query kept, its details and versions, a group
-  view/Sql2FetchXmlTree.jsx     the queries kept of a conversion, as a tree in the side panel
-  view/Tsql2Csharp.jsx          a C# program shown: its plan, its files; the card of a step; the options of its conversion
+  view/Sql2FetchXmlPiece.jsx    what the pages share: the page of a text, the words of each target
+  view/Sql2FetchXmlOverview.jsx the landing page: what hangs together, on a canvas
+  view/Sql2FetchXmlTsql.jsx     the T-SQL texts and their versions; the runtimes
+  view/Sql2FetchXmlDialog.jsx   the forms: a query kept, its details and versions, a group; the version a text is taken from; a T-SQL text
+  view/Sql2FetchXmlTree.jsx     the trees of the side panel: the queries of a conversion, the T-SQL texts with their versions
+  view/Tsql2Csharp.jsx          a program shown (C# or JavaScript): its plan, its files; the card of a step; the options of its conversion
+  graph/sql2fetchxml-overview.js  the landing page as a diagram of the card diagram framework
   view/Tsql2CsharpWindow.jsx    the files of a C# program shown in a window of their own
   graph/tsql2csharp-diagram.js  the plan of a program as a diagram of the card diagram framework
   sql2fetchxml-store.js         the text written, its translation, the queries opened, the mode
@@ -23,9 +27,9 @@ app/frontend/src/
 ## The pages
 
 ```text
-/sql2fetchxml                        the root of the tool: the first playground is shown
+/sql2fetchxml                        the landing page: the T-SQL texts, the conversions, the runtimes and their uses
 /sql2fetchxml/playground             the overview of the playgrounds: each, with its conversion
-/sql2fetchxml/{fetchxml|csharp}      a conversion: its playground, the queries written as it and their groups [New …] [New group]
+/sql2fetchxml/{fetchxml|csharp|javascript}  a conversion: its playground, the queries written as it and their groups, what it runs on [New …] [New group]
 /sql2fetchxml/fetchxml/playground    ┌ SQL ─────────────────┬ FetchXML ─────────────┐
                                      │ SELECT ...           ┃ <fetch> ...           │   ┃ ━  edges that are dragged
                                      └━━━━━━━━━━━━━━━━━━━━━━┴━━━━━━━━━━━━━━━━━━━━━━━┘
@@ -35,25 +39,74 @@ app/frontend/src/
                                      │ declare @sql …  ┃ the plan, the folder, or both         │   query cannot say: a C# program
                                      └━━━━━━━━━━━━━━━━━┴━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┘   stands where the FetchXML stands
                                      [Save as a query] [Clear] [Example…]   Conversion (Automatic | Manual) [Convert]
+/sql2fetchxml/javascript/playground  the same, as a JavaScript program
 /sql2fetchxml/query/{id}             the same two panes, of a query: [Save] makes a version (Ctrl/⌘+S), with a note; [Revert];
-                                     [Example…]; Written as (FetchXML | C# program); [Versions] its versions;
+                                     [Example…]; Written as (FetchXML | C# program | JavaScript program); [Versions] its versions;
                                      [Details…] name, description, group, metadata
-/sql2fetchxml/group/{id}             the queries of a group, of one conversion: [New …]
+                                     every page of a text: Text (Written here | From a T-SQL text…)
+/sql2fetchxml/group/{id}             the queries of a group, of one conversion, or the T-SQL texts of a group: [New …]
+/sql2fetchxml/tsql                   the T-SQL texts: [New T-SQL text] [New group]
+/sql2fetchxml/tsql/{id}[/v{number}]  a T-SQL text: its versions and what is bound to each, the text of the one shown
+/sql2fetchxml/runtime[/{id}]         the runtimes; one: what it is made of with the versions, the queries on it
 ```
 
 The queries and the groups **stand under the conversion they are written as** ([The tree of a conversion](#the-tree-of-a-conversion)); there is no page of every query (its old path goes to the first conversion).
 
 - **What a text is written as is its target** ([s2f_impl.md](s2f_impl.md)): a FetchXML query, or a C# program. The two playgrounds each have one; a query kept says which (the switch *Written as* on its page), so it opens the same way next time. The store works on both the same way: a text, what the backend answered for it, whether that is out of date.
-- A statement refused as one FetchXML query although it is valid SQL is offered the other target where it stands: **Write it as a C# program** takes the text to the playground of T-SQL to C#.
+- A statement refused as one FetchXML query although it is valid SQL is offered a program where it stands: **Write it as a C# program** (or *As a JavaScript program*) takes the text to the playground of that conversion.
 
 - **Something new is made at once, with no form first**: a query, a program, a group. It is given the next free name (*Query 3*, *Group 2*), a new query the first example of what it is written as, and its page is shown, where it is changed and renamed (the pencil beside its name; its group and description in *Details…*). Nothing is asked before there is something to look at.
 - **Any text can be filled with an example** (*Example…*: [Examples](s2f_impl.md#examples)), of what it is written as, each listed with what it shows. Of a query, filling is a change like typing: *Revert* gives the saved text back, and a notice says so.
 - **Each of the two texts says what it is**, beside its title and on the same line: the text written, *source*, and what it becomes, its state (*translated*, *converted*, *out of date* …), so the two heads read as one pair. (*source* is told from the source of a migration by a context of its wording: `tc` of `i18n.js`.)
 - Both texts are colored by what their words are (`CodeEditor`), and a problem is underlined in the SQL where it stands. **Only a comment is green**, as in the tools of SQL Server and of .NET; a text is red-brown. SQL held in a text of the batch (`N'select …'`, run by `EXEC`) is colored as SQL, on a faint tint saying it is inside a text: the editor's parser sees one text there, which, drawn in one color, would read as a page of comment (`code-sql-text.js`).
 
+### The landing page
+
+**The root of the tool draws what hangs together** (`view/Sql2FetchXmlOverview.jsx`, built by `graph/sql2fetchxml-overview.js` from the graph of the tool), on a canvas the reader pans, zooms and searches, as the landing page of the migration does: three columns of blocks, in the order a text goes through them.
+
+```text
+┌ T-SQL texts ─────┐      ┌ SQL to FetchXML ┐      ┌ Runtimes ───────────────────┐
+│ ◯ Survey batch   │      │ ◯ Playground    │  ┌──▶│ ◯ FetchXML · Web API or SDK │
+│   ◯ v2 current ──┼─┐    │ ◯ Accounts ─────┼──┘   │ ◯ .NET 8 · ServiceClient    │
+│   ◯ v1 ──────────┼┐│    ├ T-SQL to C# ────┤      │ ◯ .NET Framework 4.8 · …    │
+│ ＋ New T-SQL text││ │    │ ◯ Query 2 ──────┼─────▶│ ◯ Node.js 18+ · Web API v9.2│
+└──────────────────┘│ └──▶├ T-SQL to JS ────┤      └─────────────────────────────┘
+                    └────▶│ ◯ Query 3 ──────┼───▶ …
+```
+
+- **A version of a text joins each query bound to it**, and **a query joins the runtime it runs on**. Lines run only between neighbouring columns, in lanes the arranger of the framework gives them (`erArrangerLanes`), so none crosses a block; a version stands under its text as a resource stands under what holds it on the landing page of the migration.
+- The head of a block opens its page; a node its resource; a dashed node (*New T-SQL text*, *New C# program* …) makes one at once and shows it. The groups are left out: the side panel shows them.
+
+### The text and where it comes from
+
+**Every page of a text says where its text comes from**, beside what it is written as: **Text (Written here | From a T-SQL text…)**. *From a T-SQL text…* opens the choice of a version (`SourcePick` of `Sql2FetchXmlDialog.jsx`): the T-SQL texts as their tree (groups as folders, searched), the versions of the one chosen with their uses, and the text of the version chosen; *Take v3* binds the text to it. The text written here can be kept as a new T-SQL text instead, the text bound to its version 1, at once.
+
+**A text taken from a version is frozen, and says so in four places at once**, so it is never taken for a text to type into:
+
+| where | what is seen |
+| --- | --- |
+| beside the title of the text | the mark *frozen · v1*, with a lock, where *source* stands otherwise |
+| under the title | a line tinted with the color of information: *Version 1 of Course survey batch* (a link to the version), *latest: v2* when a later version exists, *Another version…*, *Let go* |
+| the text | read only, on a faint hatching; its numbers on a tinted ground |
+| the controls | *Save*, *Revert*, *Example…* and the note of a version are off; the side panel marks the query with a lock |
+
+*Let go* (or *Written here*) leaves the text as it is, written here from then on. A playground binds the same way, in the browser of the app only, and *Save as a query* keeps the binding.
+
+### The T-SQL texts
+
+**The page of a text shows its structure first** (`view/Sql2FetchXmlTsql.jsx`): a tight table of its versions, the latest first, each with *current* and *frozen* when a query is bound to it, when it was saved and its note, and **the queries bound to it** (links, with what they are written as); under it the text of the version shown.
+
+- **The head is typed into.** *Save in v2* saves in place while nothing is bound to the head; once something is, the head is frozen (*v2 frozen* beside the name, a lock on the button, which is off) and **Save as v3** is the main button. Ctrl/⌘+S does what the main button does.
+- **Another version** (a row of the table, or its path `/v1`) is shown read only, with *Make v1 the current one* and *Remove v1…*, off with its reason while a query is bound to it. *Remove* of the text is off the same way.
+- **Convert v2…** makes a new query of the version shown, bound to it, written as FetchXML, C# or JavaScript, at once.
+
+### Runtimes
+
+**What each conversion runs on is a resource of its own** ([Runtimes](s2f_impl.md#runtimes)): the page of a runtime lists what it is made of (language, platform, API of Dataverse, package, sign-in) with the versions, and the queries on it. **The panel of what a text becomes names its runtime** beside its state (*.NET 8 · ServiceClient*, *Node.js 18+ · Web API v9.2*), a link to that page; the page of a conversion lists the runtimes it can run on.
+
 ### The playgrounds
 
-There are two **playgrounds**, one per conversion: SQL to FetchXML and T-SQL to C#. **They are items of the tree of the side panel**, each **under its conversion and always first there**, so where the reader is reads the same way whether it is a playground or a query; the root of the tool opens the first of them. **The overview of the playgrounds** (*Playgrounds*, a page listing each with its conversion) is an item of the tree too, and holds none of them: it **points at each**, so when a playground is shown, a dashed line goes from the overview to it, saying *lists it* under the overview's name. A playground says what it is beside its title: a text is written and tried there, and kept in the browser of the app only (it is a scratch, not data). It starts from the first example of what it writes.
+There are three **playgrounds**, one per conversion: SQL to FetchXML, T-SQL to C# and T-SQL to JavaScript. **They are items of the tree of the side panel**, each **under its conversion and always first there**, so where the reader is reads the same way whether it is a playground or a query; the root of the tool opens the first of them. **The overview of the playgrounds** (*Playgrounds*, a page listing each with its conversion) is an item of the tree too, and holds none of them: it **points at each**, so when a playground is shown, a dashed line goes from the overview to it, saying *lists it* under the overview's name. A playground says what it is beside its title: a text is written and tried there, and kept in the browser of the app only (it is a scratch, not data). It starts from the first example of what it writes.
 
 ```text
 ◯ SQL to FetchXML
@@ -72,7 +125,9 @@ There are two **playgrounds**, one per conversion: SQL to FetchXML and T-SQL to 
 **Saving turns the playground into a query, and starts the playground again.** *Save as a query* makes a query of what the playground holds (its text, what it is written as, the options of its conversion, the database of its names), and shows it: the page holds the same text and the same result, now a query with a name, and the mark of the side panel moves from the playground to it, and what was chosen of the program (the step, the file) is chosen there too. Meanwhile, out of sight, the playground starts again from its first example, its options at their defaults, so it is ready the next time it is opened ([s2f_impl_query.md](s2f_impl_query.md)).
 
 - A text being changed is not lost by looking elsewhere: the page of a query shows what was typed until it is saved or reverted.
-- The side panel is the tree of the tool: the overview of the playgrounds, then each conversion with its playground and the queries kept that are written as it.
+- The side panel is the tree of the tool: the overview of the playgrounds, the T-SQL texts, then each conversion with its playground and the queries kept that are written as it, then the runtimes.
+
+**A row of a tree is joined to what it uses by the dashed lines of the panel** ([The tree of a kind](dmt_impl_ui_side.md#the-tree-of-a-kind)): a query shown sends one to the version of the T-SQL text it is bound to (in the tree of the texts) and one to its runtime; a text shown receives one at each of its versions from each query bound to it. The other end says how, right after its name (*text from*, *runs on*; a version of the text shown *in use*), in the place of what it says otherwise. The tree of the T-SQL texts has each text as a folder of its versions, a version a query is bound to marked with a lock.
 
 ### The tree of a conversion
 
@@ -129,9 +184,9 @@ A warning and a note are listed the same way, with their own marks, under a Fetc
 | the button beside it | the context saved as a file (`sql2fetchxml-context-{time}.md`) |
 | **a conversion that failed** (the backend failed, or it answered errors) | the context is kept in [the messages](dmt_impl_message.md) of the workspace, as a note sent to the page of the text: at once when the reader asked for the conversion (*Manual*), else once the text has rested four seconds, since what is typed on the way to a statement fails at every key. The same text failing the same way is kept once. From the panel of the messages it is copied out again, and the log is emptied when it takes too much room |
 
-## A C# program
+## A program
 
-The panel of the program shows it two ways, one or both at once, chosen by **Show** in its head ([Steps and files together](#steps-and-files-together)), beside how both stand, the options of the conversion and the button that saves the program (a folder a person picks in the app; a zip in a browser); the files can be shown in [a window of their own](#the-files-in-a-window-of-their-own):
+A C# program and a JavaScript program are shown the same way: one panel, one plan, their files (`Batch.cs` or `batch.js`, the code of a step in its language); only the options differ (the SDK of C#, the runtime of JavaScript). The panel of the program shows it two ways, one or both at once, chosen by **Show** in its head ([Steps and files together](#steps-and-files-together)), beside how both stand, the options of the conversion and the button that saves the program (a folder a person picks in the app; a zip in a browser); the files can be shown in [a window of their own](#the-files-in-a-window-of-their-own):
 
 ```text
 Steps   ◯ 1 Read answers ┄┄┄┄┄┄┄┄┄┐              the plan as a diagram: a row per step in the order they

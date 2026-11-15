@@ -1694,7 +1694,7 @@ class Planner:
         """a name for the rows of a step, as the program calls them"""
         base = identifier_of(wanted) or 'rows'
         name, count = base, 1
-        while name in self.var_taken or name in CSHARP_WORD:
+        while name in self.var_taken or name in CSHARP_WORD or name in JS_WORD:
             count += 1
             name = f'{base}{count}'
         self.var_taken.add(name)
@@ -1723,6 +1723,10 @@ CSHARP_WORD = set("""abstract as base bool break byte case catch char checked cl
 finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref
 return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while
 service settings log row rows key keys group left right merged r l g p test having parameter output""".split())
+# the same of JavaScript (tsql_javascript.py writes the plan as a program of Node.js too): its words, and
+# what batch.js imports and declares (query: the text of a read, columnList, run)
+JS_WORD = set("""arguments await debugger delete eval export extends function import instanceof let super typeof var with yield
+query run columnList""".split())
 
 
 def identifier_of(text: str) -> str:

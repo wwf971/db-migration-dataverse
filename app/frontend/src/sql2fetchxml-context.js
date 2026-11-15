@@ -28,11 +28,15 @@ const pad = (number) => String(number).padStart(2, '0');
 const stampOf = (date) => `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 export const contextFileName = (time = Date.now()) => `sql2fetchxml-context-${stampOf(new Date(time))}.md`;
 
-// draft: { sql, target, database, option, name }; translation: { result, error, time, sql };
+// what each conversion is called in the context
+const CONVERSION_WORD = { fetchxml: 'SQL to FetchXML', csharp: 'T-SQL to C# (tsql2csharp)', javascript: 'T-SQL to JavaScript (tsql2javascript)' };
+
+// draft: { sql, target, database, option, name, source }; translation: { result, error, time, sql };
 // where: { path, name } of what the text is (a playground, a query)
 export function contextTextOf({ draft, translation, where }) {
   const result = translation?.result ?? null;
-  const isCsharp = draft.target === 'csharp';
+  // a program, in C# or in JavaScript: a plan and its files
+  const isCsharp = draft.target === 'csharp' || draft.target === 'javascript';
   const problemList = result?.problemList ?? [];
   const isDone = Boolean(result) && !translation.error && Boolean(isCsharp ? result.isConverted : result.isOk);
   const isStale = Boolean(translation) && translation.sql !== draft.sql;
@@ -44,8 +48,8 @@ export function contextTextOf({ draft, translation, where }) {
     '',
     `- **When**: ${new Date(translation?.time ?? Date.now()).toISOString()}`,
     `- **Tool**: backend ${store.backend?.version ?? 'unknown'}`,
-    `- **Conversion**: ${isCsharp ? 'T-SQL to C# (tsql2csharp)' : 'SQL to FetchXML'}`,
-    `- **Text**: ${where.name} (${where.path})`,
+    `- **Conversion**: ${CONVERSION_WORD[draft.target] ?? draft.target}`,
+    `- **Text**: ${where.name} (${where.path})${draft.source ? `, taken from version ${draft.source.number} of the T-SQL text ${draft.source.name} (frozen)` : ''}`,
     `- **Outcome**: ${outcome}${isStale ? '. The text was changed after it was converted: the outcome is of the text before' : ''}`,
     ...(draft.database ? [`- **Names from**: the database ${draft.database}`] : []),
     ...(isCsharp ? [`- **Options**: \`${JSON.stringify({ name: draft.name ?? '', ...(draft.option ?? {}) })}\``] : []),

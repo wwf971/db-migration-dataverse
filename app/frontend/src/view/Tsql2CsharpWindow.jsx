@@ -26,7 +26,7 @@ import Typography from '@mui/material/Typography';
 import CloseFullscreenOutlined from '@mui/icons-material/CloseFullscreenOutlined';
 import { ActionButton } from '../components/index.jsx';
 import { t } from '../i18n.js';
-import { SCRATCH_CSHARP, sqlStore } from '../sql2fetchxml-store.js';
+import { isScratch, sqlStore } from '../sql2fetchxml-store.js';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { CsharpBody, FileView, FlashLayer, TranslatedAt, csharpStateOf } from './Tsql2Csharp.jsx';
@@ -82,10 +82,13 @@ export const CsharpWindow = observer(function CsharpWindow() {
 // the files, filling the window, under a line saying whose program they are of
 const WindowContent = observer(function WindowContent({ draftKey, view }) {
   const translation = sqlStore.translationById[draftKey];
-  const name = draftKey === SCRATCH_CSHARP ? t('T-SQL to C#') : sqlStore.queryById[draftKey]?.name ?? '';
+  // a program in C# or in JavaScript: the files are called by what it is
+  const isJavascript = sqlStore.targetOf(draftKey) === 'javascript';
+  const name = isScratch(draftKey) ? t(isJavascript ? 'T-SQL to JavaScript' : 'T-SQL to C#') : sqlStore.queryById[draftKey]?.name ?? '';
+  const filesWord = t(isJavascript ? 'Files of the JavaScript program' : 'Files of the C# program');
   const isStaleSaid = sqlStore.isStale(draftKey) && sqlStore.translateMode === 'manual';
   const result = translation?.result;
-  useEffect(() => { view.document.title = `${t('Files of the C# program')} · ${name}`; }, [view, name]);
+  useEffect(() => { view.document.title = `${filesWord} · ${name}`; }, [view, name, filesWord]);
   return (
     <Box sx={{ height: '100vh', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 1, p: 1.25, bgcolor: 'background.default', color: 'text.primary' }}>
       <Stack direction="row" spacing={1} sx={{ flex: 'none', alignItems: 'center', px: 0.5 }}>
@@ -94,7 +97,7 @@ const WindowContent = observer(function WindowContent({ draftKey, view }) {
       </Stack>
       <Paper variant="outlined" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <Stack direction="row" spacing={1} sx={{ flex: 'none', alignItems: 'center', height: 34, pl: 1.5, pr: 0.75, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography variant="subtitle2" sx={{ fontSize: 12.5 }}>{t('Files of the C# program')}</Typography>
+          <Typography variant="subtitle2" sx={{ fontSize: 12.5 }}>{filesWord}</Typography>
           {csharpStateOf(translation?.result, isStaleSaid)}
           {sqlStore.isFlashed(draftKey) && <TranslatedAt time={translation.time} />}
           <Box sx={{ flex: 1 }} />

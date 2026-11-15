@@ -38,7 +38,7 @@ export function overviewNodeClick(node) {
 
 // the search of the canvas, kept by its store: the bar opens at the top right, under the controls.
 // The app has no find of a page to ask, so Ctrl/⌘+F opens it here while no dialog is open
-const OverviewSearchButton = observer(function OverviewSearchButton({ switchStore }) {
+export const OverviewSearchButton = observer(function OverviewSearchButton({ switchStore }) {
   const search = switchStore?.searchStoreGet();
   useEffect(() => {
     if (!search) return undefined;

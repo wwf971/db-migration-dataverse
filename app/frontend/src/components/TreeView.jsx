@@ -31,7 +31,10 @@
 //                   while the tree has the keyboard): what matches is lit in the names, what does not
 //                   is left out, the folders of a match stand open. Escape, or the cross, ends it
 //   iconOf(item, { isOpen })    its mark; without it a folder and a file
-//   textOf(item)    a few words after its name, dimmed (how many it holds)
+//   textOf(item)    a few words at the end of its row, dimmed (how many it holds)
+//   noteOf(item)    a word or two right after its name (how it is joined to something shown elsewhere),
+//                   in the place of textOf; where the words of a row end is marked (data-tree-anchor),
+//                   for a line drawn to it
 //   menuOf(item)    [{ label, icon?, onClick, color?, isDisabled? } | 'divider']: what can be done with
 //                   it, behind its ⋯ button and the right button of the mouse. Rename is the first
 //                   line of it when the tree renames
@@ -95,7 +98,7 @@ export function Highlight({ text, query }) {
 }
 
 export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, foldedIdList = [], onFoldedChange, title = '', action = null, isSearchable = false, searchPlaceholder = 'Search the names',
-  empty = '', iconOf, textOf, titleOf, menuOf, onRename, canRename, onMove, canDrag, canDrop, label = 'Tree', rowHeight = ROW_HEIGHT, indent = INDENT, sx,
+  empty = '', iconOf, textOf, noteOf, titleOf, menuOf, onRename, canRename, onMove, canDrag, canDrop, label = 'Tree', rowHeight = ROW_HEIGHT, indent = INDENT, sx,
   isHeadFolder = false, isHeadFolded = false, onHeadFoldedChange, isHeadArrowShown = true }) {
   const hostRef = useRef(null);
   const searchRef = useRef(null);
@@ -312,7 +315,9 @@ export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, fo
           <Box component="span" sx={{ flex: 'none', display: 'inline-flex', color: isHeadSelected ? 'primary.main' : 'text.secondary' }}>
             {isFolded ? <FolderOutlined sx={{ fontSize: 16 }} /> : <FolderOpenOutlined sx={{ fontSize: 16 }} />}
           </Box>
-          <Typography noWrap component="span" sx={{ flex: 1, minWidth: 0, fontSize: 'inherit', fontWeight: 'inherit' }}>{title}</Typography>
+          <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex' }}>
+            <Typography noWrap component="span" data-tree-anchor sx={{ flex: '0 1 auto', minWidth: 0, fontSize: 'inherit', fontWeight: 'inherit' }}>{title}</Typography>
+          </Box>
           {headButtonList}
         </ButtonBase>
       )}
@@ -358,6 +363,7 @@ export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, fo
           const drop = drag?.drop?.targetId === item.id ? drag.drop.position : null;
           const hasMenu = menuListOf(item).length > 0;
           const text = textOf?.(item) ?? '';
+          const note = noteOf?.(item) ?? '';
           const icon = iconOf?.(item, { isOpen: row.isOpen })
             ?? (row.isFolder ? (row.isOpen ? <FolderOpenOutlined sx={{ fontSize: 16 }} /> : <FolderOutlined sx={{ fontSize: 16 }} />) : <InsertDriveFileOutlined sx={{ fontSize: 15 }} />);
           return (
@@ -380,9 +386,15 @@ export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, fo
               {isRenaming ? (
                 <RenameField name={item.name} onDone={(name) => { setRenameId(null); if (name !== null && name !== item.name) onRename(item, name); rowFocus(item.id); }} />
               ) : (
-                <Typography noWrap component="span" sx={{ flex: 1, minWidth: 0, fontSize: 'inherit', fontWeight: 'inherit' }}><Highlight text={String(item.name ?? '')} query={queryShown} /></Typography>
+                // the name and its note as long as their words, the rest of the row empty after them: a line drawn to the row ends there
+                <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                  <Typography noWrap component="span" data-tree-anchor={note ? undefined : ''} sx={{ flex: '0 1 auto', minWidth: 0, fontSize: 'inherit', fontWeight: 'inherit' }}><Highlight text={String(item.name ?? '')} query={queryShown} /></Typography>
+                  {/* not slanted: the font has no italic, and a slanted last letter would stand past the box that clips it */}
+                  {note && <Typography noWrap component="span" data-tree-anchor color="text.secondary" sx={{ flex: 'none', fontSize: 11.5, fontWeight: 400 }}>{note}</Typography>}
+                </Box>
               )}
-              {!isRenaming && text && <Typography className="tree-text" noWrap component="span" color="text.disabled" sx={{ flex: 'none', fontSize: 11.5, fontVariantNumeric: 'tabular-nums' }}>{text}</Typography>}
+              {/* a note says how the row is joined in the place of what it says otherwise: a line drawn to it runs where the words were */}
+              {!isRenaming && text && !note && <Typography className="tree-text" noWrap component="span" color="text.disabled" sx={{ flex: 'none', fontSize: 11.5, fontVariantNumeric: 'tabular-nums' }}>{text}</Typography>}
               {!isRenaming && hasMenu && (
                 <IconButton className="tree-more" size="small" tabIndex={-1} aria-label={t('What can be done with {name}', { name: item.name })} aria-haspopup="menu"
                   onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); setMenu({ item, x: rect.left, y: rect.bottom }); }} sx={{ flex: 'none', p: 0.25, color: 'text.secondary' }}>

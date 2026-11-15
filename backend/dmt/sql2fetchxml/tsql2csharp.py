@@ -48,8 +48,19 @@ def option_check(option: Optional[dict]) -> dict:
     return out
 
 
+# where the parts of a program stand, by its language: the file of the steps, the file that starts it,
+# the file of the FetchXML of a read (plan_for_reader tells the app)
+CSHARP_FILE = {'batch': 'Batch.cs', 'start': 'Program.cs', 'read': lambda read: read.file}
+
+
 def tsql2csharp(sql: str, name: str = '', option: Optional[dict] = None, lookup: Optional[TableLookup] = None) -> dict:
-    option = option_check(option)
+    return program_convert(sql, name, option_check(option), lookup, csharp_file_list, CSHARP_FILE)
+
+
+def program_convert(sql: str, name: str, option: dict, lookup: Optional[TableLookup], file_list_of, file_of: dict) -> dict:
+    """the pipeline of a program, whatever its language (tsql2javascript.py is the other): the batch
+    resolved, the statement read, the plan built, and the plan written by file_list_of(plan, name,
+    option, info). option: checked by the caller, of its language"""
     class_name = class_name_of(name, NAME_DEFAULT)
     problem = ProblemList(sql)
     out = {'isConverted': False, 'isSqlValid': True, 'name': class_name, 'option': option, 'problemList': [], 'statement': {'sql': '', 'isBatch': False}, 'plan': None, 'fileList': []}
@@ -88,8 +99,8 @@ def tsql2csharp(sql: str, name: str = '', option: Optional[dict] = None, lookup:
         return out
     line_of = lambda pos: sql.count('\n', 0, place_of(pos, 1)[0]) + 1  # noqa: E731
     info = {'title': name.strip() or class_name, 'original': sql, 'statement': statement, 'isBatch': batch['isBatch'], 'problemList': out['problemList'], 'lineOf': line_of}
-    file_list = csharp_file_list(plan, class_name, option, info)
-    out.update({'isConverted': True, 'fileList': file_list, 'plan': plan_for_reader(plan, place_of)})
+    file_list = file_list_of(plan, class_name, option, info)
+    out.update({'isConverted': True, 'fileList': file_list, 'plan': plan_for_reader(plan, place_of, file_of)})
     return out
 
 
@@ -98,9 +109,11 @@ def problem_view(problem: ProblemList) -> dict:
     return {'problemList': item_list, 'isSqlValid': not any(one['level'] == 'error' and one['kind'] == 'sql' for one in item_list)}
 
 
-def plan_for_reader(plan: dict, place_of) -> dict:
+def plan_for_reader(plan: dict, place_of, file_of: Optional[dict] = None) -> dict:
     """the plan as the app draws it: the steps in the order they run with where each comes from in
-    the text and where it stands in Batch.cs, the reads with their FetchXML, the columns"""
+    the text and where it stands in the file of the steps (Batch.cs, batch.js), the reads with their
+    FetchXML, the columns. file_of: where the parts of the program stand (CSHARP_FILE)"""
+    file_of = file_of or CSHARP_FILE
     read_by_id = {read.id: read for read in plan['readList']}
     step_list = []
     for step in plan['stepList']:
@@ -108,12 +121,12 @@ def plan_for_reader(plan: dict, place_of) -> dict:
         read = read_by_id.get(step['detail'].get('read')) if step['kind'] == 'read' else None
         step_list.append({'id': step['id'], 'index': step['index'], 'kind': step['kind'], 'title': step['title'], 'text': step['text'], 'var': step['var'] if step['kind'] != 'output' else '',
                           'inputList': step['inputList'], 'keyInput': step['keyInput'], 'lane': step['lane'], 'offset': offset, 'length': length, 'line': step.get('line') or 0,
-                          'file': 'Program.cs' if step['kind'] == 'output' else 'Batch.cs', 'fileLine': step.get('fileLine') or 0, 'fileLineEnd': step.get('fileLineEnd') or 0,
+                          'file': file_of['start'] if step['kind'] == 'output' else file_of['batch'], 'fileLine': step.get('fileLine') or 0, 'fileLineEnd': step.get('fileLineEnd') or 0,
                           'method': step.get('method') or '',
                           'read': read.id if read else None})
     return {
         'stepList': step_list,
-        'readList': [{'id': read.id, 'index': read.index, 'file': read.file, 'table': read.root.table, 'alias': read.alias, 'label': read.root.label, 'fetchXml': read.fetch_xml,
+        'readList': [{'id': read.id, 'index': read.index, 'file': file_of['read'](read), 'table': read.root.table, 'alias': read.alias, 'label': read.root.label, 'fetchXml': read.fetch_xml,
                       'linkList': [{'table': one['source'].table, 'alias': one['source'].key, 'kind': one['kind']} for one in read.link_list],
                       'parameterList': [one['name'] for one in read.param_list], 'key': {'attribute': read.key['attribute'], 'fromVar': read.key['fromVar']} if read.key else None,
                       'isPagingCookie': read.is_paging_cookie, 'step': read.step['id'] if read.step else None,

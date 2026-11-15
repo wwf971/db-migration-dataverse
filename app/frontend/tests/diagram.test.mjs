@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createServer } from 'vite';
 
-let server, sideDiagramBuild, ResourceGraph, canvasArrangeAfterAdd, routeResolve, routeOverlapListGet, erGeometryEstimateBuild;
+let server, sideDiagramBuild, sideRelationNoteOf, ResourceGraph, canvasArrangeAfterAdd, routeResolve, routeOverlapListGet, erGeometryEstimateBuild;
 before(async () => {
   globalThis.document = { documentElement: { lang: 'en' } };
   server = await createServer({ configFile: 'frontend/vite.config.mjs', server: { middlewareMode: true, ws: false }, appType: 'custom' });
-  ({ sideDiagramBuild } = await server.ssrLoadModule('/src/graph/side-diagram.js'));
+  ({ sideDiagramBuild, sideRelationNoteOf } = await server.ssrLoadModule('/src/graph/side-diagram.js'));
   ({ ResourceGraph } = await server.ssrLoadModule('/src/resource.js'));
   ({ canvasArrangeAfterAdd } = await server.ssrLoadModule('/src/graph/canvas-diagram.js'));
   ({ routeResolve, routeOverlapListGet } = await server.ssrLoadModule('@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramRoute.js'));
@@ -74,6 +74,39 @@ test('sidebar relations attach to text while the tree retains fixed geometry', (
   for (const line of overview.connections) {
     assert.deepEqual(detail.connections.find((one) => one.id === line.id), line);
   }
+});
+
+test('a row of the tree of a kind is joined to a row of another tree, or to what stands in for it', () => {
+  // the tool SQL to FetchXML: a query of T-SQL to C# takes its text from version 1 of a T-SQL text
+  const root = '/sql2fetchxml';
+  const graph = new ResourceGraph({ nodeList: [
+    { path: root, kind: 'sql2fetchxml', label: 'SQL to FetchXML' },
+    { path: `${root}/tsql`, parent: root, kind: 'tsql-list', label: 'T-SQL texts', isCollection: true, hasTree: true },
+    { path: `${root}/tsql/t`, parent: `${root}/tsql`, kind: 'tsql-text', label: 'Survey', isTree: true, treeKey: 'tsql:t' },
+    { path: `${root}/tsql/t/v1`, parent: `${root}/tsql/t`, kind: 'tsql-version', label: 'v1', isTree: true, treeKey: 'tsqlv:t:1' },
+    { path: `${root}/csharp`, parent: root, kind: 'tsql2csharp', label: 'T-SQL to C#', isCollection: true, hasTree: true },
+    { path: `${root}/query/q`, parent: `${root}/csharp`, kind: 'sql-query', label: 'Query 1', isTree: true, treeKey: 'query:q' },
+  ], edgeList: [{ source: `${root}/query/q`, target: `${root}/tsql/t/v1`, label: 'text from' }] });
+  const slotHeight = { [`tree:${root}/tsql`]: 90, [`tree:${root}/csharp`]: 60 };
+  // where the panel measured the rows: the end of their words, their middle
+  const anchor = { [`tree:${root}/tsql`]: { x: 90, y: 60 }, 'tsql:t': { x: 120, y: 88 }, 'tsqlv:t:1': { x: 110, y: 116 }, [`tree:${root}/csharp`]: { x: 90, y: 180 }, 'query:q': { x: 130, y: 208 } };
+  const lineOf = (diagram) => diagram.connections.filter((one) => one.id.startsWith('relation:'));
+  const [line] = lineOf(sideDiagramBuild(graph, `${root}/query/q`, 312, [], root, slotHeight, anchor).diagram);
+  assert.deepEqual([line.source.position, line.target.position], [anchor['query:q'], anchor['tsqlv:t:1']]);
+  // along the right edge, meeting each row at its middle; the arrow at what is used
+  assert.deepEqual(line.route.waypoints, [{ x: 308, y: 208 }, { x: 308, y: 116 }]);
+  assert.equal(line.markerEnd, 'arrowClosed');
+  // shown from the other end, the same line
+  assert.deepEqual(lineOf(sideDiagramBuild(graph, `${root}/tsql/t/v1`, 312, [], root, slotHeight, anchor).diagram)[0].route, line.route);
+  // the versions folded away (no row of v1 measured): the text stands in
+  const { 'tsqlv:t:1': gone, ...folded } = anchor;
+  assert.deepEqual(lineOf(sideDiagramBuild(graph, `${root}/query/q`, 312, [], root, slotHeight, folded).diagram)[0].target.position, anchor['tsql:t']);
+  // the whole kind folded: its node stands in
+  const kindFolded = lineOf(sideDiagramBuild(graph, `${root}/query/q`, 312, [`${root}/tsql`], root, slotHeight, anchor).diagram)[0];
+  assert.equal(kindFolded.target.nodeId, `${root}/tsql`);
+  // the rows say how they are joined: the other end by the use, a version of a text shown that it is in use
+  assert.deepEqual([...sideRelationNoteOf(graph, `${root}/query/q`)], [['tsqlv:t:1', 'text from']]);
+  assert.deepEqual([...sideRelationNoteOf(graph, `${root}/tsql/t`)], [['query:q', 'text from'], ['tsqlv:t:1', 'in use']]);
 });
 
 test('insertion routing separates lanes and preserves cards and hand-drawn routes', () => {

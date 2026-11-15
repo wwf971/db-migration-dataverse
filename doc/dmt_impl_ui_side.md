@@ -55,7 +55,7 @@ A resource, a kind, the overview: each is the same tree with another node marked
 
 ## The tree of a kind
 
-**A kind may hold a tree of its own beside its resources**: things a person keeps in folders and puts in order, which a diagram of marks and lines draws badly (many of them, renamed and moved all the time). The queries and the groups of a conversion are one ([s2f_impl_ui.md](s2f_impl_ui.md#the-tree-of-a-conversion)). Such a kind says so in the graph (`hasTree`), and what stands in its tree says `isTree`:
+**A kind may hold a tree of its own beside its resources**: things a person keeps in folders and puts in order, which a diagram of marks and lines draws badly (many of them, renamed and moved all the time). The queries and the groups of a conversion are one ([s2f_impl_ui.md](s2f_impl_ui.md#the-tree-of-a-conversion)), the T-SQL texts with their versions another. Such a kind says so in the graph (`hasTree`), and what stands in its tree says `isTree`:
 
 ```text
 ⊟──◯ SQL to FetchXML
@@ -70,6 +70,7 @@ A resource, a kind, the overview: each is the same tree with another node marked
 - **Its head is a folder** (`isHeadFolder` of TreeView): *Queries* with a folder for its mark, standing where the mark of a node would, the branch stopping at its edge. It folds on its fork, like any item, and by a click on the head; folded, only the head is left, marked when the query shown is inside.
 - **The first principle holds**: what the tree shows is a function of the things there are and of what the reader folded or searched, never of the one shown, which is only marked in it. Going to a query moves the mark from a node of the diagram to a row of the tree and back; no node, no row and no line moves. A kind folded hides its tree with its resources and stands in for what is shown inside it, as for any resource.
 - A kind with a tree folds even when it holds nothing but its playground: its tree is there to make the first thing in.
+- **A row of a tree is an end of the dashed lines like a node** (cross-entry lines: a query in the tree of a conversion to the version of a T-SQL text it takes its text from, in the tree of another kind). The IconTree measures where the rows of its slots are, as anchors (`layout.anchorById`: the end of the words of a row, marked by TreeView with `data-tree-anchor`, and the middle of its row; the head of a slot by the id of the slot), once a slot is laid out and again when what it holds changes; `sideRelationFinish` ends a line there, at the same right edge as every other line. **What is folded stands in, nearest first**: a folder folded (a group, a text folded on its versions) for what it holds, the head of the tree for a tree folded, the kind for a kind folded. The row at the other end says how it is joined right after its name, in the place of what it says otherwise (`sideRelationNoteOf`, drawn by `noteOf` of TreeView), so the line never runs through words; of a T-SQL text shown, each version a line reaches says *in use*. A line is drawn from the one shown alone, and only to what touches it, as for nodes; a T-SQL text shown touches what uses its versions.
 
 ## What is drawn
 
@@ -84,9 +85,9 @@ A resource, a kind, the overview: each is the same tree with another node marked
 | line | drawn |
 | --- | --- |
 | a parent → a child | down from the mark of the parent, into the mark of the child horizontally (`branch:{id}`); into the tree of a kind, to the edge of the folder of its head |
-| a use | dashed, from just beyond the user's text at the height of its title, along the panel edge, to just beyond the used resource's text at the height of its title, an arrow there |
+| a use | dashed, from just beyond the user's text at the height of its title, along the panel edge, to just beyond the used resource's text at the height of its title, an arrow there; to a row of a tree, from just beyond its words (its name and its note) at the middle of its row |
 
-`sideDiagramBuild(graph, path, width, foldedIdList, rootPath, slotHeightById)` builds the whole panel without React (for tests): `{ diagram, layout }` of `iconTreeBuild`, where `layout.foldList` says where each fold stands (`{ id, x, y, isFolded, isDot }`) and `layout.slotList` where the tree of each kind is laid. The folds are buttons of the IconTree over the diagram, since a node of the diagram goes to its resource when it is clicked, and a dot where there is nothing to fold (principle 10).
+`sideDiagramBuild(graph, path, width, foldedIdList, rootPath, slotHeightById, anchorById)` builds the whole panel without React (for tests): `{ diagram, layout }` of `iconTreeBuild`, where `layout.foldList` says where each fold stands (`{ id, x, y, isFolded, isDot }`) and `layout.slotList` where the tree of each kind is laid. The folds are buttons of the IconTree over the diagram, since a node of the diagram goes to its resource when it is clicked, and a dot where there is nothing to fold (principle 10).
 
 ## Showing and hiding
 

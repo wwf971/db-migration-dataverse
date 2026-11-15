@@ -41,9 +41,10 @@ typeList:
   # where a query is written and translated.
   - id: db-migration.sql2fetchxml
     label: SQL クエリ（FetchXML 変換）
-    description: SQL から FetchXML への変換ツールが保存する SQL クエリ。クエリごとに本文のバージョンを持つ
+    description: SQL から FetchXML への変換ツールが保存する SQL クエリと、クエリが本文を取り込む T-SQL テキスト。どちらも本文のバージョンを持つ
     icon: code
     partitionList:
-      - { id: main, label: クエリ, description: ツールが保存した SQL クエリ, isDefault: true }
+      - { id: main, label: クエリ, description: ツールが保存した SQL クエリと T-SQL テキスト, isDefault: true }
     assetKindList:
       - { id: sql-query, label: SQL クエリ, langList: [sql], pathPrefix: /query/, groupPath: query, isIncomingRefused: true }
+      - { id: tsql-text, label: T-SQL テキスト, langList: [sql], pathPrefix: /tsql/, groupPath: tsql, isIncomingRefused: true }

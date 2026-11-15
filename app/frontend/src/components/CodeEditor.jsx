@@ -2,7 +2,7 @@
 // SQL, XML, C#, JSON, settings. It is CodeMirror 6 inside a box of the page: the text is the page's (value, onChange),
 // like the value of a field; the colors are the theme's, light and dark.
 //
-//   <CodeEditor value onChange? lang="sql|xml|csharp|json|settings|text" isReadOnly? problemList? selection? placeholder? onSave? label />
+//   <CodeEditor value onChange? lang="sql|xml|csharp|javascript|json|settings|text" isReadOnly? problemList? selection? placeholder? onSave? label />
 //     problemList   [{ level: error | warning | note, text, offset, length }]: underlined where they
 //                   stand, said when the pointer rests on one
 //     selection     { offset, length, nonce, isTop?, isFocus? }: the place the editor is asked to go to and
@@ -20,7 +20,7 @@ import { StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { MSSQL, sql } from '@codemirror/lang-sql';
 import { xml } from '@codemirror/lang-xml';
 import { csharp } from '@codemirror/legacy-modes/mode/clike';
-import { json } from '@codemirror/legacy-modes/mode/javascript';
+import { javascript, json } from '@codemirror/legacy-modes/mode/javascript';
 import { properties } from '@codemirror/legacy-modes/mode/properties';
 import { setDiagnostics } from '@codemirror/lint';
 import { classHighlighter } from '@lezer/highlight';
@@ -102,6 +102,7 @@ const LANGUAGE = {
   sql: () => [sql({ dialect: MSSQL, upperCaseKeywords: true }), sqlInText],
   xml: () => xml(),
   csharp: () => StreamLanguage.define(csharp),
+  javascript: () => StreamLanguage.define(javascript),
   json: () => StreamLanguage.define(json),
   settings: () => StreamLanguage.define(properties),
 };

@@ -234,8 +234,10 @@ class TestQueryStore(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def test_nothing_is_made_before_the_first_query(self):
-        self.assertEqual(call(self.project, 'sql2fetchxml/query/list'), {'queryList': [], 'groupList': []})
-        self.assertEqual([one['path'] for one in call(self.project, 'sql2fetchxml/graph')['nodeList']], ['/sql2fetchxml', '/sql2fetchxml/playground', '/sql2fetchxml/fetchxml', '/sql2fetchxml/fetchxml/playground', '/sql2fetchxml/csharp', '/sql2fetchxml/csharp/playground'])
+        self.assertEqual(call(self.project, 'sql2fetchxml/query/list'), {'queryList': [], 'groupList': [], 'tsqlList': []})
+        self.assertEqual([one['path'] for one in call(self.project, 'sql2fetchxml/graph')['nodeList']], ['/sql2fetchxml', '/sql2fetchxml/playground', '/sql2fetchxml/tsql', '/sql2fetchxml/fetchxml', '/sql2fetchxml/fetchxml/playground', '/sql2fetchxml/csharp', '/sql2fetchxml/csharp/playground',
+                          '/sql2fetchxml/javascript', '/sql2fetchxml/javascript/playground', '/sql2fetchxml/runtime', '/sql2fetchxml/runtime/fetchxml',
+                          '/sql2fetchxml/runtime/csharp-dataverse-client', '/sql2fetchxml/runtime/csharp-xrm-tooling', '/sql2fetchxml/runtime/javascript-node-webapi'])
         self.project.reload()
         self.assertNotIn('sql2fetchxml', self.project.data)
 

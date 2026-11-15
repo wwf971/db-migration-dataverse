@@ -73,9 +73,10 @@ export class AppStore {
   diagramList = [];
   // the config of the workspace (doc/dmt_core_config.md): { value, sourceByKey, layerList, declareList, problemList }
   appConfig = null;
-  // the queries kept by the tool SQL to FetchXML, and their groups (sql2fetchxml-store.js works on them)
+  // the queries kept by the tool SQL to FetchXML, their groups, the T-SQL texts they take their text from (sql2fetchxml-store.js works on them)
   sqlQueryList = [];
   sqlGroupList = [];
+  sqlTsqlList = [];
   methodInfo = null;
   busy = {};
   notice = null;
@@ -364,7 +365,7 @@ export class AppStore {
     const isSql = this.toolList.includes('sql2fetchxml');
     const [sqlGraph, sqlQuery] = await Promise.all([
       isSql ? this.call('sql2fetchxml/graph').catch(() => ({ nodeList: [], edgeList: [] })) : { nodeList: [], edgeList: [] },
-      isSql ? this.call('sql2fetchxml/query/list').catch(() => ({ queryList: [], groupList: [] })) : { queryList: [], groupList: [] },
+      isSql ? this.call('sql2fetchxml/query/list').catch(() => ({ queryList: [], groupList: [], tsqlList: [] })) : { queryList: [], groupList: [], tsqlList: [] },
     ]);
     if (!isMigration) {
       const [database, message] = await Promise.all([this.call('database/list').catch(() => ({ databaseList: [] })), this.call('message/list').catch(() => ({ messageList: [] }))]);
@@ -374,6 +375,7 @@ export class AppStore {
         this.databaseList = database.databaseList;
         this.sqlQueryList = sqlQuery.queryList;
         this.sqlGroupList = sqlQuery.groupList;
+        this.sqlTsqlList = sqlQuery.tsqlList ?? [];
         this.messageList = [...message.messageList, ...this.messageList.filter((one) => one.isPending)];
       });
       return;
@@ -396,6 +398,7 @@ export class AppStore {
       this.graph = new ResourceGraph({ nodeList: [...graph.nodeList, ...sqlGraph.nodeList], edgeList: [...graph.edgeList, ...sqlGraph.edgeList] });
       this.sqlQueryList = sqlQuery.queryList;
       this.sqlGroupList = sqlQuery.groupList;
+      this.sqlTsqlList = sqlQuery.tsqlList ?? [];
       this.refreshCount += 1;
       this.databaseList = database.databaseList;
       this.connectionList = connection.connectionList;

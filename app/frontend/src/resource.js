@@ -22,8 +22,16 @@ export const KIND = {
   playground: { icon: 'boxes', tone: 'blue', one: 'Playground', what: 'Where a text is written and tried, then saved as a query.' },
   'playground-list': { icon: 'dashboard', tone: 'slate', one: 'Playgrounds', what: 'The playgrounds of the conversions.' },
   tsql2csharp: { icon: 'workflow', tone: 'violet', one: 'T-SQL to C#', what: 'T-SQL that ran on the SQL Server of the database, written as a C# program that runs as a batch.' },
+  tsql2javascript: { icon: 'workflow', tone: 'green', one: 'T-SQL to JavaScript', what: 'T-SQL that ran on the SQL Server of the database, written as a JavaScript program of Node.js reading Dataverse through the Web API.' },
   'sql-query': { icon: 'file', tone: 'teal', one: 'Query', many: 'Queries', what: 'A SELECT statement kept, with the versions of its text.' },
   'sql-group': { icon: 'folder', tone: 'slate', one: 'Group', many: 'Groups', what: 'Queries kept together.' },
+  // the T-SQL texts kept on their own, with versions numbered once, which queries take their text from (doc/s2f_impl_tsql.md)
+  'tsql-list': { icon: 'archive', tone: 'amber', one: 'T-SQL texts', what: 'T-SQL kept on its own, with versions, for queries to take their text from.' },
+  'tsql-text': { icon: 'book', tone: 'amber', one: 'T-SQL text', many: 'T-SQL texts', what: 'A T-SQL text with its versions; a query bound to a version reads it, frozen.' },
+  'tsql-version': { icon: 'history', tone: 'amber', one: 'Version', many: 'Versions', what: 'A version of a T-SQL text: frozen once a query is bound to it.' },
+  // what a conversion runs on: built in (runtime.py)
+  'runtime-list': { icon: 'layers', tone: 'slate', one: 'Runtimes', what: 'What each conversion runs on, with the versions.' },
+  runtime: { icon: 'package', tone: 'slate', one: 'Runtime', many: 'Runtimes', what: 'A language, what runs it and the API of Dataverse it reads through, with their versions. Built in.' },
 };
 
 // the state of a thing as the tone of a dot
@@ -36,7 +44,7 @@ export const pathSegmentList = (path) => pathNormalize(path).split('/').filter(B
 // the kinds a person names: an API system is built in, the plan of an execution frozen
 export const pathIsRenamable = (path) => {
   const [kind, id, sub, subId] = pathSegmentList(path);
-  if (kind === 'sql2fetchxml') return (id === 'query' || id === 'group') && Boolean(sub) && !subId;
+  if (kind === 'sql2fetchxml') return (id === 'query' || id === 'group' || id === 'tsql') && Boolean(sub) && !subId;
   if (!id || kind === 'api') return false;
   return !sub || (sub === 'canvas' && Boolean(subId));
 };

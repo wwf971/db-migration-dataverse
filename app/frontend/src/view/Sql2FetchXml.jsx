@@ -1,26 +1,28 @@
-// The tool SQL to FetchXML (doc/s2f_impl_ui.md): a SELECT statement written at
-// the left, the FetchXML query asking for the same rows at the right, what could not be said under
+// The tool SQL to FetchXML (doc/s2f_impl_ui.md): a text written at the left, what it is written as at
+// the right (a FetchXML query, a C# program, a JavaScript program), what could not be said under
 // them. Its pages stand under /sql2fetchxml:
 //
-//   /sql2fetchxml                       the root of the tool: the first playground is shown
-//   /sql2fetchxml/playground            the overview of the playgrounds (it holds none: it points at each)
-//   /sql2fetchxml/fetchxml              the conversion SQL to FetchXML: its playground, its queries
-//   /sql2fetchxml/fetchxml/playground   SQL written with nothing kept, as a FetchXML query; saved as a query
-//   /sql2fetchxml/csharp                the conversion T-SQL to C#
-//   /sql2fetchxml/csharp/playground     T-SQL written with nothing kept, as a C# program (view/Tsql2Csharp.jsx)
-//   /sql2fetchxml/query        the queries kept and their groups
-//   /sql2fetchxml/query/{id}   a query: its text, saved as versions; its name, description, metadata, group
-//   /sql2fetchxml/group/{id}   a group: the queries in it
+//   /sql2fetchxml                         the landing page: what hangs together, on a canvas (Sql2FetchXmlOverview.jsx)
+//   /sql2fetchxml/playground              the overview of the playgrounds (it holds none: it points at each)
+//   /sql2fetchxml/tsql                    the T-SQL texts kept on their own (Sql2FetchXmlTsql.jsx)
+//   /sql2fetchxml/tsql/{id}[/v{number}]   a T-SQL text: its versions, who is bound to each, its text
+//   /sql2fetchxml/{target}                a conversion (fetchxml, csharp, javascript): its playground, its queries
+//   /sql2fetchxml/{target}/playground     a text written with nothing kept; saved as a query
+//   /sql2fetchxml/query/{id}              a query: its text (its own, saved as versions, or a version of a
+//                                         T-SQL text, frozen); its name, description, metadata, group
+//   /sql2fetchxml/group/{id}              a group: the queries or the T-SQL texts in it
+//   /sql2fetchxml/runtime[/{id}]          what a conversion runs on, with the versions (Sql2FetchXmlTsql.jsx)
 //
-// A text is written as one of two things, its target: a FetchXML query, or, when one query cannot say
-// it (a T-SQL batch, a pivot, a computed column), a C# program running the queries it needs. The two
-// stand in the same place beside the text, and a query kept says which it is.
+// A text is written as one of three things, its target: a FetchXML query, or, when one query cannot
+// say it (a T-SQL batch, a pivot, a computed column), a program running the queries it needs, in C# or
+// in JavaScript. They stand in the same place beside the text, and a query kept says which it is.
 //
 // What is typed about a query (its name, its metadata) is typed in a dialog (Sql2FetchXmlDialog.jsx).
 import { useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import ButtonBase from '@mui/material/ButtonBase';
 import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
 import ListItemText from '@mui/material/ListItemText';
@@ -43,6 +45,7 @@ import ErrorOutlineOutlined from '@mui/icons-material/ErrorOutlineOutlined';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import LockOutlined from '@mui/icons-material/LockOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import SaveOutlined from '@mui/icons-material/SaveOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
@@ -54,58 +57,74 @@ import { PanelSplit } from '../components/PanelSplit.jsx';
 import { ActionButton, COMPACT_FIELD_SX, DataTable, Page, RenameButton, ResourceIcon, ResourceLink, Section, SelectField, StatusChip, timeShort } from '../components/index.jsx';
 import { t, tc } from '../i18n.js';
 import { pathSegmentList } from '../resource.js';
-import { FEATURE_PATH, PLAYGROUND_PATH, SCRATCH, SCRATCH_CSHARP, sqlStore } from '../sql2fetchxml-store.js';
+import { FEATURE_PATH, PLAYGROUND_PATH, PROGRAM, RUNTIME_PATH, SCRATCH, SCRATCH_BY_TARGET, isProgram, isScratch, runtimeOf, sqlStore } from '../sql2fetchxml-store.js';
 import { KIND_LABEL, contextFileName, problemTextOf, textFileSave } from '../sql2fetchxml-context.js';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { CsharpAction, CsharpBody, CsharpTakeButton, FlashLayer, TranslatedAt, csharpStateOf } from './Tsql2Csharp.jsx';
+import { Sql2FetchXmlOverview } from './Sql2FetchXmlOverview.jsx';
+import { RuntimeListPage, RuntimePage, TsqlListPage, TsqlPage } from './Sql2FetchXmlTsql.jsx';
+import { NEW_WORD, QUERY_TEXT_COLUMN, WRITTEN_AS, WorkPage } from './Sql2FetchXmlPiece.jsx';
 
 export const Sql2FetchXmlView = observer(function Sql2FetchXmlView() {
-  const [, kind, id] = pathSegmentList(store.path);
+  const [, kind, id, sub] = pathSegmentList(store.path);
+  if (!kind) return <Sql2FetchXmlOverview />;
   if (kind === 'query' && id) return <QueryPage key={id} id={id} />;
   if (kind === 'group' && id) return <GroupPage id={id} />;
+  if (kind === 'tsql' && id) return <TsqlPage key={id} id={id} number={/^v\d+$/.test(sub ?? '') ? Number(sub.slice(1)) : 0} />;
+  if (kind === 'tsql') return <TsqlListPage />;
+  if (kind === 'runtime' && id) return <RuntimePage id={id} />;
+  if (kind === 'runtime') return <RuntimeListPage />;
   const feature = FEATURE_BY_ID[kind];
-  if (feature && id === 'playground') return feature.target === 'csharp' ? <CsharpScratchPage /> : <ScratchPage />;
+  if (feature && id === 'playground') return <PlaygroundPage key={feature.target} target={feature.target} />;
   if (feature && !id) return <FeaturePage target={feature.target} />;
   if (kind === 'playground' && !id) return <PlaygroundListPage />;
   // the queries of every conversion had a page of their own: they stand under their conversion now
   if (kind === 'query') return <PathReplace path={FEATURE_PATH.fetchxml} />;
-  // the root of the tool opens the first playground; a path of an older design, the playground it was
-  return <PathReplace path={kind === 'tsql2csharp' || id === 'csharp' ? PLAYGROUND_PATH.csharp : PLAYGROUND_PATH.fetchxml} />;
+  // a path of an older design: the playground it was, else the landing page
+  return <PathReplace path={kind === 'tsql2csharp' ? PLAYGROUND_PATH.csharp : '/sql2fetchxml'} />;
 });
 
 // the conversions, by the segment of their path
-const FEATURE_BY_ID = { fetchxml: { target: 'fetchxml', kind: 'sql2fetchxml' }, csharp: { target: 'csharp', kind: 'tsql2csharp' } };
+const FEATURE_BY_ID = { fetchxml: { target: 'fetchxml', kind: 'sql2fetchxml' }, csharp: { target: 'csharp', kind: 'tsql2csharp' }, javascript: { target: 'javascript', kind: 'tsql2javascript' } };
+const FEATURE_LEAD = {
+  fetchxml: 'A SELECT statement written as the FetchXML query asking for the same rows.',
+  csharp: 'T-SQL that ran on the SQL Server of the database, a statement or a whole batch, written as a C# program that runs the FetchXML queries it needs and computes the rest.',
+  javascript: 'T-SQL that ran on the SQL Server of the database, a statement or a whole batch, written as a JavaScript program of Node.js that sends the FetchXML queries it needs through the Web API and computes the rest.',
+};
+const PLAYGROUND_LEAD = {
+  fetchxml: 'Write a SELECT statement: the FetchXML query asking for the same rows is written beside it as you type. What FetchXML cannot say is listed under it, with the place.',
+  csharp: 'Write T-SQL that ran on the SQL Server of the database, a statement or a whole batch (variables, a text run by EXEC): it is written as a C# program that runs the FetchXML queries it needs and computes the rest. What has no rule is listed under it, with the place.',
+  javascript: 'Write T-SQL that ran on the SQL Server of the database, a statement or a whole batch (variables, a text run by EXEC): it is written as a JavaScript program of Node.js that reads Dataverse through the Web API and computes the rest. What has no rule is listed under it, with the place.',
+};
 
 function PathReplace({ path }) {
   useEffect(() => { store.pathReplace(path); }, [path]);
   return null;
 }
 
-// A conversion: what it writes, its playground (first, as in the side panel), and the queries kept
-// that are written as it, each made at once from here
+// A conversion: what it writes and what that runs on, its playground (first, as in the side panel),
+// and the queries kept that are written as it, each made at once from here
 const FeaturePage = observer(function FeaturePage({ target }) {
   const node = store.graph.get(FEATURE_PATH[target]);
   const queryList = store.sqlQueryList.filter((one) => (one.target ?? 'fetchxml') === target);
   const groupList = store.sqlGroupList.filter((one) => one.target === target);
   const groupById = new Map(groupList.map((one) => [one.id, one]));
-  const isCsharp = target === 'csharp';
+  const runtimeList = store.graph.childListOf(RUNTIME_PATH).filter((one) => one.target === target);
   return (
-    <Page kind={FEATURE_BY_ID[target].kind} title={t(node?.label ?? '')}
-      lead={t(isCsharp ? 'T-SQL that ran on the SQL Server of the database, a statement or a whole batch, written as a C# program that runs the FetchXML queries it needs and computes the rest.'
-        : 'A SELECT statement written as the FetchXML query asking for the same rows.')}>
+    <Page kind={FEATURE_BY_ID[target].kind} title={t(node?.label ?? '')} lead={t(FEATURE_LEAD[target])}>
       <Section title={t('Playground')}>
         <DataTable tableId="sql-playground" rowList={[store.graph.get(PLAYGROUND_PATH[target])].filter(Boolean)} rowKey={(row) => row.path} onRowClick={(row) => store.go(row.path)}
           columnList={[{ key: 'label', title: 'Playground', render: (row) => <ResourceLink path={row.path} /> }, { key: 'text', title: 'Writes', render: (row) => t(row.text) }]} />
       </Section>
       {/* the queries kept and their groups, as they stand in the side panel under the playground: put in order there */}
-      <Section title={t(isCsharp ? 'Queries written as a C# program' : 'Queries written as FetchXML')}
+      <Section title={t({ fetchxml: 'Queries written as FetchXML', csharp: 'Queries written as a C# program', javascript: 'Queries written as a JavaScript program' }[target])}
         action={<>
-          <ActionButton icon={<AddOutlined />} busyKey="sql-query-create" onClick={() => sqlStore.queryNew(target)}>{isCsharp ? 'New C# program' : 'New FetchXML query'}</ActionButton>
+          <ActionButton icon={<AddOutlined />} busyKey="sql-query-create" onClick={() => sqlStore.queryNew(target)}>{NEW_WORD[target]}</ActionButton>
           <ActionButton icon={<AddOutlined />} busyKey="sql-group-create" onClick={() => sqlStore.groupNew(target)}>New group</ActionButton>
         </>}>
         <DataTable tableId="sql-query" rowList={queryList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} empty="No query is kept yet: write one in the playground, and save it."
-          columnList={[QUERY_COLUMN_LIST[0], { key: 'group', title: 'Group', render: (row) => (groupById.get(row.group) ? <ResourceLink path={groupById.get(row.group).path} /> : '') }, ...QUERY_COLUMN_LIST.slice(2)]} />
+          columnList={[QUERY_COLUMN_LIST[0], { key: 'group', title: 'Group', render: (row) => (groupById.get(row.group) ? <ResourceLink path={groupById.get(row.group).path} /> : '') }, QUERY_TEXT_COLUMN, ...QUERY_COLUMN_LIST.slice(2)]} />
       </Section>
       {groupList.length > 0 && (
         <Section title={t('Groups')}>
@@ -113,6 +132,10 @@ const FeaturePage = observer(function FeaturePage({ target }) {
             columnList={[{ key: 'name', title: 'Name', render: (row) => <ResourceLink path={row.path} /> }, { key: 'description', title: 'Description' }, { key: 'queryCount', title: 'Queries', isNum: true }]} />
         </Section>
       )}
+      <Section title={t('Runs on')} lead={t('What the text becomes runs with these, at these versions. A program chooses its runtime in the options of its conversion.')}>
+        <DataTable tableId="sql-runtime" rowList={runtimeList} rowKey={(row) => row.path} onRowClick={(row) => store.go(row.path)}
+          columnList={[{ key: 'label', title: 'Runtime', render: (row) => <ResourceLink path={row.path} /> }, { key: 'text', title: 'What it holds', render: (row) => t(row.text) }]} />
+      </Section>
     </Page>
   );
 });
@@ -135,43 +158,29 @@ const PlaygroundListPage = observer(function PlaygroundListPage() {
 
 // ---------- the pages
 
-// a text written with nothing kept: the tool as it opens
-const ScratchPage = observer(function ScratchPage() {
-  useEffect(() => { sqlStore.scratchOpen(); }, []);
-  const draft = sqlStore.draftById[SCRATCH];
+// a text written with nothing kept, of one target: the tool as it opens a conversion
+const PlaygroundPage = observer(function PlaygroundPage({ target }) {
+  const key = SCRATCH_BY_TARGET[target];
+  useEffect(() => { sqlStore.scratchOpen(target); }, [target]);
+  const draft = sqlStore.draftById[key];
   return (
-    <WorkPage kind="sql2fetchxml" title={t('SQL to FetchXML')} badge={<PlaygroundChip />} lead={t('Write a SELECT statement: the FetchXML query asking for the same rows is written beside it as you type. What FetchXML cannot say is listed under it, with the place.')}>
-      <Toolbar draftKey={SCRATCH}>
-        <ActionButton variant="contained" icon={<BookmarkAddOutlined />} busyKey="sql-query-create" disabled={!draft?.sql.trim()} onClick={() => sqlStore.queryKeep(SCRATCH)}>Save as a query</ActionButton>
-        <ActionButton icon={<DeleteOutlined />} disabled={!draft?.sql} onClick={() => sqlStore.sqlSet(SCRATCH, '')}>Clear</ActionButton>
-        <ExampleMenu draftKey={SCRATCH} />
+    <WorkPage kind={FEATURE_BY_ID[target].kind} title={t(store.graph.get(FEATURE_PATH[target])?.label ?? '')} badge={<PlaygroundChip />} lead={t(PLAYGROUND_LEAD[target])}>
+      <Toolbar draftKey={key}>
+        <ActionButton variant="contained" icon={<BookmarkAddOutlined />} busyKey="sql-query-create" disabled={!draft?.sql.trim()} onClick={() => sqlStore.queryKeep(key)}>Save as a query</ActionButton>
+        <ActionButton icon={<DeleteOutlined />} disabled={!draft?.sql || Boolean(draft?.source)} onClick={() => sqlStore.sqlSet(key, '')}>Clear</ActionButton>
+        <ExampleMenu draftKey={key} />
       </Toolbar>
-      <Workbench draftKey={SCRATCH} />
+      <Workbench draftKey={key} />
     </WorkPage>
   );
 });
 
-// T-SQL written with nothing kept, as a C# program: the page of T-SQL to C#
-const CsharpScratchPage = observer(function CsharpScratchPage() {
-  useEffect(() => { sqlStore.csharpScratchOpen(); }, []);
-  const draft = sqlStore.draftById[SCRATCH_CSHARP];
-  return (
-    <WorkPage kind="tsql2csharp" title={t('T-SQL to C#')} badge={<PlaygroundChip />} lead={t('Write T-SQL that ran on the SQL Server of the database, a statement or a whole batch (variables, a text run by EXEC): it is written as a C# program that runs the FetchXML queries it needs and computes the rest. What has no rule is listed under it, with the place.')}>
-      <Toolbar draftKey={SCRATCH_CSHARP}>
-        <ActionButton variant="contained" icon={<BookmarkAddOutlined />} busyKey="sql-query-create" disabled={!draft?.sql.trim()} onClick={() => sqlStore.queryKeep(SCRATCH_CSHARP)}>Save as a query</ActionButton>
-        <ActionButton icon={<DeleteOutlined />} disabled={!draft?.sql} onClick={() => sqlStore.sqlSet(SCRATCH_CSHARP, '')}>Clear</ActionButton>
-        <ExampleMenu draftKey={SCRATCH_CSHARP} />
-      </Toolbar>
-      <Workbench draftKey={SCRATCH_CSHARP} />
-    </WorkPage>
-  );
-});
-
-// a query kept: its text is changed here and saved as a version
+// a query kept: its text is changed here and saved as a version, or taken from a T-SQL text and frozen
 const QueryPage = observer(function QueryPage({ id }) {
   useEffect(() => { sqlStore.queryOpen(id); }, [id, store.refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
   const query = sqlStore.queryById[id];
   const isDirty = sqlStore.isDirty(id);
+  const isFrozen = sqlStore.isFrozen(id);
   if (!query) return <Page kind="sql-query" title={t('Query')} lead={sqlStore.errorById[id] || t('Reading…')} />;
   const group = store.sqlGroupList.find((one) => one.id === query.group);
   const metadataList = Object.entries(query.metadata ?? {});
@@ -193,17 +202,21 @@ const QueryPage = observer(function QueryPage({ id }) {
         </Stack>
       )}
       <Toolbar draftKey={id}>
-        <ActionButton variant="contained" icon={<SaveOutlined />} busyKey={`sql-query-save:${id}`} disabled={!isDirty} onClick={() => sqlStore.querySave(id)}>Save</ActionButton>
+        {/* a frozen text has nothing of its own to save: it is the text of a version */}
+        <Tooltip title={isFrozen ? t('The text is a version of a T-SQL text, frozen here: let it go to change it here, or save the T-SQL text as a new version.') : ''} disableInteractive>
+          <span><ActionButton variant="contained" icon={<SaveOutlined />} busyKey={`sql-query-save:${id}`} disabled={!isDirty} onClick={() => sqlStore.querySave(id)}>Save</ActionButton></span>
+        </Tooltip>
         <ActionButton icon={<UndoOutlined />} disabled={!isDirty} onClick={() => sqlStore.queryRevert(id)}>Revert</ActionButton>
         <ExampleMenu draftKey={id} />
         <TextField value={sqlStore.noteById[id] ?? ''} disabled={!isDirty} onChange={(event) => sqlStore.noteSet(id, event.target.value)} placeholder={t('What changed (a note of the version)')}
-          slotProps={{ htmlInput: { 'aria-label': t('What changed (a note of the version)') } }} sx={{ ...COMPACT_FIELD_SX, width: 280 }} />
+          slotProps={{ htmlInput: { 'aria-label': t('What changed (a note of the version)') } }} sx={{ ...COMPACT_FIELD_SX, width: 260 }} />
         {/* what the query is written as: said of the query, so it opens the same way next time */}
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1, ml: 1 }}>
           <Typography component="span" id={`target-${id}`} variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>{t('Written as')}</Typography>
           <ToggleButtonGroup size="small" exclusive value={sqlStore.targetOf(id)} onChange={(event, target) => { if (target) sqlStore.targetSet(id, target); }} aria-labelledby={`target-${id}`} sx={{ height: 32 }}>
             <Tooltip describeChild title={t('One FetchXML query asking for the same rows')} disableInteractive placement="top"><ToggleButton value="fetchxml" sx={MODE_BUTTON_SX}>FetchXML</ToggleButton></Tooltip>
             <Tooltip describeChild title={t('A C# program running the FetchXML queries it needs and computing the rest: for a batch, or a statement beyond one query')} disableInteractive placement="top"><ToggleButton value="csharp" sx={MODE_BUTTON_SX}>{t('C# program')}</ToggleButton></Tooltip>
+            <Tooltip describeChild title={t('A JavaScript program of Node.js sending the FetchXML queries it needs through the Web API and computing the rest')} disableInteractive placement="top"><ToggleButton value="javascript" sx={MODE_BUTTON_SX}>{t('JavaScript program')}</ToggleButton></Tooltip>
           </ToggleButtonGroup>
         </Stack>
       </Toolbar>
@@ -214,26 +227,36 @@ const QueryPage = observer(function QueryPage({ id }) {
 
 const QUERY_COLUMN_LIST = [
   { key: 'name', title: 'Name', render: (row) => <ResourceLink path={row.path} /> },
-  { key: 'target', title: 'Written as', isNoWrap: true, render: (row) => (row.target === 'csharp' ? t('C# program') : 'FetchXML') },
+  { key: 'target', title: 'Written as', isNoWrap: true, render: (row) => t(WRITTEN_AS[row.target] ?? row.target) },
   { key: 'description', title: 'Description' },
   { key: 'versionCount', title: 'Versions', isNum: true },
   { key: 'time', title: 'Changed', isNoWrap: true, render: (row) => timeShort(row.time) },
 ];
 
-// a group: the queries in it
+// a group: the queries in it, or the T-SQL texts in it
 const GroupPage = observer(function GroupPage({ id }) {
   const group = store.sqlGroupList.find((one) => one.id === id);
   if (!group) return <Page kind="sql-group" title={t('Group')} lead={t('There is no such group.')} />;
+  const isTsql = group.target === 'tsql';
   const queryList = store.sqlQueryList.filter((one) => one.group === id);
+  const tsqlList = store.sqlTsqlList.filter((one) => one.group === id);
   return (
     <Page kind="sql-group" title={group.name} path={group.path} lead={group.description}
       action={<>
         <ActionButton icon={<TuneOutlined />} onClick={() => store.dialogOpen('sql-group-edit', { id })}>Details…</ActionButton>
         <ActionButton color="error" icon={<DeleteOutlined />} onClick={() => store.dialogOpen('sql-group-remove', { id, name: group.name })}>Remove</ActionButton>
       </>}>
-      <Section title={t('Queries')} action={<ActionButton icon={<AddOutlined />} busyKey="sql-query-create" onClick={() => sqlStore.queryNew(group.target, id)}>{group.target === 'csharp' ? 'New C# program' : 'New FetchXML query'}</ActionButton>}>
-        <DataTable tableId="sql-group-query" rowList={queryList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} columnList={[QUERY_COLUMN_LIST[0], ...QUERY_COLUMN_LIST.slice(2)]} empty="No query is in this group yet." />
-      </Section>
+      {isTsql ? (
+        <Section title={t('T-SQL texts')} action={<ActionButton icon={<AddOutlined />} busyKey="tsql-create" onClick={() => sqlStore.tsqlNew(id)}>New T-SQL text</ActionButton>}>
+          <DataTable tableId="sql-group-tsql" rowList={tsqlList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} empty="No T-SQL text is in this group yet."
+            columnList={[{ key: 'name', title: 'Name', render: (row) => <ResourceLink path={row.path} /> }, { key: 'description', title: 'Description' },
+              { key: 'versionCount', title: 'Versions', isNum: true }, { key: 'useCount', title: 'Uses', isNum: true }, { key: 'time', title: 'Changed', isNoWrap: true, render: (row) => timeShort(row.time) }]} />
+        </Section>
+      ) : (
+        <Section title={t('Queries')} action={<ActionButton icon={<AddOutlined />} busyKey="sql-query-create" onClick={() => sqlStore.queryNew(group.target, id)}>{NEW_WORD[group.target] ?? NEW_WORD.fetchxml}</ActionButton>}>
+          <DataTable tableId="sql-group-query" rowList={queryList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} columnList={[QUERY_COLUMN_LIST[0], QUERY_TEXT_COLUMN, ...QUERY_COLUMN_LIST.slice(2)]} empty="No query is in this group yet." />
+        </Section>
+      )}
     </Page>
   );
 });
@@ -251,14 +274,14 @@ function PlaygroundChip() {
 }
 
 // The examples a text can be filled with, of what it is written as: each with what it shows. Of a
-// query, filling is a change like typing (Revert gives the saved text back)
+// query, filling is a change like typing (Revert gives the saved text back). A frozen text is not filled
 const ExampleMenu = observer(function ExampleMenu({ draftKey }) {
   const [anchor, setAnchor] = useState(null);
   useEffect(() => { sqlStore.exampleListLoad(); }, []);
   const exampleList = sqlStore.exampleListOf(sqlStore.targetOf(draftKey));
   return (
     <>
-      <ActionButton icon={<ArticleOutlined />} disabled={exampleList.length === 0} onClick={(event) => setAnchor(event.currentTarget)} aria-haspopup="menu">Example…</ActionButton>
+      <ActionButton icon={<ArticleOutlined />} disabled={exampleList.length === 0 || sqlStore.isFrozen(draftKey)} onClick={(event) => setAnchor(event.currentTarget)} aria-haspopup="menu">Example…</ActionButton>
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} slotProps={{ paper: { sx: { maxWidth: 460 } } }}>
         <Typography color="text.secondary" sx={{ px: 2, pt: 0.5, pb: 1, fontSize: 12.5 }}>{t('Fill the text with an example')}</Typography>
         {exampleList.map((one) => (
@@ -271,41 +294,21 @@ const ExampleMenu = observer(function ExampleMenu({ draftKey }) {
   );
 });
 
-// a page as high as its place, so the two texts fill what the title and the controls leave
-const WorkPage = observer(function WorkPage({ kind, title, path, badge, lead, action, children }) {
-  return (
-    // the texts take the width: the page keeps a narrow edge at each side of them
-    <Box sx={{ height: '100%', minHeight: 600, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', px: 2, pt: 2.5, pb: 2 }}>
-      <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flex: 'none' }}>
-        <Box sx={{ minWidth: 0 }}>
-          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
-            <ResourceIcon kind={kind} size={30} />
-            <Typography variant="h5" component="h1">{title}</Typography>
-            {path && <RenameButton path={path} name={title} />}
-            {badge}
-          </Stack>
-          {lead && <Typography color="text.secondary" sx={{ mt: 0.75, maxWidth: 860, fontSize: 14 }}>{lead}</Typography>}
-        </Box>
-        {action && <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>{action}</Stack>}
-      </Stack>
-      {children}
-    </Box>
-  );
-});
 
-// the controls of the text, in one row at the left: what the page does with it, then when it is
-// translated, then the database whose names are looked up
+// the controls of the text, in one row at the left: what the page does with it, where its text comes
+// from, then when it is translated, then the database whose names are looked up
 const Toolbar = observer(function Toolbar({ draftKey, children }) {
   const draft = sqlStore.draftById[draftKey];
   const isAuto = sqlStore.translateMode === 'auto';
-  // the same switch and button for both targets, each said in the words of its own: a statement is translated, a batch converted
-  const word = sqlStore.targetOf(draftKey) === 'csharp'
+  // the same switch and button for every target, each said in the words of its own: a statement is translated, a batch converted
+  const word = isProgram(sqlStore.targetOf(draftKey))
     ? { label: 'Conversion', act: 'Convert', auto: 'Converted after every edit of the T-SQL', manual: 'Converted when you press Convert (Ctrl/⌘+Enter)', isAuto: 'Conversion is automatic: choose Manual to convert with this button', now: 'Convert the T-SQL now (Ctrl/⌘+Enter)' }
     : { label: 'Translation', act: 'Translate', auto: 'Translated after every edit of the SQL', manual: 'Translated when you press Translate (Ctrl/⌘+Enter)', isAuto: 'Translation is automatic: choose Manual to translate with this button', now: 'Translate the statement now (Ctrl/⌘+Enter)' };
   const optionList = [{ value: '', label: t('No database: names as written') }, ...store.databaseList.map((one) => ({ value: one.id, label: one.name }))];
   return (
     <Stack direction="row" sx={{ flex: 'none', alignItems: 'center', flexWrap: 'wrap', gap: 1, mt: 1.75, mb: 1.25 }}>
       {children}
+      <SourceControl draftKey={draftKey} />
       {/* when the statement is translated: the label says what the switch is about, each option when it acts
           (ai-skills frontend-design.md#label-what-a-control-is-about) */}
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1, ml: 1 }}>
@@ -331,11 +334,41 @@ const Toolbar = observer(function Toolbar({ draftKey, children }) {
   );
 });
 
+// Where the text comes from: written here, or a version of a T-SQL text kept on its own (chosen in a
+// dialog; the text is then that version, frozen). Going back to Written here lets it go: the text
+// stays what it was, now the text's own
+const SourceControl = observer(function SourceControl({ draftKey }) {
+  const draft = sqlStore.draftById[draftKey];
+  if (!draft) return null;
+  const value = draft.source ? 'tsql' : 'here';
+  const choose = (next) => {
+    if (next === 'tsql') store.dialogOpen('sql-source-pick', { draftKey });
+    else if (next === 'here' && draft.source) sqlStore.sourceRelease(draftKey);
+  };
+  return (
+    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, ml: 1 }}>
+      <Typography component="span" id={`source-${draftKey}`} variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>{t('Text')}</Typography>
+      <ToggleButtonGroup size="small" exclusive value={value} onChange={(event, next) => choose(next ?? value)} aria-labelledby={`source-${draftKey}`} sx={{ height: 32 }}>
+        <Tooltip describeChild title={t('The text is written here, and kept with the query')} disableInteractive placement="top"><ToggleButton value="here" sx={MODE_BUTTON_SX}>{t('Written here')}</ToggleButton></Tooltip>
+        {/* chosen again, it opens the choice of another version */}
+        <Tooltip describeChild title={t('The text is a version of a T-SQL text kept on its own, frozen here: choose which')} disableInteractive placement="top">
+          <ToggleButton value="tsql" onClick={() => { if (draft.source) store.dialogOpen('sql-source-pick', { draftKey }); }} sx={MODE_BUTTON_SX}>{t('From a T-SQL text…')}</ToggleButton>
+        </Tooltip>
+      </ToggleButtonGroup>
+    </Stack>
+  );
+});
+
 const MODE_BUTTON_SX = { px: 1.25, fontSize: 12.5, textTransform: 'none', whiteSpace: 'nowrap' };
+// the look of a frozen text: a faint hatching under it, so it reads as not to be typed into
+const FROZEN_SX = {
+  backgroundImage: 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--mui-palette-info-main) 7%, transparent) 0 6px, transparent 6px 14px)',
+  '& .cm-gutters': { bgcolor: 'color-mix(in srgb, var(--mui-palette-info-main) 6%, var(--mui-palette-background-paper))' },
+};
 
 // The two texts side by side, and under them what the translation says. The edges between the three
-// are dragged (PanelSplit): the SQL and the FetchXML share the width by a proportion, what the
-// translation says has a height; both are the reader's, kept by the store
+// are dragged (PanelSplit): the SQL and what it is written as share the width by a proportion, what
+// the translation says has a height; both are the reader's, kept by the store
 const Workbench = observer(function Workbench({ draftKey, onSave }) {
   const draft = sqlStore.draftById[draftKey];
   const translation = sqlStore.translationById[draftKey];
@@ -346,18 +379,22 @@ const Workbench = observer(function Workbench({ draftKey, onSave }) {
   const isStale = sqlStore.isStale(draftKey);
   // out of date is said only where the reader decides when to translate: as typed, it lasts a moment
   const isStaleSaid = isStale && sqlStore.translateMode === 'manual';
-  const isCsharp = sqlStore.targetOf(draftKey) === 'csharp';
+  const target = sqlStore.targetOf(draftKey);
+  const program = PROGRAM[target];
+  const isFrozen = Boolean(draft.source);
   const state = !result ? null : isStaleSaid ? <StatusChip label="out of date" color="warning" />
     : result.isOk ? <StatusChip label="translated" color="success" />
       : result.isSqlValid ? <StatusChip label="beyond FetchXML" color="warning" /> : <StatusChip label="SQL error" color="error" />;
-  // a program needs more room than a query: the two targets keep their own share of the width
-  const ratioKey = isCsharp ? 's2f.csharp.textRatio' : 's2f.textRatio';
+  // a program needs more room than a query: the two kinds keep their own share of the width
+  const ratioKey = program ? 's2f.csharp.textRatio' : 's2f.textRatio';
   // a new translation asked for by the reader: said where its result stands (Manual)
   const flash = sqlStore.isFlashed(draftKey) ? translation.time : 0;
+  const runtime = <RuntimeChip id={runtimeOf(target, draft.option)} />;
   const sqlPanel = (
-    // the tag of the text, as the mark of what it becomes stands beside the other title
-    <TextPanel title={isCsharp ? 'T-SQL' : 'SQL'} state={<StatusChip label={tc('source', 'text')} />}>
-      <CodeEditor lang="sql" label="SQL" value={draft.sql} onChange={(sql) => sqlStore.sqlSet(draftKey, sql)} onSave={onSave} onRun={() => sqlStore.translate(draftKey)}
+    // the tag of the text, as the mark of what it becomes stands beside the other title; a text taken from a T-SQL text says so, frozen
+    <TextPanel title={program ? 'T-SQL' : 'SQL'} state={isFrozen ? <FrozenChip source={draft.source} /> : <StatusChip label={tc('source', 'text')} />}
+      bar={isFrozen ? <SourceBar draftKey={draftKey} source={draft.source} /> : null} sx={isFrozen ? FROZEN_SX : undefined}>
+      <CodeEditor lang="sql" label="SQL" value={draft.sql} onChange={(sql) => sqlStore.sqlSet(draftKey, sql)} onSave={onSave} onRun={() => sqlStore.translate(draftKey)} isReadOnly={isFrozen}
         problemList={isStale ? undefined : problemList} selection={sqlStore.cursorById[draftKey]} placeholder={t('SELECT name FROM account WHERE statecode = 0')} />
     </TextPanel>
   );
@@ -367,14 +404,14 @@ const Workbench = observer(function Workbench({ draftKey, onSave }) {
         onSizeChange={(height) => uiState.set('s2f.problemHeight', height)} label="Height of what the translation says" sx={{ flex: 1 }}
         first={(
           <PanelSplit direction={store.isNarrow ? 'column' : 'row'} sizeOf="first" isRatio size={uiState.get(ratioKey)} sizeMin={store.isNarrow ? 90 : 200} otherMin={store.isNarrow ? 90 : 200} gap={12}
-            sizeDefault={uiState.defaultOf(ratioKey)} onSizeChange={(ratio) => uiState.set(ratioKey, ratio)} label={isCsharp ? 'Room of the T-SQL beside the C# program' : 'Room of the SQL beside the FetchXML'} sx={{ flex: 1 }}
+            sizeDefault={uiState.defaultOf(ratioKey)} onSizeChange={(ratio) => uiState.set(ratioKey, ratio)} label={program ? `Room of the T-SQL beside the ${program.label}` : 'Room of the SQL beside the FetchXML'} sx={{ flex: 1 }}
             first={sqlPanel}
-            second={isCsharp ? (
-              <TextPanel title={t('C# program')} state={csharpStateOf(result, isStaleSaid)} flash={flash} action={<CsharpAction draftKey={draftKey} />}>
+            second={program ? (
+              <TextPanel title={t(program.label)} state={<>{csharpStateOf(result, isStaleSaid)}{runtime}</>} flash={flash} action={<CsharpAction draftKey={draftKey} />}>
                 <CsharpBody draftKey={draftKey} isStaleSaid={isStaleSaid} isEmpty={!draft.sql.trim()} />
               </TextPanel>
             ) : (
-              <TextPanel title="FetchXML" state={state} flash={flash}
+              <TextPanel title="FetchXML" state={<>{state}{runtime}</>} flash={flash}
                 action={(
                   <Tooltip title={t('Copy the FetchXML')} disableInteractive>
                     <span><IconButton size="small" aria-label={t('Copy the FetchXML')} disabled={!result?.isOk} onClick={() => navigator.clipboard.writeText(result.fetchXml).then(() => store.noticeSet('success', 'Copied.'), () => store.noticeSet('error', 'The text could not be copied.'))}>
@@ -392,9 +429,57 @@ const Workbench = observer(function Workbench({ draftKey, onSave }) {
   );
 });
 
+// what a conversion runs on, beside the state of what the text becomes: its page tells the versions
+const RuntimeChip = observer(function RuntimeChip({ id }) {
+  const node = store.graph.get(`${RUNTIME_PATH}/${id}`);
+  if (!node) return null;
+  return (
+    <Tooltip title={t('Runs on {what}: the language, the platform and the API, with their versions', { what: t(node.label) })} disableInteractive>
+      <ButtonBase onClick={() => store.go(node.path)} sx={{ px: 0.75, height: 20, borderRadius: 1, border: 1, borderColor: 'divider', color: 'text.secondary', fontSize: 11.5, whiteSpace: 'nowrap', minWidth: 0,
+        '&:hover': { color: 'text.primary', borderColor: 'text.secondary' } }}>
+        <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(node.label)}</Box>
+      </ButtonBase>
+    </Tooltip>
+  );
+});
+
+// the mark of a frozen text, where the tag source stands otherwise
+function FrozenChip({ source }) {
+  return (
+    <Tooltip title={t('The text is version {number} of the T-SQL text {name}: frozen, it is read and not typed here', { number: source.number, name: source.name })} disableInteractive>
+      <Chip size="small" color="info" variant="outlined" icon={<LockOutlined sx={{ fontSize: '13px !important' }} />} label={t('frozen · v{number}', { number: source.number })}
+        sx={{ height: 20, fontSize: 11.5, '& .MuiChip-label': { px: 0.75 } }} />
+    </Tooltip>
+  );
+}
+
+const SOURCE_BUTTON_SX = { py: 0, px: 0.75, minWidth: 0, minHeight: 0, height: 24, fontSize: 12, textTransform: 'none', border: 0, whiteSpace: 'nowrap' };
+
+// Under the title of a frozen text: which version of which text it is, whether that is still its
+// latest, and what can be done: open the text, take another version, let it go
+const SourceBar = observer(function SourceBar({ draftKey, source }) {
+  const isBusy = Boolean(store.busy[`sql-source:${draftKey}`]);
+  return (
+    <Stack direction="row" sx={{ flex: 'none', alignItems: 'center', gap: 0.5, minHeight: 30, px: 1.25, py: 0.25, borderBottom: 1, borderColor: 'divider', flexWrap: 'wrap',
+      bgcolor: 'color-mix(in srgb, var(--mui-palette-info-main) 9%, var(--mui-palette-background-paper))' }}>
+      <LockOutlined sx={{ fontSize: 15, color: 'info.main' }} />
+      <Typography component="span" sx={{ fontSize: 12.5 }}>
+        {t('Version {number} of', { number: source.number })}{' '}
+        <ButtonBase onClick={() => store.go(source.versionPath || source.path)} sx={{ fontSize: 'inherit', fontWeight: 600, color: 'info.main', verticalAlign: 'baseline', '&:hover': { textDecoration: 'underline' } }}>{source.name}</ButtonBase>
+      </Typography>
+      {!source.isHead && source.headNumber > 0 && <StatusChip label={t('latest: v{number}', { number: source.headNumber })} color="warning" />}
+      <Box sx={{ flex: 1 }} />
+      <Button size="small" variant="text" disabled={isBusy} onClick={() => store.dialogOpen('sql-source-pick', { draftKey })} sx={SOURCE_BUTTON_SX}>{t('Another version…')}</Button>
+      <Tooltip title={t('The text stays as it is, written here from now on')} disableInteractive>
+        <span><Button size="small" variant="text" disabled={isBusy} onClick={() => sqlStore.sourceRelease(draftKey)} sx={SOURCE_BUTTON_SX}>{t('Let go')}</Button></span>
+      </Tooltip>
+    </Stack>
+  );
+});
+
 // In place of the FetchXML, when there is none: why. A statement that is valid SQL and says something
 // FetchXML has no way to say (HAVING, a computed column) is told apart from one that is not SQL yet
-// sqlToTake: the text, where it can be written as a C# program instead (the text written with nothing kept)
+// sqlToTake: the text, where it can be written as a program instead (the text written with nothing kept)
 function TranslationHint({ result, error, isEmpty, sqlToTake = '' }) {
   const errorList = (result?.problemList ?? []).filter((one) => one.level === 'error');
   const limitList = errorList.filter((one) => one.kind === 'fetchxml');
@@ -415,7 +500,7 @@ function TranslationHint({ result, error, isEmpty, sqlToTake = '' }) {
       {/* valid SQL that one query cannot say: several queries and what is computed after them can */}
       {!error && result && !isEmpty && result.isSqlValid && sqlToTake && (
         <>
-          <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 380, mt: 1 }}>{t('A C# program can say it: it runs the FetchXML queries it needs and computes the rest.')}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 380, mt: 1 }}>{t('A program can say it: it runs the FetchXML queries it needs and computes the rest.')}</Typography>
           <CsharpTakeButton sql={sqlToTake} />
         </>
       )}
@@ -424,18 +509,19 @@ function TranslationHint({ result, error, isEmpty, sqlToTake = '' }) {
 }
 
 // flash: the time a translation the reader asked for came (0: none to say): said beside the state,
-// and its result lit a moment (TranslatedAt, FlashLayer)
-function TextPanel({ title, state, action, flash = 0, children }) {
+// and its result lit a moment (TranslatedAt, FlashLayer). bar: a line under the title; sx: of the place of the text
+function TextPanel({ title, state, action, flash = 0, bar = null, sx, children }) {
   return (
     <Paper variant="outlined" sx={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <Stack direction="row" spacing={1} sx={{ flex: 'none', alignItems: 'center', height: 34, pl: 1.5, pr: 0.75, borderBottom: 1, borderColor: 'divider' }}>
-        <Typography variant="subtitle2" sx={{ fontSize: 12.5 }}>{title}</Typography>
-        {state}
+      <Stack direction="row" spacing={1} sx={{ flex: 'none', alignItems: 'center', height: 34, pl: 1.5, pr: 0.75, borderBottom: 1, borderColor: 'divider', minWidth: 0 }}>
+        <Typography variant="subtitle2" sx={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{title}</Typography>
+        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', minWidth: 0, overflow: 'hidden' }}>{state}</Stack>
         {flash > 0 && <TranslatedAt time={flash} />}
         <Box sx={{ flex: 1 }} />
         {action}
       </Stack>
-      <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
+      {bar}
+      <Box sx={{ flex: 1, minHeight: 0, position: 'relative', ...sx }}>
         {children}
         {flash > 0 && <FlashLayer key={flash} />}
       </Box>
@@ -494,3 +580,4 @@ const problemCountSaid = (problemList) => ['error', 'warning', 'note'].map((leve
 
 // what tells a problem from another of one conversion
 const problemKeyOf = (problem) => `${problem.level}:${problem.offset}:${problem.text}`;
+

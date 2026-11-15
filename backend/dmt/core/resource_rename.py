@@ -38,11 +38,13 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
     elif len(part) == 2 and kind == 'diagram':
         from dmt.mig.diagram import diagram_update
         diagram_update(project, part[1], {'name': name})
-    elif len(part) == 3 and kind == 'sql2fetchxml' and part[1] in ('query', 'group'):
-        from dmt.sql2fetchxml.query_store import QueryStore
-        store = QueryStore(project)
+    elif len(part) == 3 and kind == 'sql2fetchxml' and part[1] in ('query', 'group', 'tsql'):
+        from dmt.sql2fetchxml.tsql_store import TsqlStore
+        store = TsqlStore(project)
         if part[1] == 'query':
             store.query_update(part[2], {'name': name})
+        elif part[1] == 'tsql':
+            store.tsql_update(part[2], {'name': name})
         else:
             store.group_update(part[2], {'name': name})
     elif kind == 'api':

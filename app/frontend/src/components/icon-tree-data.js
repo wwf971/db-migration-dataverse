@@ -66,14 +66,15 @@ export function iconTreeFoldOf(itemList, isFoldableTree = true) {
   return foldById;
 }
 
-// option: ICON_TREE_OPTION and { width, foldedIdSet, focusId, slotHeightById }.
-// Answers { rowList, slotList, branchList, foldList, shownIdOf, focusShownId, height }:
+// option: ICON_TREE_OPTION and { width, foldedIdSet, focusId, slotHeightById, anchorById }.
+// Answers { rowList, slotList, branchList, foldList, shownIdOf, focusShownId, height, anchorById }:
 //   rowList    [{ item, level, x, y, middle, isFocus }]: the items drawn as nodes, x the left of the mark
 //   slotList   [{ item, level, x, y, width, height, isFolded, isFocus }]
 //   branchList [{ id, from, fork, to }]: down from the middle of the parent's mark to the fork, then into
 //              the middle of the child's mark (to the edge of the mark of a slot)
 //   foldList   [{ id, x, y, isFolded, isDot }]: on the fork of each item that has one
 //   shownIdOf(id)   the item drawn for an item: itself, or the folded item it is inside
+//   anchorById      the places inside the slots a line can end at, as the tree measured them (IconTree.jsx)
 export function iconTreeLayout(itemList, optionGiven = {}) {
   const option = { ...ICON_TREE_OPTION, ...optionGiven };
   const { isSlant, row, rowGap, indent, foldIndent, markMiddle, slotGap, width = 0, foldedIdSet = new Set(), focusId = null, slotHeightById = {} } = option;
@@ -145,7 +146,7 @@ export function iconTreeLayout(itemList, optionGiven = {}) {
     for (const child of childList) place(child, level + 1, x + step, self);
   };
   for (const root of rootList) place(root, 0, 0, null);
-  return { rowList, slotList, branchList, foldList, shownIdOf, focusShownId, height: Math.max(0, y - rowGap), option };
+  return { rowList, slotList, branchList, foldList, shownIdOf, focusShownId, height: Math.max(0, y - rowGap), option, anchorById: option.anchorById ?? {} };
 }
 
 // The diagram of an icon tree, for DiagramStill: a node per row (nodeOf(item, { isFocus }) answers a

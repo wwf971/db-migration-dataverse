@@ -10,6 +10,7 @@
 import { JA_CORE } from './i18n-ja-core.js';
 import { JA_MIG_SCHEMA } from './i18n-ja-mig-schema.js';
 import { JA_MIG_RUN } from './i18n-ja-mig-run.js';
+import { JA_S2F_TSQL, JA_S2F_TSQL_PATTERN_LIST } from './i18n-ja-s2f-tsql.js';
 
 const JA_BASE = {
   'All types': 'すべての種類',
@@ -1198,7 +1199,7 @@ const JA_BASE = {
   '{count} notes': '注記 {count} 件',
 };
 
-export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_SCHEMA, ...JA_MIG_RUN };
+export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_SCHEMA, ...JA_MIG_RUN, ...JA_S2F_TSQL };
 
 export const JA_PATTERN_LIST = [
   [/^(\d+) connections?$/, '接続 $1 件'],
@@ -1230,5 +1231,6 @@ export const JA_PATTERN_LIST = [
   [/^Compute the columns of (\S+)$/, '$1 の列を計算'],
   [/^Name the columns of (\S+)$/, '$1 の列に名前を付ける'],
   [/^(\d+) of (\d+) steps$/, '$2 ステップ中 $1 完了'],
+  ...JA_S2F_TSQL_PATTERN_LIST,
   [/^(.+) · (.+)$/, '$1 · $2'],
 ];

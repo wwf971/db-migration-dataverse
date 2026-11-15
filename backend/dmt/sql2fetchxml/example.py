@@ -9,12 +9,15 @@ from dmt.core.error import not_found
 from dmt.util.fileio import text_read, yaml_read
 
 EXAMPLE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'example')
+# a program in JavaScript is written from the same T-SQL as one in C#: their examples are the same
+EXAMPLE_TARGET_OF = {'javascript': 'csharp'}
 
 
 def example_list(target: Optional[str] = None) -> List[dict]:
-    """the examples, of one target or of both, each with its text"""
+    """the examples, of one target or of every one, each with its text (target: the text it is for, fetchxml or csharp)"""
     item_list = (yaml_read(os.path.join(EXAMPLE_DIR, 'example.yaml'), {}) or {}).get('exampleList') or []
-    return [{**one, 'sql': text_read(os.path.join(EXAMPLE_DIR, f'{one["id"]}.sql'))} for one in item_list if target in (None, one['target'])]
+    wanted = EXAMPLE_TARGET_OF.get(target, target)
+    return [{**one, 'sql': text_read(os.path.join(EXAMPLE_DIR, f'{one["id"]}.sql'))} for one in item_list if wanted in (None, one['target'])]
 
 
 def example_get(example_id: str) -> dict:

@@ -15,7 +15,7 @@ T-SQL as it ran on the database
   ▼ the program     the plan as the files of a C# project     ->  a folder                    tsql_csharp.py, csharp/
 ```
 
-`tsql2csharp(sql, name, option, lookup)` (`dmt/sql2fetchxml/tsql2csharp.py`) runs the four and answers `{ isConverted, isSqlValid, name, problemList, statement, plan, fileList }`.
+`tsql2csharp(sql, name, option, lookup)` (`dmt/sql2fetchxml/tsql2csharp.py`) runs the four and answers `{ isConverted, isSqlValid, name, problemList, statement, plan, fileList }`. The first three are `program_convert`, which tsql2javascript runs too with its own writer ([s2f_impl_tsql2javascript.md](s2f_impl_tsql2javascript.md)): what is said here of the batch and the plan is said of both.
 
 **A text is never half converted, and nothing is guessed.** With one error there is no plan and no file. An error says its kind: `sql`, the text is not T-SQL as it can be read; `convert`, it is valid T-SQL that has no rule here. Either points at its place in the text **as it was given**: a problem inside the text of a variable points into that variable. A warning is a decision that needs a look (a column taken for a label); a note a decision that changes nothing a person would not expect.
 
