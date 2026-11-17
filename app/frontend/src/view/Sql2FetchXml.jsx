@@ -54,11 +54,12 @@ import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import { CodeEditor } from '../components/CodeEditor.jsx';
 import { LogList, textCopy } from '../components/LogList.jsx';
 import { PanelSplit } from '../components/PanelSplit.jsx';
+import { TagList } from '../components/TagList.jsx';
 import { ActionButton, COMPACT_FIELD_SX, DataTable, Page, RenameButton, ResourceIcon, ResourceLink, Section, SelectField, StatusChip, timeShort } from '../components/index.jsx';
 import { t, tc } from '../i18n.js';
 import { pathSegmentList } from '../resource.js';
 import { FEATURE_PATH, PLAYGROUND_PATH, PROGRAM, RUNTIME_PATH, SCRATCH, SCRATCH_BY_TARGET, isProgram, isScratch, runtimeOf, sqlStore } from '../sql2fetchxml-store.js';
-import { KIND_LABEL, contextFileName, problemTextOf, textFileSave } from '../sql2fetchxml-context.js';
+import { KIND_TAG, PROBLEM_TAG, contextFileName, problemCountText, problemTextOf, textFileSave } from '../sql2fetchxml-context.js';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { CsharpAction, CsharpBody, CsharpTakeButton, FlashLayer, TranslatedAt, csharpStateOf } from './Tsql2Csharp.jsx';
@@ -536,6 +537,8 @@ const LEVEL_ICON = {
 };
 // What the translation says of the text: what it could not say (error: of the SQL itself, or valid
 // SQL that FetchXML cannot say), what it said with a reservation (warning), what it chose (note).
+// Beside the place stand the tags of a line: the kind of an error, and the backend's own tags of a
+// problem (PROBLEM_TAG: a warning that is not critical), drawn by what the registry says of them.
 // It keeps its height while the text is typed, so typing moves nothing; a line goes to its place in
 // the text. The lines are picked and copied as files are picked in a file manager (LogList), and the
 // context of the conversion (the text, what it was converted with, everything said of it) is copied
@@ -544,20 +547,26 @@ const ProblemPanel = observer(function ProblemPanel({ draftKey, problemList, isS
   const translation = sqlStore.translationById[draftKey];
   const hasContext = Boolean(translation) && Boolean(sqlStore.draftById[draftKey]?.sql.trim());
   const isFailed = sqlStore.isFailed(draftKey);
+  // the place as wide as the longest of the list (digits of one width), so the columns after it stand together
+  const placeWidth = `${Math.max(3, ...problemList.map((problem) => `${problem.line}:${problem.column}`.length))}ch`;
   return (
     <LogList label="What the conversion says" rowList={problemList} rowKey={problemKeyOf} textOf={problemTextOf} onRowOpen={(problem) => sqlStore.cursorGo(draftKey, problem)}
-      summary={problemCountSaid(problemList)} empty="Nothing to say of this statement." isDimmed={isStale}
+      summary={problemCountText(problemList, t)} empty="Nothing to say of this statement." isDimmed={isStale}
       sx={{ flex: 1, minWidth: 0, border: 1, borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden', bgcolor: 'background.paper' }}
       renderRow={(problem) => (
         <>
           <Box sx={{ flex: 'none', display: 'flex', pt: '2px' }} aria-label={t(problem.level)}>{LEVEL_ICON[problem.level]}</Box>
-          <Typography component="span" color="text.secondary" sx={{ flex: 'none', width: 44, fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>{problem.line}:{problem.column}</Typography>
-          <Box component="span" sx={{ flex: 'none', width: 104 }}>
-            {KIND_LABEL[problem.kind] && (
-              <Box component="span" sx={{ px: 0.75, border: 1, borderColor: 'divider', borderRadius: 1, color: 'text.secondary', fontSize: 11.5, lineHeight: '17px', whiteSpace: 'nowrap', display: 'inline-block' }}>{t(KIND_LABEL[problem.kind])}</Box>
+          <Typography component="span" color="text.secondary" sx={{ flex: 'none', width: placeWidth, fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>{problem.line}:{problem.column}</Typography>
+          {/* the tags stand at the start of the text, inline: its next lines go under them */}
+          <Typography component="span" sx={{ fontSize: 13, minWidth: 0 }}>
+            {(problem.kind || problem.tagList?.length > 0) && (
+              <Box component="span" sx={{ display: 'inline-flex', gap: 0.5, mr: 1 }}>
+                <TagList idList={problem.kind ? [problem.kind] : []} registry={KIND_TAG} />
+                <TagList idList={problem.tagList} registry={PROBLEM_TAG} />
+              </Box>
             )}
-          </Box>
-          <Typography component="span" sx={{ fontSize: 13, minWidth: 0 }}>{problem.text}</Typography>
+            {problem.text}
+          </Typography>
         </>
       )}
       action={(
@@ -573,10 +582,6 @@ const ProblemPanel = observer(function ProblemPanel({ draftKey, problemList, isS
       )} />
   );
 });
-
-// how many problems of each level, as the app says it: "1 error, 3 warnings"
-const problemCountSaid = (problemList) => ['error', 'warning', 'note'].map((level) => [level, problemList.filter((one) => one.level === level).length]).filter(([, count]) => count > 0)
-  .map(([level, count]) => t(count === 1 ? `{count} ${level}` : `{count} ${level}s`, { count })).join(', ');
 
 // what tells a problem from another of one conversion
 const problemKeyOf = (problem) => `${problem.level}:${problem.offset}:${problem.text}`;

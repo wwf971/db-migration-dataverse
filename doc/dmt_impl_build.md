@@ -113,13 +113,13 @@ build/win/
   Sql2FetchXml.exe          another target: the same executable under its own name, with its own icon
   *.dll, *.pak, locales/   Electron's own files                     ─┐
   resources/                                                         │ one copy, used by
-    app.asar               main process, preload                     │ every executable
+    app/                   main process, preload                     │ every executable
     frontend/              the built renderer, app-target.json       │
     backend/dmt/           the python package                        │
     react-doc-package/     the types of the doc page                ─┘
 ```
 
-An executable of Electron is the browser itself; what the app is lies in `resources/`, which the executable reads from the folder it stands in. So a second target needs no second copy of anything but the executable: `run-build.js` copies the first one under the name of the target and writes the target's icon and names into it (`executableDerive`, with the library electron-builder itself uses to set an icon). Started, it reads the same `resources/` and finds its target by its own name.
+An executable of Electron is the browser itself; what the app is lies in `resources/`, which the executable reads from the folder it stands in. So a second target needs no second copy of anything but the executable: `run-build.js` copies the first one under the name of the target and writes the target's icon and names into it (`executableDerive`, with the library electron-builder itself uses to set an icon). Started, it reads the same `resources/` and finds its target by its own name. The app's own code is a plain folder (`resources/app/`, `"asar": false` in the configurations of electron-builder), not an `.asar` archive: it is a few small files, and an editor built on Electron (VS Code) opens any `.asar` it walks into as an archive and keeps it locked, so the next build could not replace it.
 
 **What is shared and what is not, in size.** The executable is the large part of Electron (about 210 MB); its other files and the app's own are about 80 MB. Two targets in one folder are therefore about 500 MB, where two separate builds would be about 580 MB: the files are shared, the executable is not.
 

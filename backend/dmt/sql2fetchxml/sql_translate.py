@@ -19,7 +19,7 @@ Start reading at FetchBuilder.build.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 from dmt.sql2fetchxml.sql_parse import SqlError, sql_parse
 
@@ -102,6 +102,18 @@ class Stop(Exception):
     """a part of the statement that cannot be translated: its problem is recorded, the other parts are still read"""
 
 
+# What a problem may be tagged with, beside its level: said by whoever raises it, drawn by the app as a
+# badge (PROBLEM_TAG of app/frontend/src/sql2fetchxml-context.js), never read from its words.
+# not-critical: a warning about a guess the usual case bears out; the result is right unless the guess is wrong
+TAG_NOT_CRITICAL = 'not-critical'
+TAG_LIST = (TAG_NOT_CRITICAL,)
+
+
+def tag_text(tag_list: Sequence[str]) -> str:
+    """the tags of a problem as words after its level, for a text written by the backend: ' (not critical)'"""
+    return ''.join(f' ({tag.replace("-", " ")})' for tag in tag_list)
+
+
 class ProblemList:
     LEVEL_ORDER = {'error': 0, 'warning': 1, 'note': 2}
 
@@ -110,15 +122,16 @@ class ProblemList:
         self._list: List[dict] = []
         self._seen = set()
 
-    def add(self, level: str, text: str, offset: int = 0, length: int = 0, kind: str = '') -> None:
-        """kind: of an error, sql or fetchxml (fetchxml when not said); a warning and a note have none"""
+    def add(self, level: str, text: str, offset: int = 0, length: int = 0, kind: str = '', tag_list: Sequence[str] = ()) -> None:
+        """kind: of an error, sql or fetchxml (fetchxml when not said); a warning and a note have none.
+        tag_list: tags of TAG_LIST"""
         if (level, text, offset) in self._seen:
             return
         self._seen.add((level, text, offset))
         offset = max(0, min(offset, len(self.text)))
         line_start = self.text.rfind('\n', 0, offset) + 1
         self._list.append({'level': level, 'kind': (kind or 'fetchxml') if level == 'error' else '', 'text': text, 'offset': offset, 'length': max(0, min(length, len(self.text) - offset)),
-                           'line': self.text.count('\n', 0, offset) + 1, 'column': offset - line_start + 1})
+                           'line': self.text.count('\n', 0, offset) + 1, 'column': offset - line_start + 1, 'tagList': list(tag_list)})
 
     @property
     def is_error(self) -> bool:
@@ -243,8 +256,8 @@ class FetchBuilder:
         self.problem.add('error', text, node.get('pos', 0), node.get('end', node.get('pos', 0) + 1) - node.get('pos', 0), kind)
         return Stop()
 
-    def warn(self, text: str, node: dict, level: str = 'warning') -> None:
-        self.problem.add(level, text, node.get('pos', 0), node.get('end', node.get('pos', 0) + 1) - node.get('pos', 0))
+    def warn(self, text: str, node: dict, level: str = 'warning', tag_list: Sequence[str] = ()) -> None:
+        self.problem.add(level, text, node.get('pos', 0), node.get('end', node.get('pos', 0) + 1) - node.get('pos', 0), tag_list=tag_list)
 
     def snippet(self, node: dict) -> str:
         text = ' '.join(self.text[node['pos']:node['end']].split())

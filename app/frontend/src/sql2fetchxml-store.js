@@ -49,8 +49,8 @@ export const PROGRAM = {
 };
 // what is decided of a conversion to a program, as the backend takes it (tsql2csharp.py, tsql2javascript.py OPTION_DEFAULT)
 export const OPTION_DEFAULT = {
-  csharp: { sdk: 'dataverse-client', isKeyedRead: true, isLinkMany: false, linkEntityMax: 10, nameColumn: {} },
-  javascript: { runtime: 'node-webapi', isKeyedRead: true, isLinkMany: false, linkEntityMax: 10, nameColumn: {} },
+  csharp: { sdk: 'dataverse-client', isKeyedRead: true, isLinkMany: false, linkEntityMax: 10, nameColumn: {}, inputList: [] },
+  javascript: { runtime: 'node-webapi', isKeyedRead: true, isLinkMany: false, linkEntityMax: 10, nameColumn: {}, inputList: [] },
 };
 export const CSHARP_OPTION_DEFAULT = OPTION_DEFAULT.csharp;
 // what a program can show of itself, in the order they stand

@@ -20,7 +20,7 @@ sql_translate(sql, lookup?)
 
 ## Problems
 
-A **problem** is `{ level, kind, text, offset, length, line, column }`: it points at the place in the text.
+A **problem** is `{ level, kind, text, offset, length, line, column, tagList }`: it points at the place in the text.
 
 | level | means | example |
 | --- | --- | --- |
@@ -36,6 +36,12 @@ A **problem** is `{ level, kind, text, offset, length, line, column }`: it point
 | `fetchxml` | **the statement is valid SQL, and FetchXML has no way to say it** | `HAVING`, `revenue * 2`, `UNION`, `RIGHT JOIN` | rewrites the query within what FetchXML can say, or computes that part after reading the rows; the text of the error says which |
 
 `isSqlValid` is true when no error is of the kind `sql`: what stops the translation, if anything, is FetchXML alone. The app says the two cases apart ([The hints](s2f_impl_ui.md#the-hints)).
+
+**A problem may carry tags** (`tagList`, ids of `TAG_LIST` in `sql_translate.py`), said by the code that raises it (`warn(..., tag_list=[...])`), never inferred from its words. The app draws each as a badge from its registry (`PROBLEM_TAG` of `sql2fetchxml-context.js`), counts them in its summaries, and a copied line says them after the place: `[warning] 50:2 (not critical) the reason`. A new tag is a line of both.
+
+| tag | means | given to |
+| --- | --- | --- |
+| `not-critical` | a warning about a guess the usual case bears out: the result is right unless the guess is wrong | a column `{x}name` taken as the label of `x`, a table `{x}Base` taken as `x`, a variable declared without a value (NULL), a column named for want of a name or renamed for a duplicate |
 
 ## What becomes what
 

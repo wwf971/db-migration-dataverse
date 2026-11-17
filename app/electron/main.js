@@ -342,6 +342,7 @@ function windowCloseAfterFlush(window) {
 // isShown false: created behind the small window of the start, shown when its page says it is
 // ready (dmt:ready), or after a while whatever happened, so the app never stays hidden
 let windowMain = null;
+let windowMaximizePending = false;
 function windowCreate({ isShown = true } = {}) {
   const bounds = windowBoundsRead();
   const window = new BrowserWindow({
@@ -362,7 +363,12 @@ function windowCreate({ isShown = true } = {}) {
   windowMain = window;
   isWindowMade = true;
   window.on('closed', () => { if (windowMain === window) windowMain = null; });
-  if (bounds?.isMaximized) window.maximize();
+  // maximize() also shows a window: one made hidden behind the small window of the start is
+  // maximized when it is revealed (windowReveal), not before its page is ready
+  if (bounds?.isMaximized) {
+    if (isShown) window.maximize();
+    else windowMaximizePending = true;
+  }
   windowBoundsReport(window);
   windowCloseAfterFlush(window);
   if (process.platform !== 'darwin') {
@@ -394,7 +400,11 @@ function windowCreate({ isShown = true } = {}) {
 }
 
 function windowReveal() {
-  if (windowMain && !windowMain.isDestroyed() && !windowMain.isVisible()) windowMain.show();
+  if (windowMain && !windowMain.isDestroyed() && !windowMain.isVisible()) {
+    if (windowMaximizePending) windowMain.maximize();
+    windowMain.show();
+  }
+  windowMaximizePending = false;
   if (splash && !splash.isDestroyed()) splash.close();
 }
 ipcMain.on('dmt:ready', windowReveal);

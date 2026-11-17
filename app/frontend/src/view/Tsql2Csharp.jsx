@@ -507,16 +507,19 @@ const CsharpOption = observer(function CsharpOption({ draftKey, onClose }) {
   const target = PROGRAM_TARGET_LIST.includes(draft?.target) ? draft.target : 'csharp';
   const [option, setOption] = useState(() => ({ ...OPTION_DEFAULT[target], ...(draft?.option ?? {}) }));
   const [name, setName] = useState(draft?.name ?? '');
+  const [inputText, setInputText] = useState(() => (option.inputList ?? []).map((one) => `@${one}`).join(', '));
   if (!draft) return null;
   const isScratchDraft = isScratch(draftKey);
   const nameColumnList = result?.plan?.nameColumnList ?? [];
   const set = (patch) => setOption((old) => ({ ...old, ...patch }));
   const linkMax = Number(option.linkEntityMax);
+  const inputList = inputText.split(/[\s,;]+/).filter(Boolean);
+  const isInputValid = inputList.every((one) => /^@?[A-Za-z_#][\w#$@]*$/.test(one) && !one.startsWith('@@'));
   return (
     <FormDialog title={t('Options of the conversion')} lead={t(target === 'javascript' ? 'What is decided when the T-SQL is written as a JavaScript program. The program is written again with them.'
       : 'What is decided when the T-SQL is written as a C# program. The program is written again with them.')} actionLabel={t('Apply')}
-      isDisabled={!Number.isInteger(linkMax) || linkMax < 0 || linkMax > 15} onClose={onClose}
-      onAction={async () => { await sqlStore.programOptionSet(draftKey, { ...option, linkEntityMax: linkMax }, isScratchDraft ? name.trim() : undefined); onClose(); }}>
+      isDisabled={!Number.isInteger(linkMax) || linkMax < 0 || linkMax > 15 || !isInputValid} onClose={onClose}
+      onAction={async () => { await sqlStore.programOptionSet(draftKey, { ...option, linkEntityMax: linkMax, inputList: inputList.map((one) => one.replace(/^@/, '')) }, isScratchDraft ? name.trim() : undefined); onClose(); }}>
       {isScratchDraft && (
         <TextField label={t('Name of the program')} value={name} onChange={(event) => setName(event.target.value)} placeholder="TsqlBatch"
           helperText={t('Its folder, its project and its namespace are called by it, in letters and digits.')} slotProps={{ inputLabel: { shrink: true } }} />
@@ -531,6 +534,9 @@ const CsharpOption = observer(function CsharpOption({ draftKey, onClose }) {
         text={t('Off: only a table joined on its own key (one row at most) is a link-entity of the query; any other is a read of its own. On: fewer queries, paged by page number, since a paging cookie can lose rows there.')} />
       <TextField label={t('Link-entities in one query, at most')} value={String(option.linkEntityMax)} onChange={(event) => set({ linkEntityMax: event.target.value })} type="number"
         helperText={t('From 0 to 15. Dataverse online takes 15; an older on-premises server may take 10.')} slotProps={{ htmlInput: { min: 0, max: 15 }, inputLabel: { shrink: true } }} />
+      <TextField label={t('Inputs given from outside the text')} value={inputText} onChange={(event) => setInputText(event.target.value)} placeholder="@from, @to" error={!isInputValid}
+        helperText={t('The variables a report screen gives, which the T-SQL names but never declares, separated by commas. Each is a setting of the program; any other variable never declared is an error.')}
+        slotProps={{ inputLabel: { shrink: true } }} />
       {nameColumnList.length > 0 && (
         <Box>
           <Typography variant="subtitle2" sx={{ fontSize: 13 }}>{t('Columns whose name ends in "name"')}</Typography>

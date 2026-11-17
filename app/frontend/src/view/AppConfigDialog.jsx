@@ -85,7 +85,10 @@ export const AppConfigDialog = observer(function AppConfigDialog({ onClose }) {
             ? <Switch size="small" checked={Boolean(row.value)} onChange={(event) => set(row.key, event.target.checked)} slotProps={{ input: { 'aria-label': t(row.declare.label || row.key) } }} />
             : row.declare.type === 'number'
               ? <NumberCell value={row.value} declare={row.declare} onCommit={(value) => set(row.key, value)} />
-              : <Typography variant="body2">{JSON.stringify(row.value)}</Typography>) },
+              : row.declare.type === 'enum'
+                ? <SelectField isCompact label={t(row.declare.label || row.key)} value={row.value} onChange={(value) => set(row.key, value)} sx={{ minWidth: 120 }}
+                  optionList={(row.declare.valueList ?? []).map((one) => ({ value: one, label: String(one) }))} />
+                : <Typography variant="body2">{JSON.stringify(row.value)}</Typography>) },
           { key: 'source', title: 'From', isNoWrap: true, render: (row) => (
             <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
               <Typography variant="caption" color={row.source.isDefault ? 'text.secondary' : 'text.primary'}>{sourceText(row.source)}</Typography>

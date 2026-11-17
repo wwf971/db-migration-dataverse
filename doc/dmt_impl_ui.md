@@ -18,6 +18,7 @@ The app is a client of the http transport ([Transports](dmt_impl_api.md#transpor
 - folders and what they hold (searched, renamed, reordered by dragging) → `TreeView` ([Trees](#trees))
 - things in a hierarchy drawn as marks joined by lines, folded on their forks (the side panel) → `IconTree`, which can hold a `TreeView` as one of its items ([Icon trees](#icon-trees))
 - lines a reader picks and copies (a log, hints) → `LogList`; a text put on the clipboard → `textCopy`
+- small badges saying what a thing is besides its state (*not critical* on a warning) → `TagList`, with a registry of the tags ([Tags](#tags))
 - code written or read (SQL, XML, C#) → `CodeEditor`
 - many names as tags under a search → `NameTagSearch`, `Highlight`
 - a time shown → `timeShort`
@@ -307,7 +308,7 @@ English, which the code is written in, and Japanese (`i18n.js`, `i18n-ja.js`; a 
 - What the backend words (the labels and texts of the resource graph, what a form asks, the titles of messages) goes through the same dictionary, with patterns for the texts carrying a number (`4 connections`, `18 of 18 steps`). The reasons of errors stay as the backend says them.
 - A word that means two things in English is told apart by a context: `tc('source', 'text')` is looked up as `text::source` (the text a translation is made from), while `t('source')` is the source of a migration.
 - The name a resource gets when none is typed is in the language shown (`接続 5`).
-- The language is chosen in the header line, remembered (`localStorage`), the system's the first time; the app is drawn anew when it changes. The small window of the start reads the same choice.
+- The language is chosen in the header line and remembered (`localStorage`); until a person chooses one, the app is shown in the language of the config key `language.default` ([dmt_core_config.md](dmt_core_config.md#the-keys)), kept from the last time it was read so the next start draws in it before the backend answers, and in English (the code's own) before any config has been read. The app is drawn anew when it changes. The small window of the start reads the same choice.
 
 A new language: a dictionary like `i18n-ja.js`, named in `LANGUAGE_LIST`, `DICTIONARY` and `PATTERN_LIST` of `i18n.js`.
 
@@ -432,6 +433,24 @@ The keyboard: the arrows move from row to row, right opens a folder and left fol
 
 The head line says how many are picked (else `summary`, the caller's), and holds the caller's own buttons (`action`) after *Copy*. The lines are not selected as text by dragging over them: picking is what the pointer does there. `textCopy(text, element, said)` puts a text on the clipboard of the window an element stands in, and says so.
 
+## Tags
+
+**A thing says what it is by the ids of its tags; how a tag looks is declared once, in a registry** (`components/TagList.jsx`, general purpose). A line of a log, a problem, a row never carries the words or color of its badge, and nothing draws a badge by testing its words: a new tag is a line of a registry, and the thing given it shows it wherever it is listed.
+
+```jsx
+<TagList idList={['not-critical']} registry={{ 'not-critical': { label: 'not critical', tone: 'success', hint: 'what it means' } }} />
+```
+
+| | |
+| --- | --- |
+| `label` | the words of the badge, in English, drawn through `t()` |
+| `tone` | `default`, `success`, `info`, `warning`, `error`: a color of the theme, the border and the words |
+| `hint` | what it means, said under the pointer |
+| a tag the registry does not know | drawn by its id, in the quiet tone: what a newer backend says is never lost |
+| `tagCountText(rowList, tagListOf, registry, translate?)` | how many rows carry each tag, for a summary: *7 not critical* |
+
+The registries are the domain's: the problems of a conversion have `PROBLEM_TAG`, and the kind of an error is a tag of `KIND_TAG` drawn in the same place ([s2f_impl_ui.md](s2f_impl_ui.md#the-hints)).
+
 ## Pieces
 
 **The views are made of a small set of common pieces, and the pieces are made of Material UI.** Material UI stays the base: it has every control the app needs, one theme gives all of them the look of react-doc, and nothing else would have to be learned or styled twice. Shared base components live together in `src/components/`: `index.jsx` includes `DataTable`, dialog frames and page controls; `FormFields.jsx`, `NameTag.jsx` and `BlockMap.jsx` hold the other reusable controls. Domain views and diagram-framework adapters stay in their own folders. A view does not reach for Material UI where a piece exists: shared behaviour and translations are decided once.
@@ -459,6 +478,7 @@ The head line says how many are picked (else `summary`, the caller's), and holds
 | `TreeView` | folders and what they hold, as a file manager draws them, searched, renamed in place and put in order by dragging ([Trees](#trees)) |
 | `IconTree` | marks joined by lines, a level one step right of its parent, folds on the forks; an item may be a slot another tree fills ([Icon trees](#icon-trees)) |
 | `LogList` | lines a reader picks as files are picked, and copies ([Lists picked and copied](#lists-picked-and-copied)) |
+| `TagList` | the tags of a thing as small badges, drawn from a registry by their ids ([Tags](#tags)) |
 | `CodeEditor` | a text of code written or read, its words colored by what they are (SQL, XML), in the colors of the theme, light and dark: `value` and `onChange` like a field; `problemList` underlined where each stands; `selection` to go to a place; `onSave` for Ctrl/⌘+S. It is CodeMirror 6 (`components/CodeEditor.jsx`) |
 | `MessageThread`, `MessageContent` | what was asked and what came of it ([The messages](#the-messages)) |
 | `NameTagSearch`, `Highlight` | many names as tags under a search, in a fixed number of rows; optional generic badge and filter slots. The search, a compact filter (as wide as its words), the count and the actions share one row, wrapping only when narrow. Option sets show explicit global/local badges and a type selector ([The page of a database](#the-page-of-a-database)) |

@@ -131,6 +131,26 @@ const EDITOR_SX = (theme) => ({
   '& .cm-tooltip': { bgcolor: 'background.paper', color: 'text.primary', border: 1, borderColor: 'divider', borderRadius: 1, fontFamily: theme.typography.fontFamily, fontSize: 12.5 },
   '& .cm-tooltip-autocomplete ul li[aria-selected]': { bgcolor: 'action.selected', color: 'text.primary' },
   '& .cm-panels': { bgcolor: 'background.paper', color: 'text.primary', fontFamily: theme.typography.fontFamily },
+  '& .cm-panels-bottom': { borderTop: 1, borderColor: 'divider' },
+  // the search of the text (Ctrl+F): fields and buttons of the size of the app's own, every part on
+  // one middle line. One class more than the editor's own look, which is written after this one
+  '& .cm-panel.cm-search': { position: 'relative', py: 0.75, pl: 1.25, pr: 5, fontSize: 13, lineHeight: 1.4 },
+  '& .cm-panel.cm-search input, & .cm-panel.cm-search button, & .cm-panel.cm-search label': { m: '3px 6px 3px 0', verticalAlign: 'middle' },
+  '& .cm-panel.cm-search .cm-textfield': {
+    boxSizing: 'border-box', height: 28, width: 200, px: 1, fontSize: 13, fontFamily: theme.typography.fontFamily, color: 'text.primary', bgcolor: 'background.paper',
+    border: 1, borderColor: 'divider', borderRadius: '6px', outline: 'none',
+    '&:focus': { borderColor: 'text.secondary' },
+  },
+  '& .cm-panel.cm-search .cm-button': {
+    boxSizing: 'border-box', height: 28, px: 1.25, fontSize: 12.5, fontFamily: theme.typography.fontFamily, color: 'text.primary', bgcolor: 'background.paper', backgroundImage: 'none',
+    border: 1, borderColor: 'divider', borderRadius: '6px', cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' }, '&:active': { bgcolor: 'action.selected', backgroundImage: 'none' },
+  },
+  '& .cm-panel.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '5px', height: 28, fontSize: 13, color: 'text.secondary', cursor: 'pointer', whiteSpace: 'nowrap' },
+  '& .cm-panel.cm-search input[type=checkbox]': { m: 0, width: 14, height: 14, flex: 'none', accentColor: theme.vars.palette.primary.main, cursor: 'pointer' },
+  '& .cm-panel.cm-search button[name=close]': {
+    position: 'absolute', top: 8, right: 8, m: 0, width: 24, height: 24, p: 0, border: 'none', borderRadius: '6px', bgcolor: 'transparent', color: 'text.secondary',
+    fontSize: 18, lineHeight: '24px', cursor: 'pointer', '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
+  },
   '& .cm-diagnostic': { py: 0.5, px: 1 },
   // a comment is green, as in the tools of SQL Server and of .NET, and nothing else is: a text is red-brown
   '& .tok-keyword': { color: '#7c3aed' },

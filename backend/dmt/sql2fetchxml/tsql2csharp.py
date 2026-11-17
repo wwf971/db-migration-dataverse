@@ -16,6 +16,7 @@ variable of the batch holds.
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from typing import List, Optional
 
@@ -27,8 +28,21 @@ from dmt.sql2fetchxml.tsql_csharp import SDK, SDK_DEFAULT, class_name_of, csharp
 from dmt.sql2fetchxml.tsql_plan import LINK_ENTITY_MAX, plan_build
 
 # what a person may decide of a conversion (doc/s2f_impl_tsql2csharp.md#options)
-OPTION_DEFAULT = {'sdk': SDK_DEFAULT, 'isKeyedRead': True, 'isLinkMany': False, 'linkEntityMax': LINK_ENTITY_MAX, 'nameColumn': {}}
+OPTION_DEFAULT = {'sdk': SDK_DEFAULT, 'isKeyedRead': True, 'isLinkMany': False, 'linkEntityMax': LINK_ENTITY_MAX, 'nameColumn': {}, 'inputList': []}
 NAME_DEFAULT = 'TsqlBatch'
+VARIABLE_NAME = re.compile(r'^@?[A-Za-z_#][\w#$@]*$')
+
+
+def input_list_check(input_list) -> List[str]:
+    """the variables given from outside the text, as names without @: each is a setting of the program"""
+    if not isinstance(input_list, list) or any(not isinstance(one, str) or not VARIABLE_NAME.match(one.strip()) or one.strip().startswith('@@') for one in input_list):
+        raise invalid('inputList is a list of the names of variables (@name) given from outside the text')
+    out: List[str] = []
+    for one in input_list:
+        name = one.strip().lstrip('@')
+        if name.lower() not in (taken.lower() for taken in out):
+            out.append(name)
+    return out
 
 
 def option_check(option: Optional[dict]) -> dict:
@@ -45,6 +59,7 @@ def option_check(option: Optional[dict]) -> dict:
         raise invalid('linkEntityMax is a number from 0 to 15')
     if not isinstance(out['nameColumn'], dict) or any(value not in ('label', 'column') for value in out['nameColumn'].values()):
         raise invalid('nameColumn says of each table.column whether it is a label or a column')
+    out['inputList'] = input_list_check(out['inputList'])
     return out
 
 
@@ -65,7 +80,7 @@ def program_convert(sql: str, name: str, option: dict, lookup: Optional[TableLoo
     problem = ProblemList(sql)
     out = {'isConverted': False, 'isSqlValid': True, 'name': class_name, 'option': option, 'problemList': [], 'statement': {'sql': '', 'isBatch': False}, 'plan': None, 'fileList': []}
     try:
-        batch = batch_resolve(sql)
+        batch = batch_resolve(sql, option.get('inputList') or [])
     except SqlError as error:
         problem.add('error', error.text, error.offset, error.length, error.kind)
         return {**out, **problem_view(problem)}
@@ -93,7 +108,7 @@ def program_convert(sql: str, name: str, option: dict, lookup: Optional[TableLoo
     for one in inner.item_list:
         offset, length = place_of(one['offset'], one['length'])
         # read for this conversion, what FetchXML alone cannot say is no limit: what is refused has no rule here
-        problem.add(one['level'], one['text'], offset, length, 'convert' if one['kind'] == 'fetchxml' else one['kind'])
+        problem.add(one['level'], one['text'], offset, length, 'convert' if one['kind'] == 'fetchxml' else one['kind'], one['tagList'])
     out.update(problem_view(problem))
     if plan is None or problem.is_error:
         return out

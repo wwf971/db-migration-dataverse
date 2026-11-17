@@ -35,9 +35,9 @@
         var app = window.dmtApp;
         var status = document.getElementById('status');
         if (!app) return;
-        // the language the app was last shown in (frontend/src/i18n.js keeps it)
+        // the language a person chose, else the default the config said last (frontend/src/i18n.js keeps both)
         var isJa = false;
-        try { var kept = localStorage.getItem('dmt.language'); isJa = kept ? kept === 'ja' : /^ja/i.test(navigator.language || ''); } catch (error) { isJa = false; }
+        try { var kept = localStorage.getItem('dmt.language') || localStorage.getItem('dmt.languageDefault'); isJa = kept === 'ja'; } catch (error) { isJa = false; }
         var JA = { start: '起動中…', python: 'python を探しています…', backend: 'バックエンドを起動中…', error: '起動できませんでした' };
         if (isJa) status.textContent = JA.start;
         var show = function (state) { if (state && state.step !== 'ready') status.textContent = (isJa && JA[state.step]) || String(state.text).split('\n')[0]; };

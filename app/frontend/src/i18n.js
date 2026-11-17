@@ -16,14 +16,25 @@ export const LANGUAGE_LIST = [{ code: 'en', label: 'English', short: 'EN' }, { c
 const DICTIONARY = { ja: JA };
 const PATTERN_LIST = { ja: JA_PATTERN_LIST };
 
-function codeInitial() {
+// the code's own language: what is shown before the config of the workspace has said its default
+const CODE_FALLBACK = 'en';
+const isLanguage = (code) => LANGUAGE_LIST.some((one) => one.code === code);
+
+function stored(key) {
   try {
-    const kept = window.localStorage.getItem('dmt.language');
-    if (LANGUAGE_LIST.some((one) => one.code === kept)) return kept;
+    return window.localStorage.getItem(key);
   } catch {
-    // not remembered: the language of the system
+    return null;
   }
-  return String(navigator.language || '').toLowerCase().startsWith('ja') ? 'ja' : 'en';
+}
+
+// what a person chose in the header line, else the default the config said last (language.default,
+// kept for the next start, which draws before the backend answers), else the code's own
+function codeInitial() {
+  const chosen = stored('dmt.language');
+  if (isLanguage(chosen)) return chosen;
+  const configured = stored('dmt.languageDefault');
+  return isLanguage(configured) ? configured : CODE_FALLBACK;
 }
 
 class Language {
@@ -35,7 +46,7 @@ class Language {
   }
 
   set(code) {
-    if (!LANGUAGE_LIST.some((one) => one.code === code)) return;
+    if (!isLanguage(code)) return;
     this.code = code;
     document.documentElement.lang = code;
     try {
@@ -43,6 +54,19 @@ class Language {
     } catch {
       // for this run only
     }
+  }
+
+  // the default of the config of the workspace (language.default): shown while nobody has chosen one
+  defaultSet(code) {
+    if (!isLanguage(code)) return;
+    try {
+      window.localStorage.setItem('dmt.languageDefault', code);
+    } catch {
+      // for this run only
+    }
+    if (isLanguage(stored('dmt.language')) || this.code === code) return;
+    this.code = code;
+    document.documentElement.lang = code;
   }
 }
 

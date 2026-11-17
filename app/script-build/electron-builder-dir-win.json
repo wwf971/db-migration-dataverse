@@ -1,4 +1,5 @@
 {
+  "asar": false,
   "compression": "store",
   "files": [
     "electron/**/*",

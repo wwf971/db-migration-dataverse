@@ -1067,6 +1067,9 @@ const JA_BASE = {
   'Off: only a table joined on its own key (one row at most) is a link-entity of the query; any other is a read of its own. On: fewer queries, paged by page number, since a paging cookie can lose rows there.': 'オフ：自身の主キーで結合するテーブル（一致は最大 1 行）だけをクエリの link-entity にし、それ以外は別の読み取りにします。オン：クエリ数は減りますが、ページング Cookie では行が欠けることがあるため、ページ番号でページングします。',
   'Link-entities in one query, at most': '1 つのクエリの link-entity の上限',
   'From 0 to 15. Dataverse online takes 15; an older on-premises server may take 10.': '0〜15。Dataverse オンラインは 15 まで、古いオンプレミスのサーバーは 10 までの場合があります。',
+  'Inputs given from outside the text': 'テキストの外から与えられる入力',
+  'The variables a report screen gives, which the T-SQL names but never declares, separated by commas. Each is a setting of the program; any other variable never declared is an error.':
+    '帳票画面などが与える変数のうち、T-SQL が使っていても宣言していないもの (カンマ区切り)。それぞれプログラムの設定になります。これ以外の宣言されていない変数はエラーです。',
   'Columns whose name ends in "name"': '名前が「name」で終わる列',
   'In the views of the database, new_xname is the label of the column new_x (a choice, a lookup). The API has no such column: it answers the label with new_x.': 'データベースのビューでは、new_xname は列 new_x（選択肢、検索）のラベルです。API にこの列はなく、ラベルは new_x と一緒に返されます。',
   'guessed': '推測',
@@ -1197,6 +1200,9 @@ const JA_BASE = {
   '{count} warning': '警告 {count} 件',
   '{count} note': '注記 {count} 件',
   '{count} notes': '注記 {count} 件',
+  '{count} {label}': '{label} {count} 件',
+  'not critical': '重大ではない',
+  'The conversion made a usual assumption: the result is correct unless the assumption is wrong.': '変換は一般的な前提を置きました。前提が誤っていない限り、結果は正しいです。',
 };
 
 export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_SCHEMA, ...JA_MIG_RUN, ...JA_S2F_TSQL };

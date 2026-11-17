@@ -87,7 +87,7 @@ def _zip(out: dict) -> dict:
 
 @api('sql2fetchxml/tsql2csharp/convert', 'T-SQL that ran on the SQL Server of the database (a statement, or a batch: variables, a text run by EXEC) as a C# program that reads Dataverse '
      'with FetchXML and computes the rest: the plan (reads and steps in the order they run), the files of the program, the problems of the conversion. '
-     'name: what the program is called; option: sdk, isKeyedRead, isLinkMany, linkEntityMax, nameColumn; database: as for translate', is_project=False)
+     'name: what the program is called; option: sdk, isKeyedRead, isLinkMany, linkEntityMax, nameColumn, inputList (the variables given from outside the text); database: as for translate', is_project=False)
 def api_tsql2csharp_convert(ctx, sql: str, name: str = '', option: Optional[dict] = None, database: Optional[str] = None):
     return _convert(ctx, sql, name, option, database)
 
@@ -105,7 +105,7 @@ def api_tsql2csharp_zip(ctx, sql: str, name: str = '', option: Optional[dict] = 
 
 @api('sql2fetchxml/tsql2javascript/convert', 'T-SQL that ran on the SQL Server of the database (a statement, or a batch: variables, a text run by EXEC) as a JavaScript program of '
      'Node.js that reads Dataverse with FetchXML through the Web API and computes the rest: the plan (the same as for C#), the files of the program, the problems of the conversion. '
-     'name: what the program is called; option: runtime, isKeyedRead, isLinkMany, linkEntityMax, nameColumn; database: as for translate', is_project=False)
+     'name: what the program is called; option: runtime, isKeyedRead, isLinkMany, linkEntityMax, nameColumn, inputList (the variables given from outside the text); database: as for translate', is_project=False)
 def api_tsql2javascript_convert(ctx, sql: str, name: str = '', option: Optional[dict] = None, database: Optional[str] = None):
     return _convert(ctx, sql, name, option, database, 'javascript')
 

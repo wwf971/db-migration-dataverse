@@ -14,13 +14,13 @@ from typing import Optional
 
 from dmt.core.error import invalid
 from dmt.sql2fetchxml.sql_translate import TableLookup
-from dmt.sql2fetchxml.tsql2csharp import program_convert
+from dmt.sql2fetchxml.tsql2csharp import input_list_check, program_convert
 from dmt.sql2fetchxml.tsql_javascript import RUNTIME, RUNTIME_DEFAULT, javascript_file_list, read_file_of
 from dmt.sql2fetchxml.tsql_plan import LINK_ENTITY_MAX
 
 # what a person may decide of a conversion (doc/s2f_impl_tsql2javascript.md#options): where it runs in
 # place of the SDK of C#, the rest as for C#
-OPTION_DEFAULT = {'runtime': RUNTIME_DEFAULT, 'isKeyedRead': True, 'isLinkMany': False, 'linkEntityMax': LINK_ENTITY_MAX, 'nameColumn': {}}
+OPTION_DEFAULT = {'runtime': RUNTIME_DEFAULT, 'isKeyedRead': True, 'isLinkMany': False, 'linkEntityMax': LINK_ENTITY_MAX, 'nameColumn': {}, 'inputList': []}
 JAVASCRIPT_FILE = {'batch': 'batch.js', 'start': 'main.js', 'read': read_file_of}
 
 
@@ -38,6 +38,7 @@ def option_check(option: Optional[dict]) -> dict:
         raise invalid('linkEntityMax is a number from 0 to 15')
     if not isinstance(out['nameColumn'], dict) or any(value not in ('label', 'column') for value in out['nameColumn'].values()):
         raise invalid('nameColumn says of each table.column whether it is a label or a column')
+    out['inputList'] = input_list_check(out['inputList'])
     return out
 
 

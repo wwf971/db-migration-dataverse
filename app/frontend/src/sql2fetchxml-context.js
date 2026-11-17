@@ -3,19 +3,35 @@
 // texts, and it is what a failed conversion leaves in the messages of the tool.
 //
 //   problemTextOf(problem)                     a problem as one line: [error] 126:1 (no rule yet) the reason
+//   problemCountText(problemList, translate?)  how many of each level, and of each tag: "7 warnings (7 not critical)"
 //   contextTextOf({ ... })                     the context, as Markdown
 //   contextFileName(time)                      the name of the file it is saved as
 import { store } from './store.js';
+import { tagCountText, tagOf } from './components/TagList.jsx';
 
 export const KIND_LABEL = { sql: 'SQL', fetchxml: 'not in FetchXML', convert: 'no rule yet' };
-const LEVEL_WORD = { error: ['error', 'errors'], warning: ['warning', 'warnings'], note: ['note', 'notes'] };
+// the tags a problem may carry beside its level (problem.tagList), as the backend gives them
+// (TAG_LIST of dmt/sql2fetchxml/sql_translate.py): drawn by TagList, counted in the summaries
+export const PROBLEM_TAG = {
+  'not-critical': { label: 'not critical', tone: 'success', hint: 'The conversion made a usual assumption: the result is correct unless the assumption is wrong.' },
+};
+// the kind of an error, drawn as a tag in the same place
+export const KIND_TAG = Object.fromEntries(Object.entries(KIND_LABEL).map(([id, label]) => [id, { label }]));
 
-export const problemTextOf = (problem) => `[${problem.level}] ${problem.line}:${problem.column}${KIND_LABEL[problem.kind] ? ` (${KIND_LABEL[problem.kind]})` : ''} ${problem.text}`;
+// a text with its places filled, in English: the context is read by whoever maintains the tool
+const english = (text, param) => text.replace(/\{(\w+)\}/g, (whole, key) => (param?.[key] === undefined ? whole : String(param[key])));
 
-// how many problems of each level: "1 error, 3 warnings, 5 notes"
-export function problemCountText(problemList) {
-  return ['error', 'warning', 'note'].map((level) => [level, problemList.filter((one) => one.level === level).length]).filter(([, count]) => count > 0)
-    .map(([level, count]) => `${count} ${LEVEL_WORD[level][count === 1 ? 0 : 1]}`).join(', ');
+export const problemTextOf = (problem) => `[${problem.level}] ${problem.line}:${problem.column}`
+  + `${[...(problem.kind ? [tagOf(problem.kind, KIND_TAG)] : []), ...(problem.tagList ?? []).map((id) => tagOf(id, PROBLEM_TAG))].map((tag) => ` (${tag.label})`).join('')} ${problem.text}`;
+
+// how many problems of each level, with how many of them carry each tag: "1 error, 3 warnings (2 not critical), 5 notes".
+// translate: t() where the app draws it, English by default
+export function problemCountText(problemList, translate = english) {
+  return ['error', 'warning', 'note'].map((level) => [level, problemList.filter((one) => one.level === level)]).filter(([, list]) => list.length > 0)
+    .map(([level, list]) => {
+      const tagText = tagCountText(list, (one) => one.tagList, PROBLEM_TAG, translate);
+      return `${translate(list.length === 1 ? `{count} ${level}` : `{count} ${level}s`, { count: list.length })}${tagText ? ` (${tagText})` : ''}`;
+    }).join(', ');
 }
 
 // a text as a block of code: the fence is longer than any run of ` the text holds

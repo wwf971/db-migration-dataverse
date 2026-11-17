@@ -22,6 +22,7 @@ import os
 import re
 from typing import Dict, List, Optional
 
+from dmt.sql2fetchxml.sql_translate import tag_text
 from dmt.sql2fetchxml.tsql_function import AGGREGATE, FUNCTION
 from dmt.sql2fetchxml.tsql_plan import col_list_of, walk
 
@@ -604,7 +605,7 @@ def readme_text(plan: dict, name: str, sdk: dict, info: dict, file_list: List[di
     out.extend(['', '## What to check', '',
                 'The program has not run against the data yet. Run it beside the original on the same data and compare the rows before it replaces the original. '
                 'What the conversion decided, each with its line in `source/original.sql`:', ''])
-    out.extend(f'- **{one["level"]}**, line {one["line"]}: {one["text"]}' for one in said_list)
+    out.extend(f'- **{one["level"]}**{tag_text(one.get("tagList", ()))}, line {one["line"]}: {one["text"]}' for one in said_list)
     if not said_list:
         out.append('- Nothing was decided that needs a look.')
     out.extend(['', 'What can differ from SQL Server whatever the statement:', '',

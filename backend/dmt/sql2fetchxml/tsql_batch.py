@@ -8,7 +8,10 @@ the batch is resolved here, before anything is converted:
     declare @sql nvarchar(max) = N'select name from account' + @where      ->  select name from account where statecode = 0
     exec(@sql)
 
-    batch_resolve(text) -> { sql, origin, isBatch, variableByName, commentList, noteList }
+    batch_resolve(text, input_list) -> { sql, origin, isBatch, variableByName, commentList, noteList }
+        input_list       the variables given from outside the text (a value of a report screen), named
+                         by a person: any other variable the batch names and never declares is an
+                         error, as in SQL Server, with the declared name it is closest to
         sql              the one statement: the text EXEC runs, or the SELECT written in the batch
         origin           for each character of sql, where it stands in the text given: what is said
                          of the statement points at the script as it was written
@@ -32,7 +35,8 @@ Start reading at _Batch.run.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+import difflib
+from typing import Dict, Iterable, List, Optional, Sequence
 
 from dmt.sql2fetchxml.sql_parse import ConvertLimit, SqlError, Token, sql_token_list
 
@@ -80,15 +84,34 @@ class _NotConstant(Exception):
         self.length = length
 
 
-def batch_resolve(text: str) -> dict:
-    batch = _Batch(text)
+def batch_resolve(text: str, input_list: Sequence[str] = ()) -> dict:
+    batch = _Batch(text, input_list)
     batch.run()
+    batch.undeclared_check()
     return batch.result()
 
 
+def input_key(name: str) -> str:
+    """a variable given from outside, as the variables of a batch are keyed: @name in small letters"""
+    return '@' + name.strip().lstrip('@').lower()
+
+
+def undeclared_text(name: str, known_list: Iterable[str], what: str = 'is named') -> str:
+    """what is said of a variable never declared: a name mistyped is the usual cause, so the declared
+    name closest to it is said, and how a value given from outside is named"""
+    known_by_key = {one.lower(): one for one in known_list}
+    close = difflib.get_close_matches(name.lower(), list(known_by_key), n=1, cutoff=0.6)
+    hint = f' Is it {known_by_key[close[0]]}?' if close else ''
+    if what != 'is named':
+        return f'{name} {what}, and was never declared.{hint}'
+    return (f'{name} {what}, and was never declared.{hint} A variable given from outside the text (a value of a report screen) is named among the inputs '
+            f'of the options of the conversion: the program then takes it from its settings (Parameter.{name.lstrip("@")})')
+
+
 class _Batch:
-    def __init__(self, text: str):
+    def __init__(self, text: str, input_list: Sequence[str] = ()):
         self.text = text
+        self.input_set = {input_key(name) for name in input_list}
         self.comment_list: list = []
         self.token_list = sql_token_list(text, self.comment_list)
         self.index = 0
@@ -131,6 +154,23 @@ class _Batch:
                 raise ConvertLimit(f'{NO_RULE[word]}: a batch is resolved only when it is variables, texts joined and one statement run. Write this part by hand', token.offset, token.length)
             else:
                 raise SqlError(f'{token.text!r} starts no statement of T-SQL that is read here', token.offset, token.length)
+
+    # ---------- variables never declared
+    def is_known(self, name: str) -> bool:
+        """declared in the batch, a parameter of sp_executesql, given from outside, or a function of
+        SQL Server (@@ROWCOUNT)"""
+        return name.startswith('@@') or name.lower() in self.variable or name.lower() in self.input_set
+
+    def undeclared(self, token: Token, what: str = 'is named') -> SqlError:
+        known = [one['name'] for one in self.variable.values()] + ['@' + key.lstrip('@') for key in self.input_set]
+        return SqlError(undeclared_text(token.text, known, what), token.offset, token.length)
+
+    def undeclared_check(self) -> None:
+        """what the batch names outside its texts: SQL Server refuses a variable never declared, and so
+        is it here, never taken for a value given from outside (a mistyped name would be)"""
+        for token in self.token_list:
+            if token.kind == 'param' and not self.is_known(token.text):
+                raise self.undeclared(token)
 
     def result(self) -> dict:
         if not self.statement_list:
@@ -197,7 +237,7 @@ class _Batch:
             return
         self.next()
         if name.text.lower() not in self.variable:
-            raise SqlError(f'{name.text} is given a value, and was never declared', name.offset, name.length)
+            raise self.undeclared(name, 'is given a value')
         is_add = bool(self.take_op('+'))
         equal = self.peek()
         if not self.take_op('='):
@@ -261,7 +301,7 @@ class _Batch:
         name = self.next()
         variable = self.variable.get(name.text.lower())
         if variable is None:
-            raise SqlError(f'{name.text} is given a value, and was never declared', name.offset, name.length)
+            raise self.undeclared(name, 'is given a value')
         is_add = bool(self.take_op('+'))
         equal = self.peek()
         if not self.take_op('='):
@@ -535,6 +575,8 @@ class _Constant:
         if token is None or token.kind != 'param' or piece.is_number:
             return None
         variable = self.batch.variable.get(token.text.lower())
+        if variable is None and not self.batch.is_known(token.text):
+            raise self.batch.undeclared(token)
         if variable is not None and variable['value'] is not None:
             return None
         if not _is_text_open(piece.text):
@@ -562,6 +604,8 @@ class _Constant:
         if token.kind == 'param':
             variable = self.batch.variable.get(token.text.lower())
             if not variable:
+                if not self.batch.is_known(token.text):
+                    raise self.batch.undeclared(token)
                 raise _NotConstant(f'{token.text} is a parameter given from outside the batch', token.offset, token.length)
             if variable['value'] is None:
                 raise _NotConstant(f'{token.text} holds a value computed when the batch runs', token.offset, token.length)

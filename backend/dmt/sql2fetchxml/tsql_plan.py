@@ -21,13 +21,13 @@ from __future__ import annotations
 import copy
 import json
 import re
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 from dmt.sql2fetchxml.sql_parse import COMPARE_OP, SqlError, sql_parse_expr
-from dmt.sql2fetchxml.sql_translate import ACTIVITY_TABLE_SET, FetchBuilder, ProblemList, Stop, TableLookup, xml_text
+from dmt.sql2fetchxml.sql_translate import ACTIVITY_TABLE_SET, TAG_NOT_CRITICAL, FetchBuilder, ProblemList, Stop, TableLookup, xml_text
 from dmt.sql2fetchxml.tsql_function import (AGGREGATE, DATE_FUNCTION, DATE_PART, DATE_PART_FIXED, DATE_STYLE, DATE_STYLE_SORTABLE, FUNCTION, NOW_FUNCTION, TYPE_OTHER,
                                             TYPE_TEXT)
-
+from dmt.sql2fetchxml.tsql_batch import input_key, undeclared_text
 # the views of the database that hold metadata: the API has them as metadata, not as rows
 VIEW_ENTITY = {'entityview', 'entitylogicalview'}
 VIEW_LABEL = {'stringmap', 'stringmapbase', 'filteredstringmap'}
@@ -38,7 +38,7 @@ NAME_COLUMN_OWN = {'name', 'fullname', 'firstname', 'lastname', 'middlename', 'n
                    'filename', 'username', 'companyname', 'yomifullname', 'yomifirstname', 'yomilastname', 'yomimiddlename', 'yominame'}
 LABEL_SUFFIX = '@label'
 LINK_ENTITY_MAX = 10
-OPTION_DEFAULT = {'isKeyedRead': True, 'isLinkMany': False, 'linkEntityMax': LINK_ENTITY_MAX, 'nameColumn': {}}
+OPTION_DEFAULT = {'isKeyedRead': True, 'isLinkMany': False, 'linkEntityMax': LINK_ENTITY_MAX, 'nameColumn': {}, 'inputList': []}
 # the window functions that number the rows of a partition in the order OVER names
 WINDOW_NUMBER = {'row_number', 'rank', 'dense_rank'}
 DATE_TEXT = re.compile(r'^\s*\d{4}[-/.]?\d{1,2}[-/.]?\d{1,2}([ T]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?)?\s*$')
@@ -709,7 +709,7 @@ class Planner:
         for suffix in ('extensionbase', 'base'):
             if name.endswith(suffix) and len(name) > len(suffix) + 2:
                 self.warn(f'{node["name"]} is taken as a base table of the database: the table {name[:-len(suffix)]} is read. If {name} is a table of its own, give it an alias and '
-                          'say so in the options', node)
+                          'say so in the options', node, tag_list=[TAG_NOT_CRITICAL])
                 return name[:-len(suffix)]
         return name
 
@@ -852,24 +852,29 @@ class Planner:
             self.name_column_list.append({'table': source.table, 'column': name, 'base': base, 'as': 'label' if is_label else 'column', 'isGuess': is_guess})
             if is_guess and is_label:
                 self.warn(f'{source.table}.{name} is taken as the label of the column {base} (a view of the database names the label of a choice or a lookup this way): '
-                          f'the column {base} is read with its label. If {name} is a column of its own, say so in the options', node)
+                          f'the column {base} is read with its label. If {name} is a column of its own, say so in the options', node, tag_list=[TAG_NOT_CRITICAL])
         return base if is_label else ''
 
     def parameter(self, node: dict) -> dict:
         """@name in the statement: a variable of the batch (the value it was given, computed when the
-        program starts), or a parameter given from outside (a setting of the program)"""
+        program starts), or one a person named as given from outside (a setting of the program). Any
+        other is never declared: an error, as in SQL Server, never a setting (a mistyped name would be)"""
         key = node['name'].lower()
         if key in self.parameter_by_key:
             return {'type': 'var', 'name': self.parameter_by_key[key]['name'], 'pos': node['pos'], 'end': node['end']}
         variable = self.variable_by_name.get(key)
         name = node['name'].lstrip('@')
+        input_set = {input_key(one) for one in self.option.get('inputList') or []}
+        if variable is None and not key.startswith('@@') and key not in input_set:
+            raise self.stop(undeclared_text(node['name'], [one['name'] for one in self.variable_by_name.values()] + ['@' + one.lstrip('@') for one in self.option.get('inputList') or []]),
+                            node, kind='sql')
         if variable is None:
-            self.warn(f'{node["name"]} is given no value in the text: the program takes it from its settings (Parameter.{name}), as a text', node)
+            self.warn(f'{node["name"]} is given from outside the text (an input of the options): the program takes it from its settings (Parameter.{name}), as a text', node, level='note')
             entry = {'name': name, 'expr': None, 'sqlText': '', 'source': 'setting', 'typeText': ''}
         elif variable.get('isOpaque'):
             raise self.stop(f'{node["name"]} is given a value several times, or from itself, by something computed when the batch runs: what it holds here has no rule. Write its value by hand', node)
         elif not variable['tokenList']:
-            self.warn(f'{node["name"]} is declared and given no value: it is NULL', node)
+            self.warn(f'{node["name"]} is declared and given no value: it is NULL', node, tag_list=[TAG_NOT_CRITICAL])
             return {'type': 'literal', 'kind': 'null', 'value': None, 'pos': node['pos'], 'end': node['end']}
         else:
             token_list = variable['tokenList']
@@ -1252,7 +1257,7 @@ class Planner:
             if one['level'] == 'error' or fetch is None:
                 self.problem.add('error', f'the FetchXML of the read of {read.root.table} could not be written: {one["text"]}', one['offset'], one['length'], 'convert')
             else:
-                self.problem.add(one['level'], one['text'], one['offset'], one['length'])
+                self.problem.add(one['level'], one['text'], one['offset'], one['length'], tag_list=one['tagList'])
         read.fetch_xml = xml_text(fetch) if fetch is not None else ''
         read.file = f'Query/{read.index:02d}-{identifier_of(read.name)}.fetchxml'
         step = read.step
@@ -1627,12 +1632,12 @@ class Planner:
             name = item['alias'] or (item['expr']['name'] if item['expr']['type'] == 'column' else '')
             if not name:
                 name = f'column{index + 1}'
-                self.warn(f'{self.snippet(item["expr"])} has no name: the column is called {name}. Name it with AS', item['expr'])
+                self.warn(f'{self.snippet(item["expr"])} has no name: the column is called {name}. Name it with AS', item['expr'], tag_list=[TAG_NOT_CRITICAL])
             if name.lower() in taken:
                 count = 2
                 while f'{name}_{count}'.lower() in taken:
                     count += 1
-                self.warn(f'two columns are called {name}: the later one is called {name}_{count}', item['expr'])
+                self.warn(f'two columns are called {name}: the later one is called {name}_{count}', item['expr'], tag_list=[TAG_NOT_CRITICAL])
                 name = f'{name}_{count}'
             taken.add(name.lower())
             out.append({'name': name, 'label': self.label_after(item['end']), 'expr': expr, 'sqlText': self.sql[item['expr']['pos']:item['expr']['end']], 'isHidden': False,
@@ -1710,9 +1715,9 @@ class Planner:
         self.problem.add('error', text, node.get('pos', 0), max(1, node.get('end', node.get('pos', 0) + 1) - node.get('pos', 0)), kind)
         return Stop()
 
-    def warn(self, text: str, node: dict, level: str = 'warning') -> None:
+    def warn(self, text: str, node: dict, level: str = 'warning', tag_list: Sequence[str] = ()) -> None:
         node = self.place_override or node
-        self.problem.add(level, text, node.get('pos', 0), max(1, node.get('end', node.get('pos', 0) + 1) - node.get('pos', 0)))
+        self.problem.add(level, text, node.get('pos', 0), max(1, node.get('end', node.get('pos', 0) + 1) - node.get('pos', 0)), tag_list=tag_list)
 
 
 # ---------- the nodes of the plan

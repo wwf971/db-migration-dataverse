@@ -20,6 +20,7 @@ app/frontend/src/
   sql2fetchxml-context.js       the context of a conversion as one text: copied, saved, kept in the messages
   components/TreeView.jsx       folders and what they hold, searched, renamed and put in order (general purpose)
   components/LogList.jsx        lines picked and copied (general purpose)
+  components/TagList.jsx        the tags of a line as badges, from a registry (general purpose)
   components/CodeEditor.jsx     a text of code with its words colored (general purpose); code-sql-text.js: SQL held in a text of SQL
   components/PanelSplit.jsx     two panes with the edge between them dragged (general purpose)
 ```
@@ -170,9 +171,9 @@ A query opened is shown with its FetchXML in either mode. What changes a text ot
 | each line under the texts | the place (line:column), the tag *not in FetchXML*, the reason and what to do instead | the place, the tag *SQL*, the reason |
 | in the SQL | the part underlined: `HAVING` itself, the computed expression | the place where reading stopped |
 
-A warning and a note are listed the same way, with their own marks, under a FetchXML that was written. A line goes to its place in the text when it is clicked. The words are the backend's, in English, like the reasons of errors everywhere in the app.
+A warning and a note are listed the same way, with their own marks, under a FetchXML that was written. A line goes to its place in the text when it is clicked. The words are the backend's, in English, like the reasons of errors everywhere in the app. Beside the place stand the **tags** of a line (`TagList`, [Tags](dmt_impl_ui.md#tags)): the kind of an error, and the tags the backend gave the problem ([Problems](s2f_impl_translate.md#problems)), such as *not critical* in green on a warning about a usual guess, its meaning said under the pointer. The panel knows no tag by its words: the registry `PROBLEM_TAG` says how each looks.
 
-**The lines are picked and copied as files are picked in a file manager** (`LogList`, [Lists picked and copied](dmt_impl_ui.md#lists-picked-and-copied)): a click picks one (and goes to its place), Ctrl/⌘+click adds or takes away, Shift+click picks a range, Ctrl/⌘+A all; Ctrl/⌘+C or *Copy* of the head line copies what is picked (every line when none is), and the button at the end of a line that line alone. A line is copied as `[error] 126:1 (no rule yet) the reason`. The head line says how many there are of each level.
+**The lines are picked and copied as files are picked in a file manager** (`LogList`, [Lists picked and copied](dmt_impl_ui.md#lists-picked-and-copied)): a click picks one (and goes to its place), Ctrl/⌘+click adds or takes away, Shift+click picks a range, Ctrl/⌘+A all; Ctrl/⌘+C or *Copy* of the head line copies what is picked (every line when none is), and the button at the end of a line that line alone. A line is copied as `[error] 126:1 (no rule yet) the reason`, its tags in the same parentheses (`[warning] 50:2 (not critical) the reason`). The head line says how many there are of each level, and of each tag among them: *7 warnings (7 not critical), 15 notes*.
 
 ### The context of a conversion
 

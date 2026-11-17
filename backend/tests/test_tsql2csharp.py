@@ -112,6 +112,24 @@ class TestBatch(unittest.TestCase):
         refused("declare @a int = 1", 'no SELECT', 'declare')
         refused("set @a = 1\nselect 1", 'never declared', '@a', SqlError)
 
+    def test_a_variable_never_declared_is_refused(self):
+        # a name mistyped is never taken for a value given from outside: only those a person names as inputs are
+        head = "declare @fromText nvarchar(30) = ''\ndeclare @sql nvarchar(max) = N'select name from account where 1=1 '\n"
+        for body, at in (("if @fromTxt <> '' set @sql = @sql + 'and createdon >= ''' + @fromText + ''''", '@fromTxt'),
+                         ("if @fromText <> '' set @sql = @sql + 'and createdon >= ''' + @fromTxt + ''''", '@fromTxt'),
+                         ("set @sql = @sql + 'and name = ''' + @nam + ''''", '@nam'),
+                         ("set @sql = @sqll + 'and 1=1'", '@sqll')):
+            text = head + body + '\nexec(@sql)'
+            with self.assertRaises(SqlError) as raised:
+                batch_resolve(text)
+            self.assertIn('never declared', raised.exception.text)
+            self.assertEqual(text[raised.exception.offset:raised.exception.offset + len(at)], at)
+        with self.assertRaises(SqlError) as raised:
+            batch_resolve(head + "set @sql = @sql + 'and name = ''' + @fromTxt + ''''\nexec(@sql)")
+        self.assertIn('Is it @fromText?', raised.exception.text)
+        self.assertEqual(batch_resolve(head + "set @sql = @sql + 'and name = ''' + @name + ''''\nexec(@sql)", ['name'])['sql'].split('\n')[-1],
+                         'select name from account where 1=1 and name = @name')
+
     def test_value_put_into_the_text_and_test_added_by_if(self):
         text = """declare @fromText nvarchar(30) = case when @from is not null then convert(varchar(10), @from, 120) end
 declare @area nvarchar(10) = N'east'
@@ -122,7 +140,7 @@ if @fromText <> ''
 if @fromText <> '' begin set @sql += 'and name like ''%' + @fromText + '%'''; end
 set @sql = @sql + 'and area in (''' + @area + ''') and owner = ''' + @who + ''''
 exec(@sql)"""
-        out = batch_resolve(text)
+        out = batch_resolve(text, ['from', '@who'])
         # a value not known before the batch runs stands in the statement as its variable: alone in a text written out, the variable
         # itself; inside one, joined to its parts. A text known before stands as it is. A test added by IF holds whenever the IF does not
         self.assertEqual(out['sql'].split('\n')[1:], [" and (iif(@fromText <> '', 1, 0) = 0 or (createdon >= @fromText and 1=1))",
@@ -251,6 +269,10 @@ class TestConvert(unittest.TestCase):
         self.assertIn('EntityView ev is left out', text_by_level['note'])
         self.assertIn('StringMap channel is left out', text_by_level['note'])
         self.assertIn('LangId', text_by_level['note'])
+        # a guess the usual case bears out is tagged as such; what needs a person to act is not
+        tag_by_text = {one['text']: one['tagList'] for one in out['problemList']}
+        self.assertEqual(next(tag for text, tag in tag_by_text.items() if 'cr_learnername is taken as the label' in text), ['not-critical'])
+        self.assertTrue(all(tag == [] for text, tag in tag_by_text.items() if 'is left out' in text))
 
     def test_example_program(self):
         out = self.converted(EXAMPLE, name='Course survey answers')
@@ -280,7 +302,7 @@ class TestConvert(unittest.TestCase):
         self.assertEqual([one['kind'] for one in json.loads(file_of(out, 'plan.json'))['stepList']][:3], ['read', 'filter', 'read'])
         readme = file_of(out, 'README.md')
         self.assertIn('| 6 | Join a |', readme)
-        self.assertIn('**warning**, line 37', readme)
+        self.assertIn('**warning** (not critical), line 37', readme)
 
     def test_joined_table_read_of_its_own(self):
         out = self.converted(EXAMPLE_TOTAL)
@@ -332,7 +354,7 @@ declare @since datetime = dateadd(day, -@days, getdate())
 select top 10 a.name, o.fullname as owner, count(*) as cnt, sum(c.revenue) as total
 from account a join contact c on c.parentcustomerid = a.accountid join systemuser o on o.systemuserid = a.ownerid
 where a.statecode = 0 and c.createdon >= @since and a.name like 'A%' and @who = a.accountnumber
-group by a.name, o.fullname having count(*) > 1 order by total desc, a.name''')
+group by a.name, o.fullname having count(*) > 1 order by total desc, a.name''', option={'inputList': ['@who']})
         self.assertEqual([one['kind'] for one in out['plan']['stepList']], ['read', 'filter', 'read', 'join', 'filter', 'group', 'order', 'top', 'output'])
         self.assertEqual([(one['name'], one['source']) for one in out['plan']['parameterList']], [('since', 'declare'), ('who', 'setting')])
         batch = file_of(out, 'Batch.cs')
@@ -341,7 +363,7 @@ group by a.name, o.fullname having count(*) > 1 order by total desc, a.name''')
                      'return Rows.Top(resultSorted, 10);', 'Sql.Ge(r["c.createdon"], p.Since)'):
             self.assertIn(part, batch)
         self.assertIn('Parameter.who = ', file_of(out, 'batch.settings'))
-        self.assertIn('@who is given no value', ' '.join(one['text'] for one in out['problemList']))
+        self.assertIn('@who is given from outside the text', ' '.join(one['text'] for one in out['problemList']))
         # the owner is one row per account (joined on its key): a link-entity; the contacts are several: a read of their own, by key
         self.assertEqual([(one['table'], [link['table'] for link in one['linkList']]) for one in out['plan']['readList']], [('account', ['systemuser']), ('contact', [])])
 
@@ -434,9 +456,11 @@ group by a.name, o.fullname having count(*) > 1 order by total desc, a.name''')
         self.assertEqual(([one.get('attribute') for one in fetch.findall('entity/filter/condition')], fetch.find('entity/link-entity/filter/condition').get('attribute')),
                          (['statecode'], 'isdisabled'))
         # DATEADD(hour, 9, column) against a value of the run is narrowed in the read, and tested exactly after it
-        out = self.converted('select a.name from account a where dateadd(hour, 9, a.createdon) >= @since')
+        out = self.converted('select a.name from account a where dateadd(hour, 9, a.createdon) >= @since', option={'inputList': ['since']})
         self.assertEqual(out['plan']['readList'][0]['parameterList'], ['createdon_from'])
         self.assertIn('["createdon_from"] = Dataverse.Low(Sql.DateAdd("hour", -9, p.Since)),', file_of(out, 'Batch.cs'))
+        # a variable named only inside the text run, never declared, is refused where it stands there
+        self.refused("exec sp_executesql N'select name from account where revenue > @rr', N'@r int', @r = 100", 'never declared. Is it @r?', '@rr', kind='sql')
         # a column written without its table is of the table the statement names it of elsewhere
         out = self.converted('select a.name, c.fullname, revenue from account a join contact c on c.parentcustomerid = a.accountid where exists_flag = 1 and a.exists_flag is not null '
                              'and c.fullname is not null order by a.revenue')

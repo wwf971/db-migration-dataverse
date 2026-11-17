@@ -4,7 +4,7 @@
 // read again, never patched here.
 import { makeAutoObservable, observable, runInAction } from 'mobx';
 import { apiCall, backendGet } from './api.js';
-import { t } from './i18n.js';
+import { language, t } from './i18n.js';
 import { ResourceGraph, pathNormalize, pathRead } from './resource.js';
 import { target } from './target.js';
 import { uiState } from './ui-state.js';
@@ -143,9 +143,11 @@ export class AppStore {
     return appConfig;
   }
 
-  // the config as the backend answered it last (app-config/get, /set, /layer/*)
+  // the config as the backend answered it last (app-config/get, /set, /layer/*); its language.default
+  // is the language shown while nobody has chosen one
   appConfigPut(appConfig) {
     this.appConfig = appConfig;
+    language.defaultSet(appConfig?.value?.['language.default']);
   }
 
   // the graph of one tool alone: its resources and the uses between them. The graph of the store holds
@@ -368,7 +370,8 @@ export class AppStore {
       isSql ? this.call('sql2fetchxml/query/list').catch(() => ({ queryList: [], groupList: [], tsqlList: [] })) : { queryList: [], groupList: [], tsqlList: [] },
     ]);
     if (!isMigration) {
-      const [database, message] = await Promise.all([this.call('database/list').catch(() => ({ databaseList: [] })), this.call('message/list').catch(() => ({ messageList: [] }))]);
+      const [database, message, appConfig] = await Promise.all([this.call('database/list').catch(() => ({ databaseList: [] })), this.call('message/list').catch(() => ({ messageList: [] })),
+        this.call('app-config/get').catch(() => null)]);
       runInAction(() => {
         this.graph = new ResourceGraph(sqlGraph);
         this.refreshCount += 1;
@@ -376,6 +379,7 @@ export class AppStore {
         this.sqlQueryList = sqlQuery.queryList;
         this.sqlGroupList = sqlQuery.groupList;
         this.sqlTsqlList = sqlQuery.tsqlList ?? [];
+        this.appConfigPut(appConfig);
         this.messageList = [...message.messageList, ...this.messageList.filter((one) => one.isPending)];
       });
       return;
@@ -408,7 +412,7 @@ export class AppStore {
       this.planList = plan.planList;
       this.execList = exec.execList;
       this.diagramList = diagram.diagramList;
-      this.appConfig = appConfig;
+      this.appConfigPut(appConfig);
       // the requests still running here are not in the log yet
       this.messageList = [...message.messageList, ...this.messageList.filter((one) => one.isPending)];
     });

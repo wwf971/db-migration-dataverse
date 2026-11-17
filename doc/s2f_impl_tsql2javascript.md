@@ -68,7 +68,7 @@ As for C# (command line, environment `BATCH_…`, `batch.settings`), with the wo
 | option | default | |
 | --- | --- | --- |
 | `runtime` | `node-webapi` | where the program runs, and with what it reads Dataverse |
-| `isKeyedRead`, `isLinkMany`, `linkEntityMax`, `nameColumn` | as for C# | the same decisions of the plan ([Options](s2f_impl_tsql2csharp.md#options)) |
+| `isKeyedRead`, `isLinkMany`, `linkEntityMax`, `nameColumn`, `inputList` | as for C# | the same decisions of the plan ([Options](s2f_impl_tsql2csharp.md#options)) |
 
 A query kept written as JavaScript keeps the options that differ from these (`javascriptOption`), beside those of C# (`csharpOption`): written as one or the other, each keeps its own.
 

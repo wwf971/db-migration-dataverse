@@ -5,6 +5,12 @@
 # app-config, doc/README.md). A new key is a line here and a line of the table in dmt_core_config.md.
 app: db-migration-tool
 keyList:
+  - key: language.default
+    type: enum
+    default: ja
+    valueList: [en, ja]
+    label: Language at the start
+    description: "the language the app is shown in until a person chooses one in the header line, which is then remembered: en English, ja 日本語"
   - key: example.isHidden
     type: boolean
     default: false

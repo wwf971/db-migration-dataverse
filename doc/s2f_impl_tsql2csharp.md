@@ -34,7 +34,8 @@ exec(@sql)
 | `DECLARE @v type = 'text'`, `SET @v = ...`, `SET @v += ...`, texts joined by `+` | the text the variable holds, when it is the same at every run |
 | `EXEC (@a + @b)`, `EXEC sp_executesql @sql, N'@p int', @p = 1` | the statement: the text run. The parameters of `sp_executesql` are variables of it |
 | a `SELECT` written in the batch | the statement, as it is written |
-| a variable the statement still names (`@days`) | a value of the program: what it was given, computed once when the program starts (a text written out given to a variable of another type, `DECLARE @from datetime = '2026-10-01'`, is a value of that type). One given no value anywhere is a setting of the program (`Parameter.days`) |
+| a variable the statement still names (`@days`) | a value of the program: what it was given, computed once when the program starts (a text written out given to a variable of another type, `DECLARE @from datetime = '2026-10-01'`, is a value of that type). One a person names as given from outside the text (the option `inputList`: a value a report screen gave) is a setting of the program (`Parameter.days`) |
+| a variable never declared, and not named as given from outside | refused (`sql`), as SQL Server refuses it, wherever it stands (also inside the text a variable holds): never taken for a value given from outside, which a mistyped name would be. The error says the declared name closest to it (`Is it @date0F?`) and how a value given from outside is named |
 | `'where name = ''' + @name + ''''`: a value not known before the batch runs, put into the text inside a text written out there | the statement names the variable: `where name = @name`; inside a longer text, joined to its parts: `like '%' + @name + '%'`. Both say what the batch built, a value holding a quote aside (which broke the original). A variable whose text is known stands as that text, as before |
 | `IF @from <> '' SET @sql = @sql + 'and createdon >= ''' + @from + ''''` (one `SET`, or `BEGIN ... END` of them): a test added to the text only when a condition holds | the text holds the test either way, written so that it passes every row when the `IF` does not: `and (iif(@from <> '', 1, 0) = 0 or (createdon >= @from))` (`IIF`, since a condition that is unknown adds nothing, as one that is false). Said in a note. Only a test joined by `AND` has this rule: what it adds must start with `and` and hold nothing that ends a condition |
 | `SET NOCOUNT ON`, `PRINT`, `USE`, `GO` | nothing: they change how SQL Server works, not what is answered |
@@ -180,6 +181,7 @@ What can differ from SQL Server whatever the statement is said in that README: t
 | `isLinkMany` | `false` | a join that may find several rows is a link-entity too |
 | `linkEntityMax` | `10` | the most link-entities of one query (0 to 15) |
 | `nameColumn` | `{}` | `{ 'table.column': 'label' | 'column' }`: what a column ending in `name` is |
+| `inputList` | `[]` | the variables given from outside the text (`['from', 'to']`, `@` or not): each a setting of the program (`Parameter.from`); any other variable never declared is an error |
 
 A query kept says what it is written as (`target: csharp`) and keeps the options that differ from these (`csharpOption`: [s2f_impl_query.md](s2f_impl_query.md)).
 

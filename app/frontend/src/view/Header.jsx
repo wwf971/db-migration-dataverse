@@ -186,7 +186,7 @@ const HeaderMenus = observer(function HeaderMenus() {
         )}
         <MenuItem dense onClick={() => store.dialogOpen('workspace-open')}><ListItemIcon><SwapHorizOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Work in another folder…')}</MenuItem>
         {/* the shape the app was left in, and its stale entries (doc/dmt_impl_config.md#remembered-state) */}
-        {store.tool === 'migration' && <MenuItem dense onClick={() => store.dialogOpen('app-config')}><ListItemIcon><TuneOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Settings…')}</MenuItem>}
+        <MenuItem dense onClick={() => store.dialogOpen('app-config')}><ListItemIcon><TuneOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Settings…')}</MenuItem>
         <MenuItem dense onClick={() => store.dialogOpen('ui-state')}><ListItemIcon><AspectRatioOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Remembered layout…')}</MenuItem>
         {store.tool === 'migration' && <Divider />}
         {store.tool === 'migration' && <MenuItem dense onClick={() => store.dialogOpen('workspace-example')}><ListItemIcon><ScienceOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Example resources…')}</MenuItem>}
