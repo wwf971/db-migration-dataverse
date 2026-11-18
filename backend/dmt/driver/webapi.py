@@ -25,11 +25,13 @@ from urllib.parse import quote
 import requests
 
 from dmt.driver.auth import auth_create, environment_hint_of
-from dmt.driver.base import CODE_DUPLICATE_SET, Driver, DriverError, result_error, result_ok
+from dmt.driver.base import CODE_DUPLICATE_SET, Driver, DriverError, lookup_name_key, result_error, result_ok
 from dmt.driver.http import session_create
 from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SCHEMA_FORMAT
 
 TRANSIENT_STATUS_SET = {429, 500, 502, 503, 504}
+# the annotation of a value holding what the database shows for it: of a lookup, the primary name of the record it refers to
+FORMATTED_VALUE = '@OData.Community.Display.V1.FormattedValue'
 
 
 def odata_literal(value: Any, is_guid: bool = False) -> str:
@@ -130,21 +132,21 @@ class WebApiDriver(Driver):
     def request(self, method: str, path: str, body: Any = None, header: Optional[dict] = None, raw: Optional[bytes] = None) -> requests.Response:
         return self.retry_run(lambda: self._request_once(method, path, body, header, raw))
 
-    def get_json(self, path: str) -> dict:
-        answer = self.request('GET', path)
+    def get_json(self, path: str, header: Optional[dict] = None) -> dict:
+        answer = self.request('GET', path, header=header)
         if answer.status_code == 404:
             return None
         if answer.status_code >= 400:
             raise _error_of_answer(answer, f'GET {path}')
         return answer.json()
 
-    def get_all(self, path: str) -> List[dict]:
+    def get_all(self, path: str, header: Optional[dict] = None) -> List[dict]:
         out = []
-        data = self.get_json(path)
+        data = self.get_json(path, header)
         while data:
             out.extend(data.get('value') or [])
             link = data.get('@odata.nextLink')
-            data = self.get_json(link) if link else None
+            data = self.get_json(link, header) if link else None
         return out
 
     def _write_header(self) -> dict:
@@ -322,7 +324,16 @@ class WebApiDriver(Driver):
         for column in column_list:
             key = f'_{column["logical"]}_value' if column.get('isLookup') else column['logical']
             row[column['logical']] = record.get(key)
+            if column.get('isNameWanted'):
+                row[lookup_name_key(column['logical'])] = record.get(f'{key}{FORMATTED_VALUE}')
         return row
+
+    @staticmethod
+    def _read_header(column_list: List[dict]) -> Optional[dict]:
+        """the name of what a lookup refers to is an annotation of its value, sent when asked for"""
+        if any(column.get('isNameWanted') for column in column_list):
+            return {'Prefer': f'odata.include-annotations="{FORMATTED_VALUE[1:]}"'}
+        return None
 
     def count(self, table: dict) -> int:
         """exact: the ids paged through (the counts of RetrieveTotalRecordCount are snapshots)"""
@@ -346,13 +357,13 @@ class WebApiDriver(Driver):
         path = f'{table["entitySet"]}?$select={self._select_of(table, column_list)}&$orderby={pk} asc&$top={int(page_size)}'
         if cond:
             path += '&$filter=' + quote(' and '.join(cond))
-        data = self.get_json(path) or {}
+        data = self.get_json(path, self._read_header(column_list)) or {}
         record_list = data.get('value') or []
         self.stat.add('rowRead', len(record_list))
         return [self._row_of(table, record, column_list) for record in record_list]
 
     def row_get(self, table, rid, column_list) -> Optional[dict]:
-        data = self.get_json(f'{table["entitySet"]}({rid})?$select={self._select_of(table, column_list)}')
+        data = self.get_json(f'{table["entitySet"]}({rid})?$select={self._select_of(table, column_list)}', self._read_header(column_list))
         return self._row_of(table, data, column_list) if data else None
 
     def row_get_many(self, table, rid_list, column_list) -> Dict[str, dict]:
@@ -362,7 +373,7 @@ class WebApiDriver(Driver):
         for start in range(0, len(rid_list), 50):
             group = rid_list[start:start + 50]
             path = f'{table["entitySet"]}?$select={self._select_of(table, column_list)}&$filter=' + quote(' or '.join(f'{pk} eq {rid}' for rid in group))
-            for record in self.get_all(path):
+            for record in self.get_all(path, self._read_header(column_list)):
                 row = self._row_of(table, record, column_list)
                 out[str(row[pk]).lower()] = row
         return out
@@ -374,7 +385,7 @@ class WebApiDriver(Driver):
             name = f'_{key}_value' if is_lookup.get(key) else key
             cond.append(f'{name} eq {odata_literal(value, is_guid=bool(is_lookup.get(key)) or key == table["primaryId"])}')
         path = f'{table["entitySet"]}?$select={self._select_of(table, column_list)}&$filter=' + quote(' and '.join(cond))
-        return [self._row_of(table, record, column_list) for record in self.get_all(path)]
+        return [self._row_of(table, record, column_list) for record in self.get_all(path, self._read_header(column_list))]
 
     # ---------- writes
     def _op_request(self, op: dict):

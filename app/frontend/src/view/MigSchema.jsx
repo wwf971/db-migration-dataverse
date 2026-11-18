@@ -2,7 +2,7 @@
 // and a target database, on frozen readings of both. The page of one says between which databases
 // and on which readings (each side frozen when, from what, with Freeze again…), draws the scenes of its
 // maps (cloud-dev-vis's migration views: graph/mig-schema-scenes.js), and lists its table maps, its
-// option set maps and its problems; every change is a form one level down (MigSchemaDialog.jsx).
+// option set mappings and its problems; every change is a form one level down (MigSchemaDialog.jsx).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
@@ -52,7 +52,7 @@ const SourceTarget = ({ schema }) => (
 export const MigSchemaList = observer(function MigSchemaList() {
   return (
     <Page kind="mig-schema" title={t('Migration schemas')}
-      lead={t('What should happen between a source and a target database: the tables of concern, the table of the target each goes to, how every column is processed, how every option set maps. Made from two databases, on what was read of both, frozen. Source and target are what a schema says of its databases.')}
+      lead={t('What should happen between a source and a target database: the tables of concern, the table of the target each goes to, how every column is processed, how every option set mappings. Made from two databases, on what was read of both, frozen. Source and target are what a schema says of its databases.')}
       action={<ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('mig-schema-create')}>{t('New migration schema')}</ActionButton>}>
       <Section>
         <DataTable rowList={store.listShown(store.schemaList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/mig-schema/${row.id}`)} empty="No migration schema yet: make one from two databases read by a scan."
@@ -60,7 +60,7 @@ export const MigSchemaList = observer(function MigSchemaList() {
             { key: 'name', title: 'Migration schema', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
             { key: 'database', title: 'Source → target', render: (row) => <SourceTarget schema={row} /> },
             { key: 'tableMapCount', title: 'Tables', isNum: true, render: (row) => (row.tableSkippedCount ? t('{count} ({skipped} not migrated)', { count: row.tableMapCount, skipped: row.tableSkippedCount }) : row.tableMapCount) },
-            { key: 'choiceMapCount', title: 'Option set maps', isNum: true },
+            { key: 'choiceMapCount', title: 'Option set mappings', isNum: true },
             { key: 'column', title: 'Columns', render: (row) => <ProcessCount count={row.columnCountByProcess} /> },
           ]} />
       </Section>
@@ -105,7 +105,7 @@ const LEVEL_COLOR = { error: 'error', warning: 'warning', note: 'default' };
 // the words of the scenes of a schema, in the language of the app (system.labels of the migration model)
 function sceneLabels() {
   return {
-    mapping: t('Schema mapping'), columnMapping: t('Column mapping'), choice: t('Option set maps'), abandon: t('Not migrated'), defaultValue: t('Constant'),
+    mapping: t('Schema mapping'), columnMapping: t('Column mapping'), choice: t('Option set mappings'), abandon: t('Not migrated'), defaultValue: t('Constant'),
     sourceDatabase: t('Source database'), targetDatabase: t('Target database'), viewDiagram: t('ER diagram'), viewLookupMatrix: t('Lookup matrix'),
     lookupFrom: t('Looks up'), lookupTo: t('Is looked up'), columnUnit: t('columns'), tableUnit: t('tables'), choiceUnit: t('option sets'), columnValue: t('Value'), columnLabel: t('Label'),
   };
@@ -163,9 +163,9 @@ export const MigSchemaDetail = observer(function MigSchemaDetail({ id }) {
             ]} />
         </Box>
       </Section>
-      <Section title={t('Option set maps')} lead={t('An option set of the source written as one of the target, value to value; a column of an option set names one of these, or has a map of its own.')}
-        action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('mig-schema-choice', { id })}>{t('New option set map')}</ActionButton>}>
-        <DataTable rowList={data.choiceMapList ?? []} rowKey={(row) => row.key} onRowClick={(row) => store.dialogOpen('mig-schema-choice', { id, mapKey: row.key })} empty="No option set map yet."
+      <Section title={t('Option set mappings')} lead={t('An option set of the source written as one of the target, value to value; a column of an option set names one of these, or has a map of its own.')}
+        action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('mig-schema-choice', { id })}>{t('New option set mapping')}</ActionButton>}>
+        <DataTable rowList={data.choiceMapList ?? []} rowKey={(row) => row.key} onRowClick={(row) => store.dialogOpen('mig-schema-choice', { id, mapKey: row.key })} empty="No option set mapping yet."
           columnList={[
             { key: 'name', title: 'Map', isNoWrap: true },
             { key: 'pair', title: 'Source → target', render: (row) => `${row.source?.choice} → ${row.target?.choice}` },

@@ -42,6 +42,16 @@ EVENT_KEEP = 40
 _lock = threading.RLock()
 
 
+# what a write asks first (dmt/core/app_instance.py): set by the backend serving a window, which may write
+# only while it holds the lease of its data folder; None elsewhere (the command line, a run)
+WRITE_GUARD = None
+
+
+def write_guard() -> None:
+    if WRITE_GUARD is not None:
+        WRITE_GUARD()
+
+
 def _hash_of(text: str) -> str:
     import hashlib
     return hashlib.sha1(text.encode('utf-8')).hexdigest()
@@ -166,6 +176,7 @@ def entry_text(name: str, type_id: str, description: str, metadata: dict) -> str
 
 def object_create(doc_dir: str, type_id: str, name: str, description: str = '', metadata: Optional[dict] = None) -> FrontendObject:
     """a new object in the doc page: its folder, its entry, then object.yaml, which makes it exist"""
+    write_guard()
     with _lock:
         object_id, entry_id = id_new(), id_new()
         folder = os.path.join(object_folder_root(doc_dir), folder_name_of(object_id, name, type_id))
@@ -194,6 +205,7 @@ class ObjectWriter:
     def entry_set(self, name: Optional[str] = None, description: Optional[str] = None, metadata: Optional[dict] = None) -> FrontendObject:
         """the entry rewritten: a name, a description, keys of the metadata (None removes one). A new
         name renames the folder; the ids stay"""
+        write_guard()
         with _lock:
             entry = dict(self.obj.entry)
             if name is not None:
@@ -233,6 +245,7 @@ class ObjectWriter:
                      partition: str = 'main', group_path: str = '', note: str = '') -> dict:
         """a new asset: the item in the folder of the object, declaring it, then its record in the
         list of its partition. Answers the record"""
+        write_guard()
         if not KEY_REGEX.match(key or ''):
             raise invalid(f'the key of an asset is letters, digits, "_", "." and "-": {key!r}')
         with _lock:
@@ -257,6 +270,7 @@ class ObjectWriter:
 
     def asset_update(self, key: str, text: str, note: str = '') -> dict:
         """a new version of an asset, its head from now on. Answers the version"""
+        write_guard()
         with _lock:
             record = self.obj.record_of(key)
             folder = self.obj.item_dir_of(record['itemId']) if record else None
@@ -273,14 +287,17 @@ class ObjectWriter:
 
     def asset_head_set(self, key: str, version_id: str) -> None:
         """the head of an asset moved to one of its versions: what every reader sees from now on"""
+        write_guard()
         with _lock:
             _item_head_set(self._item_dir_require(key), version_id)
 
     def asset_version_remove(self, key: str, version_id: str) -> None:
+        write_guard()
         with _lock:
             _item_version_remove(self._item_dir_require(key), version_id)
 
     def asset_meta_set(self, key: str, name: Optional[str] = None, path_list: Optional[List[str]] = None) -> None:
+        write_guard()
         with _lock:
             record = self.obj.record_of(key)
             if not record:
@@ -298,6 +315,7 @@ class ObjectWriter:
     def asset_remove(self, key: str) -> None:
         """an asset taken out: off its list, its item marked deleted (its files stay, as the asset layer
         deletes)"""
+        write_guard()
         with _lock:
             record = self.obj.record_of(key)
             if not record:
@@ -313,6 +331,7 @@ class ObjectWriter:
 
     def object_delete(self) -> None:
         """the object stops existing; its folder stays, saying so"""
+        write_guard()
         with _lock:
             file = os.path.join(self.obj.dir, 'object.yaml')
             yaml_write_atomic(file, {'id': self.obj.id, 'entry': self.obj.entry_id, 'isDeleted': True}, header=OBJECT_HEADER)
@@ -322,5 +341,6 @@ def partition_ensure(obj: FrontendObject, partition: str) -> None:
     """the folder of a partition with its (empty) item list, so a record never lands above it"""
     file = os.path.join(obj.item_dir, partition, LIST_FILE)
     if not os.path.isfile(file):
+        write_guard()
         dir_make(os.path.dirname(file))
         yaml_write_atomic(file, {'assetList': []}, header=LIST_HEADER)

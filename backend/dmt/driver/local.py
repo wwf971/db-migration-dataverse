@@ -7,7 +7,7 @@ import threading
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse, unquote
 
-from dmt.driver.base import CODE_DUPLICATE_SET, Driver, DriverError, result_error, result_ok
+from dmt.driver.base import CODE_DUPLICATE_SET, Driver, DriverError, lookup_name_key, result_error, result_ok
 from dmt.local.store import LocalDataverse, LocalError
 
 _store_by_folder: Dict[str, LocalDataverse] = {}
@@ -79,14 +79,29 @@ class LocalDriver(Driver):
             self.stat.add('request')
             return self.store.count(table['logical'])
 
-    @staticmethod
-    def _project(row: dict, column_list: List[dict], primary: str) -> dict:
+    def _project(self, row: dict, column_list: List[dict], primary: str, table: Optional[dict] = None) -> dict:
         if not column_list:
             return dict(row)
         out = {primary: row.get(primary)}
         for column in column_list:
             out[column['logical']] = row.get(column['logical'])
+            if column.get('isNameWanted') and table:
+                out[lookup_name_key(column['logical'])] = self._lookup_name(table, column['logical'], row.get(column['logical']))
         return out
+
+    def _lookup_name(self, table: dict, logical: str, rid) -> Optional[str]:
+        """the primary name of the record a lookup refers to: looked for in each table it may refer to"""
+        if not rid:
+            return None
+        column = self.store.index.column(table['logical'], logical) or {}
+        for target in column.get('targetList') or []:
+            target_table = self.store.index.table(target)
+            if not target_table or not target_table.get('primaryName'):
+                continue
+            found = self.store.row_get(target, rid)
+            if found is not None:
+                return found.get(target_table['primaryName'])
+        return None
 
     def row_page(self, table, column_list, after, page_size, lo=None, hi=None) -> List[dict]:
         with self.concurrency:
@@ -96,13 +111,13 @@ class LocalDriver(Driver):
             except LocalError as error:
                 raise _error_of(error)
         self.stat.add('rowRead', len(row_list))
-        return [self._project(row, column_list, table['primaryId']) for row in row_list]
+        return [self._project(row, column_list, table['primaryId'], table) for row in row_list]
 
     def row_get(self, table, rid, column_list) -> Optional[dict]:
         with self.concurrency:
             self.stat.add('request')
             row = self.store.row_get(table['logical'], rid)
-        return self._project(row, column_list, table['primaryId']) if row else None
+        return self._project(row, column_list, table['primaryId'], table) if row else None
 
     def row_find(self, table, where: Dict[str, Any], column_list) -> List[dict]:
         with self.concurrency:
@@ -110,7 +125,7 @@ class LocalDriver(Driver):
             out = []
             for row in self.store.row_all(table['logical']):
                 if all(_equal(row.get(key), value) for key, value in where.items()):
-                    out.append(self._project(row, column_list, table['primaryId']))
+                    out.append(self._project(row, column_list, table['primaryId'], table))
             return out
 
     def write(self, op_list: List[dict]) -> List[dict]:

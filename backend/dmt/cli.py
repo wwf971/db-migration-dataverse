@@ -115,11 +115,17 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('--no-doc-page', action='store_true')
     p.add_parser('show')
 
-    p = sub.add_parser('example', help='a project of example data').add_subparsers(dest='command')
-    one = p.add_parser('create')
+    p = sub.add_parser('example', help='the example data: a new workspace holding it, or added to, reset in, removed from the workspace').add_subparsers(dest='command')
+    one = p.add_parser('create', help='a new workspace in DIR holding the example data')
     one.add_argument('dir')
     one.add_argument('--rows', type=int, default=300)
     one.add_argument('--webapi', action='store_true', help='reach the databases through the mock Web API (dmt local serve) instead of directly')
+    for name, text in (('add', 'the example data added to the workspace'), ('reset', 'the example data removed and added again')):
+        one = p.add_parser(name, help=text)
+        one.add_argument('--rows', type=int)
+        one.add_argument('--webapi', action='store_true', default=None)
+    p.add_parser('remove', help='the example data removed from the workspace')
+    p.add_parser('show', help='whether the workspace holds the example data, and what')
 
     p = sub.add_parser('database', help='databases').add_subparsers(dest='command')
     p.add_parser('list')
@@ -306,6 +312,51 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('--since', type=int, default=0)
     one.add_argument('--follow', action='store_true')
 
+    p = sub.add_parser('check-plan', help='check plans: the rows of source tables looked for in target tables (doc/chk_impl.md)').add_subparsers(dest='command')
+    p.add_parser('list')
+    one = p.add_parser('create', help='a plan: empty, or from a migration schema (an action per table map)')
+    one.add_argument('--name', default='')
+    one.add_argument('--schema', default='', help='a migration schema: its two databases and itself become the parameters')
+    for name in ('show', 'remove'):
+        one = p.add_parser(name)
+        one.add_argument('id')
+    one = p.add_parser('param', help='a parameter added or replaced: a database with what it is reached through, or a migration schema')
+    one.add_argument('id')
+    one.add_argument('--param', default='', help='the id of the parameter (source, target, schema …)')
+    one.add_argument('--database')
+    one.add_argument('--connection')
+    one.add_argument('--pool')
+    one.add_argument('--schema')
+    one = p.add_parser('add', help='an action for a pair of tables, its rules proposed from the names of the columns')
+    one.add_argument('id')
+    one.add_argument('source', help='param.table of the source, as source.new_area')
+    one.add_argument('target', help='param.table of the target')
+    one.add_argument('--kind', default='row-compare', choices=['row-compare', 'row-count'])
+    one = p.add_parser('try', help='an action run now, nothing kept: its receipt')
+    one.add_argument('id')
+    one.add_argument('action')
+    one.add_argument('--rows', type=int, help='the first rows alone')
+
+    p = sub.add_parser('check-exec', help='check executions: a check plan frozen and run, its report').add_subparsers(dest='command')
+    one = p.add_parser('create')
+    one.add_argument('plan')
+    one.add_argument('--name', default='')
+    p.add_parser('list')
+    one = p.add_parser('run', help='runs or goes on; ctrl-c pauses (the batches going are done again by the next run)')
+    one.add_argument('id')
+    one.add_argument('--detach', action='store_true', help='in a process of its own')
+    for name in ('show', 'pause', 'report', 'remove'):
+        one = p.add_parser(name)
+        one.add_argument('id')
+    one = p.add_parser('export', help='the report as a file of the workspace: json or yaml')
+    one.add_argument('id')
+    one.add_argument('--format', default='json', choices=['json', 'yaml'])
+    one = p.add_parser('outcome', help='the outcomes of the rows of an action')
+    one.add_argument('id')
+    one.add_argument('action')
+    one.add_argument('--outcome', choices=['same', 'different', 'missing', 'ambiguous', 'failed'])
+    one.add_argument('--batch', type=int)
+
     p = sub.add_parser('local', help='local databases: rehearsals, tests').add_subparsers(dest='command')
     one = p.add_parser('create', help='a local database whose tables are those read of a database of the workspace')
     one.add_argument('dir')
@@ -348,6 +399,10 @@ def run_command(cli: Cli) -> int:
         return 0
     if group == 'serve':
         from dmt.api.transport import http_serve
+        # a backend serving a window: one window of the data folder writes at a time (dmt/core/app_instance.py)
+        from dmt.core.app_instance import instance_start
+        from dmt.core.home import home_dir
+        instance_start(home_dir())
         http_serve(a.port, a.token or os.environ.get('DMT_TOKEN'), cli.ctx.project_root, a.host)
         return 0
     if group == 'stdio':
@@ -362,7 +417,19 @@ def run_command(cli: Cli) -> int:
             cli.out(cli.call('project/get'))
         return 0
     if group == 'example':
-        data = cli.call('example/create', dir=a.dir, rowCount=a.rows, isWebApi=a.webapi)
+        if command == 'create':
+            data = cli.call('example/create', dir=a.dir, rowCount=a.rows, isWebApi=a.webapi)
+        elif command == 'add':
+            data = cli.call('example/add', rowCount=a.rows or 300, isWebApi=bool(a.webapi))
+        elif command == 'reset':
+            data = cli.call('example/reset', rowCount=a.rows, isWebApi=a.webapi)
+        elif command == 'remove':
+            data = cli.call('example/remove')
+            cli.out(data, lambda d: print(f'removed: {d["removedCount"]} items of the example'))
+            return 0
+        else:
+            cli.out(cli.call('example/state'))
+            return 0
         cli.out(data, lambda d: [print(line) for line in d.get('stepList', [])])
         return 0
     if group == 'database':
@@ -511,6 +578,8 @@ def run_command(cli: Cli) -> int:
         return 0
     if group == 'mig-exec':
         return _exec_command(cli, command)
+    if group in ('check-plan', 'check-exec'):
+        return _check_command(cli, group, command)
     if group == 'local':
         return _local_command(cli, command)
     build_parser().print_help()
@@ -653,12 +722,100 @@ def _exec_command(cli: Cli, command: str) -> int:
     return 0
 
 
+def _receipt_print(receipt: dict) -> None:
+    print(f'{receipt["action"]["name"]}: {receipt["state"]}, {"clean" if receipt["isClean"] else "not clean"}' + (f' ({receipt["summary"]})' if receipt.get('summary') else ''))
+    for key in ('different', 'missing', 'ambiguous', 'failed'):
+        for one in (receipt.get('sampleList') or {}).get(key) or []:
+            detail = one.get('reason') or one.get('key') or '; '.join(f'{diff["column"]}: {diff.get("expected", diff.get("source"))} / {diff.get("target")}' for diff in one.get('diff') or [])
+            print(f'  {key:<10} {one["id"]}  {detail}')
+
+
+def _check_plan_print(plan: dict) -> None:
+    print(f'{plan["name"]} ({plan["id"]}): {"can run" if plan.get("isRunnable") else "cannot run yet"}')
+    _print_table([{**one, 'what': one.get('database') or one.get('schema'), 'through': one.get('throughName') or ''} for one in plan['paramList']], ['id', 'type', 'what', 'name', 'through'])
+    _print_table([{'id': one['id'], 'kind': one['kind'], 'source': f'{one["source"]["param"]}.{one["source"]["table"]}', 'target': f'{one["target"]["param"]}.{one["target"]["table"]}',
+                   'rules': (one.get('column') or {}).get('from') or '', 'columns': len((one.get('resolved') or {}).get('columnList') or []), 'problems': len(one.get('problemList') or [])}
+                  for one in plan['actionList']], ['id', 'kind', 'source', 'target', 'rules', 'columns', 'problems'])
+    for one in plan.get('problemList') or []:
+        print(f'{one["level"]:<8} {one["where"]}: {one["message"]}')
+
+
+def _check_exec_print(one: dict) -> None:
+    count = one.get('count') or {}
+    progress = one.get('progress') or {}
+    print(f'{one["name"]} ({one["id"]}): {one["state"]}' + (f' ({one["reason"]}: {one["detail"]})' if one.get('reason') else '')
+          + f' · {progress.get("batchDone", 0)}/{progress.get("batchTotal", 0)} batches · ' + ', '.join(f'{count.get(key, 0)} {key}' for key in ('checked', 'same', 'different', 'missing', 'ambiguous', 'failed')))
+    if one.get('actionList'):
+        _print_table([{'action': item['name'], 'state': item['state'], 'batches': f'{item["batchDone"]}/{item["batchTotal"]}', 'clean': item['isClean'], 'summary': item.get('summary') or item.get('error') or ''}
+                      for item in one['actionList']], ['action', 'state', 'batches', 'clean', 'summary'])
+
+
+def _check_command(cli: Cli, group: str, command: str) -> int:
+    a = cli.args
+    if group == 'check-plan':
+        if command == 'list':
+            cli.out(cli.call('check/plan/list'), lambda d: _print_table(d['planList'], ['id', 'name', 'partition', 'actionCount', 'choiceMapCount']))
+        elif command == 'create':
+            cli.out(cli.call('check/plan/create', name=a.name, schema=a.schema), _check_plan_print)
+        elif command == 'show':
+            cli.out(cli.call('check/plan/get', id=a.id), _check_plan_print)
+        elif command == 'remove':
+            cli.call('check/plan/remove', id=a.id)
+            cli.done()
+        elif command == 'param':
+            param = {key: value for key, value in (('id', a.param), ('database', a.database), ('connection', a.connection), ('pool', a.pool), ('schema', a.schema)) if value}
+            param['type'] = 'mig-schema' if a.schema else 'database'
+            cli.out(cli.call('check/plan/param/set', id=a.id, param=param), _check_plan_print)
+        elif command == 'add':
+            side = {}
+            for key, text in (('source', a.source), ('target', a.target)):
+                if '.' not in text:
+                    raise CliError(f'the {key} is written param.table, as {key}.new_area')
+                side[key] = dict(zip(('param', 'table'), text.split('.', 1)))
+            cli.out(cli.call('check/plan/action/add', id=a.id, add={'kind': a.kind, **side}), _check_plan_print)
+        elif command == 'try':
+            cli.out(cli.call('check/plan/action/run', id=a.id, action=a.action, rowMax=a.rows), lambda d: _receipt_print(d['receipt']))
+        return 0
+    if command == 'create':
+        cli.out(cli.call('check/exec/create', plan=a.plan, name=a.name), lambda d: print(f'made the check execution {d["id"]} in {d["dir"]}'))
+    elif command == 'list':
+        cli.out(cli.call('check/exec/list'), lambda d: _print_table([{**one, 'plan': (one.get('plan') or {}).get('name'), 'clean': one.get('isClean'),
+                                                                      'batches': f'{(one.get("progress") or {}).get("batchDone", 0)}/{(one.get("progress") or {}).get("batchTotal", 0)}'} for one in d['execList']],
+                                                                    ['id', 'name', 'state', 'batches', 'clean', 'plan', 'timeCreated']))
+    elif command == 'show':
+        cli.out(cli.call('check/exec/get', id=a.id), _check_exec_print)
+    elif command == 'run':
+        if a.detach:
+            cli.out(cli.call('check/exec/run', id=a.id, isDetached=True))
+            return 0
+        from dmt.check.check_exec import CheckExec
+        from dmt.run.engine import signal_install
+        result = CheckExec(cli.ctx.project, a.id).run(on_event=None if a.json else _progress_printer(), signal_handler=signal_install)
+        cli.out(result, lambda d: print(f'run {d["runId"]} ended: {d["reason"]}' + (f'\n{d["error"]}' if d.get('error') else '')))
+        return 0 if result['reason'] in ('completed', 'paused', 'stopped') else 2
+    elif command == 'pause':
+        cli.out(cli.call('check/exec/pause', id=a.id))
+    elif command == 'report':
+        cli.out(cli.call('check/exec/report', id=a.id), lambda d: (print(f'{d["exec"]["name"]}: {d["state"]}, {"clean" if d["isClean"] else "not clean"} ({d["actionCleanCount"]} of {d["actionCount"]} actions clean)'),
+                                                                  [_receipt_print(receipt) for receipt in d['actionList']]))
+    elif command == 'export':
+        cli.out({key: value for key, value in cli.call('check/exec/export', id=a.id, format=a.format).items() if key != 'text'}, lambda d: print(d['file']))
+    elif command == 'outcome':
+        data = cli.call('check/exec/outcome/list', id=a.id, action=a.action, outcome=a.outcome, batch=a.batch)
+        cli.out(data, lambda d: _print_table([{**one, 'detail': one.get('reason') or one.get('key') or json.dumps(one.get('diff') or '', ensure_ascii=False)[:160]} for one in d['outcomeList']],
+                                             ['batch', 'id', 'outcome', 'detail']))
+    elif command == 'remove':
+        cli.call('check/exec/remove', id=a.id)
+        cli.done()
+    return 0
+
+
 def _local_command(cli: Cli, command: str) -> int:
     a = cli.args
     if command == 'create':
         from dmt.local.store import LocalDataverse
         from dmt.schema.database_object import DatabaseObject
-        schema = DatabaseObject(cli.ctx.project, a.from_database).schema_known()['schema']
+        schema = DatabaseObject(cli.ctx.project, a.from_database).reading_active()['schema']
         LocalDataverse.create(os.path.abspath(a.dir), schema)
         cli.out({'dir': os.path.abspath(a.dir), 'tableCount': len(schema['tableList'])},
                 lambda d: print(f'a local database of {d["tableCount"]} tables in {d["dir"]}'))

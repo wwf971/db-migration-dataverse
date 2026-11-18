@@ -31,33 +31,43 @@ import { diagramDialogs } from './Diagram.jsx';
 import { migExecDialogs } from './MigExec.jsx';
 import { migPlanDialogs } from './MigPlan.jsx';
 import { migSchemaDialogs } from './MigSchema.jsx';
+import { checkDialogs } from './Check.jsx';
 
 // does it, reads everything again, closes, and goes to what was made (dialog-act.js)
 
-// ---------- the workspace (the folder the resources lie in; reached from the menu of the header)
+// ---------- the workspace (the folder the app works in: its data folders, secrets, run data; reached
+// from the section Data folders of the settings, doc/dmt_impl_ui.md#the-settings)
 
-function WorkspaceOpen({ onClose }) {
+// Another workspace: one the app knows (in the data folder, or worked in before), or any folder (one
+// that is no workspace yet becomes one). Every tool works in the workspace chosen
+const WorkspaceOpen = observer(function WorkspaceOpen({ onClose }) {
   const [dir, setDir] = useState('');
+  const [home, setHome] = useState(null);
+  useEffect(() => { apiCall('home/get').then(setHome).catch(() => setHome({ projectList: [] })); }, []);
+  const current = store.workspace?.root;
+  const open = (folder) => store.run('workspace-open', async () => { await store.workspaceOpen(folder); store.dialogClose(); });
   return (
-    <FormDialog title={t('Work in another folder')} lead={t('The resources lie in one folder (now {folder}). Another folder holds other resources; an empty one starts with none.', { folder: store.workspace?.root })}
-      actionLabel={t('Open')} busyKey="workspace-open" isDisabled={!dir} onClose={onClose}
-      onAction={() => store.run('workspace-open', async () => { await store.workspaceOpen(dir); store.dialogClose(); })}>
-      <FolderField label={t('Folder')} value={dir} onChange={setDir} />
+    <FormDialog title={t('Use another workspace')} width="md" onClose={onClose}
+      lead={t('A workspace is the folder the app works in, now {folder}: it holds the data folders (your data, and the example data while there is one) and what is never a resource. Every tool works in the one chosen.', { folder: current })}
+      actionLabel={t('Open')} busyKey="workspace-open" isDisabled={!dir} onAction={() => open(dir)}>
+      <Box>
+        <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{t('Workspaces the app knows')}</Typography>
+        {!home ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : (
+          <List dense disablePadding sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, maxHeight: 260, overflowY: 'auto' }}>
+            {home.projectList.map((one) => (
+              <ListItemButton key={one.root} disabled={one.root === current} onClick={() => open(one.root)}>
+                <ListItemText primary={one.name || one.root} secondary={`${one.root}${one.root === current ? ` · ${t('worked in now')}` : ''}`}
+                  slotProps={{ secondary: { sx: { fontSize: 11.5, overflowWrap: 'anywhere' } } }} />
+                <ChevronRight sx={{ fontSize: 18, color: 'text.secondary' }} />
+              </ListItemButton>
+            ))}
+          </List>
+        )}
+      </Box>
+      <FolderField label={t('Another folder')} value={dir} onChange={setDir} />
     </FormDialog>
   );
-}
-
-function WorkspaceExample({ onClose }) {
-  return (
-    <FormDialog title={t('Example resources')} lead={t('A folder of its own with everything to try the tool without a Dataverse: the migration schema of the example made executable, two local databases of example rows, their connections. It needs react-doc on this machine.')}
-      actionLabel={t('Make the example and work in it')} busyKey="workspace-example" onClose={onClose}
-      onAction={() => store.run('workspace-example', async () => {
-        const out = await apiCall('example/create', {});
-        await store.workspaceOpen(out.project.root);
-        store.dialogClose();
-      }, 'The example is made.')} />
-  );
-}
+});
 
 // ---------- names
 
@@ -632,13 +642,13 @@ const DIALOG_BY_ID = {
   ...pluginDialogs,
   ...sql2FetchXmlDialogs,
   'ui-state': UiStateDetail, 'message-clear': MessageClear,
-  'workspace-open': WorkspaceOpen, 'workspace-example': WorkspaceExample,
+  'workspace-open': WorkspaceOpen,
   'connection-create': ConnectionCreate, 'connection-edit': ConnectionEdit, 'connection-secret': ConnectionSecret, 'connection-signin': ConnectionSignin, 'connection-environment': ConnectionEnvironment, 'connection-option': ConnectionOption,
   'database-create': DatabaseCreate, 'database-bind': DatabaseBind, 'database-remove': DatabaseRemove, rename: Rename,
   'canvas-create': CanvasCreate, 'canvas-remove': CanvasRemove, 'canvas-change': CanvasChange, 'item-version': ItemDetail, 'table-detail': TableDetail, 'choice-detail': ChoiceDetail,
   'pool-create': PoolCreate, 'pool-edit': PoolEdit, 'pool-account-add': PoolAccountAdd,
   'app-config': AppConfigDialog,
-  ...migSchemaDialogs, ...migPlanDialogs, ...migExecDialogs, ...diagramDialogs,
+  ...migSchemaDialogs, ...migPlanDialogs, ...migExecDialogs, ...diagramDialogs, ...checkDialogs,
 };
 
 export const DialogHost = observer(function DialogHost() {

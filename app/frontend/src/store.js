@@ -8,7 +8,7 @@ import { language, t } from './i18n.js';
 import { ResourceGraph, pathNormalize, pathRead } from './resource.js';
 import { target } from './target.js';
 import { uiState } from './ui-state.js';
-import { TOOL, toolOfPath } from './tool.js';
+import { TOOL, pathIsBase, pathIsShown, toolOfPath, toolShownOf } from './tool.js';
 
 // below this width the side panel is folded by default and opens over the page
 export const NARROW_QUERY = '(max-width: 959.95px)';
@@ -21,11 +21,15 @@ function narrowMedia() {
   }
 }
 
-// the path of the address, when it is of a tool this executable holds; else the landing page of its first tool
+// the path of the address, when a tool this executable holds shows it; else the landing page of its first tool
 const hashPathGet = () => {
   const path = pathNormalize(window.location.hash.replace(/^#/, ''));
-  return target.toolList.includes(toolOfPath(path)) ? path : TOOL[target.toolList[0]].root;
+  return pathIsShown(path, target.toolList) ? path : TOOL[target.toolList[0]].root;
 };
+
+const GRAPH_EMPTY = { nodeList: [], edgeList: [] };
+// the graph of each tool an executable may hold, by the api answering it (each of the form of project/graph)
+const GRAPH_API_BY_TOOL = { migration: 'project/graph', check: 'check/graph', 'sql2fetchxml': 'sql2fetchxml/graph' };
 
 // a text of the backend counting something ("6 connections", "1 pool") with another count, the word
 // in the number it takes
@@ -61,6 +65,12 @@ export class AppStore {
   // the tools this executable holds (target.js), and where the reader was in each when it was left
   toolList = target.toolList;
   toolPathLast = {};
+  // the tool a base resource (a database, a connection) is shown in: the one the reader was in last
+  // among those showing them. A path of the tool's own says its tool itself (tool.js)
+  toolBase = toolShownOf('/database', toolOfPath(this.path), target.toolList);
+  // the graph of each tool, as its api answered it last, and all of them as one for whoever looks a
+  // path up (a resource of another tool named on a page)
+  graphByTool = {};
   graph = new ResourceGraph();
   databaseList = [];
   connectionList = [];
@@ -73,6 +83,9 @@ export class AppStore {
   diagramList = [];
   // the config of the workspace (doc/dmt_core_config.md): { value, sourceByKey, layerList, declareList, problemList }
   appConfig = null;
+  // the tool Data check (doc/chk_impl.md): its plans and their executions
+  checkPlanList = [];
+  checkExecList = [];
   // the queries kept by the tool SQL to FetchXML, their groups, the T-SQL texts they take their text from (sql2fetchxml-store.js works on them)
   sqlQueryList = [];
   sqlGroupList = [];
@@ -90,7 +103,7 @@ export class AppStore {
   refreshCount = 0;
 
   constructor() {
-    makeAutoObservable(this, { graph: observable.ref, messageList: observable.ref }, { autoBind: true });
+    makeAutoObservable(this, { graph: observable.ref, graphByTool: observable.ref, messageList: observable.ref }, { autoBind: true });
     narrowMedia()?.addEventListener?.('change', (event) => runInAction(() => {
       this.isNarrow = event.matches;
       this.isSideShown = !event.matches && uiState.get('side.isShown');
@@ -107,9 +120,14 @@ export class AppStore {
     return pathRead(this.path);
   }
 
-  // the tool shown: the one the path is of (tool.js)
+  // the tool shown: the one the path is of; a base resource is shown in the tool the reader is in (tool.js)
   get tool() {
-    return toolOfPath(this.path);
+    return toolShownOf(this.path, this.toolBase, this.toolList);
+  }
+
+  // the graph of the tool shown, as it is navigated: the path bar, going up. Whole, the example too
+  get graphTool() {
+    return this.graphByTool[this.tool] ?? this.graph;
   }
 
   // a value of the config of the workspace: its final value, else the default the backend declared
@@ -117,11 +135,11 @@ export class AppStore {
     return this.appConfig?.value?.[key];
   }
 
-  // the example left out (config example.isHidden): what a drawing of the resources shows, the side
-  // panel and the overview. The graph itself keeps everything, so a path to an example still opens it
-  get graphShown() {
-    if (!this.configValue('example.isHidden')) return this.graph;
-    const kept = this.graph.nodeList.filter((node) => !node.isExample);
+  // The example left out (config example.isHidden) of a graph: what a drawing of the resources shows,
+  // the side panel and the overview. The graph itself keeps everything, so a path to an example still opens it
+  graphExampleLess(graph) {
+    if (!this.configValue('example.isHidden')) return graph;
+    const kept = graph.nodeList.filter((node) => !node.isExample);
     // a collection counts what it shows: "6 connections" of which 6 are examples says "0 connections"
     const nodeList = kept.map((node) => {
       if (!node.isCollection) return node;
@@ -129,12 +147,31 @@ export class AppStore {
       return { ...node, text: countTextSet(node.text, count) };
     });
     const pathSet = new Set(nodeList.map((node) => node.path));
-    return new ResourceGraph({ nodeList, edgeList: this.graph.edgeList.filter((edge) => pathSet.has(edge.source) && pathSet.has(edge.target)) });
+    return new ResourceGraph({ nodeList, edgeList: graph.edgeList.filter((edge) => pathSet.has(edge.source) && pathSet.has(edge.target)) });
+  }
+
+  // the graph of the tool shown as it is drawn: what the side panel is the tree of
+  get graphToolShown() {
+    return this.graphOf(this.tool);
   }
 
   // a list of resources as shown: without the example when it is hidden
   listShown(list) {
     return this.configValue('example.isHidden') ? list.filter((one) => !one.isExample) : list;
+  }
+
+  // the example data (doc/dmt_impl_example.md): there when a resource of the graph is of it, hidden or
+  // shown by the config example.isHidden, in every tool at once
+  get isExamplePresent() {
+    return this.graph.nodeList.some((node) => node.isExample);
+  }
+
+  get isExampleHidden() {
+    return Boolean(this.configValue('example.isHidden'));
+  }
+
+  exampleShownSet(isShown) {
+    return this.run('example-shown', () => this.configSet('example.isHidden', !isShown));
   }
 
   async configSet(key, value, layer) {
@@ -150,13 +187,15 @@ export class AppStore {
     language.defaultSet(appConfig?.value?.['language.default']);
   }
 
-  // the graph of one tool alone: its resources and the uses between them. The graph of the store holds
-  // every tool (one root each); a drawing of everything of a tool, like the overview, takes its own
-  // (without the example when it is hidden)
+  // The graph of one tool as it is drawn: its resources and the uses between them, without the example
+  // when it is hidden, and without the uses of what another tool holds (a check plan taking its rules
+  // from a migration schema): the side panel, the overview of a tool
   graphOf(tool) {
-    const nodeList = this.graphShown.nodeList.filter((node) => toolOfPath(node.path) === tool);
-    const pathSet = new Set(nodeList.map((node) => node.path));
-    return new ResourceGraph({ nodeList, edgeList: this.graph.edgeList.filter((edge) => pathSet.has(edge.source) && pathSet.has(edge.target)) });
+    const graph = this.graphByTool[tool] ?? new ResourceGraph();
+    const shown = this.graphExampleLess(graph);
+    const pathSet = new Set(shown.nodeList.map((node) => node.path));
+    return shown.edgeList.every((edge) => pathSet.has(edge.source) && pathSet.has(edge.target)) ? shown
+      : new ResourceGraph({ nodeList: shown.nodeList, edgeList: shown.edgeList.filter((edge) => pathSet.has(edge.source) && pathSet.has(edge.target)) });
   }
 
   // the landing page of the tool shown
@@ -166,14 +205,26 @@ export class AppStore {
 
   // another tool of the app: where the reader left it, else its landing page
   toolGo(id) {
-    if (id !== this.tool && this.toolList.includes(id)) this.go(this.toolPathLast[id] ?? TOOL[id].root);
+    if (id === this.tool || !this.toolList.includes(id)) return;
+    const path = this.toolPathLast[id] ?? TOOL[id].root;
+    // where it was left may be a base resource: it is shown in the tool gone to
+    this.toolPathLast = { ...this.toolPathLast, [this.tool]: this.path };
+    if (TOOL[id].isBaseShown) this.toolBase = id;
+    this.go(path);
+  }
+
+  // the path shown from now on: a path of a tool's own says which tool the base resources are shown in next
+  pathSet(path) {
+    this.path = path;
+    const tool = toolOfPath(path);
+    if (!pathIsBase(path) && TOOL[tool].isBaseShown && this.toolList.includes(tool)) this.toolBase = tool;
   }
 
   pathEnter(path) {
     this.toolPathLast = { ...this.toolPathLast, [this.tool]: this.path };
     this.historyList = [...this.historyList.slice(-49), this.path];
     this.forwardList = [];
-    this.path = path;
+    this.pathSet(path);
   }
 
   go(target) {
@@ -188,14 +239,14 @@ export class AppStore {
   pathReplace(target) {
     const path = pathNormalize(target);
     if (path === this.path) return;
-    this.path = path;
+    this.pathSet(path);
     window.history.replaceState(null, '', `#${path}`);
   }
 
   back() {
     if (this.historyList.length === 0) return;
     this.forwardList = [this.path, ...this.forwardList];
-    this.path = this.historyList[this.historyList.length - 1];
+    this.pathSet(this.historyList[this.historyList.length - 1]);
     this.historyList = this.historyList.slice(0, -1);
     window.location.hash = `#${this.path}`;
   }
@@ -203,14 +254,14 @@ export class AppStore {
   forward() {
     if (this.forwardList.length === 0) return;
     this.historyList = [...this.historyList, this.path];
-    [this.path] = this.forwardList;
+    this.pathSet(this.forwardList[0]);
     this.forwardList = this.forwardList.slice(1);
     window.location.hash = `#${this.path}`;
   }
 
   get pathUp() {
     if (this.path === this.root) return null;
-    return this.graph.get(this.path)?.parent ?? pathNormalize(this.path.split('/').slice(0, -1).join('/'));
+    return this.graphTool.get(this.path)?.parent ?? pathNormalize(this.path.split('/').slice(0, -1).join('/'));
   }
 
   // ---------- the start
@@ -350,6 +401,14 @@ export class AppStore {
     await this.refresh();
   }
 
+  // the row of a tree of the side panel a reader chose last (graph/side-diagram.js sideMemberRowOf): an
+  // account chosen under its pool stays marked there while its page is shown
+  sideRowChosen = '';
+
+  sideRowChoose(rowKey) {
+    this.sideRowChosen = rowKey ?? '';
+  }
+
   sideToggle() {
     this.isSideShown = !this.isSideShown;
     if (!this.isNarrow) uiState.set('side.isShown', this.isSideShown);
@@ -362,47 +421,36 @@ export class AppStore {
 
   async refresh() {
     if (!this.projectRoot) return;
-    // each tool the executable holds reads its own resources: one that holds the SQL tool alone asks nothing of the migration
-    const isMigration = this.toolList.includes('migration');
-    const isSql = this.toolList.includes('sql2fetchxml');
-    const [sqlGraph, sqlQuery] = await Promise.all([
-      isSql ? this.call('sql2fetchxml/graph').catch(() => ({ nodeList: [], edgeList: [] })) : { nodeList: [], edgeList: [] },
-      isSql ? this.call('sql2fetchxml/query/list').catch(() => ({ queryList: [], groupList: [], tsqlList: [] })) : { queryList: [], groupList: [], tsqlList: [] },
-    ]);
-    if (!isMigration) {
-      const [database, message, appConfig] = await Promise.all([this.call('database/list').catch(() => ({ databaseList: [] })), this.call('message/list').catch(() => ({ messageList: [] })),
-        this.call('app-config/get').catch(() => null)]);
-      runInAction(() => {
-        this.graph = new ResourceGraph(sqlGraph);
-        this.refreshCount += 1;
-        this.databaseList = database.databaseList;
-        this.sqlQueryList = sqlQuery.queryList;
-        this.sqlGroupList = sqlQuery.groupList;
-        this.sqlTsqlList = sqlQuery.tsqlList ?? [];
-        this.appConfigPut(appConfig);
-        this.messageList = [...message.messageList, ...this.messageList.filter((one) => one.isPending)];
-      });
-      return;
-    }
-    const [graph, database, connection, api, schema, plan, exec, diagram, appConfig, message, pool] = await Promise.all([
-      this.call('project/graph').catch(() => ({ nodeList: [], edgeList: [] })),
+    // each tool the executable holds reads its own resources (one holding the SQL tool alone asks
+    // nothing of the migration); the tools working on databases share the base resources
+    const has = (tool) => this.toolList.includes(tool);
+    const isBase = this.toolList.some((tool) => TOOL[tool].isBaseShown);
+    const listOf = (isAsked, name, empty) => (isAsked ? this.call(name).catch(() => empty) : Promise.resolve(empty));
+    const [graphList, database, appConfig, message, connection, pool, api, schema, plan, exec, diagram, sqlQuery, checkPlan, checkExec] = await Promise.all([
+      Promise.all(this.toolList.map((tool) => this.call(GRAPH_API_BY_TOOL[tool]).catch(() => GRAPH_EMPTY))),
       this.call('database/list').catch(() => ({ databaseList: [] })),
-      this.call('connection/list').catch(() => ({ connectionList: [] })),
-      apiCall('api/system/list').catch(() => ({ apiList: [] })),
-      this.call('mig-schema/list').catch(() => ({ schemaList: [] })),
-      this.call('mig-plan/list').catch(() => ({ planList: [] })),
-      this.call('mig-exec/list').catch(() => ({ execList: [] })),
-      this.call('diagram/list').catch(() => ({ diagramList: [] })),
       this.call('app-config/get').catch(() => null),
       this.call('message/list').catch(() => ({ messageList: [] })),
-      this.call('pool/list').catch(() => ({ poolList: [] })),
+      listOf(isBase, 'connection/list', { connectionList: [] }),
+      listOf(isBase, 'pool/list', { poolList: [] }),
+      isBase ? apiCall('api/system/list').catch(() => ({ apiList: [] })) : { apiList: [] },
+      // the migration schemas are read for the check tool too: a check plan may take its rules from one
+      listOf(has('migration') || has('check'), 'mig-schema/list', { schemaList: [] }),
+      listOf(has('migration'), 'mig-plan/list', { planList: [] }),
+      listOf(has('migration'), 'mig-exec/list', { execList: [] }),
+      listOf(has('migration'), 'diagram/list', { diagramList: [] }),
+      listOf(has('sql2fetchxml'), 'sql2fetchxml/query/list', { queryList: [], groupList: [], tsqlList: [] }),
+      listOf(has('check'), 'check/plan/list', { planList: [] }),
+      listOf(has('check'), 'check/exec/list', { execList: [] }),
     ]);
     runInAction(() => {
-      // one graph of two roots: the resources of the migration under /, those of the SQL tool under its own
-      this.graph = new ResourceGraph({ nodeList: [...graph.nodeList, ...sqlGraph.nodeList], edgeList: [...graph.edgeList, ...sqlGraph.edgeList] });
-      this.sqlQueryList = sqlQuery.queryList;
-      this.sqlGroupList = sqlQuery.groupList;
-      this.sqlTsqlList = sqlQuery.tsqlList ?? [];
+      // a graph per tool, each with a root of its own; and all of them as one, a path found in the first tool holding it
+      this.graphByTool = Object.fromEntries(this.toolList.map((tool, index) => [tool, new ResourceGraph(graphList[index])]));
+      const seen = new Set();
+      const nodeList = graphList.flatMap((graph) => graph.nodeList).filter((node) => !seen.has(node.path) && seen.add(node.path));
+      const edgeSeen = new Set();
+      const edgeList = graphList.flatMap((graph) => graph.edgeList).filter((edge) => { const key = `${edge.source}>${edge.target}>${edge.label}`; return !edgeSeen.has(key) && edgeSeen.add(key); });
+      this.graph = new ResourceGraph({ nodeList, edgeList });
       this.refreshCount += 1;
       this.databaseList = database.databaseList;
       this.connectionList = connection.connectionList;
@@ -412,6 +460,11 @@ export class AppStore {
       this.planList = plan.planList;
       this.execList = exec.execList;
       this.diagramList = diagram.diagramList;
+      this.sqlQueryList = sqlQuery.queryList;
+      this.sqlGroupList = sqlQuery.groupList;
+      this.sqlTsqlList = sqlQuery.tsqlList ?? [];
+      this.checkPlanList = checkPlan.planList;
+      this.checkExecList = checkExec.execList;
       this.appConfigPut(appConfig);
       // the requests still running here are not in the log yet
       this.messageList = [...message.messageList, ...this.messageList.filter((one) => one.isPending)];
@@ -424,7 +477,7 @@ export class AppStore {
   }
 
   get isAnyRunning() {
-    return this.execList.some((one) => one.state === 'ongoing');
+    return this.execList.some((one) => one.state === 'ongoing') || this.checkExecList.some((one) => one.state === 'ongoing');
   }
 }
 

@@ -16,10 +16,11 @@ from typing import Dict, List, Optional, Tuple
 
 from dmt.core.error import invalid, not_found
 from dmt.mig.mig_schema import KIND_SCHEMA, MigSchema, SYSTEM_COLUMN_REASON, schema_check
-from dmt.mig.transform import OP_DESCRIPTIVE, step_check
+from dmt.etl import OP_DESCRIPTIVE, step_check
+from dmt.run.id_range import range_list_fixed
 from dmt.schema.snapshot_format import LOOKUP_TYPE_SET
 from dmt.util.fileio import hash_data
-from dmt.util.ids import guid_partition_bound_list, id_new, name_default, range_count_fit, time_now
+from dmt.util.ids import id_new, name_default, range_count_fit, time_now
 
 KIND_PLAN = 'mig-plan'
 PLAN_FORMAT = 'dmt.mig-plan/1'
@@ -299,11 +300,6 @@ def _operator_list(table: dict) -> List[dict]:
     return out
 
 
-def _range_list(count: int) -> List[dict]:
-    bound = guid_partition_bound_list(count)
-    return [{'index': index, 'count': count, 'lo': bound[index], 'hi': bound[index + 1]} for index in range(count)]
-
-
 def _action_list(table_list: List[dict], option: dict, problem: Problem) -> Tuple[List[dict], List[dict]]:
     action_list: List[dict] = []
     group_by: Dict[str, dict] = {}
@@ -340,7 +336,7 @@ def _action_list(table_list: List[dict], option: dict, problem: Problem) -> Tupl
             action(f'manual.{one.get("id") or index}', 'manual', one.get('label') or 'A step done by hand', 'manual-before', ['checks'], [],
                    {'text': one.get('text') or ''})
         before.append('manual-before')
-    range_list = _range_list(option['rangeCount'])
+    range_list = range_list_fixed(option['rangeCount'])
     # the tables found by key and written by nobody: their id map before what refers to them
     for table in table_list:
         if table['match'] == 'key' and table['write'] != 'create':

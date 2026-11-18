@@ -14,7 +14,7 @@ const YAML = require('yaml');
 const APP_DIR = path.join(__dirname, '..');
 const TARGET_FILE = path.join(APP_DIR, 'app-target.yaml');
 // the tools a target may hold: frontend/src/tool.js draws them
-const TOOL_ID_LIST = ['migration', 'sql2fetchxml'];
+const TOOL_ID_LIST = ['migration', 'check', 'sql2fetchxml'];
 
 function appTargetListRead(file = TARGET_FILE) {
   const data = YAML.parse(fs.readFileSync(file, 'utf8'));

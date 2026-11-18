@@ -31,7 +31,7 @@ def _full(ctx, known: DatabaseObject, canvas_id: str) -> dict:
 def api_database_table_list(ctx, id: str, isRead: bool = True):
     known = DatabaseObject(ctx.project, id)
     doc = known.name_list_get(KIND_TABLE_LIST) or {}
-    read_time = known.schema_known()['tableTime'] if isRead else {}
+    read_time = known.reading_active()['tableTime'] if isRead else {}
     return {**known.name_list_summary(KIND_TABLE_LIST), 'change': doc.get('change'),
             'tableList': [{**one, 'timeRead': read_time.get(one['logical'])} for one in doc.get('itemList') or []]}
 
@@ -47,7 +47,7 @@ def api_database_choice_list(ctx, id: str):
     known = DatabaseObject(ctx.project, id)
     doc = known.name_list_get(KIND_CHOICE_LIST) or {}
     out = {}
-    for choice in known.schema_known()['schema']['choiceList']:
+    for choice in known.reading_active()['schema']['choiceList']:
         out.setdefault(choice['name'], {'name': choice['name'], 'displayName': choice.get('displayName') or '', 'isGlobal': bool(choice.get('isGlobal')),
                                         'optionCount': len(choice.get('optionList') or [])})
     return {**known.name_list_summary(KIND_CHOICE_LIST), 'change': doc.get('change'), 'choiceList': sorted(out.values(), key=lambda one: (not one['isGlobal'], one['name']))}
@@ -56,7 +56,7 @@ def api_database_choice_list(ctx, id: str):
 @api('database/choice/get', 'one option set with its options, and the columns of the tables read that use it')
 def api_database_choice_get(ctx, id: str, name: str):
     known = DatabaseObject(ctx.project, id)
-    schema = known.schema_known()['schema']
+    schema = known.reading_active()['schema']
     choice = next((one for one in schema['choiceList'] if one['name'] == name), None)
     if not choice:
         raise not_found(f'no option set {name} was read from the database')

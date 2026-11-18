@@ -38,18 +38,7 @@ group: post                count-compare per table
 
 ### Operators
 
-The steps of a column (`stepList`), applied in order to the value read; a step refusing a value fails the record (it is logged with the reason):
-
-| op | parameters | does |
-| --- | --- | --- |
-| `trim`, `lower`, `upper`, `digits`, `null-if-empty`, `string`, `number`, `integer` | | as named (`digits`: `090-1234-5678` → `09012345678`) |
-| `replace` | `pattern`, `with`, `isRegex` | |
-| `truncate`, `check-length` | `length`, `max` | cut; refuse a longer text |
-| `check-required` | | refuse an empty value |
-| `format` | `template` (`{value}`, `{column}` of the source row) | |
-| `default`, `const` | `value` | a value when empty; always |
-| `upn` | `domainMap { DOMAIN: domain }` or `domain` | `DOMAIN\user` → `user@domain` |
-| `map` | `optionList`, `onMissing` | what an option set map becomes, inlined |
+The steps of a column (`stepList`), applied in order to the value read; a step refusing a value fails the record (it is logged with the reason). **They are the ETL operators, a module of their own that the check actions use too** ([dmt_impl_etl_ops.md](dmt_impl_etl_ops.md#the-operators): the full list, each with its parameters and an example): of a text (`trim`, `lower`, `upper`, `half-width` 全角→半角, `full-width`, `nfkc`, `digits`, `replace`, `truncate`, `format`, `upn`), of a number or a time (`round`, `date-only`), of any value (`string`, `number`, `integer`, `null-if-empty`, `default`, `const`), refusing a value (`check-length`, `check-required`), and `map`, what an option set map becomes, inlined (`optionList`, `onMissing`).
 
 ## Actions
 
@@ -73,7 +62,7 @@ The steps of a column (`stepList`), applied in order to the value read; a step r
 
 ### Batches
 
-A table is cut into `rangeCount` **ranges of ids** (config `migPlan.rangeCount`, 16 by default), in the order the database keeps ids, so the plan cuts without reading a row; each range is one action. Records of one range are read and written `pageSize` at a time; a page is the unit an action [stops and resumes at](dmt_core_mig_exec.md#pausing-in-the-middle-of-an-action).
+A table is cut into `rangeCount` **ranges of ids** (config `migPlan.rangeCount`, 16 by default), in the order the database keeps ids, so the plan cuts without reading a row; each range is one action. (`range_list_fixed` of `dmt/run/id_range.py`; a check cuts by the same module, by scanning the ids when it is about to check a table: [Batches](chk_impl.md#batches).) Records of one range are read and written `pageSize` at a time; a page is the unit an action [stops and resumes at](dmt_core_mig_exec.md#pausing-in-the-middle-of-an-action).
 
 ### Groups
 

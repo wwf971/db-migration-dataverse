@@ -254,6 +254,30 @@ class WorkspaceObject:
             self.reread(writer)
         return key_list
 
+    def partition_clear(self, partition: str) -> int:
+        """a whole partition emptied, its items and their versions gone from the disk (the example
+        removed): unlike remove, nothing is kept marked deleted, since what a partition holds is
+        managed as a whole. Answers how many items it held"""
+        if partition not in PARTITION_LIST:
+            raise invalid(f'the workspace object has the partitions {PARTITION_LIST}, not {partition}')
+        if not self.obj:
+            return 0
+        from dmt.schema.frontend_object_write import write_guard
+        write_guard()
+        count = sum(1 for one in self.obj.asset_list if one.get('partition') == partition)
+        folder = os.path.join(self.obj.item_dir, partition)
+        if os.path.isdir(folder):
+            import shutil
+            shutil.rmtree(folder)
+        writer = self.writer()
+        partition_ensure(writer.obj, partition)
+        self.reread()
+        return count
+
+    def partition_dir(self, partition: str) -> str:
+        """the folder of a partition (a data folder of the workspace), '' while the object is not made"""
+        return os.path.join(self.obj.item_dir, partition) if self.obj else ''
+
     def describe(self) -> dict:
         if not self.obj:
             return {'ref': '', 'name': '', 'partitionList': PARTITION_LIST, 'itemCount': 0}

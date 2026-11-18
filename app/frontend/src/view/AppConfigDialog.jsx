@@ -1,12 +1,27 @@
-// The settings of the workspace (doc/dmt_core_config.md), a dialog from the menu of the header line:
-// every key with its final value and the layer it came from (or its default), the layer a change is
-// written into, the layers in the order of the stack, and what a layer holds that is not taken.
-// The config is a frontend object of layers (react-doc package app-config): the backend stacks them
-// (app-config/get) and writes a value into the layer chosen (app-config/set).
-import { useEffect, useState } from 'react';
+// The settings (doc/dmt_impl_ui.md#the-settings), a dialog from the menu of the header line, in
+// sections listed at its left:
+//
+//   General        what every tool shares (the language at the start)
+//   Example data   whether the workspace holds the example, shown or hidden; made, reset, removed
+//   Data folders   the workspace worked in, and the folders its resources are kept in (the example,
+//                  managed by the app; your data); another workspace
+//   {a tool}       the keys of one tool, for each tool the executable holds (Migration, Data check)
+//   Layers         the layers the values come from, in the order of the stack, and the one a change
+//                  goes into
+//
+// A key says the section it is in (group, backend/dmt/core/app_config_declare.yaml). The config is a
+// frontend object of layers (react-doc package app-config): the backend stacks them (app-config/get)
+// and writes a value into the layer chosen (app-config/set). The example and the folders are asked of
+// the workspace (example/state, data/folder/list) and changed through their apis.
+import { useCallback, useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
+import List from '@mui/material/List';
+import ListItemButton from '@mui/material/ListItemButton';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
@@ -14,12 +29,34 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
-import { ActionButton, COMPACT_FIELD_SX, DataTable, DetailDialog, SelectField, StatusChip } from '../components/index.jsx';
+import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
+import FolderOutlined from '@mui/icons-material/FolderOutlined';
+import LayersOutlined from '@mui/icons-material/LayersOutlined';
+import RestartAltOutlined from '@mui/icons-material/RestartAltOutlined';
+import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
+import SwapHorizOutlined from '@mui/icons-material/SwapHorizOutlined';
+import TuneOutlined from '@mui/icons-material/TuneOutlined';
+import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
+import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
+import { ActionButton, COMPACT_FIELD_SX, DataTable, DetailDialog, SelectField, StatusChip, timeShort } from '../components/index.jsx';
+import { isApp } from '../api.js';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
+import { TOOL } from '../tool.js';
+import { CARD_ICON_BY_NAME } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CompactCard.jsx';
 
 const PARTITION_TEXT = { shared: 'shared, kept by git', local: 'local, this checkout only' };
 const layerLabel = (layer) => `${layer.label} (${t(layer.partition)})`;
+
+// the sections: shared ones, then one per tool the executable holds (its keys of that group), then the layers
+const SECTION_SHARED = [
+  { id: 'general', label: 'General', what: 'What every tool of the app shares.', icon: TuneOutlined },
+  { id: 'example', label: 'Example data', what: 'Resources made by the app to try it with no Dataverse at hand: added, reset and removed as a whole, shown or hidden.', icon: ScienceOutlined },
+  { id: 'data', label: 'Data folders', what: 'The workspace the app works in, and the folders its resources are kept in.', icon: FolderOutlined },
+];
+const SECTION_LAYER = { id: 'layers', label: 'Layers', what: 'The values come from layers stacked in order, a later layer winning: shared layers (kept with the workspace by git), then local ones (this checkout only).', icon: LayersOutlined };
+const toolSectionOf = (tool) => ({ id: tool.id, label: tool.label, what: 'The settings of this tool alone.', toolId: tool.id });
 
 // a number typed is sent when it is left or Enter is pressed, and only when it is one
 function NumberCell({ value, declare, disabled, onCommit }) {
@@ -37,20 +74,216 @@ function NumberCell({ value, declare, disabled, onCommit }) {
   );
 }
 
-export const AppConfigDialog = observer(function AppConfigDialog({ onClose }) {
+// the mark of a tool, as the switch of the header line draws it
+function ToolIcon({ toolId }) {
+  const Icon = CARD_ICON_BY_NAME[TOOL[toolId]?.icon];
+  return Icon ? <Icon size={16} aria-hidden="true" /> : null;
+}
+
+// a section's head: its title and what it is about
+function SectionHead({ section, children }) {
+  return (
+    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start', mb: 1.5 }}>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 650 }}>{t(section.label)}</Typography>
+        <Typography variant="body2" color="text.secondary">{t(section.what)}</Typography>
+      </Box>
+      {children}
+    </Stack>
+  );
+}
+
+// a path of the disk, in the words of the app (never monospace), with a button showing it in the file browser
+function PathLine({ label, path }) {
+  if (!path) return null;
+  return (
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
+      <Typography variant="caption" color="text.secondary" sx={{ flex: 'none', minWidth: 72 }}>{t(label)}</Typography>
+      <Typography variant="body2" sx={{ flex: 1, minWidth: 0, fontSize: 12.5, overflowWrap: 'anywhere' }}>{path}</Typography>
+      <Tooltip title={isApp() ? t('Show it in the file browser') : t('Only the app shows a folder in the file browser')} disableInteractive>
+        <span><IconButton size="small" disabled={!isApp()} aria-label={t('Show it in the file browser')} onClick={() => window.dmtApp.pathOpen(path)}><FolderOpenOutlined sx={{ fontSize: 17 }} /></IconButton></span>
+      </Tooltip>
+    </Stack>
+  );
+}
+
+// the keys of a group as a table: a value changed where it stands, the layer it came from beside it
+const KeyTable = observer(function KeyTable({ groupId, layer, onLayerFirst }) {
   const config = store.appConfig;
   const layerList = config?.layerList ?? [];
-  // the layer a change goes into: the top one of the local partition (made by the first change when there is none)
-  const layerTop = [...layerList].reverse().find((one) => one.partition === 'local' && !one.isDisabled);
-  const [layer, setLayer] = useState(layerTop?.key ?? '');
-  const [layerNew, setLayerNew] = useState(null);
-  useEffect(() => { store.call('app-config/get').then(store.appConfigPut).catch(() => {}); }, []);
-  if (!config) return null;
   const chosen = layerList.find((one) => one.key === layer);
+  const rowList = (config?.declareList ?? []).filter((declare) => (declare.group ?? 'general') === groupId)
+    .map((declare) => ({ key: declare.key, declare, value: config.value?.[declare.key], source: config.sourceByKey?.[declare.key] ?? { isDefault: true },
+      held: chosen ? declare.key.split('.').reduce((node, part) => (node && typeof node === 'object' ? node[part] : undefined), chosen.value) : undefined }));
   const set = (key, value) => store.run(`config:${key}`, async () => {
     await store.configSet(key, value, layer || undefined);
-    if (!layer) setLayer('local.main');
+    if (!layer) onLayerFirst();
   });
+  const sourceText = (source) => {
+    if (source.isDefault) return t('default');
+    const one = layerList.find((item) => item.key === source.layer);
+    return one ? layerLabel(one) : source.layer;
+  };
+  if (rowList.length === 0) return <Typography variant="body2" color="text.secondary">{t('Nothing to set here yet.')}</Typography>;
+  return (
+    <DataTable tableId="app-config" rowList={rowList} rowKey={(row) => row.key}
+      columnList={[
+        { key: 'label', title: 'Setting', render: (row) => (
+          <Box>
+            <Typography variant="body2">{t(row.declare.label || row.key)}</Typography>
+            <Typography variant="caption" color="text.secondary" component="div">{t(row.declare.description || '')}</Typography>
+          </Box>
+        ) },
+        { key: 'value', title: 'Value', isNoWrap: true, render: (row) => (row.declare.type === 'boolean'
+          ? <Switch size="small" checked={Boolean(row.value)} onChange={(event) => set(row.key, event.target.checked)} slotProps={{ input: { 'aria-label': t(row.declare.label || row.key) } }} />
+          : row.declare.type === 'number'
+            ? <NumberCell value={row.value} declare={row.declare} onCommit={(value) => set(row.key, value)} />
+            : row.declare.type === 'enum'
+              ? <SelectField isCompact label={t(row.declare.label || row.key)} value={row.value} onChange={(value) => set(row.key, value)} sx={{ minWidth: 120 }}
+                optionList={(row.declare.valueList ?? []).map((one) => ({ value: one, label: String(one) }))} />
+              : <Typography variant="body2">{JSON.stringify(row.value)}</Typography>) },
+        { key: 'source', title: 'From', isNoWrap: true, render: (row) => (
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+            <Typography variant="caption" color={row.source.isDefault ? 'text.secondary' : 'text.primary'}>{sourceText(row.source)}</Typography>
+            {row.held !== undefined && (
+              <Tooltip title={t('Take it out of this layer: the layer below, or the default, gives it')} disableInteractive>
+                <IconButton size="small" aria-label={t('Take it out of this layer')} onClick={() => set(row.key, null)}><CloseOutlined sx={{ fontSize: 15 }} /></IconButton>
+              </Tooltip>
+            )}
+          </Stack>
+        ) },
+      ]} />
+  );
+});
+
+// what the example holds, by kind, in a few words: "6 connections · 2 databases"
+const COUNT_WORD = {
+  connection: ['{count} connection', '{count} connections'], pool: ['{count} pool', '{count} pools'], database: ['{count} database', '{count} databases'],
+  canvas: ['{count} canvas', '{count} canvases'], 'mig-schema': ['{count} migration schema', '{count} migration schemas'], 'mig-plan': ['{count} migration plan', '{count} migration plans'],
+  'mig-exec': ['{count} migration execution', '{count} migration executions'], diagram: ['{count} diagram', '{count} diagrams'], 'diagram-source': ['{count} place diagrams come from', '{count} places diagrams come from'],
+  'check-plan': ['{count} check plan', '{count} check plans'], 'check-exec': ['{count} check execution', '{count} check executions'],
+};
+function exampleCountText(countByKind = {}) {
+  return Object.entries(countByKind).filter(([kind]) => COUNT_WORD[kind]).map(([kind, count]) => t(COUNT_WORD[kind][count === 1 ? 0 : 1], { count })).join(' · ');
+}
+
+// The example data: whether the workspace holds it, shown or not, and what can be done with it. Reset
+// and remove ask once more in place: what was changed in it, or made from it, goes with it
+const ExampleSection = observer(function ExampleSection({ section, state, onChanged }) {
+  const [sure, setSure] = useState('');
+  const isHidden = Boolean(store.configValue('example.isHidden'));
+  const act = (key, name, success) => store.run(key, async () => {
+    await store.call(name);
+    setSure('');
+    await store.refresh();
+    await onChanged();
+  }, success);
+  return (
+    <Box>
+      <SectionHead section={section} />
+      {!state ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : !state.isPresent ? (
+        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }}>
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+            <StatusChip label={t('none')} />
+            <Typography variant="body2" sx={{ flex: '1 1 260px' }}>{t('The workspace holds no example data. Adding it makes two local databases of example rows, read, with a migration schema, a plan, an execution, a check plan already run, and diagrams: everything to try with no Dataverse at hand.')}</Typography>
+            <ActionButton variant="contained" icon={<AddOutlined />} busyKey="example-add" onClick={() => act('example-add', 'example/add', 'The example data is added.')}>Add the example data</ActionButton>
+          </Stack>
+        </Box>
+      ) : (
+        <Stack spacing={1.5}>
+          <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }}>
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+              <StatusChip status={isHidden ? 'paused' : 'done'} label={t(isHidden ? 'there, hidden' : 'there, shown')} />
+              <Typography variant="body2" sx={{ flex: '1 1 240px' }}>
+                {t('{count} resources, made {time}', { count: state.resourceCount, time: state.timeMade ? timeShort(state.timeMade) : '–' })}
+              </Typography>
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+                {isHidden ? <VisibilityOffOutlined sx={{ fontSize: 18, color: 'text.secondary' }} /> : <VisibilityOutlined sx={{ fontSize: 18, color: 'text.secondary' }} />}
+                <Typography variant="body2">{t('Shown')}</Typography>
+                <Switch size="small" checked={!isHidden} onChange={(event) => store.exampleShownSet(event.target.checked)} slotProps={{ input: { 'aria-label': t('Show the example data') } }} />
+              </Stack>
+            </Stack>
+            <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.75 }}>{exampleCountText(state.countByKind)}</Typography>
+            <Typography variant="caption" color="text.secondary" component="div">{t('Hidden, it is left out of the side panel, the landing pages and the lists of every tool; a link to one of its resources still opens it.')}</Typography>
+          </Box>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+            {sure === 'reset' ? (
+              <>
+                <Typography variant="body2" sx={{ flex: '1 1 260px' }}>{t('Reset: what was changed in the example, or made from it, is gone, and it is made again as it was made.')}</Typography>
+                <Button onClick={() => setSure('')}>{t('Cancel')}</Button>
+                <ActionButton variant="contained" icon={<RestartAltOutlined />} busyKey="example-reset" onClick={() => act('example-reset', 'example/reset', 'The example data is made again.')}>Reset it</ActionButton>
+              </>
+            ) : sure === 'remove' ? (
+              <>
+                <Typography variant="body2" sx={{ flex: '1 1 260px' }}>{t('Remove: every resource of the example, what was made from it, and its folder are gone. Your data stays as it is.')}</Typography>
+                <Button onClick={() => setSure('')}>{t('Cancel')}</Button>
+                <ActionButton variant="contained" color="error" icon={<DeleteOutline />} busyKey="example-remove" onClick={() => act('example-remove', 'example/remove', 'The example data is removed.')}>Remove it</ActionButton>
+              </>
+            ) : (
+              <>
+                <Box sx={{ flex: 1 }} />
+                <Button startIcon={<RestartAltOutlined />} onClick={() => setSure('reset')}>{t('Reset…')}</Button>
+                <Button color="error" startIcon={<DeleteOutline />} onClick={() => setSure('remove')}>{t('Remove…')}</Button>
+              </>
+            )}
+          </Stack>
+          <Box>
+            <PathLine label="Resources" path={state.itemDir} />
+            <PathLine label="Its files" path={state.fileDir} />
+          </Box>
+        </Stack>
+      )}
+    </Box>
+  );
+});
+
+// The workspace and its data folders: where what is shown is kept. The example is managed by the app
+// (it has no actions of its own here: Example data has them); your data is where what you make goes
+const DataSection = observer(function DataSection({ section, folder, onSection }) {
+  return (
+    <Box>
+      <SectionHead section={section}>
+        <ActionButton icon={<SwapHorizOutlined />} onClick={() => store.dialogOpen('workspace-open')}>Use another workspace…</ActionButton>
+      </SectionHead>
+      {!folder ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : (
+        <Stack spacing={1.5}>
+          <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }}>
+            <Typography variant="subtitle2">{t('Workspace')}</Typography>
+            <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.75 }}>{t('The folder the app works in: it holds the data folders below, and what is never a resource (secrets, what runs leave, the messages). Every tool works in it.')}</Typography>
+            <PathLine label="Folder" path={folder.workspace.root} />
+          </Box>
+          <Typography variant="subtitle2" sx={{ pt: 0.5 }}>{t('Where the resources are kept')}</Typography>
+          {folder.folderList.map((one) => (
+            <Box key={one.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2, ...(one.isManaged ? { borderStyle: 'dashed' } : {}) }}>
+              <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
+                {one.isManaged ? <ScienceOutlined sx={{ fontSize: 20, color: 'text.secondary' }} /> : <FolderOutlined sx={{ fontSize: 20, color: 'text.secondary' }} />}
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>{t(one.label)}</Typography>
+                {one.isManaged && <StatusChip label={t('managed by the app')} />}
+                {one.isDefault && <StatusChip status="done" label={t('new resources go here')} />}
+                {one.isManaged && one.isHidden && <StatusChip status="paused" label={t('hidden')} />}
+                <Box sx={{ flex: 1 }} />
+                <Typography variant="body2" color="text.secondary">{t(one.resourceCount === 1 ? '{count} resource' : '{count} resources', { count: one.resourceCount })}</Typography>
+                {one.isManaged && <Button size="small" onClick={() => onSection('example')}>{t('Example data…')}</Button>}
+              </Stack>
+              <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5, mb: 0.5 }}>{t(one.what)}</Typography>
+              <PathLine label="Resources" path={one.dir} />
+              {one.fileDir && <PathLine label="Its files" path={one.fileDir} />}
+            </Box>
+          ))}
+          {!folder.folderList.some((one) => one.isManaged) && (
+            <Typography variant="body2" color="text.secondary">{t('No example data: it is a data folder of its own once it is added.')} <Button size="small" onClick={() => onSection('example')}>{t('Example data…')}</Button></Typography>
+          )}
+        </Stack>
+      )}
+    </Box>
+  );
+});
+
+const LayerSection = observer(function LayerSection({ section, layer, setLayer }) {
+  const config = store.appConfig;
+  const layerList = config?.layerList ?? [];
+  const chosen = layerList.find((one) => one.key === layer);
+  const [layerNew, setLayerNew] = useState(null);
   const layerUpdate = (one, patch) => store.run(`config-layer:${one.key}`, async () => {
     store.appConfigPut(await store.call('app-config/layer/update', { layer: one.key, ...patch }));
   });
@@ -58,76 +291,38 @@ export const AppConfigDialog = observer(function AppConfigDialog({ onClose }) {
     store.appConfigPut(await store.call('app-config/layer/create', { partition: layerNew.partition, label: layerNew.label.trim() || t('Layer'), order: Number(layerNew.order) || 0 }));
     setLayerNew(null);
   });
-  const rowList = (config.declareList ?? []).map((declare) => ({ key: declare.key, declare, value: config.value?.[declare.key], source: config.sourceByKey?.[declare.key] ?? { isDefault: true },
-    held: chosen ? declare.key.split('.').reduce((node, part) => (node && typeof node === 'object' ? node[part] : undefined), chosen.value) : undefined }));
-  const sourceText = (source) => {
-    if (source.isDefault) return t('default');
-    const one = layerList.find((item) => item.key === source.layer);
-    return one ? layerLabel(one) : source.layer;
-  };
   return (
-    <DetailDialog title={t('Settings')} width="md" onClose={onClose}
-      lead={t('What the app is set to, about what it does. The settings are layers stacked in order, a later layer winning: shared layers (kept with the workspace by git), then local ones (this checkout only). Each value says which layer gave it.')}>
+    <Stack spacing={2}>
+      <SectionHead section={section}>
+        {!layerNew && <ActionButton isCompact icon={<AddOutlined />} onClick={() => setLayerNew({ partition: 'shared', label: '', order: 0 })}>New layer…</ActionButton>}
+      </SectionHead>
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
         <SelectField label={t('A change goes into')} value={layer} onChange={setLayer} size="small" sx={{ minWidth: 320 }}
           emptyLabel={t('Local (made by the first change)')} optionList={layerList.filter((one) => !one.isDisabled).map((one) => ({ value: one.key, label: layerLabel(one) }))} />
         <Typography variant="caption" color="text.secondary">{chosen ? t(PARTITION_TEXT[chosen.partition] ?? chosen.partition) : t(PARTITION_TEXT.local)}</Typography>
       </Stack>
-      <DataTable tableId="app-config" rowList={rowList} rowKey={(row) => row.key}
+      {layerNew && (
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+          <SelectField label={t('Partition')} value={layerNew.partition} onChange={(partition) => setLayerNew({ ...layerNew, partition })} isCompact sx={{ minWidth: 220 }}
+            optionList={['shared', 'local'].map((one) => ({ value: one, label: t(PARTITION_TEXT[one]) }))} />
+          <TextField size="small" label={t('Name')} value={layerNew.label} placeholder={t('Layer')} onChange={(event) => setLayerNew({ ...layerNew, label: event.target.value })} sx={COMPACT_FIELD_SX} />
+          <TextField size="small" type="number" label={t('Order in its partition')} value={layerNew.order} onChange={(event) => setLayerNew({ ...layerNew, order: event.target.value })} sx={{ width: 150, ...COMPACT_FIELD_SX }} />
+          <ActionButton variant="contained" busyKey="config-layer-create" onClick={layerCreate}>Make</ActionButton>
+          <ActionButton onClick={() => setLayerNew(null)}>Cancel</ActionButton>
+        </Stack>
+      )}
+      <DataTable tableId="app-config-layer" rowList={layerList} rowKey={(row) => row.key} empty="No layer yet: the first change makes the local one."
         columnList={[
-          { key: 'label', title: 'Setting', render: (row) => (
-            <Box>
-              <Typography variant="body2">{t(row.declare.label || row.key)}</Typography>
-              <Typography variant="caption" color="text.secondary" component="div">{t(row.declare.description || '')}</Typography>
-            </Box>
-          ) },
-          { key: 'value', title: 'Value', isNoWrap: true, render: (row) => (row.declare.type === 'boolean'
-            ? <Switch size="small" checked={Boolean(row.value)} onChange={(event) => set(row.key, event.target.checked)} slotProps={{ input: { 'aria-label': t(row.declare.label || row.key) } }} />
-            : row.declare.type === 'number'
-              ? <NumberCell value={row.value} declare={row.declare} onCommit={(value) => set(row.key, value)} />
-              : row.declare.type === 'enum'
-                ? <SelectField isCompact label={t(row.declare.label || row.key)} value={row.value} onChange={(value) => set(row.key, value)} sx={{ minWidth: 120 }}
-                  optionList={(row.declare.valueList ?? []).map((one) => ({ value: one, label: String(one) }))} />
-                : <Typography variant="body2">{JSON.stringify(row.value)}</Typography>) },
-          { key: 'source', title: 'From', isNoWrap: true, render: (row) => (
-            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-              <Typography variant="caption" color={row.source.isDefault ? 'text.secondary' : 'text.primary'}>{sourceText(row.source)}</Typography>
-              {row.held !== undefined && (
-                <Tooltip title={t('Take it out of this layer: the layer below, or the default, gives it')} disableInteractive>
-                  <IconButton size="small" aria-label={t('Take it out of this layer')} onClick={() => set(row.key, null)}><CloseOutlined sx={{ fontSize: 15 }} /></IconButton>
-                </Tooltip>
-              )}
-            </Stack>
+          { key: 'label', title: 'Layer', isNoWrap: true },
+          { key: 'partition', title: 'Partition', isNoWrap: true, render: (row) => t(PARTITION_TEXT[row.partition] ?? row.partition) },
+          { key: 'order', title: 'Order', isNoWrap: true },
+          { key: 'count', title: 'Values', isNoWrap: true, render: (row) => Object.keys(flatOf(row.value)).length },
+          { key: 'isDisabled', title: 'In use', isNoWrap: true, render: (row) => (
+            <Switch size="small" checked={!row.isDisabled} onChange={(event) => layerUpdate(row, { isDisabled: !event.target.checked })}
+              slotProps={{ input: { 'aria-label': t('{name} in use', { name: row.label }) } }} />
           ) },
         ]} />
-      <Box>
-        <Stack direction="row" sx={{ alignItems: 'center', mb: 0.75 }}>
-          <Typography variant="subtitle2" sx={{ flex: 1 }}>{t('Layers, in the order of the stack')}</Typography>
-          {!layerNew && <ActionButton isCompact icon={<AddOutlined />} onClick={() => setLayerNew({ partition: 'shared', label: '', order: 0 })}>{t('New layer…')}</ActionButton>}
-        </Stack>
-        {layerNew && (
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap', rowGap: 1 }}>
-            <SelectField label={t('Partition')} value={layerNew.partition} onChange={(partition) => setLayerNew({ ...layerNew, partition })} isCompact sx={{ minWidth: 220 }}
-              optionList={['shared', 'local'].map((one) => ({ value: one, label: t(PARTITION_TEXT[one]) }))} />
-            <TextField size="small" label={t('Name')} value={layerNew.label} placeholder={t('Layer')} onChange={(event) => setLayerNew({ ...layerNew, label: event.target.value })} sx={COMPACT_FIELD_SX} />
-            <TextField size="small" type="number" label={t('Order in its partition')} value={layerNew.order} onChange={(event) => setLayerNew({ ...layerNew, order: event.target.value })} sx={{ width: 150, ...COMPACT_FIELD_SX }} />
-            <ActionButton variant="contained" busyKey="config-layer-create" onClick={layerCreate}>{t('Make')}</ActionButton>
-            <ActionButton onClick={() => setLayerNew(null)}>{t('Cancel')}</ActionButton>
-          </Stack>
-        )}
-        <DataTable tableId="app-config-layer" rowList={layerList} rowKey={(row) => row.key} empty="No layer yet: the first change makes the local one."
-          columnList={[
-            { key: 'label', title: 'Layer', isNoWrap: true },
-            { key: 'partition', title: 'Partition', isNoWrap: true, render: (row) => t(PARTITION_TEXT[row.partition] ?? row.partition) },
-            { key: 'order', title: 'Order', isNoWrap: true },
-            { key: 'count', title: 'Values', isNoWrap: true, render: (row) => Object.keys(flatOf(row.value)).length },
-            { key: 'isDisabled', title: 'In use', isNoWrap: true, render: (row) => (
-              <Switch size="small" checked={!row.isDisabled} onChange={(event) => layerUpdate(row, { isDisabled: !event.target.checked })}
-                slotProps={{ input: { 'aria-label': t('{name} in use', { name: row.label }) } }} />
-            ) },
-          ]} />
-      </Box>
-      {(config.problemList ?? []).length > 0 && (
+      {(config?.problemList ?? []).length > 0 && (
         <Box>
           <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{t('Not taken')}</Typography>
           <DataTable tableId="app-config-problem" rowList={config.problemList} rowKey={(row) => `${row.layer}:${row.key}`}
@@ -138,6 +333,69 @@ export const AppConfigDialog = observer(function AppConfigDialog({ onClose }) {
             ]} />
         </Box>
       )}
+    </Stack>
+  );
+});
+
+// section: the one shown first (the menu opens Data folders directly)
+export const AppConfigDialog = observer(function AppConfigDialog({ section: sectionGiven = 'general', onClose }) {
+  const config = store.appConfig;
+  const layerList = config?.layerList ?? [];
+  // the layer a change goes into: the top one of the local partition (made by the first change when there is none)
+  const layerTop = [...layerList].reverse().find((one) => one.partition === 'local' && !one.isDisabled);
+  const [layer, setLayer] = useState(layerTop?.key ?? '');
+  const [sectionId, setSectionId] = useState(sectionGiven);
+  const [example, setExample] = useState(null);
+  const [folder, setFolder] = useState(null);
+  const read = useCallback(async () => {
+    const [exampleNext, folderNext] = await Promise.all([store.call('example/state').catch(() => null), store.call('data/folder/list').catch(() => null)]);
+    setExample(exampleNext);
+    setFolder(folderNext);
+  }, []);
+  useEffect(() => { store.call('app-config/get').then(store.appConfigPut).catch(() => {}); read(); }, [read, store.refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!config) return null;
+  // the tools of this executable with keys of their own
+  const toolSectionList = store.toolList.map((id) => TOOL[id]).filter((tool) => (config.declareList ?? []).some((declare) => declare.group === tool.id)).map(toolSectionOf);
+  const sectionList = [...SECTION_SHARED, ...toolSectionList, SECTION_LAYER];
+  const section = sectionList.find((one) => one.id === sectionId) ?? sectionList[0];
+  const layerChosen = layerList.find((one) => one.key === layer);
+  const keyLayerLine = (
+    <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
+      {t('A change goes into {layer}.', { layer: layerChosen ? layerLabel(layerChosen) : t('Local (made by the first change)') })} <Button size="small" onClick={() => setSectionId('layers')}>{t('Layers…')}</Button>
+    </Typography>
+  );
+  return (
+    <DetailDialog title={t('Settings')} width="lg" onClose={onClose}>
+      <Stack direction="row" spacing={3} sx={{ minHeight: 0, flex: 1, alignItems: 'stretch' }}>
+        <List dense component="nav" aria-label={t('Settings')} sx={{ width: 210, flex: 'none', py: 0, borderRight: 1, borderColor: 'divider', pr: 1.5, alignSelf: 'flex-start' }}>
+          {sectionList.map((one, index) => {
+            const Icon = one.icon;
+            const isFirstTool = one.toolId && !sectionList[index - 1]?.toolId;
+            return (
+              <Box key={one.id}>
+                {(isFirstTool || one.id === 'layers') && <Typography variant="caption" color="text.secondary" component="div" sx={{ px: 1.5, pt: 1.5, pb: 0.5 }}>{t(one.id === 'layers' ? 'Where the values come from' : 'Of one tool')}</Typography>}
+                {index === 0 && <Typography variant="caption" color="text.secondary" component="div" sx={{ px: 1.5, pb: 0.5 }}>{t('Shared by every tool')}</Typography>}
+                <ListItemButton selected={one.id === section.id} onClick={() => setSectionId(one.id)} sx={{ borderRadius: 1.5, mb: 0.25 }}>
+                  <ListItemIcon sx={{ minWidth: 32 }}>{Icon ? <Icon sx={{ fontSize: 18 }} /> : <ToolIcon toolId={one.toolId} />}</ListItemIcon>
+                  <ListItemText primary={t(one.label)} />
+                </ListItemButton>
+              </Box>
+            );
+          })}
+        </List>
+        <Box sx={{ flex: 1, minWidth: 0, overflowY: 'auto', pr: 0.5 }}>
+          {section.id === 'example' ? <ExampleSection section={section} state={example} onChanged={read} />
+            : section.id === 'data' ? <DataSection section={section} folder={folder} onSection={setSectionId} />
+              : section.id === 'layers' ? <LayerSection section={section} layer={layer} setLayer={setLayer} />
+                : (
+                  <Box>
+                    <SectionHead section={section} />
+                    <KeyTable groupId={section.toolId ?? section.id} layer={layer} onLayerFirst={() => setLayer('local.main')} />
+                    {keyLayerLine}
+                  </Box>
+                )}
+        </Box>
+      </Stack>
     </DetailDialog>
   );
 });

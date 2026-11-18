@@ -1,0 +1,76 @@
+"""The resources of the tool Data check as a graph of their own root, in the form of the graph of the
+project (dmt/core/graph.py; doc/chk_impl.md#as-resources):
+
+    /check                          the tool: its landing page draws this graph
+    /api, /connection, /pool,       the resources every tool working on databases stands on, as the
+    /database …                     migration has them (base_graph), their kinds standing under /check
+    /check/plan                     the check plans
+    /check/plan/{id}                a plan
+    /check/exec                     the check executions
+    /check/exec/{id}                an execution
+    /check/exec/{id}/report         its report, once it is complete
+
+    plan      -> a database           {param}        the id of the parameter the database is (source, target)
+    plan      -> a connection, pool   through        what the database of a parameter is reached through
+    plan      -> a migration schema   rules from     a schema given to the plan (drawn where the schema is)
+    execution -> its plan             executes
+"""
+from __future__ import annotations
+
+from typing import List
+
+from dmt.check.check_exec import STATE_COMPLETE, STATE_ONGOING, STATE_PAUSED, exec_list
+from dmt.check.check_plan import ROOT_PATH, plan_list
+from dmt.core.graph import _count, base_graph
+from dmt.core.project import Project
+
+PLAN_PATH = f'{ROOT_PATH}/plan'
+EXEC_PATH = f'{ROOT_PATH}/exec'
+
+
+def exec_status_of(one: dict) -> str:
+    """the state of an execution as the status of its mark"""
+    if one.get('state') == STATE_ONGOING:
+        return 'running'
+    if one.get('state') == STATE_PAUSED:
+        return {'crash': 'interrupted', 'failed': 'failed'}.get(one.get('reason') or '', 'paused')
+    if one.get('state') == STATE_COMPLETE:
+        return 'completed' if one.get('isClean') else 'warning'
+    return 'created'
+
+
+def check_graph(project: Project) -> dict:
+    node_list: List[dict] = [{'path': ROOT_PATH, 'parent': None, 'kind': 'check', 'label': 'Data check', 'text': ''}]
+    base_node_list, edge_list = base_graph(project, ROOT_PATH)
+    node_list.extend(base_node_list)
+    plans = plan_list(project)
+    node_list.append({'path': PLAN_PATH, 'parent': ROOT_PATH, 'kind': 'check-plan', 'label': 'Check plans', 'text': _count(len(plans), 'plan'), 'isCollection': True})
+    for one in plans:
+        path = f'{PLAN_PATH}/{one["id"]}'
+        node_list.append({'path': path, 'parent': PLAN_PATH, 'kind': 'check-plan', 'label': one.get('name') or one['id'], 'text': one.get('problem') or _count(one.get('actionCount') or 0, 'action'),
+                          'isExample': bool(one.get('isExample')), **({'status': 'failed'} if one.get('problem') else {})})
+        for param in one.get('paramList') or []:
+            if param.get('type') == 'database':
+                edge_list.append({'source': path, 'target': f'/database/{param.get("database")}', 'label': str(param.get('id'))})
+                if param.get('pool'):
+                    edge_list.append({'source': path, 'target': f'/pool/{param["pool"]}', 'label': 'through'})
+                elif param.get('connection'):
+                    edge_list.append({'source': path, 'target': f'/connection/{param["connection"]}', 'label': 'through'})
+            elif param.get('type') == 'mig-schema':
+                edge_list.append({'source': path, 'target': f'/mig-schema/{param.get("schema")}', 'label': 'rules from'})
+    executions = exec_list(project)
+    node_list.append({'path': EXEC_PATH, 'parent': ROOT_PATH, 'kind': 'check-exec', 'label': 'Check executions', 'text': _count(len(executions), 'execution'), 'isCollection': True})
+    for one in executions:
+        path = f'{EXEC_PATH}/{one["id"]}'
+        progress = one.get('progress') or {}
+        text = one.get('problem') or (f'{progress.get("actionDone", 0)} of {progress.get("actionTotal", 0)} actions' if progress else '')
+        node_list.append({'path': path, 'parent': EXEC_PATH, 'kind': 'check-exec', 'label': one.get('name') or one['id'], 'text': text, 'status': 'failed' if one.get('problem') else exec_status_of(one),
+                          'state': one.get('state'), 'isExample': bool(one.get('isExample'))})
+        plan = (one.get('plan') or {}).get('key')
+        if plan:
+            edge_list.append({'source': path, 'target': f'{PLAN_PATH}/{plan}', 'label': 'executes'})
+        if one.get('hasReport'):
+            node_list.append({'path': f'{path}/report', 'parent': path, 'kind': 'check-report', 'label': 'Report', 'text': 'clean' if one.get('isClean') else 'with differences',
+                              'status': 'completed' if one.get('isClean') else 'warning', 'isExample': bool(one.get('isExample'))})
+    # an edge to a resource of another tool (a migration schema) is kept: whoever holds both graphs draws it
+    return {'nodeList': node_list, 'edgeList': edge_list}

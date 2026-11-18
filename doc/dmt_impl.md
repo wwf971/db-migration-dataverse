@@ -1,4 +1,4 @@
-<!-- The design of db-migration-tool as a whole: what it is made of and how the parts meet. Its core model is dmt_core.md (one document per resource, dmt_core_{resource}.md); each layer has a document of its own, named dmt_impl_{layer}.md, listed below; what is of sql2fetchxml alone is in s2f_impl.md and s2f_impl_{part}.md. -->
+<!-- The design of db-migration-tool as a whole: what it is made of and how the parts meet. Its core model is dmt_core.md (one document per resource, dmt_core_{resource}.md); each layer has a document of its own, named dmt_impl_{layer}.md, listed below; what is of sql2fetchxml alone is in s2f_impl.md and s2f_impl_{part}.md, what is of the data check alone in chk_impl.md and chk_impl_{part}.md. -->
 
 # db-migration-tool: Design
 
@@ -17,11 +17,14 @@ the workspace folder (dmt_impl_project.md)
                               mig-plan: operator nodes, actions, groups                  (dmt_core_mig_plan.md)
                               mig-exec: the plan version it runs, the accounts bound     (dmt_core_mig_exec.md)
                               diagram, diagram-source                                    (dmt_core_diagram.md)
+                              check-plan + its actions and option set maps, check-exec + the plan
+                              it froze + its report                                       (chk_impl.md)
       {id}--config/         the config object (app-config.config): config layers         (dmt_core_config.md)
   secret/                   the secrets of the connections
-  run/{partition}/{exec}/   what the runs of an execution did: journal, record outcomes (dmt_impl_execution.md)
+  run/{partition}/{exec}/   what the runs of an execution did: journal, record outcomes (dmt_impl_execution.md);
+                            of a check execution: its batches, the outcome of every row (chk_impl.md#the-execution)
   message/                  what was asked of the tool and what it answered (dmt_impl_message.md)
-  export/                   files made by actions (an ER diagram, an Excel list)
+  export/                   files made by actions (an ER diagram, an Excel list, a check report)
 ```
 
 ## The layers
@@ -35,10 +38,12 @@ the workspace folder (dmt_impl_project.md)
 | schema | the readings of a database as items of the workspace object: scans, canvases, versions, what is known | [dmt_impl_schema.md](dmt_impl_schema.md) |
 | doc page | the doc page of a workspace through react-doc: made, served; objects written in its files by the tool itself; the package declaring their types | [dmt_impl_doc_page.md](dmt_impl_doc_page.md) |
 | execution | the engine running a graph of steps with a journal: pause, stop, crash, resume, per-run steps; the actions of a plan as its steps | [dmt_impl_execution.md](dmt_impl_execution.md) |
+| ETL operators | what is common to carrying values and to comparing them: the operators of a value and pipelines of them, values compared as their type means it, row filters; declared once for the backend and the app; the step editor, the filter editor, a pipeline drawn | [dmt_impl_etl_ops.md](dmt_impl_etl_ops.md) |
+| data check | whether the rows of a source table are in a target table, and the same: check actions as functions answering a receipt, check plans on the databases they are given, executions in batches on the same engine, reports. A tool of the app beside the migration, and an executable of its own | [chk_impl.md](chk_impl.md), and its parts `chk_impl_{part}.md` |
 | message | what was asked of the tool and what it answered, as one log: a request sent to a resource, its reply under it | [dmt_impl_message.md](dmt_impl_message.md) |
 | api | every capability is a named api; transports carry the calls (in-process, http, stdio) | [dmt_impl_api.md](dmt_impl_api.md) |
 | cli | the command line over the apis | [dmt_impl_cli.md](dmt_impl_cli.md) |
-| ui | the Electron app: a shell starting the backend, a React renderer over the http transport, whose pages are structure first (a path system, the graph around a resource, diagrams of react-doc's card diagram framework); the tools it holds | [dmt_impl_ui.md](dmt_impl_ui.md), [dmt_impl_ui_side.md](dmt_impl_ui_side.md) (the side panel) |
+| ui | the Electron app: a shell starting the backend, a React renderer over the http transport, whose pages are structure first (a path system, the graph around a resource, diagrams of react-doc's card diagram framework); the tools it holds (the migration, the data check, SQL to FetchXML) | [dmt_impl_ui.md](dmt_impl_ui.md), [dmt_impl_ui_side.md](dmt_impl_ui_side.md) (the side panel) |
 | sql2fetchxml | SQL to FetchXML: a SELECT statement written as the FetchXML query asking for the same rows; T-SQL beyond one query written as a C# program that runs as a batch (tsql2csharp); the queries a person keeps. A tool of the app beside the migration, and an executable of its own | [s2f_impl.md](s2f_impl.md), and its parts `s2f_impl_{part}.md` |
 | build | the executables the app is built into (build targets), how they are packaged, the build command, a build delivered to a test machine | [dmt_impl_build.md](dmt_impl_build.md) |
 | example | a workspace of example data, to see everything work with no Dataverse at hand | [dmt_impl_example.md](dmt_impl_example.md) |
@@ -78,10 +83,14 @@ main/
                         table as an item the views draw
       docpage/          react-doc: init, dev server, the asset api
       sql2fetchxml/     SQL to FetchXML: the statement read, translated, T-SQL written as a C# program, the queries kept
+      etl/              the ETL operators: declared (etl_op.yaml), applied (etl_op.py), values compared
+                        (etl_compare.py), row filters (etl_filter.py)
       mig/              the migration: schemas (mig_schema.py), plans (mig_plan.py), executions (mig_exec.py and
-                        the actions as steps of the engine, mig_exec_handler.py), the operators (transform.py),
-                        diagrams (diagram.py)
-      run/              the instance (journal, lock, control) and the engine
+                        the actions as steps of the engine, mig_exec_handler.py), diagrams (diagram.py)
+      check/            the data check: actions (check_action.py), their rules (check_rule.py), plans
+                        (check_plan.py), executions and reports (check_exec.py), its graph (check_graph.py)
+      run/              the instance (journal, lock, control) and the engine; tables cut into ranges of ids
+                        (id_range.py)
       api/              the registry, the apis, the transports (http, stdio)
       example/          the example workspace: the tables of its two databases, its rows, what a person decided
       cli.py

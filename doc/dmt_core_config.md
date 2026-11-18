@@ -35,15 +35,17 @@ The rules are react-doc's (package `app-config`, `doc/README.md`): the page and 
 
 ## The keys
 
-Declared once, in `backend/dmt/core/app_config_declare.yaml` (key, type, default, label, description). The tool writes the declaration into the object too (a `config-declare` item), so the object explains itself in a doc page.
+Declared once, in `backend/dmt/core/app_config_declare.yaml` (key, type, default, label, description, group). **The group of a key is the section of the settings it is shown in** ([The settings](dmt_impl_ui.md#the-settings)): `general` and `example` are shared by every tool; a group named after a tool (`migration`, `check`) is that tool's own, listed apart and only by an executable holding it. The tool writes the declaration into the object too (a `config-declare` item), so the object explains itself in a doc page.
 
 | key | type | default | |
 | --- | --- | --- | --- |
 | `language.default` | enum (`en`, `ja`) | `ja` | the language the app is shown in until a person chooses one in the header line, which is then remembered ([dmt_impl_ui.md](dmt_impl_ui.md#languages)) |
-| `example.isHidden` | boolean | `false` | every resource of the partition `example` is left out of the side panel, the overview (the landing page) and the lists; a path to one still opens it |
+| `example.isHidden` | boolean | `false` | every resource of the example data (the partition `example`) is left out of the side panel, the landing pages and the lists of every tool; a path to one still opens it. Switched by *Example data* on a landing page and in *Settings › Example data* |
 | `migPlan.rangeCount` | number (1–256) | `16` | the ranges of ids a new plan cuts each table into: one batch action each ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#batches)) |
 | `migPlan.pageSize` | number (1–5000) | `500` | the records a batch action reads and writes at once |
 | `migPlan.maxConcurrency` | number (1–64) | `8` | the actions run at once when nothing binds accounts |
+| `check.batchSize` | number (1–100000) | `1000` | the rows of a batch when a check cuts a table into batches, as it is about to check it; a plan and an action may say another ([chk_impl.md](chk_impl.md#batches)) |
+| `check.maxConcurrency` | number (1–64) | `4` | the batches of a check execution going at once; a plan may say another |
 
 ## The apis
 

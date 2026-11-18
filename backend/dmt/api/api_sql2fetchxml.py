@@ -30,7 +30,7 @@ class DatabaseLookup(TableLookup):
         known = DatabaseObject(project, database_id)
         self.label = f'the database {known.database.get("name") or database_id}'
         self._name_by_logical = {one['logical']: one for one in (known.name_list_get(KIND_TABLE_LIST) or {}).get('itemList') or []}
-        self._table_by_logical = {one['logical']: one for one in (known.schema_known().get('schema') or {}).get('tableList') or []}
+        self._table_by_logical = {one['logical']: one for one in (known.reading_active().get('schema') or {}).get('tableList') or []}
 
     @property
     def is_known(self) -> bool:

@@ -3,13 +3,13 @@
 // cloud-dev-vis (schema-table, schema-choice, mapping-table, mapping-column, mapping-choice:
 // power-platform-migration.md#data-items), so the scenes that package generates draw them: the two
 // ER diagrams with a line per table map, a pair of tables with a line per column, one column through
-// its steps, the option set maps value to value. The app builds the data; the framework draws it.
+// its steps, the option set mappings value to value. The app builds the data; the framework draws it.
 //
 //   /maps                      the schema mapping: both sides, a line per table map
 //   /maps/{pair}               a pair of tables: a line per column, the columns not migrated to their card
 //   /maps/{pair}/{column}      one column through its steps
 //   /maps/source, /maps/target the ER diagram of one side, as frozen; /maps/{side}/{table} …
-//   /maps/choice[/{pair}]      the option set maps, value to value
+//   /maps/choice[/{pair}]      the option set mappings, value to value
 //
 // The provider of cloud-dev-vis keeps its scenes under /overview (with the reports of a migration
 // project, which a schema has not): the provider here is that one with its paths moved under /maps,
@@ -142,9 +142,9 @@ export function migSchemaItemListBuild(schema, { word = (id, text) => text } = {
                 optionList: (entry.choiceMapInline.optionList ?? []).map((pair) => ({ from: pair.source, to: pair.target ?? null })) } });
             data.stepList = [{ op: 'choice', mapping: inlineKey }];
           } else {
-            data.stepList = [{ op: 'mapping', name: word('choiceOwn', 'Its own option set map'), rows: (entry.choiceMapInline.optionList ?? []).map((pair) => ({ key: pair.source, value: pair.target ?? '—' })) }];
+            data.stepList = [{ op: 'mapping', name: word('choiceOwn', 'Its own option set mapping'), rows: (entry.choiceMapInline.optionList ?? []).map((pair) => ({ key: pair.source, value: pair.target ?? '—' })) }];
           }
-          data.label = word('choiceOwn', 'Its own option set map');
+          data.label = word('choiceOwn', 'Its own option set mapping');
         }
       } else if (process === 'const') {
         data.label = String(entry.value ?? '');
@@ -214,7 +214,7 @@ export function migSchemaProviderBuild(schema, { word = (id, text) => text, labe
     const innerPath = migSchemaPathInner(path);
     if (!innerPath) return [];
     let list = inner.childListGet(innerPath);
-    // the root: the pairs of tables, then each side and the option set maps (the reports of a project are not a schema's)
+    // the root: the pairs of tables, then each side and the option set mappings (the reports of a project are not a schema's)
     if (innerPath === INNER_MAPPING) {
       list = [...list, ...inner.childListGet(INNER_ROOT).filter((one) => [`${INNER_ROOT}/source`, `${INNER_ROOT}/target`].includes(one.path)
         || (one.path === `${INNER_ROOT}/choice` && model.mappingChoiceByKey.size > 0))];

@@ -1,0 +1,276 @@
+"""The apis of the tool Data check (doc/chk_impl.md#the-apis): the check plans, the check executions
+with their reports, an action run alone; and the ETL operators every pipeline is made of
+(doc/dmt_impl_etl_ops.md)."""
+from __future__ import annotations
+
+from typing import Any, List, Optional
+
+from dmt.api.registry import api
+from dmt.core.error import invalid
+
+
+# ---------- the operators
+
+@api('etl/op/list', 'the ETL operators as declared: those of a value (a step of a pipeline) and the conditions of a row filter', is_project=False)
+def api_etl_op_list(ctx):
+    from dmt.etl.etl_op import FILTER_OP_DECLARE_LIST, OP_GROUP_DECLARE_LIST, TYPE_CLASS_DECLARE_LIST, op_declare_list
+    return {'opList': op_declare_list(), 'groupList': OP_GROUP_DECLARE_LIST, 'filterOpList': FILTER_OP_DECLARE_LIST, 'typeClassList': TYPE_CLASS_DECLARE_LIST}
+
+
+@api('etl/step/apply', 'a pipeline tried on a value: the value after every step, or the step that refused it', is_project=False)
+def api_etl_step_apply(ctx, stepList: List[dict], value: Any = None, row: Optional[dict] = None):
+    from dmt.etl import RowError, step_check, step_list_apply
+    for step in stepList:
+        problem = step_check(step)
+        if problem:
+            raise invalid(problem)
+    try:
+        return {'value': step_list_apply(value, stepList, row or {}), 'isRefused': False}
+    except RowError as error:
+        return {'value': None, 'isRefused': True, 'reason': str(error)}
+
+
+# ---------- the graph of the tool
+
+@api('check/graph', 'the resources of the tool Data check as a graph of the root /check: the databases and what reaches them, the check plans, the check executions with their reports')
+def api_check_graph(ctx):
+    from dmt.check.check_graph import check_graph
+    return check_graph(ctx.project)
+
+
+@api('check/action/kind/list', 'the kinds of check actions', is_project=False)
+def api_check_action_kind_list(ctx):
+    from dmt.check.check_action import OUTCOME_LIST, action_kind_list
+    from dmt.check.check_rule import CHOICE_BY_LIST, COMPARE_LIST, IDENTIFY_BY_LIST, LOOKUP_BY_LIST
+    return {'kindList': action_kind_list(), 'outcomeList': OUTCOME_LIST, 'compareList': COMPARE_LIST, 'identifyByList': IDENTIFY_BY_LIST, 'lookupByList': LOOKUP_BY_LIST, 'choiceByList': CHOICE_BY_LIST}
+
+
+# ---------- check plans
+
+@api('check/plan/list', 'the check plans of the workspace')
+def api_check_plan_list(ctx):
+    from dmt.check.check_plan import plan_list
+    return {'planList': plan_list(ctx.project)}
+
+
+@api('check/plan/get', 'a check plan: its parameters with what each stands for, its actions as written and as resolved, its own option set maps, its problems')
+def api_check_plan_get(ctx, id: str):
+    from dmt.check.check_exec import exec_list_of_plan
+    from dmt.check.check_plan import plan_get
+    return {**plan_get(ctx.project, id), 'execList': exec_list_of_plan(ctx.project, id)}
+
+
+@api('check/plan/create', 'a check plan made at once: empty, with paramList, or from a migration schema (schema: its two databases and itself as parameters, an action per table map)')
+def api_check_plan_create(ctx, name: str = '', description: str = '', schema: str = '', paramList: Optional[List[dict]] = None):
+    from dmt.check.check_plan import plan_create
+    return plan_create(ctx.project, name, description, schema, paramList)
+
+
+@api('check/plan/update', 'the name, description, note of a check plan; its options (batchSize, pageSize, maxConcurrency, sampleMax, retryMax); the order of its actions')
+def api_check_plan_update(ctx, id: str, name: Optional[str] = None, description: Optional[str] = None, note: Optional[str] = None, option: Optional[dict] = None,
+                          actionIdList: Optional[List[str]] = None):
+    from dmt.check.check_plan import plan_update
+    return plan_update(ctx.project, id, {'name': name, 'description': description, 'note': note, 'option': option, 'actionIdList': actionIdList})
+
+
+@api('check/plan/remove', 'a check plan taken out with its actions and its option set maps; the executions made from it keep what they froze')
+def api_check_plan_remove(ctx, id: str):
+    from dmt.check.check_plan import plan_remove
+    return {'removedList': plan_remove(ctx.project, id)}
+
+
+@api('check/plan/param/set', 'a parameter of a check plan added, or the one of its id replaced: { id?, type: database, database, connection? | pool? } or { id?, type: mig-schema, schema }')
+def api_check_plan_param_set(ctx, id: str, param: dict):
+    from dmt.check.check_plan import plan_param_set
+    return plan_param_set(ctx.project, id, param)
+
+
+@api('check/plan/param/remove', 'a parameter nothing of the plan uses taken out')
+def api_check_plan_param_remove(ctx, id: str, param: str):
+    from dmt.check.check_plan import plan_param_remove
+    return plan_param_remove(ctx.project, id, param)
+
+
+@api('check/plan/table/list', 'the tables and option sets of the active reading of a database parameter: what an action may name')
+def api_check_plan_table_list(ctx, id: str, param: str):
+    from dmt.check.check_plan import plan_table_list
+    return plan_table_list(ctx.project, id, param)
+
+
+@api('check/plan/table-map/list', 'the table maps and option set maps of a migration schema parameter: what an action may take its rules from')
+def api_check_plan_table_map_list(ctx, id: str, param: str):
+    from dmt.check.check_plan import plan_table_map_list
+    return plan_table_map_list(ctx.project, id, param)
+
+
+@api('check/plan/action/add', 'actions added: { from: table-map, param, tableList } one per table map of a schema parameter; { source: { param, table }, target: { param, table }, kind? } one for a pair of tables, its rules proposed from the names; { action } one written whole')
+def api_check_plan_action_add(ctx, id: str, add: dict):
+    from dmt.check.check_plan import plan_action_add
+    return plan_action_add(ctx.project, id, add)
+
+
+@api('check/plan/action/get', 'one action as written and as resolved, its problems, its two tables with the option sets their columns use')
+def api_check_plan_action_get(ctx, id: str, action: str):
+    from dmt.check.check_plan import plan_action_get
+    return plan_action_get(ctx.project, id, action)
+
+
+@api('check/plan/action/set', 'an action written whole: { kind, name?, source, target, filter?, identify, column, batchSize?, isDisabled?, note? }')
+def api_check_plan_action_set(ctx, id: str, action: str, data: dict):
+    from dmt.check.check_plan import plan_action_set
+    return plan_action_set(ctx.project, id, action, data)
+
+
+@api('check/plan/action/inline', 'what an action takes from a table map written into it (its rules, how rows are found), so it can be changed')
+def api_check_plan_action_inline(ctx, id: str, action: str):
+    from dmt.check.check_plan import plan_action_inline
+    return plan_action_inline(ctx.project, id, action)
+
+
+@api('check/plan/action/remove', 'an action taken out of its plan')
+def api_check_plan_action_remove(ctx, id: str, action: str):
+    from dmt.check.check_plan import plan_action_remove
+    return plan_action_remove(ctx.project, id, action)
+
+
+@api('check/plan/action/run', 'an action of a plan run now as the function it is, nothing kept: its receipt. rowMax: the first rows alone, as one batch (a trial)')
+def api_check_plan_action_run(ctx, id: str, action: str, rowMax: Optional[int] = None):
+    from dmt.check.check_plan import CheckPlan
+    plan = CheckPlan(ctx.project, id)
+    found = dict(plan.action_list()).get(action)
+    if found is None:
+        raise invalid(f'the plan has no action {action}')
+    said = {'paramList': plan.param_list, 'choiceMapList': [{'key': key, **one} for key, one in plan.choice_map_list()], 'option': plan.data.get('option') or {}, 'action': found}
+    return _action_run(ctx.project, said, rowMax)
+
+
+@api('check/action/run', 'a check action run with everything it needs given, nothing kept: spec { paramList, choiceMapList?, option?, action } → its receipt')
+def api_check_action_run(ctx, spec: dict, rowMax: Optional[int] = None):
+    return _action_run(ctx.project, spec, rowMax)
+
+
+def _action_run(project, said: dict, row_max: Optional[int]) -> dict:
+    from dmt.check.check_action import action_run_once
+    from dmt.check.check_plan import spec_of_anonymous
+    from dmt.driver.registry import driver_of_connection, driver_of_pool
+    spec, param_list, resolver = spec_of_anonymous(project, said)
+    param_by = {one['id']: one for one in param_list}
+    driver_by, env = {}, {}
+    try:
+        for side in ('source', 'target'):
+            param = param_by[spec[side]['param']]
+            if param['id'] not in driver_by:
+                driver_by[param['id']] = driver_of_pool(project, param['pool']) if param.get('pool') else driver_of_connection(project, param['connection'])
+            env[side] = driver_by[param['id']]
+        env.update({'pageSize': resolver.option.get('pageSize'), 'rowMax': row_max})
+        receipt = action_run_once(spec, env, int(resolver.option.get('sampleMax', 100)))
+    finally:
+        for driver in driver_by.values():
+            driver.close()
+    return {'receipt': receipt, 'problemList': resolver.problem_list}
+
+
+@api('check/plan/choice/get', 'an option set of a database parameter with its options, as the active reading of the database has it')
+def api_check_plan_choice_get(ctx, id: str, param: str, choice: str):
+    from dmt.check.check_plan import plan_choice_get
+    return plan_choice_get(ctx.project, id, param, choice)
+
+
+@api('check/plan/choice/propose', 'an option set map proposed for two option sets of database parameters: options paired by value, then by label')
+def api_check_plan_choice_propose(ctx, id: str, source: dict, target: dict):
+    from dmt.check.check_plan import plan_choice_propose
+    return plan_choice_propose(ctx.project, id, source, target)
+
+
+@api('check/plan/choice/set', 'an option set map of the plan made or replaced: { name, source: { param, choice }, target: { param, choice }, optionList, onMissing }')
+def api_check_plan_choice_set(ctx, id: str, map: dict, key: str = ''):
+    from dmt.check.check_plan import plan_choice_set
+    return plan_choice_set(ctx.project, id, map, key)
+
+
+@api('check/plan/choice/import', 'an option set mapping of a migration schema parameter copied into the plan under a name of its own (name: an alias): its option sets those of the database parameters standing for the schema\'s databases')
+def api_check_plan_choice_import(ctx, id: str, param: str, key: str, name: str = ''):
+    from dmt.check.check_plan import plan_choice_import
+    return plan_choice_import(ctx.project, id, param, key, name)
+
+
+@api('check/plan/choice/remove', 'an option set map of the plan no action uses taken out')
+def api_check_plan_choice_remove(ctx, id: str, key: str):
+    from dmt.check.check_plan import plan_choice_remove
+    return plan_choice_remove(ctx.project, id, key)
+
+
+# ---------- check executions
+
+@api('check/exec/list', 'the check executions of the workspace, with their states and counts')
+def api_check_exec_list(ctx):
+    from dmt.check.check_exec import exec_list
+    return {'execList': exec_list(ctx.project)}
+
+
+@api('check/exec/get', 'a check execution: its state and why, its actions each with its batches and counts, its runs')
+def api_check_exec_get(ctx, id: str):
+    from dmt.check.check_exec import CheckExec
+    return CheckExec(ctx.project, id).describe(is_detailed=True)
+
+
+@api('check/exec/create', 'an execution of a check plan as it is now: the plan resolved and frozen into it; refused while the plan has an error')
+def api_check_exec_create(ctx, plan: str, name: str = ''):
+    from dmt.check.check_exec import exec_create
+    return exec_create(ctx.project, plan, name)
+
+
+@api('check/exec/update', 'the name or the note of a check execution')
+def api_check_exec_update(ctx, id: str, name: Optional[str] = None, note: Optional[str] = None):
+    from dmt.check.check_exec import exec_update
+    return exec_update(ctx.project, id, {'name': name, 'note': note})
+
+
+@api('check/exec/run', 'a run of a check execution: detached by default (a process of its own); goes on from where the last run was')
+def api_check_exec_run(ctx, id: str, isDetached: bool = True):
+    from dmt.check.check_exec import CheckExec
+    one = CheckExec(ctx.project, id)
+    return one.run_detached() if isDetached else one.run()
+
+
+@api('check/exec/pause', 'the run pauses: the batches going end at their next page, and are done again by the next run')
+def api_check_exec_pause(ctx, id: str):
+    from dmt.check.check_exec import CheckExec
+    return CheckExec(ctx.project, id).pause(ctx.caller)
+
+
+@api('check/exec/frozen', 'the plan a check execution froze: its parameters, the spec of every action')
+def api_check_exec_frozen(ctx, id: str):
+    from dmt.check.check_exec import CheckExec
+    return CheckExec(ctx.project, id).frozen()
+
+
+@api('check/exec/receipt', 'the receipt of one action of a check execution: its batches, its counts, the first rows of each outcome that is a problem')
+def api_check_exec_receipt(ctx, id: str, action: str):
+    from dmt.check.check_exec import CheckExec
+    return CheckExec(ctx.project, id).receipt(action)
+
+
+@api('check/exec/outcome/list', 'the outcomes of the rows of an action: of an outcome (same, different, missing, ambiguous, failed), of a batch')
+def api_check_exec_outcome_list(ctx, id: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0):
+    from dmt.check.check_exec import CheckExec
+    return CheckExec(ctx.project, id).outcome_list(action, outcome, batch, limit, offset)
+
+
+@api('check/exec/report', 'the report of a check execution: the item written when it completed, else as it is now (isLive)')
+def api_check_exec_report(ctx, id: str):
+    from dmt.check.check_exec import CheckExec
+    return CheckExec(ctx.project, id).report()
+
+
+@api('check/exec/export', 'the report of a check execution written as a file of the workspace (export/check-report/): json or yaml')
+def api_check_exec_export(ctx, id: str, format: str = 'json'):
+    from dmt.check.check_exec import CheckExec
+    return CheckExec(ctx.project, id).export(format)
+
+
+@api('check/exec/remove', 'a check execution taken out, with its run folder')
+def api_check_exec_remove(ctx, id: str):
+    from dmt.check.check_exec import exec_remove
+    exec_remove(ctx.project, id)
+    return {'id': id}

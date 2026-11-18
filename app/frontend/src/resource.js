@@ -16,6 +16,11 @@ export const KIND = {
   'mig-plan': { icon: 'list-checks', tone: 'slate', one: 'Migration plan', many: 'Migration plans', what: 'How it happens: operator nodes and actions with dependencies.' },
   'mig-exec': { icon: 'play', tone: 'green', one: 'Migration execution', many: 'Migration executions', what: 'A plan run: accounts bound run by run, the log of its actions.' },
   diagram: { icon: 'workflow', tone: 'teal', one: 'Diagram', many: 'Diagrams', what: 'An explanation drawn as a card diagram, attached to what it explains.' },
+  // the tool Data check (doc/chk_impl.md): its root, the check plans, their executions and reports
+  check: { icon: 'shield', tone: 'teal', one: 'Data check' },
+  'check-plan': { icon: 'list-todo', tone: 'teal', one: 'Check plan', many: 'Check plans', what: 'A series of check actions on the databases it is given: which rows are looked for, how each is found, how each column is judged the same.' },
+  'check-exec': { icon: 'check', tone: 'green', one: 'Check execution', many: 'Check executions', what: 'A check plan frozen and run, batch by batch; complete, it holds its report.' },
+  'check-report': { icon: 'file-check', tone: 'green', one: 'Check report', what: 'What an execution found: the receipt of every action, and their counts summed.' },
   // the tool SQL to FetchXML (tool.js): its root, the queries kept, their groups
   'sql2fetchxml': { icon: 'arrow-right-left', tone: 'blue', one: 'SQL to FetchXML' },
   // a playground, first under its conversion; the overview of the playgrounds, pointing at each
@@ -45,6 +50,7 @@ export const pathSegmentList = (path) => pathNormalize(path).split('/').filter(B
 export const pathIsRenamable = (path) => {
   const [kind, id, sub, subId] = pathSegmentList(path);
   if (kind === 'sql2fetchxml') return (id === 'query' || id === 'group' || id === 'tsql') && Boolean(sub) && !subId;
+  if (kind === 'check') return (id === 'plan' || id === 'exec') && Boolean(sub) && !subId;
   if (!id || kind === 'api') return false;
   return !sub || (sub === 'canvas' && Boolean(subId));
 };

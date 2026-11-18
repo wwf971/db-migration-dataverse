@@ -79,4 +79,7 @@ export const JA_CORE = {
   'source and target': '移行元かつ移行先',
   'Scan: tables of the migration schemas': 'スキャン：移行スキーマのテーブル',
   'The tables the migration schemas of the workspace name on this database, and those they look up.': 'ワークスペースの移行スキーマがこのデータベースで指定するテーブルと、その参照先。',
+  // a viewport of scenes as large as the window (diagram/DiagramHost.jsx)
+  'Open as large as the window': 'ウィンドウいっぱいに開く',
+  'Back into the page (Escape)': 'ページに戻す（Escape）',
 };

@@ -6,6 +6,7 @@
 # design: main/doc_page_impl_package.md#a-package-as-a-doc-page
 docEntry:
   title: "Database migration tool: the migration schema type that derives a plan"
+  titleShort: db-migration-tool
   homeDoc: ~db-migration-tool/doc/README.md
 source:
   file: ./source.yaml

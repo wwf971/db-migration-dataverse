@@ -11,6 +11,8 @@ import { JA_CORE } from './i18n-ja-core.js';
 import { JA_MIG_SCHEMA } from './i18n-ja-mig-schema.js';
 import { JA_MIG_RUN } from './i18n-ja-mig-run.js';
 import { JA_S2F_TSQL, JA_S2F_TSQL_PATTERN_LIST } from './i18n-ja-s2f-tsql.js';
+import { JA_CHECK } from './i18n-ja-check.js';
+import { JA_DATA } from './i18n-ja-data.js';
 
 const JA_BASE = {
   'All types': 'すべての種類',
@@ -506,7 +508,7 @@ const JA_BASE = {
   'Option sets': '選択肢セット',
   'Table mappings': 'テーブル対応',
   'Column mappings': '列対応',
-  'Option set mappings': '選択肢セット対応',
+  'Option set mappings': '選択肢セットの対応',
   'Nothing yet.': 'まだありません。',
   'Starting…': '起動中…',
   'Reading the resources…': 'リソースを読み込み中…',
@@ -1205,7 +1207,7 @@ const JA_BASE = {
   'The conversion made a usual assumption: the result is correct unless the assumption is wrong.': '変換は一般的な前提を置きました。前提が誤っていない限り、結果は正しいです。',
 };
 
-export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_SCHEMA, ...JA_MIG_RUN, ...JA_S2F_TSQL };
+export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_SCHEMA, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA };
 
 export const JA_PATTERN_LIST = [
   [/^(\d+) connections?$/, '接続 $1 件'],

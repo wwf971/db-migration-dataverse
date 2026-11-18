@@ -7,13 +7,26 @@
 //   DiagramHost        what a diagram is drawn inside: the services, the styles
 //   DiagramStill       a diagram without a canvas (the side panel, the overview): as large as
 //                      what it draws, or, with isFit, scaled down to the width it is given
-//   DiagramScenes      many scenes in one viewport with their path bar (a canvas made by a scan)
+//   DiagramScenes      many scenes in one viewport with their path bar (a canvas made by a scan); a
+//                      button at the end of the bar opens them as large as the window (DiagramScenesWindow)
 //   DiagramPan         the scenes of a provider on one canvas with no path bar: a page that is a
 //                      diagram to pan and zoom, whose own controls switch its views (the overview)
 //   DiagramEdit        one diagram in the visual editor of the framework (a canvas of a person)
 //   diagramRegistry    the kinds a diagram of the app may draw: the base series, Dataverse, scenes
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
+import Box from '@mui/material/Box';
+import Dialog from '@mui/material/Dialog';
+import IconButton from '@mui/material/IconButton';
+import MenuItem from '@mui/material/MenuItem';
+import MenuList from '@mui/material/MenuList';
+import Popover from '@mui/material/Popover';
+import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
+import CloseFullscreenOutlined from '@mui/icons-material/CloseFullscreenOutlined';
+import OpenInFullOutlined from '@mui/icons-material/OpenInFullOutlined';
+import { t } from '../i18n.js';
+import { DRAG, HEADER_HEIGHT, NO_DRAG, PAD_LEFT, PAD_RIGHT } from '../view/window-chrome.js';
 import { StoreContext } from '@react-doc/main/frontend/src/store/context.js';
 import { DocEditBlockFloatContext } from '@react-doc/main/comp-doc/edit/DocEditDocContext.js';
 import { DiagramERView } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CardDiagram.jsx';
@@ -32,8 +45,30 @@ import './diagram.css';
 export const diagramRegistry = switchRegistryBuild(powerPlatformNodeRegistry);
 let scopeCount = 0;
 
-// no page: no registered components, no state layer, no find scope
-const HOST_STORES = { compById: {}, sourceStore: { configDoc: {} }, docStore: null, componentConfig: {}, compStateStore: null, findStore: null };
+// The menu a diagram of the framework opens through its host (componentConfig.Menu: the menu of the
+// views of a scene, the action menus of a card): a doc page gives it the Menu of react-comp-misc; the
+// app gives this one, of Material UI, to the same contract. data.items: [{ id, comp, compProps,
+// isContainer? }]; config: { isOpen, className, minWidth, anchor: { getTargetEl } }; onEvent:
+// itemClick { itemId }, closeRequest
+function HostMenu({ data, config, onEvent }) {
+  const anchorEl = config?.anchor?.getTargetEl?.() ?? null;
+  return (
+    <Popover open={Boolean(config?.isOpen && anchorEl)} anchorEl={anchorEl} onClose={() => onEvent?.('closeRequest', {})}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+      slotProps={{ paper: { className: config?.className, sx: { minWidth: config?.minWidth ?? 170, mt: 0.25 } } }}>
+      <MenuList dense autoFocusItem>
+        {(data?.items ?? []).map((item) => {
+          const Comp = item.comp;
+          return item.isContainer ? <Box key={item.id} sx={{ p: 0.5 }}><Comp {...item.compProps} /></Box>
+            : <MenuItem key={item.id} onClick={() => onEvent?.('itemClick', { itemId: item.id })} sx={{ fontSize: 13 }}><Comp {...item.compProps} /></MenuItem>;
+        })}
+      </MenuList>
+    </Popover>
+  );
+}
+
+// no page: no registered components, no state layer, no find scope; the menu of the host (above)
+const HOST_STORES = { compById: {}, sourceStore: { configDoc: {} }, docStore: null, componentConfig: { Menu: HostMenu }, compStateStore: null, findStore: null };
 const resolveNone = () => undefined;
 
 export function DiagramHost({ children, className = '', ...rest }) {
@@ -46,8 +81,11 @@ export function DiagramHost({ children, className = '', ...rest }) {
 
 // diagram: { nodes, connections, defaults? }. onNodeClick(node): what a click on a card does.
 // isFit: never wider than its place, scaled down when what it draws is. onOrigin({ x, y }): where
-// the point (0, 0) of the diagram is drawn, for what a caller lays over it (unscaled)
-export function DiagramStill({ diagram, onNodeClick, onOrigin, padding = 0, isFit = false }) {
+// the point (0, 0) of the diagram is drawn, for what a caller lays over it (unscaled).
+// frame: { x, y }, the top left corner of the drawing, fixed: given by a caller whose cards change
+// size in place (the mark of the one shown in a tree), so nothing moves when they do
+// (@react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#a-diagram-without-a-canvas)
+export function DiagramStill({ diagram, onNodeClick, onOrigin, padding = 0, frame = null, isFit = false }) {
   const hostRef = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [widthAvailable, setWidthAvailable] = useState(0);
@@ -76,29 +114,73 @@ export function DiagramStill({ diagram, onNodeClick, onOrigin, padding = 0, isFi
   return (
     <DiagramHost ref={hostRef} style={isFit ? { width: '100%', height: size.height * scale, overflow: 'hidden' } : undefined}>
       <div style={scale !== 1 ? { transform: `scale(${scale})`, transformOrigin: 'top left', width: size.width } : undefined}>
-        <DiagramStatic diagram={diagram} registry={diagramRegistry} resolve={resolveNone} padding={padding} onNodeClick={onNodeClick} onSize={onSize} />
+        <DiagramStatic diagram={diagram} registry={diagramRegistry} resolve={resolveNone} padding={padding} frame={frame} onNodeClick={onNodeClick} onSize={onSize} />
       </div>
     </DiagramHost>
   );
 }
 
 
+// a button of the bar of a viewport of scenes: the look of its own buttons (card-diagram-switch)
+const BarButton = ({ title, onClick, children }) => (
+  <button type="button" className="doc-button-icon is-panel doc-switch-bar-button" title={title} aria-label={title} onClick={onClick}>{children}</button>
+);
+
 // provider: whatever has scenes (card-diagram-flexible-switch.md#the-concepts). The store of the
-// viewport is given to onStore once, so the page around it can follow the scene shown
-export const DiagramScenes = observer(function DiagramScenes({ provider, pathInitial, height = 620, barTrailing, onStore }) {
+// viewport is given to onStore once, so the page around it can follow the scene shown. title: what
+// the scenes are of, said over them when they are opened as large as the window. isWindowOffered:
+// the button at the end of the bar opening them so (DiagramScenesWindow)
+export const DiagramScenes = observer(function DiagramScenes({ provider, pathInitial, height = 620, barTrailing, onStore, title = '', isWindowOffered = true }) {
+  const [store, setStore] = useState(null);
+  const [windowPath, setWindowPath] = useState('');
+  const storeSet = useCallback((one) => { setStore(one); onStore?.(one); }, [onStore]);
+  const barEnd = isWindowOffered ? (
+    <BarButton title={t('Open as large as the window')} onClick={() => setWindowPath(store?.pathCurrent || pathInitial || provider.root)}><OpenInFullOutlined sx={{ fontSize: 16 }} /></BarButton>
+  ) : null;
   return (
-    <DiagramHost className="is-fill">
-      <DiagramScenesBody provider={provider} pathInitial={pathInitial} height={height} barTrailing={barTrailing} onStore={onStore} />
-    </DiagramHost>
+    <>
+      <DiagramHost className="is-fill">
+        <DiagramScenesBody provider={provider} pathInitial={pathInitial} height={height} barTrailing={barTrailing} barEnd={barEnd} onStore={storeSet} />
+      </DiagramHost>
+      {windowPath && (
+        <DiagramScenesWindow provider={provider} pathInitial={windowPath} title={title}
+          onClose={(pathLast) => { setWindowPath(''); if (pathLast && store && pathLast !== store.pathCurrent) void store.pathSet(pathLast); }} />
+      )}
+    </>
   );
 });
 
-const DiagramScenesBody = observer(function DiagramScenesBody({ provider, pathInitial, height, barTrailing, onStore }) {
+const DiagramScenesBody = observer(function DiagramScenesBody({ provider, pathInitial, height, barTrailing, barEnd, onStore }) {
   const scope = useMemo(() => { scopeCount += 1; return `.doc-switch-dmt${scopeCount}`; }, []);
   const rootRef = useRef(null);
   const store = useSwitchStore({ provider, registry: diagramRegistry, pathInitial, scope, config: {} });
   useEffect(() => { onStore?.(store); }, [onStore, store]);
-  return <SwitchViewport store={store} config={{}} registry={diagramRegistry} height={height} isInPopup={false} rootRef={rootRef} barTrailing={barTrailing} />;
+  return <SwitchViewport store={store} config={{}} registry={diagramRegistry} height={height} isInPopup={false} rootRef={rootRef} barTrailing={barTrailing} barEnd={barEnd} />;
+});
+
+// The scenes of a viewport as large as the window (doc/dmt_impl_ui.md#the-diagrams): the same provider
+// in a viewport of its own, at the scene the page showed; a line at the top as the header line is (it
+// drags the window and leaves the room of its buttons), saying what the scenes are of, with the
+// button back. Escape closes it too; the page's viewport then shows the scene left here
+const DiagramScenesWindow = observer(function DiagramScenesWindow({ provider, pathInitial, title, onClose }) {
+  const [store, setStore] = useState(null);
+  const close = () => onClose(store?.pathCurrent ?? '');
+  return (
+    <Dialog open fullScreen onClose={close} slotProps={{ paper: { sx: { bgcolor: 'background.default', backgroundImage: 'none' } } }}>
+      <Box sx={(theme) => ({ ...DRAG, flex: 'none', height: HEADER_HEIGHT, display: 'flex', alignItems: 'center', gap: 1, pl: PAD_LEFT, pr: PAD_RIGHT, borderBottom: 1, borderColor: 'divider', bgcolor: '#ebebeb', userSelect: 'none', ...theme.applyStyles('dark', { bgcolor: '#0d0d0d' }) })}>
+        <Typography noWrap sx={{ fontSize: 13, fontWeight: 600, minWidth: 0, flex: 1, pl: 0.5 }}>{title}</Typography>
+        <Tooltip title={t('Back into the page (Escape)')} disableInteractive>
+          <IconButton size="small" onClick={close} sx={{ ...NO_DRAG, borderRadius: 1.5 }}><CloseFullscreenOutlined sx={{ fontSize: 18 }} /></IconButton>
+        </Tooltip>
+      </Box>
+      <Box sx={{ flex: 1, minHeight: 0, p: 1.5 }}>
+        <DiagramHost className="is-fill">
+          <DiagramScenesBody provider={provider} pathInitial={pathInitial} height={800} onStore={setStore}
+            barEnd={<BarButton title={t('Back into the page (Escape)')} onClick={close}><CloseFullscreenOutlined sx={{ fontSize: 16 }} /></BarButton>} />
+        </DiagramHost>
+      </Box>
+    </Dialog>
+  );
 });
 
 // The scenes of a provider on a canvas that fills its place, without the path bar: the page around

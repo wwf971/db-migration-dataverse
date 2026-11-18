@@ -61,5 +61,5 @@ export default defineConfig({
   // the repository too: the renderer reads the declaration of the remembered shape from the backend (src/ui-state.js)
   server: { port: 45310, strictPort: true, host: 'localhost', fs: { allow: [path.join(here, '..', '..'), reactDoc] } },
   // two pages: the app, and the small window of the start (splash.html, no script of the app)
-  build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 2500, rollupOptions: { input: { index: path.join(here, 'index.html'), splash: path.join(here, 'splash.html') } } },
+  build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 3000, rollupOptions: { input: { index: path.join(here, 'index.html'), splash: path.join(here, 'splash.html') } } },
 });

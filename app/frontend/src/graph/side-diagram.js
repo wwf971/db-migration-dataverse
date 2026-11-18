@@ -35,7 +35,7 @@ import { DEFAULTS, LINE, LINE_RELATED, handleOf, iconNodeBuild, textHandleFinish
 
 export const SIDE_ROW = 36;
 const TRUNK_ROOM = 14;
-const KIND_ORDER = ['api', 'connection', 'database', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram', 'playground-list', 'tsql-list', 'sql2fetchxml', 'tsql2csharp', 'tsql2javascript', 'runtime-list', 'sql-query'];
+const KIND_ORDER = ['api', 'connection', 'database', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram', 'check-plan', 'check-exec', 'playground-list', 'tsql-list', 'sql2fetchxml', 'tsql2csharp', 'tsql2javascript', 'runtime-list', 'sql-query'];
 // the head of the tree of a kind (Queries) stands where the mark of a node would: its fold is the IconTree's
 export const SIDE_TREE_HEAD = { rowHeight: 28, isHeadArrowShown: false };
 
@@ -56,10 +56,19 @@ export function sideItemListBuild(graph, rootPath = '/') {
     for (const held of graph.childListOf(resource.path)) itemList.push({ id: held.path, parentId: resource.path, resource: held });
   };
   const kindList = graph.childListOf(rootPath).sort((one, two) => KIND_ORDER.indexOf(one.kind) - KIND_ORDER.indexOf(two.kind));
+  const slotAdd = (holder, parentId) => itemList.push({ id: `tree:${holder.path}`, parentId, kindPath: holder.path, isFoldable: true, slot: { mark: treeHeadMarkOf(SIDE_TREE_HEAD) } });
   for (const kind of kindList) {
     const subList = graph.childListOf(kind.path).filter((one) => one.isCollection && !one.isTree);
+    // a kind under it that is a tree of its own (the pools under the connections): a slot beside the kind's
+    const subTreeList = graph.childListOf(kind.path).filter((one) => one.isCollection && one.hasTree);
     const resourceList = graph.childListOf(kind.path).filter((one) => !one.isCollection && !one.isTree);
     itemList.push({ id: kind.path, parentId: rootPath, resource: kind, text: kind.isCollection ? kind.text : '', isFoldable: true });
+    if (resourceList.length === 0 && subList.length === 0 && kind.hasTree) {
+      // a kind that is all trees (the connections: the accounts, the pools of accounts): the trees alone
+      slotAdd(kind, kind.path);
+      for (const sub of subTreeList) slotAdd(sub, kind.path);
+      continue;
+    }
     if (subList.length === 0) {
       for (const resource of resourceList) resourceAdd(resource, kind.path);
     } else {
@@ -73,7 +82,8 @@ export function sideItemListBuild(graph, rootPath = '/') {
       }
     }
     // the tree of the kind, under its resources
-    if (kind.hasTree) itemList.push({ id: `tree:${kind.path}`, parentId: kind.path, kindPath: kind.path, isFoldable: true, slot: { mark: treeHeadMarkOf(SIDE_TREE_HEAD) } });
+    if (kind.hasTree) slotAdd(kind, kind.path);
+    for (const sub of subTreeList) slotAdd(sub, kind.path);
   }
   return itemList;
 }
@@ -119,10 +129,21 @@ export function sideRelationNoteOf(graph, path) {
   return out;
 }
 
+// A row of a tree standing for a resource that is listed somewhere else too: an account (a connection)
+// under the pool holding it, whose own row is in the folder of the accounts. Its key in the tree:
+// pool:{pool id}/{connection id}. The row a reader chose last (store.sideRowChosen) is the one shown
+// when it stands for the resource shown: '' when it is not such a row, or of another resource
+export const sideMemberRowOf = (rowKey, path) => {
+  const found = /^pool:([^/]+)\/(.+)$/.exec(String(rowKey ?? ''));
+  return found && path === `/connection/${found[2]}` ? { key: rowKey, poolKey: `pool:${found[1]}`, poolPath: `/pool/${found[1]}` } : null;
+};
+
 // how the one shown is joined: a dashed line along the right edge to each, the arrow at what is used.
 // width: the width of the tree. An end is a node of the IconTree, or a row of the tree of a kind (an
-// anchor the IconTree measured in its slot), or what stands in for either when it is folded away
-export function sideRelationFinish(graph, path, width) {
+// anchor the IconTree measured in its slot), or what stands in for either when it is folded away.
+// rowChosen: the row of a tree a reader chose last (sideMemberRowOf): when it stands for the one shown,
+// the lines leave from it, and one more joins it to the row of the resource itself ("is")
+export function sideRelationFinish(graph, path, width, rowChosen = '') {
   return (diagram, layout) => {
     const focus = graph.get(path);
     const rowById = new Map(layout.rowList.map((row) => [row.item.id, row]));
@@ -160,14 +181,22 @@ export function sideRelationFinish(graph, path, width) {
     };
     // only for a resource drawn as itself: a kind, the overview or one folded away has none
     if (!focus || (focus.isCollection && !focus.isTree)) return;
-    const focusEnd = endOf(focus.path);
+    // the row a reader chose, standing for the one shown (an account under its pool): its row, or, folded
+    // away, the folder of its pool, or the head of the tree of the pools
+    const member = sideMemberRowOf(rowChosen, path);
+    const anchorEndOf = (key) => (anchorById[key] ? { id: key, anchor: anchorById[key], isSelf: true } : null);
+    const memberEnd = member ? anchorEndOf(member.key) : null;
+    const focusEnd = memberEnd ?? endOf(focus.path);
     if (!focusEnd?.isSelf) return;
     const xTrunk = width - 4;
     const seen = new Set();
     const endList = [];
+    const endAt = (resourcePath) => (memberEnd && resourcePath === focus.path ? memberEnd : endOf(resourcePath));
     const relationAdd = (userPath, usedPath, label, isFocusUser) => {
-      const source = endOf(userPath);
-      const target = endOf(usedPath);
+      // the pool holding the row chosen: the row stands in it, no line says so
+      if (member && (userPath === member.poolPath || usedPath === member.poolPath)) return;
+      const source = endAt(userPath);
+      const target = endAt(usedPath);
       if (!source || !target || source.id === target.id || seen.has(`${source.id}>${target.id}`)) return;
       seen.add(`${source.id}>${target.id}`);
       const other = isFocusUser ? target : source;
@@ -182,6 +211,17 @@ export function sideRelationFinish(graph, path, width) {
       endList.push([line, source, target]);
     };
     for (const { edge, isFocusUser } of focusEdgeListOf(graph, focus)) relationAdd(edge.source, edge.target, edge.label, isFocusUser);
+    // the row chosen and the row of the resource itself (folded away: what stands in for it)
+    if (memberEnd) {
+      const own = endOf(focus.path);
+      if (own && own.id !== memberEnd.id) {
+        const line = { id: `relation:${memberEnd.id}>${own.id}`, source: { position: { x: memberEnd.anchor.x, y: memberEnd.anchor.y } },
+          target: own.row ? { nodeId: own.row.node.id, handleId: handleAdd(own.row.node, handleOf('related', 'in', 'right', 'text')) } : { position: { x: own.anchor.x, y: own.anchor.y } },
+          style: LINE_RELATED, renderer: { type: 'polyline' }, route: { waypoints: [] }, markerEnd: 'arrowClosed' };
+        diagram.connections.push(line);
+        endList.push([line, memberEnd, own]);
+      }
+    }
     for (const node of diagram.nodes) if (node.handles?.length) textHandleFinish(node);
     // the trunk of a relation meets each end at the height of its title (of a row of a tree, its middle), once what each says is known
     const yOf = (end) => (end.row ? end.row.middle - titleRiseOf(end.row.node.data) : end.anchor.y);
@@ -192,9 +232,9 @@ export function sideRelationFinish(graph, path, width) {
 // the whole panel at once, as Side.jsx draws it (for tests, and anything drawing it without React).
 // foldedIdList: the items folded; slotHeightById: how high the tree of each kind is, as the panel measured it;
 // anchorById: where the rows of those trees are, as the panel measured them (IconTree.jsx)
-export function sideDiagramBuild(graph, path, width, foldedIdList = [], rootPath = '/', slotHeightById = {}, anchorById = {}) {
+export function sideDiagramBuild(graph, path, width, foldedIdList = [], rootPath = '/', slotHeightById = {}, anchorById = {}, rowChosen = '') {
   const itemList = sideItemListBuild(graph, rootPath);
   if (itemList.length === 0) return null;
-  return iconTreeBuild(itemList, { ...SIDE_TREE_OPTION, isSlant: SIDE_IS_SLANT, defaults: DEFAULTS, nodeOf: sideNodeOf, diagramFinish: sideRelationFinish(graph, path, width),
+  return iconTreeBuild(itemList, { ...SIDE_TREE_OPTION, isSlant: SIDE_IS_SLANT, defaults: DEFAULTS, nodeOf: sideNodeOf, diagramFinish: sideRelationFinish(graph, path, width, rowChosen),
     width, foldedIdSet: new Set(foldedIdList), focusId: sideItemIdOf(graph, graph.get(path) ? path : rootPath), slotHeightById, anchorById });
 }

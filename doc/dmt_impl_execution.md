@@ -44,7 +44,7 @@ The test `test_a_killed_run_resumes_without_duplicates` kills a run (`SIGKILL`) 
 
 ## The engine
 
-`dmt/run/engine.py` runs any graph of steps: a **handler** per kind gives the tasks of a step when it starts (`task_list`, deterministic, journaled), runs one (`task_run`, writing what it makes before answering), and finishes the step (`step_finish`, its stat).
+`dmt/run/engine.py` runs any graph of steps: a **handler** per kind gives the tasks of a step when it starts (`task_list`, deterministic, journaled), runs one (`task_run`, writing what it makes before answering), and finishes the step (`step_finish`, its stat). It has two users: a migration execution, whose steps are the actions of its plan ([below](#the-actions-as-steps)), and a check execution, whose steps are a connection check per database, then per action the cutting of its batches and the batches themselves as tasks ([chk_impl.md](chk_impl.md#the-execution)). The journal, the lock, pause, stop and resume are the same for both.
 
 ```text
 loop  take a pause or stop request (control.json, or a signal)
@@ -59,7 +59,7 @@ loop  take a pause or stop request (control.json, or a signal)
 
 **Pause** (`pause`): no new task, the tasks in flight finish. **Stop** (`stop`): the tasks in flight are told (`ctx.is_cancelled()`), stop at their next check, and are done again by the next run. A migration execution pauses with a stop: an action checks between its pages, so it ends at the next page with its checkpoint, in seconds, and goes on from it. **Steps of every run** (`reopen_list`: the account checks) are reopened when a run starts (`step-reopen`), and the gate keeps every other task waiting until they are done again. **The scope of a run**: `untilStep`, `stepLimit` (at most so many steps started).
 
-**Where it runs.** In the terminal (`dmt mig-exec run`) in the foreground; from the ui or an api (`mig-exec/run`, `isDetached` by default) as a process of its own (`python -m dmt mig-exec run …`, `run.log`), so the ui answers at once and closing it stops nothing. The same on Windows (`dmt/util/process.py`): a detached run is a process group of its own with no window, and whether a lock's process lives is asked of the system, since `os.kill(pid, 0)` there would send it Ctrl+C.
+**Where it runs.** In the terminal (`dmt mig-exec run`) in the foreground; from the ui or an api (`mig-exec/run`, `check/exec/run`, `isDetached` by default) as a process of its own (`python -m dmt mig-exec run …`, `python -m dmt check-exec run …`, `run.log`), so the ui answers at once and closing it stops nothing. The same on Windows (`dmt/util/process.py`): a detached run is a process group of its own with no window, and whether a lock's process lives is asked of the system, since `os.kill(pid, 0)` there would send it Ctrl+C.
 
 ## The actions as steps
 

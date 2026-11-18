@@ -63,7 +63,7 @@ The queries and the groups **stand under the conversion they are written as** ([
 
 ### The landing page
 
-**The root of the tool draws what hangs together** (`view/Sql2FetchXmlOverview.jsx`, built by `graph/sql2fetchxml-overview.js` from the graph of the tool), on a canvas the reader pans, zooms and searches, as the landing page of the migration does: three columns of blocks, in the order a text goes through them.
+**The root of the tool draws what hangs together** (`view/Sql2FetchXmlOverview.jsx`, built by `graph/sql2fetchxml-overview.js` from the graph of the tool), on a canvas the reader pans, zooms and searches, as the landing page of the migration does: three columns of blocks, in the order a text goes through them. The blocks are stood by the arranger of the landing pages (`blocks`, `@react-doc/package/cloud-dev-vis/doc/card-diagram-arrange.md#the-blocks-arranger`), each given its column, one gap between the blocks of a column and a wider one between the columns, where the lines run.
 
 ```text
 ┌ T-SQL texts ─────┐      ┌ SQL to FetchXML ┐      ┌ Runtimes ───────────────────┐

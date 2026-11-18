@@ -44,12 +44,16 @@ def _count(number: int, word: str, plural: str = '') -> str:
     return f'{number} {word if number == 1 else plural or word + "s"}'
 
 
-def project_graph(project) -> dict:
-    node_list: List[dict] = [{'path': '/', 'parent': None, 'kind': 'home', 'label': 'Overview', 'text': ''}]
+def base_graph(project, root: str = '/') -> tuple:
+    """The resources every tool working on databases stands on (doc/dmt_impl_project.md#the-resources-as-a-graph):
+    the API systems, the connections and their pools, the databases with their canvases. Answers
+    (nodeList, edgeList); root: the path their kinds stand under, the landing page of the tool that
+    draws them (the migration: /, another tool: its own root)"""
+    node_list: List[dict] = []
     edge_list: List[dict] = []
 
     def node(path: str, kind: str, label: str, text: str = '', **more) -> None:
-        parent = path.rsplit('/', 1)[0] or '/'
+        parent = path.rsplit('/', 1)[0] or root
         if kind in HELD_KIND_LIST:
             parent = path.rsplit('/', 2)[0]
         node_list.append({'path': path, 'parent': parent, 'kind': kind, 'label': label or path.rsplit('/', 1)[1], 'text': text, **more})
@@ -58,17 +62,21 @@ def project_graph(project) -> dict:
     node('/api', 'api', 'API systems', _count(len(api_list), 'API system'), isCollection=True)
     for one in api_list:
         node(f'/api/{one["id"]}', 'api', one['name'], 'built in' if one['isAvailable'] else 'built in · not available yet', isBuiltIn=True, isAvailable=one['isAvailable'])
+    # the connections are the accounts: in the order a person gave them (rank), a folder of the side panel
+    # of their own (hasTree: a tree of folders and files there, doc/dmt_impl_ui_side.md#the-tree-of-a-kind)
     connection_list = ConnectionStore(project).list()
-    node('/connection', 'connection', 'Connections', _count(len(connection_list), 'connection'), isCollection=True)
+    node('/connection', 'connection', 'Connections', _count(len(connection_list), 'connection'), isCollection=True, hasTree=True)
     for one in connection_list:
-        node(f'/connection/{one["id"]}', 'connection', one.get('name') or one['id'], one.get('method') or '', isExample=bool(one.get('isExample')))
+        node(f'/connection/{one["id"]}', 'connection', one.get('name') or one['id'], one.get('method') or '', isExample=bool(one.get('isExample')),
+             isTree=True, treeKey=f'connection:{one["id"]}', rank=one.get('rank') or '')
     pool_list = PoolStore(project).list()
-    # a pool is made of connections: its kind stands under theirs
-    node('/pool', 'pool', 'Connection pools', _count(len(pool_list), 'pool'), isCollection=True)
+    # a pool is made of connections: its kind stands under theirs; in the side panel each pool is a folder
+    # of the accounts it holds
+    node('/pool', 'pool', 'Connection pools', _count(len(pool_list), 'pool'), isCollection=True, hasTree=True, isTree=True)
     node_list[-1]['parent'] = '/connection'
     for one in pool_list:
         node(f'/pool/{one["id"]}', 'pool', one.get('name') or one['id'], f'{_count(len(one["connectionList"]), "connection")} · {_count(one["workerCount"], "worker")}',
-             isExample=bool(one.get('isExample')))
+             isExample=bool(one.get('isExample')), isTree=True, treeKey=f'pool:{one["id"]}', connectionList=list(one['connectionList']), database=one.get('database'))
         edge_list.append({'source': f'/pool/{one["id"]}', 'target': f'/database/{one["database"]}', 'label': 'connections to'})
         for connection in one['connectionList']:
             edge_list.append({'source': f'/pool/{one["id"]}', 'target': f'/connection/{connection}', 'label': 'account', 'isMany': True})
@@ -90,6 +98,17 @@ def project_graph(project) -> dict:
             text = ' · '.join(part for part in ('scan' if canvas.get('origin') == 'action' else '', _count(canvas.get('tableCount') or 0, 'table'), 'main' if canvas.get('isMain') else '') if part)
             node(f'/database/{one["id"]}/canvas/{canvas["id"]}', 'canvas', canvas.get('name') or canvas['id'], text, isExample=bool(one.get('isExample')),
                  origin=canvas.get('origin'), isMain=bool(canvas.get('isMain')))
+    return node_list, edge_list
+
+
+def project_graph(project) -> dict:
+    node_list: List[dict] = [{'path': '/', 'parent': None, 'kind': 'home', 'label': 'Overview', 'text': ''}]
+    base_node_list, edge_list = base_graph(project)
+    node_list.extend(base_node_list)
+
+    def node(path: str, kind: str, label: str, text: str = '', **more) -> None:
+        node_list.append({'path': path, 'parent': path.rsplit('/', 1)[0] or '/', 'kind': kind, 'label': label or path.rsplit('/', 1)[1], 'text': text, **more})
+
     schemas = schema_list(project)
     node('/mig-schema', 'mig-schema', 'Migration schemas', _count(len(schemas), 'schema'), isCollection=True)
     for one in schemas:

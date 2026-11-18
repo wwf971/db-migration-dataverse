@@ -25,15 +25,17 @@ const PADDING_X = 14;
 
 
 const SideGraph = observer(function SideGraph() {
-  // without the example when the config hides it (store.graphShown)
-  const { graphShown: graph, path, root } = store;
+  // the graph of the tool shown, without the example when the config hides it
+  const { graphToolShown: graph, path, root } = store;
   const width = uiState.get('side.width') - PADDING_X * 2 - 8;
   // the items folded: remembered (uiState side.foldedList)
   const foldedIdList = uiState.get('side.foldedList');
   const hostRef = useRef(null);
   const itemList = useMemo(() => sideItemListBuild(graph, root), [graph, root]);
   const focusId = useMemo(() => sideItemIdOf(graph, graph.get(path) ? path : root), [graph, path, root]);
-  const diagramFinish = useMemo(() => sideRelationFinish(graph, path, width), [graph, path, width]);
+  // the row of a tree a reader chose last: an account under its pool is the one shown from there
+  const rowChosen = store.sideRowChosen;
+  const diagramFinish = useMemo(() => sideRelationFinish(graph, path, width, rowChosen), [graph, path, width, rowChosen]);
   const slotOf = useCallback((item, { isFolded, onFoldedChange }) => {
     const kind = graph.get(item.kindPath);
     const Tree = SIDE_TREE_BY_KIND[kind?.kind];

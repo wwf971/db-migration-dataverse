@@ -1,15 +1,15 @@
 // The Japanese of the migration schema (view/MigSchema.jsx, MigSchemaDialog.jsx, mig-schema-data.js,
 // the words of its scenes: graph/mig-schema-scenes.js), by the English wording: a part of JA (i18n-ja.js).
 //   source 移行元 · target 移行先 · frozen 凍結 · reading 読み取り結果 · table map テーブル対応
-//   option set map 選択肢セットの対応 · process 処理 · not migrated 移管対象外 · undecided 未決定
+//   option set mapping 選択肢セットの対応 · process 処理 · not migrated 移管対象外 · undecided 未決定
 export const JA_MIG_SCHEMA = {
   // the list, the page
-  'What should happen between a source and a target database: the tables of concern, the table of the target each goes to, how every column is processed, how every option set maps. Made from two databases, on what was read of both, frozen. Source and target are what a schema says of its databases.':
+  'What should happen between a source and a target database: the tables of concern, the table of the target each goes to, how every column is processed, how every option set mappings. Made from two databases, on what was read of both, frozen. Source and target are what a schema says of its databases.':
     '移行元データベースと移行先データベースの間で何を行うか。対象のテーブル、それぞれの移行先テーブル、各列の処理、各選択肢セットの対応を定めます。2 つのデータベースから、両方の読み取り結果を凍結して作ります。移行元・移行先は、データベースではなくスキーマが決めます。',
   'No migration schema yet: make one from two databases read by a scan.': '移行スキーマはまだありません。スキャンで読み取った 2 つのデータベースから作成してください。',
   'Source → target': '移行元 → 移行先',
   '{count} ({skipped} not migrated)': '{count}（移管対象外 {skipped}）',
-  'Option set maps': '選択肢セットの対応',
+  'Option set mappings': '選択肢セットの対応',
   'Freeze again…': 'もう一度凍結…',
   'Freeze again': 'もう一度凍結する',
   'Frozen {time}: {tables} tables, {choices} option sets': '{time} に凍結：テーブル {tables}、選択肢セット {choices}',
@@ -31,15 +31,15 @@ export const JA_MIG_SCHEMA = {
   'Found by': '見つけ方',
   'not decided': '未決定',
   'An option set of the source written as one of the target, value to value; a column of an option set names one of these, or has a map of its own.': '移行元の選択肢セットを、値ごとに移行先の選択肢セットへ書き換えます。選択肢の列は、これらのいずれかを指定するか、独自の対応を持ちます。',
-  'New option set map': '新しい選択肢セットの対応',
-  'No option set map yet.': '選択肢セットの対応はまだありません。',
+  'New option set mapping': '新しい選択肢セットの対応',
+  'No option set mapping yet.': '選択肢セットの対応はまだありません。',
   'Map': '対応',
   '{mapped} of {count} written': '{count} 件中 {mapped} 件を移行',
   'Columns using it': '使用する列',
   'What does not fit what was frozen, and what is not decided yet. A plan derived from the schema carries them; an error makes it not executable.': '凍結した内容に合わないものと、まだ決まっていないもの。このスキーマから導出した計画にも引き継がれ、エラーがあると実行できません。',
   'No problem: every map fits what was frozen.': '問題はありません。すべての対応が凍結した内容に合っています。',
   // the processes, the ways a record is found
-  'Option set map': '選択肢セットの対応',
+  'Option set mapping': '選択肢セットの対応',
   'Constant': '定数',
   'Not migrated': '移管対象外',
   'Undecided': '未決定',
@@ -91,7 +91,7 @@ export const JA_MIG_SCHEMA = {
   'No target yet': '移行先未決定',
   'Looked up': '参照先',
   'found by key': 'キーで照合',
-  'Its own option set map': '独自の選択肢対応',
+  'Its own option set mapping': '独自の選択肢対応',
   // a new schema
   'Make the schema': 'スキーマを作成',
   'What should happen between a source and a target database. It is made on what was read of both, frozen: the tables of concern and those they look up, their option sets. Target tables and the processing of each column are proposed from the names; you decide the rest.':
@@ -158,7 +158,7 @@ export const JA_MIG_SCHEMA = {
   'The table has no target table yet: choose it in the settings of the table first.': 'このテーブルには移行先テーブルがまだありません。先にテーブルの設定で選択してください。',
   'Steps, in order': 'ステップ（順に適用）',
   'A map of the schema': 'スキーマの対応',
-  'Its own map': '独自の対応',
+  'Its own mapping': '独自の対応',
   'another option set': '別の選択肢セット',
   'A value the map lacks': '対応にない値',
   'Why it is not migrated': '移管対象外の理由',
@@ -183,14 +183,14 @@ export const JA_MIG_SCHEMA = {
   'Detail': '詳細',
   'Options written': '移行する選択肢',
   'Processing': '処理',
-  // an option set map
-  'Option set map {name}': '選択肢セットの対応 {name}',
+  // an option set mapping
+  'Option set mapping {name}': '選択肢セットの対応 {name}',
   'Each option of an option set of the source written as one of an option set of the target. A global option set is mapped once here, and every column using it names the map.':
     '移行元の選択肢セットの各選択肢を、移行先の選択肢セットの選択肢として書き込みます。グローバル選択肢セットはここで一度だけ対応付け、それを使う列はこの対応を指定します。',
   'Option set of the source': '移行元の選択肢セット',
   'Option set of the target': '移行先の選択肢セット',
   'Used by {count} columns.': '{count} 列で使用中。',
-  'Remove the map': '対応を削除',
+  'Remove the mapping': '対応を削除',
   // removing a schema
   'Remove the migration schema {name}?': '移行スキーマ {name} を削除しますか？',
   'The schema leaves the workspace with its maps and what it froze. Its items stay on disk, marked deleted; the plans derived from it keep what they were derived from.':

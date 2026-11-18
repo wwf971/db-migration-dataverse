@@ -28,7 +28,7 @@ function actionRun(place) {
 }
 
 export const Sql2FetchXmlOverview = observer(function Sql2FetchXmlOverview() {
-  const graph = useMemo(() => store.graphOf('sql2fetchxml'), [store.graph, store.appConfig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const graph = useMemo(() => store.graphOf('sql2fetchxml'), [store.graphByTool, store.appConfig]); // eslint-disable-line react-hooks/exhaustive-deps
   const [switchStore, setSwitchStore] = useState(null);
   // the same graph gives the same scene: the camera a reader left stays while nothing changed
   const provider = useMemo(() => ({

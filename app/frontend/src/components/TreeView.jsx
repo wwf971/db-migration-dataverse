@@ -7,7 +7,7 @@
 //   <TreeView itemList selectedId onOpen
 //             foldedIdList onFoldedChange
 //             title? action? isSearchable? searchPlaceholder? empty?
-//             iconOf? textOf? titleOf? menuOf?
+//             iconOf? textOf? noteOf? badgeOf? titleOf? menuOf?
 //             onFolderOpen? onRename? canRename? onMove? canDrag? canDrop?
 //             isHeadFolder? isHeadFolded? onHeadFoldedChange? isHeadArrowShown?
 //             label? rowHeight? indent? sx? />
@@ -35,6 +35,7 @@
 //   noteOf(item)    a word or two right after its name (how it is joined to something shown elsewhere),
 //                   in the place of textOf; where the words of a row end is marked (data-tree-anchor),
 //                   for a line drawn to it
+//   badgeOf(item)   a small mark right after its name, part of its words (the mark of an example)
 //   menuOf(item)    [{ label, icon?, onClick, color?, isDisabled? } | 'divider']: what can be done with
 //                   it, behind its ⋯ button and the right button of the mouse. Rename is the first
 //                   line of it when the tree renames
@@ -98,7 +99,7 @@ export function Highlight({ text, query }) {
 }
 
 export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, foldedIdList = [], onFoldedChange, title = '', action = null, isSearchable = false, searchPlaceholder = 'Search the names',
-  empty = '', iconOf, textOf, noteOf, titleOf, menuOf, onRename, canRename, onMove, canDrag, canDrop, label = 'Tree', rowHeight = ROW_HEIGHT, indent = INDENT, sx,
+  empty = '', iconOf, textOf, noteOf, badgeOf, titleOf, menuOf, onRename, canRename, onMove, canDrag, canDrop, label = 'Tree', rowHeight = ROW_HEIGHT, indent = INDENT, sx,
   isHeadFolder = false, isHeadFolded = false, onHeadFoldedChange, isHeadArrowShown = true }) {
   const hostRef = useRef(null);
   const searchRef = useRef(null);
@@ -364,6 +365,7 @@ export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, fo
           const hasMenu = menuListOf(item).length > 0;
           const text = textOf?.(item) ?? '';
           const note = noteOf?.(item) ?? '';
+          const badge = badgeOf?.(item) ?? null;
           const icon = iconOf?.(item, { isOpen: row.isOpen })
             ?? (row.isFolder ? (row.isOpen ? <FolderOpenOutlined sx={{ fontSize: 16 }} /> : <FolderOutlined sx={{ fontSize: 16 }} />) : <InsertDriveFileOutlined sx={{ fontSize: 15 }} />);
           return (
@@ -388,7 +390,10 @@ export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, fo
               ) : (
                 // the name and its note as long as their words, the rest of the row empty after them: a line drawn to the row ends there
                 <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                  <Typography noWrap component="span" data-tree-anchor={note ? undefined : ''} sx={{ flex: '0 1 auto', minWidth: 0, fontSize: 'inherit', fontWeight: 'inherit' }}><Highlight text={String(item.name ?? '')} query={queryShown} /></Typography>
+                  <Box component="span" data-tree-anchor={note ? undefined : ''} sx={{ flex: '0 1 auto', minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                    <Typography noWrap component="span" sx={{ flex: '0 1 auto', minWidth: 0, fontSize: 'inherit', fontWeight: 'inherit' }}><Highlight text={String(item.name ?? '')} query={queryShown} /></Typography>
+                    {badge}
+                  </Box>
                   {/* not slanted: the font has no italic, and a slanted last letter would stand past the box that clips it */}
                   {note && <Typography noWrap component="span" data-tree-anchor color="text.secondary" sx={{ flex: 'none', fontSize: 11.5, fontWeight: 400 }}>{note}</Typography>}
                 </Box>

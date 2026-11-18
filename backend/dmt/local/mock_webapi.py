@@ -236,8 +236,8 @@ class MockWebApi:
                 row = self.store.row_get(table['logical'], rid)
                 if row is None:
                     raise MockError(404, f'{table["logical"]} With Id = {rid} Does Not Exist', '0x80040217')
-                return 200, {}, self.row_answer(table, row, query.get('$select'))
-            return 200, {}, self.rows_query(table, query)
+                return 200, {}, self.row_answer(table, row, query.get('$select'), self.is_annotated(header))
+            return 200, {}, self.rows_query(table, query, self.is_annotated(header))
         if method in ('PATCH', 'POST'):
             values = self.body_values(table, json.loads(body or b'{}'))
             if method == 'POST':
@@ -283,7 +283,9 @@ class MockWebApi:
                 values[key] = value
         return values
 
-    def row_answer(self, table: dict, row: dict, select: Optional[str]) -> dict:
+    def row_answer(self, table: dict, row: dict, select: Optional[str], is_annotated: bool = False) -> dict:
+        """is_annotated: the request prefers the formatted values: a lookup then carries the primary
+        name of the record it refers to, as Dataverse answers it"""
         column_by = self.store.index.column_by_table.get(table['logical'], {})
         name_list = select.split(',') if select else list(row.keys())
         out = {}
@@ -293,13 +295,30 @@ class MockWebApi:
             column = column_by.get(logical)
             if column and column.get('type') in LOOKUP_TYPE_SET:
                 out[f'_{logical}_value'] = row.get(logical)
+                if is_annotated and row.get(logical):
+                    shown = self.lookup_name(column, row.get(logical))
+                    if shown is not None:
+                        out[f'_{logical}_value@OData.Community.Display.V1.FormattedValue'] = shown
             elif column or logical == table['primaryId'] or logical in row:
                 out[logical] = row.get(logical)
             else:
                 raise MockError(400, f"Could not find a property named '{name}' on type 'Microsoft.Dynamics.CRM.{table['logical']}'.", '0x80060888')
         return out
 
-    def rows_query(self, table: dict, query: Dict[str, str]) -> dict:
+    def lookup_name(self, column: dict, rid: str) -> Optional[str]:
+        for target in column.get('targetList') or []:
+            target_table = self.store.index.table(target)
+            found = self.store.row_get(target, rid) if target_table and target_table.get('primaryName') else None
+            if found is not None:
+                return found.get(target_table['primaryName'])
+        return None
+
+    @staticmethod
+    def is_annotated(header: dict) -> bool:
+        prefer = str(header.get('prefer') or '')
+        return 'odata.include-annotations' in prefer and ('FormattedValue' in prefer or '"*"' in prefer)
+
+    def rows_query(self, table: dict, query: Dict[str, str], is_annotated: bool = False) -> dict:
         column_by = self.store.index.column_by_table.get(table['logical'], {})
         guid_key_set = {table['primaryId']} | {f'_{c["logical"]}_value' for c in column_by.values() if c.get('type') in LOOKUP_TYPE_SET}
         order = (query.get('$orderby') or '').strip()
@@ -316,7 +335,7 @@ class MockWebApi:
                 if column.get('type') in LOOKUP_TYPE_SET:
                     view[f'_{column["logical"]}_value'] = row.get(column['logical'])
             if tree is None or filter_eval(tree, view, guid_key_set):
-                out.append(self.row_answer(table, row, query.get('$select')))
+                out.append(self.row_answer(table, row, query.get('$select'), is_annotated))
                 if len(out) >= top:
                     break
         return {'@odata.context': f'$metadata#{table["entitySet"]}', 'value': out}

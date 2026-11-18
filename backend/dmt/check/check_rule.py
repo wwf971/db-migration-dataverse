@@ -1,0 +1,369 @@
+"""The rules of a row-compare action (doc/chk_impl_action.md#column-rules): how a source row finds its
+row in the target (identify), and how each column of the pair is judged the same (a column rule).
+
+    identify   { by: guid }                                   the same id (the default)
+               { by: key, columnList: [{ source, target, stepList? }] }   the same values in these columns
+
+    rule       { source?, target?, compare, stepList?, targetStepList?, lookup?, choice?, reason?, note? }
+      same       the same value, as the type of the column means it (the default)
+      pipeline   the target holds what the source value becomes through stepList (dmt/etl); with
+                 targetStepList, the value of the target goes through steps too before the two are held
+                 together. With no source column, a pipeline starts from nothing (a constant)
+      lookup     lookup { by: id, isNameChecked? } the same record: the same id, and with isNameChecked
+                 the same primary name; { by: name } the same primary name, the ids left alone
+      choice     choice { by: value } the same option value; { by: label } the same label; { by: map,
+                 map } through an option set map: { from: schema, param, key } one of a migration schema
+                 given to the plan, { from: plan, key } one of the plan, { from: inline, optionList, onMissing }
+      ignore     not compared: the same as a pipeline ending in the operator abandon (廃棄)
+
+Rules are written in an action (inline), or taken from the table map of a migration schema
+(rule_list_of_table_map: what the migration wrote is what the check expects), or proposed from the
+names of the columns (rule_list_propose). rule_compile turns one into what a batch runs: every name
+resolved against the tables as read, every way of comparing a pipeline.
+"""
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from dmt.core.error import invalid
+from dmt.etl import OP_DESCRIPTIVE, step_check, step_list_is_abandoned, step_list_text, step_type_class_after, step_type_problem, type_class_of
+from dmt.mig.mig_schema import ON_MISSING_LIST, SYSTEM_COLUMN_REASON, type_compatible
+from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET
+
+COMPARE_LIST = ['same', 'pipeline', 'lookup', 'choice', 'ignore']
+IDENTIFY_BY_LIST = ['guid', 'key']
+LOOKUP_BY_LIST = ['id', 'name']
+CHOICE_BY_LIST = ['value', 'label', 'map']
+CHOICE_MAP_FROM_LIST = ['schema', 'plan', 'inline']
+
+
+# ---------- rules as they are written
+
+def rule_check(rule: dict) -> dict:
+    """a rule as it may be written: refused otherwise. Answers it without what its way of comparing does not use"""
+    if not isinstance(rule, dict):
+        raise invalid('a column rule is { source?, target?, compare, ... }')
+    compare = rule.get('compare') or 'same'
+    if compare not in COMPARE_LIST:
+        raise invalid(f'a column is compared one of these ways: {", ".join(COMPARE_LIST)}')
+    if not rule.get('source') and not rule.get('target'):
+        raise invalid('a column rule names a source column, a target column, or both')
+    out: Dict[str, Any] = {'compare': compare}
+    for key in ('source', 'target', 'reason', 'note'):
+        if rule.get(key):
+            out[key] = str(rule[key])
+    if compare == 'pipeline':
+        for key in ('stepList', 'targetStepList'):
+            step_list = rule.get(key) or []
+            if not isinstance(step_list, list):
+                raise invalid(f'{key} is a list of steps')
+            for step in step_list:
+                problem = step_check(step)
+                if problem:
+                    raise invalid(problem)
+            if step_list:
+                out[key] = step_list
+    if compare == 'lookup':
+        lookup = rule.get('lookup') or {}
+        if lookup.get('by', 'id') not in LOOKUP_BY_LIST:
+            raise invalid(f'a lookup is compared by one of {LOOKUP_BY_LIST}')
+        out['lookup'] = {'by': lookup.get('by') or 'id', **({'isNameChecked': True} if lookup.get('isNameChecked') and lookup.get('by', 'id') == 'id' else {})}
+    if compare == 'choice':
+        choice = rule.get('choice') or {}
+        by = choice.get('by') or 'value'
+        if by not in CHOICE_BY_LIST:
+            raise invalid(f'an option set column is compared by one of {CHOICE_BY_LIST}')
+        out['choice'] = {'by': by}
+        if by == 'map':
+            out['choice']['map'] = choice_map_ref_check(choice.get('map'))
+    return out
+
+
+def choice_map_ref_check(ref: Any) -> dict:
+    if not isinstance(ref, dict) or ref.get('from') not in CHOICE_MAP_FROM_LIST:
+        raise invalid(f'an option set map is named { {"from": " | ".join(CHOICE_MAP_FROM_LIST)} }: one of a migration schema given to the plan (param, key), one of the plan (key), or its own (optionList)')
+    if ref['from'] == 'schema':
+        if not ref.get('param') or not ref.get('key'):
+            raise invalid('an option set map of a migration schema names the parameter of the schema and the key of the map')
+        return {'from': 'schema', 'param': str(ref['param']), 'key': str(ref['key'])}
+    if ref['from'] == 'plan':
+        if not ref.get('key'):
+            raise invalid('an option set map of the plan names its key')
+        return {'from': 'plan', 'key': str(ref['key'])}
+    if ref.get('onMissing', 'fail') not in ON_MISSING_LIST:
+        raise invalid(f'onMissing is one of {ON_MISSING_LIST}')
+    return {'from': 'inline', 'optionList': [{'source': pair.get('source'), 'target': pair.get('target')} for pair in ref.get('optionList') or []], 'onMissing': ref.get('onMissing') or 'fail'}
+
+
+def identify_check(identify: Any) -> dict:
+    identify = identify or {}
+    by = identify.get('by') or 'guid'
+    if by not in IDENTIFY_BY_LIST:
+        raise invalid(f'the row of the target is found by one of {IDENTIFY_BY_LIST}')
+    if by == 'guid':
+        return {'by': 'guid'}
+    column_list = []
+    for one in identify.get('columnList') or []:
+        if not one.get('source') or not one.get('target'):
+            raise invalid('a column of the key names a source column and a target column')
+        for step in one.get('stepList') or []:
+            problem = step_check(step)
+            if problem:
+                raise invalid(problem)
+        column_list.append({'source': str(one['source']), 'target': str(one['target']), **({'stepList': one['stepList']} if one.get('stepList') else {})})
+    if not column_list:
+        raise invalid('rows found by a key name the columns of the key')
+    return {'by': 'key', 'columnList': column_list}
+
+
+# ---------- rules proposed from the names, and taken from a table map
+
+def rule_list_propose(source_table: dict, target_table: dict) -> List[dict]:
+    """what can be told from the names: a column of the same name and a type that fits is compared (a
+    lookup by its id, an option set by its value), a column the platform writes itself is not, nor one
+    the target has no column for"""
+    target_by = {column['logical']: column for column in target_table.get('columnList') or []}
+    out = []
+    for column in source_table.get('columnList') or []:
+        logical = column['logical']
+        if logical == source_table.get('primaryId'):
+            continue
+        target = target_by.get(logical)
+        if logical in SYSTEM_COLUMN_REASON:
+            out.append({'source': logical, **({'target': logical} if target else {}), 'compare': 'ignore', 'reason': SYSTEM_COLUMN_REASON[logical]})
+        elif not target:
+            out.append({'source': logical, 'compare': 'ignore', 'reason': 'the target has no column of this name'})
+        elif not type_compatible(column.get('type'), target.get('type')):
+            out.append({'source': logical, 'target': logical, 'compare': 'ignore', 'reason': f'{column.get("type")} against {target.get("type")}: choose how they are compared'})
+        elif target.get('type') in LOOKUP_TYPE_SET:
+            out.append({'source': logical, 'target': logical, 'compare': 'lookup', 'lookup': {'by': 'id'}})
+        elif column.get('type') in CHOICE_TYPE_SET and column.get('choice') and target.get('choice'):
+            out.append({'source': logical, 'target': logical, 'compare': 'choice', 'choice': {'by': 'value'}})
+        else:
+            out.append({'source': logical, 'target': logical, 'compare': 'same'})
+    return out
+
+
+def rule_list_of_table_map(table_map: dict, source_table: dict, target_table: dict, table_map_by_target: Dict[str, dict], schema_param: str) -> Tuple[List[dict], List[str]]:
+    """The rules a table map of a migration schema means: what the migration writes into a column is
+    what the check expects to find there. Answers the rules and what was left out, in words.
+
+        copy        the same value; through its steps, a pipeline; a lookup, the same record: by its id,
+                    or by its name when the table it refers to is found by key (its ids differ)
+        choice      through the option set map it names (of the schema, or its own)
+        const       the constant
+        skip, undecided   not compared
+    """
+    target_by = {column['logical']: column for column in target_table.get('columnList') or []}
+    rule_list: List[dict] = []
+    note_list: List[str] = []
+    for entry in table_map.get('columnList') or []:
+        process = entry.get('process') or 'undecided'
+        source, target = entry.get('source'), entry.get('target')
+        if process in ('skip', 'undecided'):
+            if source:
+                rule_list.append({'source': source, 'compare': 'ignore', 'reason': entry.get('reason') or ('not migrated' if process == 'skip' else 'undecided in the migration schema')})
+            continue
+        if (source and source == source_table.get('primaryId')) or (target and target == target_table.get('primaryId')):
+            continue  # the id: what a row is found by, not a column compared
+        if process == 'const':
+            rule_list.append({'target': target, 'compare': 'pipeline', 'stepList': [{'op': 'const', 'value': entry.get('value')}]})
+            continue
+        if process == 'choice':
+            if entry.get('choiceMap'):
+                ref: Optional[dict] = {'from': 'schema', 'param': schema_param, 'key': entry['choiceMap']}
+            elif entry.get('choiceMapInline') is not None:
+                ref = {'from': 'inline', 'optionList': list(entry['choiceMapInline'].get('optionList') or []), 'onMissing': entry.get('onMissing') or entry['choiceMapInline'].get('onMissing') or 'fail'}
+            else:
+                ref = None
+            rule_list.append({'source': source, 'target': target, 'compare': 'choice', 'choice': {'by': 'map', 'map': ref} if ref else {'by': 'value'}})
+            continue
+        step_list = [dict(step) for step in entry.get('stepList') or [] if step.get('op') not in OP_DESCRIPTIVE]
+        described = [step for step in entry.get('stepList') or [] if step.get('op') in OP_DESCRIPTIVE]
+        if described:
+            note_list.append(f'{source or target}: {len(described)} steps only described in the schema are not checked')
+        tcol = target_by.get(target or '')
+        if step_list:
+            rule_list.append({'source': source, 'target': target, 'compare': 'pipeline', 'stepList': step_list})
+        elif tcol and tcol.get('type') in LOOKUP_TYPE_SET:
+            referred = next((logical for logical in tcol.get('targetList') or [] if logical in table_map_by_target), None)
+            is_by_key = bool(referred) and (table_map_by_target[referred].get('match') or 'guid') == 'key'
+            rule_list.append({'source': source, 'target': target, 'compare': 'lookup', 'lookup': {'by': 'name' if is_by_key else 'id'},
+                              **({'note': f'{referred} is found by key in the migration: its ids differ, the names are compared'} if is_by_key else {})})
+        else:
+            rule_list.append({'source': source, 'target': target, 'compare': 'same'})
+    return rule_list, note_list
+
+
+def identify_of_table_map(table_map: dict) -> dict:
+    match = table_map.get('match') or 'guid'
+    if match == 'guid':
+        return {'by': 'guid'}
+    if match == 'key':
+        return {'by': 'key', 'columnList': [{'source': one.get('source'), 'target': one.get('target'), **({'stepList': one['stepList']} if one.get('stepList') else {})}
+                                            for one in table_map.get('matchColumnList') or []]}
+    raise invalid('the rows of an N:N relationship (an intersect table) are not checked yet')
+
+
+# ---------- compiling
+
+class RuleContext:
+    """what a rule is compiled against: the two tables as read, their option sets, the option set maps
+    it may name, and where the problems go"""
+
+    def __init__(self, source_table: dict, target_table: dict, source_choice_by: Dict[str, dict], target_choice_by: Dict[str, dict],
+                 choice_map_get: Callable[[dict], Tuple[Optional[dict], str]], problem_add: Callable[[str, str, str], None]):
+        self.source_table, self.target_table = source_table, target_table
+        self.source_column_by = {column['logical']: column for column in source_table.get('columnList') or []}
+        self.target_column_by = {column['logical']: column for column in target_table.get('columnList') or []}
+        self.source_choice_by, self.target_choice_by = source_choice_by, target_choice_by
+        self.choice_map_get = choice_map_get
+        self.problem_add = problem_add
+
+
+def _step_list_compile(step_list: List[dict], column_type: Optional[str], where: str, ctx: RuleContext) -> List[dict]:
+    out = []
+    type_class = type_class_of(column_type)
+    for step in step_list or []:
+        if step.get('op') in OP_DESCRIPTIVE:
+            ctx.problem_add('note', where, f'described, not checked: {step.get("description") or step.get("name") or step.get("op")}')
+            continue
+        problem = step_check(step)
+        if problem:
+            ctx.problem_add('error', where, problem)
+        warning = step_type_problem(step, type_class)
+        if warning:
+            ctx.problem_add('warning', where, warning)
+        type_class = step_type_class_after(step, type_class)
+        out.append(dict(step))
+    return out
+
+
+def _label_map(choice: dict) -> Dict[str, Any]:
+    return {str(option.get('value')): option.get('label') for option in choice.get('optionList') or []}
+
+
+def rule_compile(rule: dict, index: int, ctx: RuleContext) -> Optional[dict]:
+    """a rule as a batch runs it: { id, source, target, sourceType, targetType, compare, judge: equal |
+    ignore, stepList, targetStepList, kind (how the two values are held together), lookup?, label }.
+    None when it cannot be compiled (the problem is said)"""
+    compare = rule.get('compare') or 'same'
+    source, target = rule.get('source'), rule.get('target')
+    where = str(source or target)
+    scol = ctx.source_column_by.get(source) if source else None
+    tcol = ctx.target_column_by.get(target) if target else None
+    out: Dict[str, Any] = {'id': f'c{index}', 'source': source, 'target': target, 'sourceName': (scol or {}).get('name') or source, 'targetName': (tcol or {}).get('name') or target,
+                           'sourceType': (scol or {}).get('type'), 'targetType': (tcol or {}).get('type'), 'compare': compare, 'judge': 'equal', 'stepList': [], 'targetStepList': [],
+                           'kind': (tcol or {}).get('type') or '', 'isSourceLookup': (scol or {}).get('type') in LOOKUP_TYPE_SET, 'isTargetLookup': (tcol or {}).get('type') in LOOKUP_TYPE_SET}
+    for key in ('reason', 'note'):
+        if rule.get(key):
+            out[key] = rule[key]
+    if source and not scol:
+        ctx.problem_add('warning' if compare == 'ignore' else 'error', where, f'the source table has no column {source}')
+        if compare != 'ignore':
+            return None
+    if compare == 'ignore':
+        return {**out, 'judge': 'ignore', 'stepList': [{'op': 'abandon'}], 'label': 'not compared' + (f': {rule["reason"]}' if rule.get('reason') else '')}
+    if not target:
+        ctx.problem_add('error', where, f'compared ({compare}), the column names its target column')
+        return None
+    if not tcol:
+        ctx.problem_add('error', where, f'the target table has no column {target}')
+        return None
+    if compare == 'same':
+        if not scol:
+            ctx.problem_add('error', where, 'the same value of which column? The rule names no source column')
+            return None
+        if not type_compatible(scol.get('type'), tcol.get('type')):
+            ctx.problem_add('warning', where, f'{scol.get("type")} against {tcol.get("type")}: the values may never be the same')
+        return {**out, 'label': 'the same value'}
+    if compare == 'pipeline':
+        out['stepList'] = _step_list_compile(rule.get('stepList') or [], (scol or {}).get('type'), where, ctx)
+        out['targetStepList'] = _step_list_compile(rule.get('targetStepList') or [], tcol.get('type'), where, ctx)
+        if step_list_is_abandoned(out['stepList']):
+            return {**out, 'judge': 'ignore', 'label': 'not compared'}
+        if not scol and not any(step.get('op') == 'const' for step in out['stepList']):
+            ctx.problem_add('error', where, 'a pipeline with no source column starts with a constant')
+            return None
+        label = step_list_text(out['stepList']) or 'the same value'
+        if out['targetStepList']:
+            label += f' = {step_list_text(out["targetStepList"])} of the target'
+        return {**out, 'label': label}
+    if not scol:
+        ctx.problem_add('error', where, f'compared ({compare}), the column names its source column')
+        return None
+    if compare == 'lookup':
+        lookup = {'by': (rule.get('lookup') or {}).get('by') or 'id', 'isNameChecked': bool((rule.get('lookup') or {}).get('isNameChecked'))}
+        if not (out['isSourceLookup'] and out['isTargetLookup']):
+            ctx.problem_add('error' if lookup['by'] == 'name' or lookup['isNameChecked'] else 'warning', where,
+                            'not a lookup on both sides: ' + ('a name is only known of a lookup' if lookup['by'] == 'name' or lookup['isNameChecked'] else 'compared as a value'))
+            if lookup['by'] == 'name' or lookup['isNameChecked']:
+                return None
+        if lookup['by'] == 'name':
+            lookup['isNameChecked'] = False
+        return {**out, 'kind': 'Lookup', 'lookup': lookup,
+                'label': 'the same name' if lookup['by'] == 'name' else 'the same record (id and name)' if lookup['isNameChecked'] else 'the same record (id)'}
+    # an option set column
+    choice = rule.get('choice') or {}
+    by = choice.get('by') or 'value'
+    if by == 'value':
+        return {**out, 'choice': {'by': 'value'}, 'label': 'the same option value'}
+    source_choice = ctx.source_choice_by.get(scol.get('choice') or '')
+    target_choice = ctx.target_choice_by.get(tcol.get('choice') or '')
+    if by == 'label':
+        for side, column, found in (('source', scol, source_choice), ('target', tcol, target_choice)):
+            if not found:
+                ctx.problem_add('error', where, f'the option set of the {side} column ({column.get("choice") or "none"}) was not read: its labels are not known')
+        if not source_choice or not target_choice:
+            return None
+        return {**out, 'kind': '', 'choice': {'by': 'label'}, 'label': 'the same label',
+                'stepList': [{'op': 'map', 'name': 'label', 'map': _label_map(source_choice), 'onMissing': 'keep'}],
+                'targetStepList': [{'op': 'map', 'name': 'label', 'map': _label_map(target_choice), 'onMissing': 'keep'}]}
+    found, problem = ctx.choice_map_get(choice.get('map') or {})
+    if not found:
+        ctx.problem_add('error', where, problem or 'an option set column compared through a map names the map')
+        return None
+    for side, column, named in (('source', scol, (found.get('source') or {}).get('choice')), ('target', tcol, (found.get('target') or {}).get('choice'))):
+        if named and column.get('choice') and named != column['choice']:
+            ctx.problem_add('warning', where, f'the map {found.get("name") or ""} is of the option set {named}, the {side} column uses {column["choice"]}')
+    if target_choice:
+        value_set = {option.get('value') for option in target_choice.get('optionList') or []}
+        lacking = [pair.get('target') for pair in found.get('optionList') or [] if pair.get('target') is not None and pair.get('target') not in value_set]
+        if lacking:
+            ctx.problem_add('warning', where, f'the map writes values the option set of the target lacks: {", ".join(str(value) for value in lacking[:6])}')
+    table = {str(pair.get('source')): pair.get('target') for pair in found.get('optionList') or []}
+    name = found.get('name') or 'option set map'
+    return {**out, 'choice': {'by': 'map', 'name': name}, 'label': f'through the option set map {name}',
+            'stepList': [{'op': 'map', 'name': name, 'map': table, 'onMissing': found.get('onMissing') or 'fail'}]}
+
+
+def identify_compile(identify: dict, ctx: RuleContext) -> Optional[dict]:
+    by = (identify or {}).get('by') or 'guid'
+    if by == 'guid':
+        return {'by': 'guid'}
+    column_list = []
+    is_ok = True
+    for one in (identify or {}).get('columnList') or []:
+        scol, tcol = ctx.source_column_by.get(one.get('source')), ctx.target_column_by.get(one.get('target'))
+        if not scol:
+            ctx.problem_add('error', 'key', f'the source table has no column {one.get("source")}')
+        if not tcol:
+            ctx.problem_add('error', 'key', f'the target table has no column {one.get("target")}')
+        if not scol or not tcol:
+            is_ok = False
+            continue
+        column_list.append({'source': one['source'], 'target': one['target'], 'stepList': _step_list_compile(one.get('stepList') or [], scol.get('type'), 'key', ctx),
+                            'isSourceLookup': scol.get('type') in LOOKUP_TYPE_SET, 'isTargetLookup': tcol.get('type') in LOOKUP_TYPE_SET})
+    if not column_list and is_ok:
+        ctx.problem_add('error', 'key', 'rows found by a key name the columns of the key')
+        return None
+    return {'by': 'key', 'columnList': column_list} if is_ok else None
+
+
+def compare_count_of(column_list: List[dict]) -> Dict[str, int]:
+    """how many columns are compared each way, for a list of actions"""
+    out = {compare: 0 for compare in COMPARE_LIST}
+    for column in column_list or []:
+        key = 'ignore' if column.get('judge') == 'ignore' else column.get('compare') or 'same'
+        out[key] = out.get(key, 0) + 1
+    return out

@@ -1,6 +1,6 @@
 // The forms of a migration schema (doc/dmt_core_mig_schema.md), one level under its page: making one
 // from two databases, adding tables of concern, freezing a side again, the map of a table with its
-// columns, one column, an option set map, removing it. Gathered in migSchemaDialogs (view/MigSchema.jsx),
+// columns, one column, an option set mapping, removing it. Gathered in migSchemaDialogs (view/MigSchema.jsx),
 // which Dialog.jsx spreads among the dialogs of the app.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
@@ -11,7 +11,6 @@ import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
-import MenuItem from '@mui/material/MenuItem';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Stack from '@mui/material/Stack';
@@ -22,8 +21,6 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
-import ArrowDownwardOutlined from '@mui/icons-material/ArrowDownwardOutlined';
-import ArrowUpwardOutlined from '@mui/icons-material/ArrowUpwardOutlined';
 import AutoFixHighOutlined from '@mui/icons-material/AutoFixHighOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
@@ -34,10 +31,16 @@ import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { act } from './dialog-act.js';
 import { typeLabelOf } from '../graph/mig-schema-scenes.js';
+import { EtlPipelineDiagram } from '../etl/EtlPipelineDiagram.jsx';
+import { EtlStepEditor } from '../etl/EtlStepEditor.jsx';
+import { stepText as etlStepText, typeClassOf } from '../etl/etl-op.js';
 import {
-  MATCH_LABEL, MATCH_LIST, NUMBER_TYPE_SET, ON_MISSING_LABEL, ON_MISSING_LIST, PROCESS_COLOR, PROCESS_LABEL, PROCESS_LIST, STEP_OP_BY, STEP_OP_LIST, WRITE_BY_MATCH, WRITE_LABEL,
-  constValueOf, frozenChoiceOf, frozenTableOf, optionPairPropose, problemListOfChoice, problemListOfTable, stepParamText, stepParamValue, stepText, tableConcernDefault, tableMapRowList,
+  MATCH_LABEL, MATCH_LIST, NUMBER_TYPE_SET, ON_MISSING_LABEL, ON_MISSING_LIST, PROCESS_COLOR, PROCESS_LABEL, PROCESS_LIST, WRITE_BY_MATCH, WRITE_LABEL,
+  constValueOf, frozenChoiceOf, frozenTableOf, optionPairPropose, problemListOfChoice, problemListOfTable, tableConcernDefault, tableMapRowList,
 } from './mig-schema-data.js';
+
+// a step in a few words, in the language shown
+const stepText = (step) => etlStepText(step, t);
 
 // what can be frozen of a database: the canvases made by a scan with their versions, the versions of
 // its option-set list, the tables read (mig-schema/reading/list), read once per database while a form is open
@@ -263,50 +266,12 @@ const MigSchemaFreeze = observer(function MigSchemaFreeze({ id, side, onClose })
   );
 });
 
-// ---------- the steps of a column
-
-function StepEditor({ value, onChange }) {
-  const set = (index, step) => onChange(value.map((one, at) => (at === index ? step : one)));
-  const move = (index, delta) => {
-    const next = [...value];
-    const [one] = next.splice(index, 1);
-    next.splice(index + delta, 0, one);
-    onChange(next);
-  };
-  return (
-    <Stack spacing={0.75}>
-      {value.length === 0 && <Typography variant="body2" color="text.secondary">{t('No step: the value goes as it is.')}</Typography>}
-      {value.map((step, index) => {
-        const def = STEP_OP_BY[step.op];
-        return (
-          <Stack key={index} direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.75, border: 1, borderColor: 'divider', borderRadius: 1.5, p: 0.75 }}>
-            <Typography color="text.secondary" sx={{ fontSize: 12, width: 18, textAlign: 'right', flex: 'none' }}>{index + 1}</Typography>
-            <TextField select size="small" value={step.op} onChange={(event) => set(index, { op: event.target.value, ...(step.name ? { name: step.name } : {}) })} sx={{ width: 200, ...COMPACT_FIELD_SX }}
-              slotProps={{ htmlInput: { 'aria-label': t('Operator') } }}>
-              {STEP_OP_LIST.map((one) => <MenuItem key={one.op} value={one.op}>{t(one.label)}</MenuItem>)}
-              {!def && <MenuItem value={step.op}>{step.op}</MenuItem>}
-            </TextField>
-            {(def?.param ?? []).map((param) => (param.type === 'boolean'
-              ? <FormControlLabel key={param.key} control={<Checkbox size="small" checked={Boolean(step[param.key])} onChange={(event) => set(index, { ...step, [param.key]: event.target.checked })} />} label={<Typography sx={{ fontSize: 13 }}>{t(param.label)}</Typography>} />
-              : <TextField key={param.key} size="small" label={t(param.label)} type={param.type === 'number' ? 'number' : 'text'} value={stepParamText(param, step[param.key])}
-                onChange={(event) => set(index, { ...step, [param.key]: stepParamValue(param, event.target.value) })} sx={{ flex: param.type === 'map' ? '1 1 220px' : '0 1 150px', ...COMPACT_FIELD_SX }} />))}
-            <TextField size="small" label={t('Label')} value={step.name ?? ''} onChange={(event) => set(index, { ...step, name: event.target.value || undefined })} sx={{ flex: '0 1 140px', ...COMPACT_FIELD_SX }} />
-            <Box sx={{ flex: 1 }} />
-            <IconButton size="small" aria-label={t('Up')} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUpwardOutlined sx={{ fontSize: 16 }} /></IconButton>
-            <IconButton size="small" aria-label={t('Down')} disabled={index === value.length - 1} onClick={() => move(index, 1)}><ArrowDownwardOutlined sx={{ fontSize: 16 }} /></IconButton>
-            <IconButton size="small" aria-label={t('Remove the step')} onClick={() => onChange(value.filter((_, at) => at !== index))}><CloseOutlined sx={{ fontSize: 16 }} /></IconButton>
-          </Stack>
-        );
-      })}
-      <Box><Button size="small" startIcon={<AddOutlined />} onClick={() => onChange([...value, { op: 'trim' }])}>{t('Add a step')}</Button></Box>
-    </Stack>
-  );
-}
-
-// ---------- the pairs of an option set map: each option of the source to one of the target
+// ---------- the pairs of an option set mapping: each option of the source to one of the target
 
 // onPropose: what proposing the pairs does (by default paired here, by value then label)
-function OptionPairEditor({ sourceChoice, targetChoice, value, onChange, onPropose, proposeBusyKey }) {
+// lead, emptyLabel: what an option without a pair means where the map is used (a migration leaves it out;
+// a check says its own)
+export function OptionPairEditor({ sourceChoice, targetChoice, value, onChange, onPropose, proposeBusyKey, lead, emptyLabel }) {
   if (!sourceChoice) return <Alert severity="warning">{t('The source has no option set frozen for this: choose one first.')}</Alert>;
   const targetOf = (source) => value.find((one) => one.source === source);
   const set = (source, target) => onChange([...(sourceChoice.optionList ?? []).map((option) => (option.value === source ? { source, target } : targetOf(option.value) ?? { source: option.value, target: null }))]);
@@ -314,7 +279,7 @@ function OptionPairEditor({ sourceChoice, targetChoice, value, onChange, onPropo
   return (
     <Stack spacing={0.75}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{t('{count} options of the source; an option written empty is not carried over.', { count: sourceChoice.optionList?.length ?? 0 })}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{lead ?? t('{count} options of the source; an option written empty is not carried over.', { count: sourceChoice.optionList?.length ?? 0 })}</Typography>
         <ActionButton size="small" icon={<AutoFixHighOutlined />} busyKey={proposeBusyKey} disabled={!targetChoice} onClick={() => (onPropose ? onPropose() : onChange(optionPairPropose(sourceChoice, targetChoice)))}>{t('Pair by value, then label')}</ActionButton>
       </Stack>
       <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, maxHeight: 280, overflowY: 'auto', px: 1, py: 0.5 }}>
@@ -327,7 +292,7 @@ function OptionPairEditor({ sourceChoice, targetChoice, value, onChange, onPropo
               <EastOutlined sx={{ fontSize: 16, color: 'text.secondary' }} />
               <SelectField isCompact label={t('Option of the target')} value={pair?.target === null || pair?.target === undefined ? 'empty' : String(pair.target)}
                 onChange={(chosen) => set(option.value, chosen === 'empty' ? null : targetList.find((one) => String(one.value) === chosen)?.value ?? null)}
-                optionList={[{ value: 'empty', label: t('— written empty') }, ...targetList.map((one) => ({ value: String(one.value), label: `${one.value} · ${one.label}` }))]} sx={{ width: 240, flex: 'none' }} />
+                optionList={[{ value: 'empty', label: emptyLabel ?? t('— written empty') }, ...targetList.map((one) => ({ value: String(one.value), label: `${one.value} · ${one.label}` }))]} sx={{ width: 240, flex: 'none' }} />
             </Stack>
           );
         })}
@@ -408,8 +373,14 @@ function ColumnEditor({ schema, map, row, onSaved, onClose }) {
       {entry.process === 'copy' && (
         <Box>
           <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{t('Steps, in order')}</Typography>
-          <StepEditor value={entry.stepList ?? []} onChange={(stepList) => setEntry({ ...entry, stepList })} />
+          <EtlStepEditor value={entry.stepList ?? []} onChange={(stepList) => setEntry({ ...entry, stepList })} typeClass={typeClassOf(row.sourceColumn?.type)} />
         </Box>
+      )}
+      {/* the column as a pipeline: where its value comes from, what it goes through, where it goes (or the Abandon card) */}
+      {['copy', 'skip'].includes(entry.process) && (
+        <EtlPipelineDiagram source={{ title: row.sourceColumn?.name || entry.source, text: `${entry.source} · ${t(typeLabelOf(row.sourceColumn?.type))}` }}
+          target={targetColumn ? { title: targetColumn.name || targetColumn.logical, text: `${targetColumn.logical} · ${t(typeLabelOf(targetColumn.type))}` } : null}
+          stepList={entry.process === 'copy' ? entry.stepList ?? [] : []} isAbandoned={entry.process === 'skip'} abandonLabel="Not migrated" />
       )}
       {entry.process === 'choice' && (
         <Stack spacing={1}>
@@ -417,10 +388,10 @@ function ColumnEditor({ schema, map, row, onSaved, onClose }) {
             ? { ...entry, choiceMap: undefined, choiceMapInline: entry.choiceMapInline ?? { optionList: optionPairPropose(sourceChoice, targetChoice), onMissing: 'fail' } }
             : { ...entry, choiceMapInline: undefined, choiceMap: entry.choiceMap ?? mapMatching[0]?.key })}>
             <FormControlLabel value="schema" control={<Radio size="small" />} label={t('A map of the schema')} />
-            <FormControlLabel value="inline" control={<Radio size="small" />} label={t('Its own map')} />
+            <FormControlLabel value="inline" control={<Radio size="small" />} label={t('Its own mapping')} />
           </RadioGroup>
           {choiceMode === 'schema' && (
-            <SelectField label={t('Option set map')} value={entry.choiceMap ?? ''} onChange={(choiceMap) => setEntry({ ...entry, choiceMap })} emptyLabel={t('choose one')}
+            <SelectField label={t('Option set mapping')} value={entry.choiceMap ?? ''} onChange={(choiceMap) => setEntry({ ...entry, choiceMap })} emptyLabel={t('choose one')}
               optionList={(schema.choiceMapList ?? []).map((one) => ({ value: one.key, label: `${one.name || one.key} (${one.source?.choice} → ${one.target?.choice})${mapMatching.includes(one) ? '' : ` · ${t('another option set')}`}` }))} />
           )}
           {choiceMode === 'inline' && (
@@ -583,7 +554,7 @@ const MigSchemaTable = observer(function MigSchemaTable({ id, source, onClose })
   );
 });
 
-// ---------- an option set map
+// ---------- an option set mapping
 
 const MigSchemaChoice = observer(function MigSchemaChoice({ id, mapKey = '', onClose }) {
   const [schema] = useSchema(id);
@@ -606,7 +577,7 @@ const MigSchemaChoice = observer(function MigSchemaChoice({ id, mapKey = '', onC
     setForm({ ...form, name: form.name || proposed.name, optionList: proposed.optionList });
   });
   return (
-    <FormDialog title={existing ? t('Option set map {name}', { name: existing.name || existing.key }) : t('New option set map')} width="md" busyKey="mig-schema-choice" actionLabel={t('Save')}
+    <FormDialog title={existing ? t('Option set mapping {name}', { name: existing.name || existing.key }) : t('New option set mapping')} width="md" busyKey="mig-schema-choice" actionLabel={t('Save')}
       isDisabled={!form.source || !form.target} onClose={onClose}
       lead={t('Each option of an option set of the source written as one of an option set of the target. A global option set is mapped once here, and every column using it names the map.')}
       onAction={() => act('mig-schema-choice', () => store.call('mig-schema/choice/set', { id, key: mapKey, map: { name: form.name || form.source, source: { choice: form.source }, target: { choice: form.target }, optionList: form.optionList, onMissing: form.onMissing } }), { success: 'Saved.' })}>
@@ -624,7 +595,7 @@ const MigSchemaChoice = observer(function MigSchemaChoice({ id, mapKey = '', onC
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{t('Used by {count} columns.', { count: usedCount })}</Typography>
           {isRemoving
-            ? <ActionButton color="error" variant="outlined" busyKey="mig-schema-choice-remove" disabled={usedCount > 0} onClick={() => act('mig-schema-choice-remove', () => store.call('mig-schema/choice/remove', { id, key: mapKey }), { success: 'Removed.' })}>{t('Remove the map')}</ActionButton>
+            ? <ActionButton color="error" variant="outlined" busyKey="mig-schema-choice-remove" disabled={usedCount > 0} onClick={() => act('mig-schema-choice-remove', () => store.call('mig-schema/choice/remove', { id, key: mapKey }), { success: 'Removed.' })}>{t('Remove the mapping')}</ActionButton>
             : <Button color="error" startIcon={<DeleteOutline />} disabled={usedCount > 0} onClick={() => setIsRemoving(true)}>{t('Remove…')}</Button>}
         </Stack>
       )}

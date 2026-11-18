@@ -18,10 +18,16 @@ targetList:
     exeName: DbMigrationTool
     appId: com.wwf971.db-migration-tool
     icon: db-migration-tool/20261111
-    toolList: [migration, sql2fetchxml]
+    toolList: [migration, check, sql2fetchxml]
   - id: sql2fetchxml
     name: SQL to FetchXML
     exeName: Sql2FetchXml
     appId: com.wwf971.sql2fetchxml
     icon: sql2fetchxml/20261113
     toolList: [sql2fetchxml]
+  - id: data-check
+    name: Data Check
+    exeName: DataCheck
+    appId: com.wwf971.data-check
+    icon: data-check/20261118
+    toolList: [check]

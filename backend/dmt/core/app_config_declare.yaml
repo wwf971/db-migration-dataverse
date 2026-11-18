@@ -3,20 +3,27 @@
 # into the config object as its config-declare item, so the object explains itself in a doc page.
 # A key is dotted; its type is one of boolean, number, string, enum, string-list (react-doc package
 # app-config, doc/README.md). A new key is a line here and a line of the table in dmt_core_config.md.
+#
+# group: the part of the app a key is about, the section of the settings it is shown in
+# (doc/dmt_impl_ui.md#the-settings): general and example are shared by every tool; a group named
+# after a tool (migration, check, sql2fetchxml) is that tool's own, shown by an executable holding it
 app: db-migration-tool
 keyList:
   - key: language.default
+    group: general
     type: enum
     default: ja
     valueList: [en, ja]
     label: Language at the start
     description: "the language the app is shown in until a person chooses one in the header line, which is then remembered: en English, ja 日本語"
   - key: example.isHidden
+    group: example
     type: boolean
     default: false
-    label: Hide the example
-    description: every resource of the partition example is left out of the side panel, the overview and the lists; a path to one still opens it
+    label: Hide the example data
+    description: every resource of the example data is left out of the side panel, the landing pages and the lists; a path to one still opens it
   - key: migPlan.rangeCount
+    group: migration
     type: number
     default: 16
     min: 1
@@ -24,6 +31,7 @@ keyList:
     label: Ranges per table
     description: the ranges of ids a new plan cuts each table into, one batch action each
   - key: migPlan.pageSize
+    group: migration
     type: number
     default: 500
     min: 1
@@ -31,9 +39,26 @@ keyList:
     label: Records per page
     description: the records a batch action reads and writes at once
   - key: migPlan.maxConcurrency
+    group: migration
     type: number
     default: 8
     min: 1
     max: 64
     label: Actions at once
     description: the actions run at once when nothing binds accounts
+  - key: check.batchSize
+    group: check
+    type: number
+    default: 1000
+    min: 1
+    max: 100000
+    label: Rows per batch of a check
+    description: the rows of a batch when a check cuts a table into batches, as it is about to check it; a plan and an action may say another
+  - key: check.maxConcurrency
+    group: check
+    type: number
+    default: 4
+    min: 1
+    max: 64
+    label: Batches of a check at once
+    description: the batches a check execution works on at once when its plan does not say

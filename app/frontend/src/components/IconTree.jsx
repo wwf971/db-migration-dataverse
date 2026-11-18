@@ -38,7 +38,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import RemoveOutlined from '@mui/icons-material/RemoveOutlined';
 import { DiagramStill } from '../diagram/DiagramHost.jsx';
-import { iconTreeBuild } from './icon-tree-data.js';
+import { iconTreeBuild, iconTreeFrameOf } from './icon-tree-data.js';
 import { t } from '../i18n.js';
 
 const FOLD_SIZE = 13;
@@ -47,8 +47,9 @@ const DOT_SIZE = 6;
 
 export function IconTree({ itemList, nodeOf, width, foldedIdList = [], onFoldedChange, focusId = null, isSlant = false, isFoldable = true, option,
   slotOf, diagramFinish, onNodeClick, labelOf, padding = 4, defaults }) {
-  // where the point (0, 0) of the diagram is drawn: the diagram starts at what is drawn farthest
-  // left, which moves with the larger mark of the one shown, so folds and slots are placed from here
+  // where the point (0, 0) of the diagram is drawn: folds and slots are placed from here. The frame of
+  // the drawing is the tree's, from its layout, so the larger mark of the one shown, whichever it is,
+  // moves nothing (doc/dmt_impl_ui.md#icon-trees)
   const [origin, setOrigin] = useState({ x: padding, y: padding });
   const onOrigin = useCallback((next) => setOrigin((old) => (old.x === next.x && old.y === next.y ? old : next)), []);
   const [slotHeightById, setSlotHeightById] = useState({});
@@ -65,9 +66,10 @@ export function IconTree({ itemList, nodeOf, width, foldedIdList = [], onFoldedC
   };
   const itemById = useMemo(() => new Map(itemList.map((item) => [item.id, item])), [itemList]);
   const dotColor = layout.option.lineStyle.stroke;
+  const frame = useMemo(() => iconTreeFrameOf(layout.option), [layout.option]);
   return (
     <Box ref={hostRef} data-icon-tree sx={{ position: 'relative', minHeight: origin.y + layout.height }}>
-      <DiagramStill diagram={diagram} padding={padding} onOrigin={onOrigin} onNodeClick={onNodeClick} />
+      <DiagramStill diagram={diagram} padding={padding} frame={frame} onOrigin={onOrigin} onNodeClick={onNodeClick} />
       {slotOf && layout.slotList.map((slot) => (
         <IconTreeSlot key={slot.item.id} slot={slot} origin={origin} onHeight={onSlotHeight}>
           {slotOf(slot.item, { isFolded: slot.isFolded, isFocus: slot.isFocus, onFoldedChange: (isFolded) => foldSet(slot.item.id, isFolded) })}

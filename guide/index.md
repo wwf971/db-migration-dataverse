@@ -878,11 +878,105 @@ sceneList:
 | 7 | **Migration execution** | Run a plan, bound to accounts; pause it, bind other accounts, run it again; read its conflicts and what failed, record by record. |
 | 8 | **Diagram** | Attach an explanation to any resource, drawn in the app or imported from a doc page. |
 
-To try all of it without a Dataverse: the menu **⋯** of the app, *Example resources…*. It makes a workspace of made-up data: two databases read, a migration schema of them, a plan with a manual action, an execution of it bound to a pool of four accounts, diagrams held and imported. Everything it makes is marked as an example, and **⋯** › *Settings…* › *Hide the example* takes it out of the side panel, the overview and the lists.
+To try all of it without a Dataverse: the menu **⋯** of the app, *Example data…*, *Add the example data*. It adds made-up data to the workspace you work in, beside your own: two databases read, a migration schema of them, a plan with a manual action, an execution of it bound to a pool of four accounts, a check plan with an execution already run and its report, diagrams held and imported. Everything of it is marked as an example and kept apart from your data, in a data folder the app manages: the button *Example data* at the top right of a landing page hides it (or shows it again) in every tool, side panel included, and *Example data…* makes it again as it was (*Reset…*) or takes it away (*Remove…*), leaving your data as it is.
 
-## The other tool: SQL to FetchXML
+## Another tool: Data check
 
-The app holds a second tool beside the migration, reached by the switch at the left of the header line (and opened directly by the executable `Sql2FetchXml`). It writes a SQL `SELECT` statement as the **FetchXML** query asking for the same rows, which is the form a Dataverse database is asked in.
+After a migration, or between any two databases, one question is left: **is every row of the source in the target, and the same?** The tool **Data check**, reached by the switch at the left of the header line (and opened directly by the executable `DataCheck`), answers it. It only reads the two databases; what it finds is a report you can export.
+
+<!--renderComp=CardDiagramSwitch,height=600,title=The resources of Data check-->
+```yaml
+version: 1
+sceneList:
+- path: /check
+  label: Data check
+  diagram:
+    nodes:
+    - id: source
+      renderer: {type: card-note}
+      position: {x: 0, y: 0}
+      size: {width: 240, height: auto}
+      data: {title: 'Database: the source', text: 'A parameter of the plan. Its tables are those read of it last; the plan also says which connection or pool reaches it when it runs.', tone: blue}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: target
+      renderer: {type: card-note}
+      position: {x: 0, y: 180}
+      size: {width: 240, height: auto}
+      data: {title: 'Database: the target', text: 'Another parameter: where the rows are looked for. The same database may be both.', tone: blue}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: schema
+      renderer: {type: card-note}
+      position: {x: 0, y: 340}
+      size: {width: 240, height: auto}
+      data: {title: Migration schema (optional), text: 'Given to a plan, its table maps say how rows were matched and how every column was written: an action takes them as its rules, by reference.', tone: violet}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: plan
+      renderer: {type: card-note}
+      position: {x: 400, y: 150}
+      size: {width: 270, height: auto}
+      data: {title: Check plan, text: 'A series of check actions, each about one source table and one target table: which rows are checked, how a row finds its row (the same id, or a key), how each column is judged the same.', tone: teal}
+      handles:
+      - {id: in1, direction: in, anchor: {side: left, offset: 0.2}, isMarkerHidden: true}
+      - {id: in2, direction: in, anchor: {side: left, offset: 0.5}, isMarkerHidden: true}
+      - {id: in3, direction: in, anchor: {side: left, offset: 0.8}, isMarkerHidden: true}
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: execution
+      renderer: {type: card-note}
+      position: {x: 830, y: 40}
+      size: {width: 260, height: auto}
+      data: {title: Check execution, text: 'The plan as it was when the execution was made, run table by table in batches of rows. Paused and resumed; a batch is done whole or done again.', tone: green}
+      handles:
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: report
+      renderer: {type: card-note}
+      position: {x: 830, y: 300}
+      size: {width: 260, height: auto}
+      data: {title: Check report, text: 'For every action: how many rows are the same, different, missing, found several times; the columns that differ; the first rows of each. Exported as JSON or YAML.', tone: green}
+      handles:
+      - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
+    connections:
+    - id: source-plan
+      source: {nodeId: source, handleId: right}
+      target: {nodeId: plan, handleId: in1}
+      label: {text: source}
+    - id: target-plan
+      source: {nodeId: target, handleId: right}
+      target: {nodeId: plan, handleId: in2}
+      label: {text: target}
+    - id: schema-plan
+      source: {nodeId: schema, handleId: right}
+      target: {nodeId: plan, handleId: in3}
+      label: {text: rules from}
+    - id: plan-execution
+      source: {nodeId: plan, handleId: right}
+      target: {nodeId: execution, handleId: left}
+      label: {text: frozen by}
+    - id: execution-report
+      source: {nodeId: execution, handleId: bottom}
+      target: {nodeId: report, handleId: top}
+      label: {text: when complete}
+```
+
+| | What you do there |
+| --- | --- |
+| **Make a plan** | *New check plan* makes one at once; *From a migration schema…* makes one with the two databases of the schema, the schema itself, and an action for every table it migrates. On its page, **Parameters** says which databases it works on and through what each is reached. The tables are those read of each database last: read it again on its page to check against what it holds now. |
+| **Add actions** | *Add actions…*: the table maps of a migration schema given to the plan, or any pair of tables (the rules are then proposed from the names of the columns). The diagram **Check mapping** draws every action as a line from its source table to its target table; a line opens its columns. |
+| **Say which rows** | In an action, *Filter…*: a condition on a column (`state is 0`), or conditions joined by *All of*, *Any of*, *None of*, nested as deep as needed. |
+| **Say how a row is found** | *The same id* (the default), or *Found by key*: the columns whose values name the row. A row with no row of that key is **missing**; several rows of one key are **ambiguous**, an abnormality of the target. |
+| **Say when a column is the same** | A row of the table of rules opens it. *The same value*; *Through steps* (the source value is first trimmed, made half-width, cut to digits …: the same operators a migration schema writes a column through, with a value to try and the steps drawn); *Lookup* (the same record by its id, or by its name when the ids differ on purpose); *Option set* (the same value, the same label, or through an option set map); *Not compared* (廃棄). |
+| **Try it** | *Try it* in an action runs it on its first rows and shows what it would report, keeping nothing. |
+| **Run it** | *Run* makes an **execution**: the plan frozen as it is, then checked table by table, each cut into batches of rows (the size is an option of the plan). Its page shows every batch as a block in its state; *Pause* and *Resume* at any time. |
+| **Read the result** | The figures of the execution (the same, different, missing, ambiguous, not judged), each action with its counts, and in an action the columns that differ and the rows themselves, with both values. Once complete the execution holds its **report**: *Export as JSON* or *YAML*. |
+
+It writes nothing into either database, and it is not the comparison a migration execution makes of the records it writes: that one says what a run did; this one reads both sides afterwards, whoever wrote them.
+
+## Another tool: SQL to FetchXML
+
+The app also holds a tool that has nothing to do with rows, reached by the same switch (and opened directly by the executable `Sql2FetchXml`). It writes a SQL `SELECT` statement as the **FetchXML** query asking for the same rows, which is the form a Dataverse database is asked in.
 
 ```text
 SELECT name FROM account            <fetch>

@@ -47,6 +47,13 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
             store.tsql_update(part[2], {'name': name})
         else:
             store.group_update(part[2], {'name': name})
+    elif len(part) == 3 and kind == 'check' and part[1] in ('plan', 'exec'):
+        if part[1] == 'plan':
+            from dmt.check.check_plan import plan_update
+            plan_update(project, part[2], {'name': name})
+        else:
+            from dmt.check.check_exec import exec_update
+            exec_update(project, part[2], {'name': name})
     elif kind == 'api':
         raise invalid('an API system is built in: it keeps its name')
     else:

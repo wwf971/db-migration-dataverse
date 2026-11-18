@@ -31,6 +31,22 @@ Grouped by layer; the design documents point here. When an item is built, remove
 - **Pools, further**: which account did an action, kept with its outcomes and shown on its cell; an account that keeps being throttled or refused taken out of the turn while a run goes on; adapting the concurrency to `x-ms-dop-hint` and to 429s.
 - **Plugin steps switched off and on** by the plan (`sdkmessageprocessingstep.statecode`) as actions, beside the bypass header.
 
+## data folders and windows
+
+- **More data folders of one's own**: a partition of the workspace object bound to another place (a folder shared by a team, a storage point of react-doc's asset storage layer) and read beside *Your data*, a person choosing where new resources go; the example data kept in a folder of its own beside the workspace rather than as a partition of its object, once react-doc reads a partition bound to a local folder.
+- **An account dragged from Accounts onto a pool** joins it (two trees of the side panel: a drag across them); pools put in order by a rank of their own.
+- **Several windows, further**: a lease per workspace rather than per data folder (two windows on two workspaces need not cover each other); what the other window changed shown when the lease comes back, beyond reading everything again; the command line told when a window holds the lease.
+
+## data check
+
+- **A filter sent to the database** where its API can say it (`$filter` of the Web API), instead of every row of a range read and filtered by the tool ([Row filters](dmt_impl_etl_ops.md#row-filters)); only the columns a rule reads are asked for already.
+- **The other direction**: rows of the target no row of the source is (today `row-count` says that there are more, not which); a check of the rows of an N:N relationship (an intersect table); a lookup compared through how the table it refers to is found (its key), beyond its id and its primary name.
+- **More ways to find a row**: an alternate key of the target asked of the database row by row for a very large target, instead of the keys of the whole target read once and kept in memory and in one file (`key/{action}.json`).
+- **More kinds of actions** (`ACTION_KIND_LIST`): a column summed or its distinct values compared; an option set of one database held against the other's; a check of what a migration execution wrote, made from its outcomes (the check a migration does on its own records stays its own: [chk_impl.md](chk_impl.md)).
+- **Accounts bound run by run** as a migration execution binds them (today a parameter names its connection or pool in the plan, frozen with it); a range of ids or a time (`modifiedon` after) as a parameter of a plan, so a plan is run for what changed since.
+- **A report shown elsewhere**: as a mode of its item in the doc page of the workspace, as an Excel file beside JSON and YAML, two reports of one plan held against each other (what was missing and is there now).
+- The scenes of a plan drawing a `row-count` action, and the batches of an execution on its lines as a migration plan draws its heatmaps; the words of the problems of a plan in the language of the app.
+
 ## sql2fetchxml
 
 - **Running a query**: the FetchXML sent through a connection of a database of the workspace, its rows shown, page after page; the Web API request (`{entity set}?fetchXml=…`) to copy.

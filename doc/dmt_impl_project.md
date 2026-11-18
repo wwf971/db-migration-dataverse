@@ -16,6 +16,8 @@ A **project** is the folder of one workspace of migrations; the app calls it the
   message/message.jsonl   what was asked of the tool and what it answered (dmt_impl_message.md)
   export/                 the files actions made (an ER diagram, an Excel list)
   local-db/{db}/          local databases of a rehearsal, when the project has any (dmt_impl_connection.md#the-local-database)
+  example/                the files of the example data while the workspace holds it: its local databases,
+                          its documents, example.yaml (dmt_impl_example.md); managed by the tool
   .legacy/{time}/         the folders of the layout before, moved aside when it was adopted (below)
   doc-server.lock, .log   the react-doc server of the doc page while it runs (dmt_impl_doc_page.md#serving-it)
 ```
@@ -32,6 +34,7 @@ A **project** is the folder of one workspace of migrations; the app calls it the
 | `records(kind)`, `record(key)`, `data(key)`, `data_of_version(key, version)`, `version_list(key)` | read: the records of its item lists, the head of an item (parsed once per process while its file stays), a version |
 | `put(kind, key, data, partition?, lang, name, pathList, note)` | an item made (in the partition named, else `real`) or a new version when its text changed |
 | `remove(key)`, `remove_prefix(prefix)` | off its list, marked deleted (its files stay, as the asset layer deletes); a schema and its maps at once |
+| `partition_clear(partition)`, `partition_dir(partition)` | a whole partition emptied, its items gone from the disk (the example removed: a partition managed as a whole); where a partition lies |
 | `metadata`, `metadata_set(patch)` | the entry's own record: summaries of the readings of each database (`databaseById`) |
 
 - **The key of a resource is its id**; what it holds lies under it (`{db}.canvas.{id}`, `{schema}.table.{t}`), so a key is unique in the object and a relation is a key.
@@ -55,7 +58,11 @@ A **project** is the folder of one workspace of migrations; the app calls it the
 /mig-exec, /mig-exec/{id}           the migration executions
 /diagram, /diagram/{id}             the diagrams
 
-node   { path, parent, kind, label, text, status?, isCollection?, isExample?, state? }
+node   { path, parent, kind, label, text, status?, isCollection?, isExample?, state?,
+         hasTree?, isTree?, treeKey? }       a kind drawn as a tree of folders and files in the side panel
+                                             (the connections, the pools), what stands in it and its key
+                                             there (dmt_impl_ui_side.md#the-tree-of-a-kind); a connection
+                                             says its rank, a pool its connectionList and database
 edge   { source, target, label }: source uses target
          a database its API system (speaks) and its connections (reached through; also reached through),
          a pool its database (connections to) and its connections (account), a schema its databases
@@ -63,9 +70,22 @@ edge   { source, target, label }: source uses target
          is bound to it (source through, target through), a diagram what it explains (explains)
 ```
 
-The queries kept by the SQL to FetchXML tool are a second graph of the same form, with a root of its own (`sql2fetchxml/graph`, `/sql2fetchxml/…`: [As resources](s2f_impl_query.md#as-resources)); `project/graph` does not hold them.
+**Every tool has a graph of its own in this one form**, with a root of its own; `project/graph` is the migration's and holds nothing of the others. The data check: `check/graph`, `/check/…` ([As resources](chk_impl.md#as-resources)); the queries kept by the SQL to FetchXML tool: `sql2fetchxml/graph`, `/sql2fetchxml/…` ([As resources](s2f_impl_query.md#as-resources)).
+
+**The base resources are common to the tools working on databases**: the API systems, the connections and pools, the databases with their canvases, with the edges among them. `base_graph(project, root)` answers them as nodes standing under the root of a tool, at the same paths in each (`/database/{id}`): `project_graph` puts them under `/`, `check_graph` under `/check`. A resource of one tool may use a resource of another (a check plan a migration schema it takes its rules from): the edge is in the graph of the first, and whoever holds both graphs draws it.
 
 An example says so (`isExample`): the app leaves it out of every drawing of the resources when the config hides the example ([dmt_core_config.md](dmt_core_config.md#the-keys)). An edge that is one of many of a kind says so (`isMany`: the accounts of a pool), for a drawing of everything to leave out. `status` is the state of the thing where it has one (an execution's, a plan's worst problem; `pending` for a database nothing was read from); an API system says it is built in (`isBuiltIn`) and whether a driver speaks it. A new kind of resource adds its nodes and edges here, and is then in the path bar, the side panel and the overview without more.
+
+## Data folders
+
+**The resources of a workspace are kept in its data folders: the partitions of its workspace object**, each a folder of its own (`item/{partition}/`), read together (`data/folder/list`, `dmt/core/data_folder.py`; in the app, *Settings › Data folders*):
+
+| data folder | partition | |
+| --- | --- | --- |
+| Example data | `example` | managed by the tool, there only while the workspace holds the example: added, reset, removed as a whole, its files in `example/` of the workspace ([dmt_impl_example.md](dmt_impl_example.md)) |
+| Your data | `real` | what a person makes: new resources go there |
+
+The answer says of each where it lies, how many resources it holds, whether the tool manages it, whether new resources go there, and of the example whether it is hidden. **The workspace is the folder holding them**, with what is never a resource (secrets, run data, messages): a person works in one at a time, every tool in the same one, and switches to another (`project/open`; in the app, *Use another workspace…*, listing the workspaces it knows: `home/get`). More data folders of one's own (a partition bound to a shared place, read beside one's own) are for later ([dmt_impl_TODO.md](dmt_impl_TODO.md)).
 
 ## Renaming
 
@@ -81,9 +101,10 @@ What the tool keeps for whoever uses it on a machine, outside any project (`dmt/
   project/{slug}/   the projects made without naming a folder
   app-state.json    what the app keeps for itself (the python it found)
   config.yaml       the settings of the machine; ui-state.json: the shape the app was left in (dmt_impl_config.md)
+  instance/         the windows working on it now, and the one that may write (dmt_impl_config.md#several-windows-on-one-data-folder)
 ```
 
-`project/init` and `example/create` take a folder, or none: then the project is made in `project/` of the data folder, in a folder named after it (the example in `example`, `example-2` ...). `home/get` answers the data folder and its projects: those opened last, the latest first, then those standing in `project/` that were never opened. `home/workspace` answers the one to work in, so that a client never starts by asking for one: the project opened last, else the first standing in the data folder, else a new one made there, in `project/workspace` of it. The app sets `DMT_DATA_DIR` to a folder a new build never replaces ([The data folder](dmt_impl_ui.md#the-data-folder)).
+`project/init` and `example/create` (a new workspace holding the example: the command line) take a folder, or none: then the project is made in `project/` of the data folder, in a folder named after it (`example`, `example-2` ... for the example). `home/get` answers the data folder and its projects: those opened last, the latest first, then those standing in `project/` that were never opened. `home/workspace` answers the one to work in, so that a client never starts by asking for one: the project opened last, else the first standing in the data folder, else a new one made there, in `project/workspace` of it. The app sets `DMT_DATA_DIR` to a folder a new build never replaces ([The data folder](dmt_impl_ui.md#the-data-folder)).
 
 ## What git keeps
 
@@ -105,4 +126,4 @@ A project of the layout before the workspace object (each resource a yaml file o
 
 ## The apis
 
-`project/init { dir?, name, description, isDocPage }` (the project file, the `.gitignore`, and the doc page through react-doc), `project/get`, `project/update`, `project/open { dir }`, `project/graph`, `resource/rename { path, name }`, `home/get`, `home/workspace`, `project/recent/list` (the last projects opened), `project/forget { dir }` (off that list; its folder is left as it is).
+`project/init { dir?, name, description, isDocPage }` (the project file, the `.gitignore`, and the doc page through react-doc), `project/get`, `project/update`, `project/open { dir }`, `project/graph`, `resource/rename { path, name }`, `home/get`, `home/workspace`, `project/recent/list` (the last projects opened), `project/forget { dir }` (off that list; its folder is left as it is). The data folders: `data/folder/list`; the example: `example/state`, `example/add { rowCount?, isWebApi? }`, `example/reset`, `example/remove`, `example/create { dir? }` (a new workspace holding it).

@@ -19,7 +19,7 @@ from dmt.core.resource import DatabaseStore
 from dmt.schema.database_object import KIND_CANVAS, KIND_CHOICE_LIST, DatabaseObject
 from dmt.schema.schema_check import schema_diff, schema_diff_count
 from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SCHEMA_FORMAT, SchemaIndex
-from dmt.mig.transform import step_check
+from dmt.etl import step_check
 from dmt.util.ids import id_new, name_default, slug_from, time_now
 
 KIND_SCHEMA = 'mig-schema'

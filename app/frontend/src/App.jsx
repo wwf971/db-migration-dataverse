@@ -16,6 +16,7 @@ import { uiState } from './ui-state.js';
 import { target } from './target.js';
 import { ApiDetail, ApiList } from './view/Api.jsx';
 import { CanvasDetail } from './view/Canvas.jsx';
+import { CheckView } from './view/Check.jsx';
 import { ConnectionDetail, ConnectionList } from './view/Connection.jsx';
 import { DatabaseDetail, DatabaseList } from './view/Database.jsx';
 import { DialogHost } from './view/Dialog.jsx';
@@ -25,6 +26,7 @@ import { MigPlanDetail, MigPlanList } from './view/MigPlan.jsx';
 import { MigSchemaDetail, MigSchemaList } from './view/MigSchema.jsx';
 import { Overview } from './view/Overview.jsx';
 import { Header } from './view/Header.jsx';
+import { InstanceCover } from './view/InstanceCover.jsx';
 import { MessagePanel } from './view/Message.jsx';
 import { PoolDetail, PoolList } from './view/Pool.jsx';
 import { Side } from './view/Side.jsx';
@@ -46,6 +48,7 @@ const Content = observer(function Content() {
   if (!store.workspace) return null;
   // another tool of the app has its pages under its own root (tool.js)
   if (store.tool === 'sql2fetchxml') return <Sql2FetchXmlView />;
+  if (kind === 'check') return <CheckView />;
   if (kind === 'api') return id ? <ApiDetail id={id} /> : <ApiList />;
   if (kind === 'database' && id && sub === 'canvas' && subId) return <CanvasDetail database={id} id={subId} />;
   if (kind === 'database') return id ? <DatabaseDetail id={id} /> : <DatabaseList />;
@@ -56,7 +59,8 @@ const Content = observer(function Content() {
   if (kind === 'mig-plan') return id ? <MigPlanDetail id={id} /> : <MigPlanList />;
   if (kind === 'mig-exec') return id ? <MigExecDetail id={id} /> : <MigExecList />;
   if (kind === 'diagram') return id ? <DiagramDetail id={id} /> : <DiagramList />;
-  return <Overview />;
+  // the landing page of a tool working on databases: its own graph on a canvas
+  return <Overview tool={store.tool} />;
 });
 
 // what an action said: an error stays until closed, a success goes by itself
@@ -111,6 +115,8 @@ export const App = observer(function App() {
       {/* a C# program shown in a window of its own, whatever page the main window shows */}
       <CsharpWindow />
       <Notice />
+      {/* one window changes the data folder at a time: the others are covered (doc/dmt_impl_config.md#several-windows-on-one-data-folder) */}
+      <InstanceCover />
     </Box>
   );
 });

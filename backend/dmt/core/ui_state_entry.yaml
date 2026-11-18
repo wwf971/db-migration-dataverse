@@ -29,17 +29,25 @@ entryList:
   - key: side.foldedList
     type: string-list
     default: []
-    description: the items folded in the tree of the side panel; a resource by its path, the tree of a kind (Queries) as tree:{path}
+    description: the items folded in the tree of the side panel; a resource by its path, the tree of a kind (Queries, Accounts, Pools) as tree:{path}
+  - key: side.pool.foldedList
+    type: string-list
+    default: []
+    description: the pools folded in the tree of the pools, in the side panel (pool:{id})
 
   - key: overview.view
     type: enum
     valueList: [linked, kind]
     default: linked
     description: the view of the overview, by what hangs together or by kind
+  - key: overview.isLineShown
+    type: boolean
+    default: true
+    description: the lines of what uses what drawn in both views of the overview (the box Lines of its controls)
 
   - key: table.width.{id}
     type: number-map
-    idList: [connection, database, database-scan, execution, plan, sql-group, sql-group-query, sql-playground, sql-query]
+    idList: [check-exec, check-plan, check-plan-action, connection, database, database-scan, execution, plan, sql-group, sql-group-query, sql-playground, sql-query]
     default: null
     description: the widths a reader gave the columns of a table, by column; a table of the app keeps them by its tableId
 

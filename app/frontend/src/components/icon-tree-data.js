@@ -44,6 +44,12 @@ export const ICON_TREE_OPTION = {
   lineStyle: LINE,
 };
 
+// The top left corner of the drawing of a tree, whichever item is shown: a root stands at x 0, and the
+// node of the one shown moves left by focusShift (its mark is larger, its middle stays). A drawing
+// starting at what is drawn farthest left would move the whole tree when the root is shown; this
+// corner depends on the option alone
+export const iconTreeFrameOf = (option = ICON_TREE_OPTION) => ({ x: -Math.max(0, option.focusShift ?? ICON_TREE_OPTION.focusShift), y: 0 });
+
 // the fold of every item: 'fold', 'dot' (foldable, holding nothing) or null. Depends on the items only
 export function iconTreeFoldOf(itemList, isFoldableTree = true) {
   const itemById = new Map(itemList.map((item) => [item.id, item]));

@@ -1,0 +1,474 @@
+"""The tool Data check on the example (doc/chk_impl.md, chk_impl_action.md): a plan resolved against
+the active readings of its databases, its rules taken from a migration schema or written in it, its
+batches cut when a table is about to be checked, rows found by id and by key, every way a column is
+judged the same, an action run alone, an execution run to its report, a run that failed going on."""
+from __future__ import annotations
+
+import json
+import os
+import unittest
+import uuid
+
+import yaml
+
+from tests.fixture import ExampleProject
+
+from dmt.api.registry import ApiContext, api_call
+from dmt.check import check_action
+from dmt.check.check_action import RowCompare
+from dmt.check.check_exec import KIND_REPORT, CheckExec, exec_create, exec_list, key_report
+from dmt.check.check_graph import check_graph
+from dmt.check.check_plan import plan_action_add, plan_action_get, plan_action_set, plan_create, plan_get, plan_param_set, plan_update
+from dmt.driver.local import local_store_open
+from dmt.example.build import example_check_create
+from dmt.schema.database_object import DatabaseObject
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def run_to_end(project, plan_id: str, name: str = '') -> CheckExec:
+    one = CheckExec(project, exec_create(project, plan_id, name)['id'])
+    result = one.run()
+    assert result['reason'] == 'completed', result
+    return CheckExec(project, one.id)
+
+
+def summary_of(one: CheckExec) -> dict:
+    return {item['source']['table'] + ('#count' if item['kind'] == 'row-count' else ''): item['summary'] for item in one.describe(is_detailed=True)['actionList']}
+
+
+class CheckCase(unittest.TestCase):
+    row_count = 30
+
+    def setUp(self):
+        self.example = ExampleProject(row_count=self.row_count)
+        self.project = self.example.project
+        self.ctx = ApiContext(self.example.root)
+
+    def tearDown(self):
+        self.example.close()
+
+    def call(self, api_name: str, **param):
+        answer = api_call(api_name, param, self.ctx)
+        self.assertEqual(answer['code'], 0, answer)
+        return answer['data']
+
+    def plan_of_pair(self, source: str, target: str, **action) -> str:
+        """a plan of the two example databases with one action written whole"""
+        plan = plan_create(self.project, param_list=[{'type': 'database', 'database': 'legacy'}, {'type': 'database', 'database': 'cloud'}])
+        plan_action_add(self.project, plan['id'], {'action': {'kind': 'row-compare', 'source': {'param': 'source', 'table': source}, 'target': {'param': 'target', 'table': target}, **action}})
+        return plan['id']
+
+    def store(self, db: str):
+        return local_store_open(self.project.path('local-db', db))
+
+
+class TestPlan(CheckCase):
+    def test_a_plan_made_from_a_schema_takes_its_rules_from_the_table_maps(self):
+        sid = self.example.schema_make()
+        plan = plan_create(self.project, schema=sid)
+        self.assertEqual([(one['id'], one['type']) for one in plan['paramList']], [('source', 'database'), ('target', 'database'), ('schema', 'mig-schema')])
+        # what a database parameter is reached through is said, the first connection of the database when none is named
+        self.assertEqual(plan['paramList'][0]['connection'], 'legacy-local')
+        self.assertEqual(plan['paramList'][0]['reading']['tableCount'], 7)
+        by_table = {one['source']['table']: one for one in plan['actionList']}
+        # an N:N relationship is not checked yet: the other six table maps each have their action
+        self.assertEqual(sorted(by_table), ['new_area', 'new_memberbasic', 'new_property', 'new_propertymaster', 'new_unit', 'systemuser'])
+        member = by_table['new_memberbasic']
+        self.assertEqual(member['column'], {'from': 'table-map', 'param': 'schema', 'table': 'new_memberbasic'})
+        self.assertEqual(member['target']['table'], 'new_member')
+        rule = {one.get('source') or one.get('target'): one for one in member['resolved']['columnList']}
+        # copied: the same value; through steps: a pipeline; skipped: not compared (the operator abandon)
+        self.assertEqual(rule['new_bonusplan']['compare'], 'same')
+        self.assertEqual([step['op'] for step in rule['new_phone']['stepList']], ['digits', 'check-length'])
+        self.assertEqual((rule['new_webjoin']['judge'], rule['new_webjoin']['stepList']), ('ignore', [{'op': 'abandon'}]))
+        # an option set column goes through the map of its table map; a lookup to a table found by key is held by name
+        self.assertEqual(rule['new_contactmethod']['stepList'][0]['map'], {'1': 10, '2': 20, '3': 30})
+        self.assertEqual(rule['new_desiredmasterid']['lookup'], {'by': 'name', 'isNameChecked': False})
+        # the id is what a row is found by, never a column compared
+        self.assertNotIn('new_memberbasicid', rule)
+        self.assertEqual(by_table['new_propertymaster']['resolved']['identify'], {'by': 'key', 'columnList': [
+            {'source': 'new_code', 'target': 'new_code', 'stepList': [], 'isSourceLookup': False, 'isTargetLookup': False}]})
+        self.assertEqual(by_table['new_area']['resolved']['identify'], {'by': 'guid'})
+        property_rule = {one.get('source') or one.get('target'): one for one in by_table['new_property']['resolved']['columnList']}
+        self.assertEqual(property_rule['new_source']['stepList'], [{'op': 'const', 'value': 'Legacy'}])
+        self.assertEqual(property_rule['new_thirdareaid']['lookup'], {'by': 'id', 'isNameChecked': False})
+        self.assertTrue(plan['isRunnable'])
+
+    def test_an_option_set_mapping_of_the_schema_is_imported_under_an_alias(self):
+        sid = self.example.schema_make()
+        plan = plan_create(self.project, schema=sid)
+        key = self.call('check/plan/table-map/list', id=plan['id'], param='schema')['choiceMapList'][0]['key']
+        out = self.call('check/plan/choice/import', id=plan['id'], param='schema', key=key, name='連絡方法の別名')
+        made = out['choiceMap']
+        # its own name, where it came from, the schema's pairs on the database parameters standing for the schema's databases
+        self.assertEqual(made['name'], '連絡方法の別名')
+        self.assertEqual(made['from'], {'param': 'schema', 'key': key})
+        self.assertEqual((made['source']['param'], made['target']['param']), ('source', 'target'))
+        self.assertTrue(made['optionList'])
+        again = plan_get(self.project, plan['id'])
+        self.assertIn(made['key'], [one['key'] for one in again['choiceMapList']])
+        # the option sets of a mapping of the plan come with it, with their options
+        self.assertIn(made['source']['choice'], again['choiceByParam']['source'])
+        self.assertTrue(again['choiceByParam']['target'][made['target']['choice']]['optionList'])
+        # imported twice: a second mapping, under a key of its own
+        second = self.call('check/plan/choice/import', id=plan['id'], param='schema', key=key)['choiceMap']
+        self.assertNotEqual(second['key'], made['key'])
+        # a plan given no database for a side of the schema cannot take it
+        bare = plan_create(self.project, param_list=[{'type': 'mig-schema', 'schema': sid}])
+        answer = api_call('check/plan/choice/import', {'id': bare['id'], 'param': bare['paramList'][0]['id'], 'key': key}, self.ctx)
+        self.assertNotEqual(answer['code'], 0)
+        self.assertIn('no database parameter', answer['message'])
+
+    def test_what_cannot_be_resolved_is_a_problem_of_the_plan(self):
+        plan = plan_create(self.project)
+        self.assertFalse(plan['isRunnable'])
+        plan_param_set(self.project, plan['id'], {'type': 'database', 'database': 'legacy'})
+        plan = plan_param_set(self.project, plan['id'], {'type': 'database', 'database': 'cloud'})
+        self.assertEqual([one['id'] for one in plan['paramList']], ['source', 'target'])
+        added = plan_action_add(self.project, plan['id'], {'source': {'param': 'source', 'table': 'new_area'}, 'target': {'param': 'target', 'table': 'new_area'}})
+        aid = added['addedList'][0]
+        action = dict(added['actionList'][0])
+        # proposed from the names: the same name is compared, what the platform writes is not
+        compare = {rule.get('source'): rule['compare'] for rule in action['column']['columnList']}
+        self.assertEqual((compare['new_name'], compare['createdby']), ('same', 'ignore'))
+        broken = {key: action[key] for key in ('kind', 'source', 'target', 'identify')}
+        broken['column'] = {'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'nope', 'compare': 'same'}, {'source': 'gone', 'target': 'new_name', 'compare': 'pipeline', 'stepList': [{'op': 'upper'}]}]}
+        broken['filter'] = {'column': 'nowhere', 'op': 'eq', 'value': 1}
+        got = plan_action_set(self.project, plan['id'], aid, broken)
+        self.assertFalse(got['isRunnable'])
+        message = [one['message'] for one in got['problemList']]
+        self.assertIn('the target table has no column nope', message)
+        self.assertIn('the source table has no column gone', message)
+        self.assertIn('the table has no column nowhere', message)
+        answer = api_call('check/exec/create', {'plan': plan['id']}, self.ctx)
+        self.assertNotEqual(answer['code'], 0)
+        self.assertIn('cannot run yet', answer['message'])
+        # a rule that is no rule is refused when it is written
+        answer = api_call('check/plan/action/set', {'id': plan['id'], 'action': aid, 'data': {**broken, 'column': {'from': 'inline', 'columnList': [{'source': 'a', 'compare': 'roughly'}]}}}, self.ctx)
+        self.assertNotEqual(answer['code'], 0)
+        # a parameter something uses is not taken out
+        self.assertNotEqual(api_call('check/plan/param/remove', {'id': plan['id'], 'param': 'source'}, self.ctx)['code'], 0)
+
+    def test_the_active_reading_follows_the_head_a_person_chose(self):
+        known = DatabaseObject(self.project, 'legacy')
+        reading = known.reading_active()
+        self.assertEqual(reading['meta']['tableCount'], 7)
+        canvas = known.canvas_summary_list()[0]['id']
+        self.assertEqual(reading['tableFrom']['new_area']['item'], f'legacy.canvas.{canvas}')
+        head = reading['tableFrom']['new_area']['versionId']
+        known.scan_run('scan-all')
+        after = DatabaseObject(self.project, 'legacy').reading_active()['tableFrom']['new_area']['versionId']
+        self.assertNotEqual(after, head)
+        DatabaseObject(self.project, 'legacy').item_head_set(f'canvas.{canvas}', head)
+        self.assertEqual(DatabaseObject(self.project, 'legacy').reading_active()['tableFrom']['new_area']['versionId'], head)
+
+
+class TestExecution(CheckCase):
+    def test_the_example_before_and_after_its_migration(self):
+        from tests.test_pipeline import exec_run_to_end
+        from dmt.mig.mig_plan import plan_derive
+        sid = self.example.schema_make()
+        made = example_check_create(self.project, sid)
+        before = CheckExec(self.project, made['exec'])
+        self.assertEqual(before.describe()['state'], 'complete')
+        self.assertEqual(summary_of(before), {
+            'new_area': '10 rows checked: 1 same, 1 different, 8 missing', 'new_memberbasic': '30 rows checked: 30 missing', 'new_property': '30 rows checked: 30 missing',
+            'new_propertymaster': '20 rows checked: 10 same, 10 missing', 'new_unit': '60 rows checked: 60 missing', 'systemuser': '6 rows checked: 5 same, 1 missing',
+            'new_property#count': '30 rows in the source, 0 in the target: 30 fewer in the target'})
+        self.assertFalse(before.describe()['isClean'])
+        exec_run_to_end(self.project, plan_derive(self.project, sid, option={'rangeCount': 4, 'pageSize': 20})['id'])
+        after = run_to_end(self.project, made['plan'], 'after')
+        # what the migration left: the area renamed in Cloud (its conflict), the member it refused (a town too long), the user Cloud lacks
+        self.assertEqual(summary_of(after), {
+            'new_area': '10 rows checked: 9 same, 1 different', 'new_memberbasic': '30 rows checked: 29 same, 1 missing', 'new_property': '30 rows checked: 30 same',
+            'new_propertymaster': '20 rows checked: 20 same', 'new_unit': '60 rows checked: 60 same', 'systemuser': '6 rows checked: 5 same, 1 missing',
+            'new_property#count': '30 rows in the source, 30 in the target'})
+        got = after.describe()
+        self.assertEqual(got['count'], {'read': 156, 'filtered': 0, 'checked': 156, 'same': 153, 'different': 1, 'missing': 2, 'ambiguous': 0, 'failed': 0})
+        self.assertEqual((got['actionCleanCount'], got['progress']['actionTotal']), (4, 7))
+        receipt = after.receipt(next(one['id'] for one in after.frozen()['actionList'] if one['source']['table']['logical'] == 'new_area'))
+        self.assertEqual(receipt['columnDiffList'], [{'column': 'new_name', 'count': 1}])
+        self.assertEqual(receipt['sampleList']['different'][0]['diff'], [{'column': 'new_name', 'source': '本町エリア', 'target': '本町エリア（改称）'}])
+        # a complete execution is not run again: a new one checks again
+        self.assertNotEqual(api_call('check/exec/run', {'id': after.id, 'isDetached': False}, self.ctx)['code'], 0)
+
+    def test_batches_are_cut_when_the_table_is_about_to_be_checked(self):
+        pid = self.plan_of_pair('new_unit', 'new_room')
+        plan_update(self.project, pid, {'option': {'batchSize': 25, 'pageSize': 10, 'maxConcurrency': 3}})
+        one = run_to_end(self.project, pid)
+        receipt = one.report()['actionList'][0]
+        # 60 rows in batches of 25: every batch but the last holds exactly that many, however the ids are spread
+        self.assertEqual(receipt['rowCount'], 60)
+        self.assertEqual([batch['rowCount'] for batch in receipt['batchList']], [25, 25, 10])
+        self.assertEqual([batch['count']['read'] for batch in receipt['batchList']], [25, 25, 10])
+        self.assertEqual((receipt['batchList'][0]['lo'], receipt['batchList'][-1]['hi']), (None, None))
+        for left, right in zip(receipt['batchList'], receipt['batchList'][1:]):
+            self.assertEqual(left['hi'], right['lo'])
+        self.assertEqual(receipt['count']['missing'], 60)
+        # the outcomes of one batch alone, and of one outcome
+        self.assertEqual(one.outcome_list(receipt['action']['id'], batch=2)['total'], 10)
+        self.assertEqual(one.outcome_list(receipt['action']['id'], outcome='missing', limit=5)['total'], 60)
+        # an action may say its own size
+        aid = plan_get(self.project, pid)['actionList'][0]['id']
+        action = plan_action_get(self.project, pid, aid)['action']
+        plan_action_set(self.project, pid, aid, {**action, 'batchSize': 40})
+        self.assertEqual([batch['rowCount'] for batch in run_to_end(self.project, pid).report()['actionList'][0]['batchList']], [40, 20])
+
+    def test_a_run_that_failed_goes_on_without_doing_a_batch_twice(self):
+        pid = self.plan_of_pair('new_unit', 'new_room')
+        plan_update(self.project, pid, {'option': {'batchSize': 20, 'maxConcurrency': 1, 'retryMax': 1}})
+        one = CheckExec(self.project, exec_create(self.project, pid)['id'])
+        real = RowCompare.batch_run
+        seen = []
+
+        def flaky(kind, spec, batch, env):
+            seen.append(batch['index'])
+            if batch['index'] == 1 and seen.count(1) == 1:
+                raise RuntimeError('the network went away')
+            return real(kind, spec, batch, env)
+        RowCompare.batch_run = flaky
+        try:
+            self.assertEqual(one.run()['reason'], 'failed')
+            got = CheckExec(self.project, one.id).describe(is_detailed=True)
+            self.assertEqual((got['state'], got['reason']), ('paused', 'failed'))
+            self.assertEqual([batch['state'] for batch in got['actionList'][0]['batchList']], ['done', 'failed', 'pending'])
+            self.assertFalse(got['hasReport'])
+            self.assertEqual(CheckExec(self.project, one.id).run()['reason'], 'completed')
+        finally:
+            RowCompare.batch_run = real
+        self.assertEqual(seen, [0, 1, 1, 2])
+        got = CheckExec(self.project, one.id).describe()
+        self.assertEqual((got['state'], got['count']['checked'], got['hasReport']), ('complete', 60, True))
+
+    def test_the_report_is_an_item_under_its_execution_once_complete_and_exported(self):
+        pid = self.plan_of_pair('new_area', 'new_area', column={'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]})
+        made = exec_create(self.project, pid)
+        self.assertFalse(self.project.workspace.has(key_report(made['id'])))
+        live = self.call('check/exec/report', id=made['id'])
+        self.assertEqual((live['isLive'], live['isComplete'], live['actionList'][0]['state']), (True, False, 'pending'))
+        self.call('check/exec/run', id=made['id'], isDetached=False)
+        record = self.project.workspace.record(key_report(made['id']))
+        self.assertEqual((record['kind'], record['pathList']), (KIND_REPORT, [f'/check/exec/{made["id"]}/report']))
+        report = self.call('check/exec/report', id=made['id'])
+        self.assertEqual((report['isLive'], report['isComplete'], report['isClean'], report['format']), (False, True, False, 'dmt.check-report/1'))
+        self.assertEqual(report['count']['different'], 1)
+        self.assertEqual(report['plan']['key'], pid)
+        self.assertEqual(report['paramList'][0]['reading']['tableCount'], 7)
+        for kind, load in (('json', json.loads), ('yaml', yaml.safe_load)):
+            out = self.call('check/exec/export', id=made['id'], format=kind)
+            self.assertTrue(os.path.isfile(out['file']))
+            with open(out['file'], 'r', encoding='utf-8') as f:
+                read = load(f.read())
+            self.assertEqual(read['actionList'][0]['count'], report['actionList'][0]['count'])
+            self.assertEqual(load(out['text'])['exec']['key'], made['id'])
+        # its graph: the databases under the root of the tool, the report under its execution
+        graph = check_graph(self.project)
+        node = {one['path']: one for one in graph['nodeList']}
+        self.assertEqual(node['/database']['parent'], '/check')
+        self.assertEqual(node[f'/check/exec/{made["id"]}/report']['parent'], f'/check/exec/{made["id"]}')
+        self.assertEqual(node[f'/check/exec/{made["id"]}']['status'], 'warning')
+        edge = {(one['source'], one['target'], one['label']) for one in graph['edgeList']}
+        self.assertIn((f'/check/plan/{pid}', '/database/legacy', 'source'), edge)
+        self.assertIn((f'/check/plan/{pid}', '/connection/cloud-local', 'through'), edge)
+        self.assertIn((f'/check/exec/{made["id"]}', f'/check/plan/{pid}', 'executes'), edge)
+        self.call('resource/rename', path=f'/check/exec/{made["id"]}', name='renamed')
+        self.assertEqual(exec_list(self.project)[0]['name'], 'renamed')
+        self.call('check/exec/remove', id=made['id'])
+        self.assertEqual(exec_list(self.project), [])
+        self.assertFalse(self.project.workspace.has(key_report(made['id'])))
+
+
+class TestRule(CheckCase):
+    def test_a_filter_says_which_rows_of_the_source_are_checked(self):
+        pid = self.plan_of_pair('new_unit', 'new_room', filter={'op': 'and', 'itemList': [
+            {'column': 'new_layout', 'op': 'in', 'value': [1, 2]}, {'op': 'not', 'itemList': [{'column': 'new_number', 'op': 'starts-with', 'value': '1'}]}]})
+        expected = sum(1 for row in self.store('legacy').row_all('new_unit') if row['new_layout'] in (1, 2) and not str(row['new_number']).startswith('1'))
+        receipt = run_to_end(self.project, pid).report()['actionList'][0]
+        self.assertTrue(0 < expected < 60)
+        self.assertEqual((receipt['count']['read'], receipt['count']['checked'], receipt['count']['filtered']), (60, expected, 60 - expected))
+        self.assertEqual(receipt['filterText'], 'new_layout is one of 1, 2 and not (new_number starts with "1")')
+
+    def test_rows_found_by_a_key_are_missing_or_ambiguous_when_it_is_not_one_row(self):
+        cloud = self.store('cloud')
+        twice = cloud.row_all('new_propertymaster')[0]
+        cloud.bulk_insert('new_propertymaster', [{'new_propertymasterid': str(uuid.uuid4()), 'new_code': twice['new_code'].lower(), 'new_name': 'the same code again'}])
+        legacy = self.store('legacy')
+        nameless = legacy.row_all('new_propertymaster')[1]
+        legacy.bulk_insert('new_propertymaster', [{**nameless, 'new_code': ''}])
+        pid = self.plan_of_pair('new_propertymaster', 'new_propertymaster', identify={'from': 'inline', 'by': 'key', 'columnList': [{'source': 'new_code', 'target': 'new_code'}]},
+                                column={'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]})
+        receipt = run_to_end(self.project, pid).report()['actionList'][0]
+        count = receipt['count']
+        self.assertEqual((count['ambiguous'], count['failed']), (1, 1))
+        self.assertEqual(count['same'] + count['missing'], 18)
+        ambiguous = receipt['sampleList']['ambiguous'][0]
+        self.assertEqual((ambiguous['key'], ambiguous['targetCount'], len(ambiguous['targetIdList'])), (twice['new_code'].lower(), 2, 2))
+        self.assertIn('its key is empty: new_code', receipt['sampleList']['failed'][0]['reason'])
+        self.assertEqual(receipt['keyIndex']['duplicateCount'], 1)
+
+    def test_every_way_a_column_is_judged_the_same(self):
+        legacy, cloud = self.store('legacy'), self.store('cloud')
+        unit = legacy.row_all('new_unit')[0]
+        prop = next(row for row in legacy.row_all('new_property') if row['new_propertyid'] == unit['new_propertyid'])
+        renamed = next(row for row in legacy.row_all('new_area') if row['new_name'] == '本町エリア')  # the area Cloud holds under another name
+        member = legacy.row_all('new_memberbasic')[0]
+        legacy.bulk_insert('new_unit', [{**unit, 'new_number': 'Ａ－１０１'}])
+        legacy.bulk_insert('new_memberbasic', [{**member, 'new_contactmethod': 2}])
+        cloud.bulk_insert('new_estate', [{'new_estateid': prop['new_propertyid'], 'new_name': prop['new_name'], 'new_thirdareaid': renamed['new_areaid']}])
+        cloud.bulk_insert('new_room', [{'new_roomid': unit['new_unitid'], 'new_number': 'A-101', 'new_layout': unit['new_layout'], 'new_estateid': prop['new_propertyid']}])
+        # the option sets of the contact method have the same labels and other values: 2 メール in Legacy is 20 メール in Cloud
+        cloud.bulk_insert('new_member', [{'new_memberid': member['new_memberbasicid'], 'new_preferredcontact': 20}])
+        legacy.bulk_insert('new_property', [{**prop, 'new_thirdareaid': renamed['new_areaid']}])
+
+        def judge_of(pid):
+            """the outcome of the one row a plan checks, under the rules given"""
+            aid = plan_get(self.project, pid)['actionList'][0]['id']
+            base = plan_action_get(self.project, pid, aid)['action']
+
+            def outcome_of(rule_list):
+                plan_action_set(self.project, pid, aid, {**base, 'column': {'from': 'inline', 'columnList': rule_list}})
+                answer = self.call('check/plan/action/run', id=pid, action=aid)
+                receipt = answer['receipt']
+                self.assertEqual(receipt['count']['checked'], 1, answer)
+                row = (receipt['sampleList']['different'] + receipt['sampleList']['failed'] or [{'outcome': 'same'}])[0]
+                return row['outcome'], row.get('diff') or row.get('reason')
+            return outcome_of
+
+        pid = self.plan_of_pair('new_unit', 'new_room', filter={'column': 'new_unitid', 'op': 'eq', 'value': unit['new_unitid']})
+        outcome_of = judge_of(pid)
+
+        number = {'source': 'new_number', 'target': 'new_number'}
+        self.assertEqual(outcome_of([{**number, 'compare': 'same'}]), ('different', [{'column': 'new_number', 'source': 'Ａ－１０１', 'target': 'A-101'}]))
+        self.assertEqual(outcome_of([{**number, 'compare': 'pipeline', 'stepList': [{'op': 'half-width'}]}])[0], 'same')
+        # steps on the target too: both sides brought to one form
+        self.assertEqual(outcome_of([{**number, 'compare': 'pipeline', 'stepList': [{'op': 'nfkc'}, {'op': 'lower'}], 'targetStepList': [{'op': 'lower'}]}])[0], 'same')
+        self.assertEqual(outcome_of([{**number, 'compare': 'pipeline', 'stepList': [{'op': 'half-width'}, {'op': 'upper'}, {'op': 'replace', 'pattern': 'A', 'with': 'B'}]}]),
+                         ('different', [{'column': 'new_number', 'source': 'Ａ－１０１', 'target': 'A-101', 'expected': 'B-101'}]))
+        # not compared, and a step refusing the value
+        self.assertEqual(outcome_of([{**number, 'compare': 'ignore', 'reason': 'not of concern'}])[0], 'same')
+        self.assertEqual(outcome_of([{**number, 'compare': 'pipeline', 'stepList': [{'op': 'check-length', 'max': 3}]}]), ('failed', 'check-length: 5 characters, more than 3'))
+        # an option set: by its value, by its label, through a map of its own
+        pid_member = self.plan_of_pair('new_memberbasic', 'new_member', filter={'column': 'new_memberbasicid', 'op': 'eq', 'value': member['new_memberbasicid']})
+        choice_of = judge_of(pid_member)
+        contact = {'source': 'new_contactmethod', 'target': 'new_preferredcontact', 'compare': 'choice'}
+        self.assertEqual(choice_of([{**contact, 'choice': {'by': 'value'}}]), ('different', [{'column': 'new_preferredcontact', 'source': 2, 'target': 20}]))
+        self.assertEqual(choice_of([{**contact, 'choice': {'by': 'label'}}])[0], 'same')
+        own = {'from': 'inline', 'optionList': [{'source': 2, 'target': 20}], 'onMissing': 'fail'}
+        self.assertEqual(choice_of([{**contact, 'choice': {'by': 'map', 'map': own}}])[0], 'same')
+        self.assertEqual(choice_of([{**contact, 'choice': {'by': 'map', 'map': {**own, 'optionList': [{'source': 2, 'target': 30}]}}}]),
+                         ('different', [{'column': 'new_preferredcontact', 'source': 2, 'target': 20, 'expected': 30}]))
+        self.assertEqual(choice_of([{**contact, 'choice': {'by': 'map', 'map': {**own, 'optionList': [{'source': 1, 'target': 10}]}}}])[0], 'failed')
+        # a map of the plan's own, between option sets of its two database parameters
+        proposed = self.call('check/plan/choice/propose', id=pid_member, source={'param': 'source', 'choice': 'new_contactmethod'}, target={'param': 'target', 'choice': 'new_preferredcontact'})
+        self.assertEqual(proposed['optionList'], [{'source': 1, 'target': 10}, {'source': 2, 'target': 20}, {'source': 3, 'target': 30}])  # paired by label: the values differ
+        key = self.call('check/plan/choice/set', id=pid_member, map=proposed)['choiceMap']['key']
+        record = self.project.workspace.record(f'{pid_member}.choice.{key}')
+        self.assertEqual(record['kind'], 'mig-choice-map')  # the kind a migration schema keeps its maps as
+        self.assertEqual(choice_of([{**contact, 'choice': {'by': 'map', 'map': {'from': 'plan', 'key': key}}}])[0], 'same')
+        self.assertNotEqual(api_call('check/plan/choice/remove', {'id': pid_member, 'key': key}, self.ctx)['code'], 0)
+        # a lookup: the same record by its id, then its name too (the area is renamed in Cloud), or its name alone
+        estate = {'source': 'new_propertyid', 'target': 'new_estateid', 'compare': 'lookup'}
+        self.assertEqual(outcome_of([{**estate, 'lookup': {'by': 'id'}}])[0], 'same')
+        self.assertEqual(outcome_of([{**estate, 'lookup': {'by': 'id', 'isNameChecked': True}}])[0], 'same')
+        pid_area = self.plan_of_pair('new_property', 'new_estate', filter={'column': 'new_propertyid', 'op': 'eq', 'value': prop['new_propertyid']},
+                                     column={'from': 'inline', 'columnList': [{'source': 'new_thirdareaid', 'target': 'new_thirdareaid', 'compare': 'lookup', 'lookup': {'by': 'id', 'isNameChecked': True}}]})
+        aid_area = plan_get(self.project, pid_area)['actionList'][0]['id']
+        receipt = self.call('check/plan/action/run', id=pid_area, action=aid_area)['receipt']
+        self.assertEqual(receipt['sampleList']['different'][0]['diff'], [{'column': 'new_thirdareaid', 'part': 'name', 'source': '本町エリア', 'target': '本町エリア（改称）'}])
+
+    def test_an_action_is_a_function_of_what_it_is_given(self):
+        spec = {'paramList': [{'id': 'a', 'type': 'database', 'database': 'legacy'}, {'id': 'b', 'type': 'database', 'database': 'cloud'}],
+                'action': {'kind': 'row-compare', 'source': {'param': 'a', 'table': 'new_area'}, 'target': {'param': 'b', 'table': 'new_area'},
+                           'column': {'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]}}}
+        first = self.call('check/action/run', spec=spec)['receipt']
+        self.assertEqual((first['format'], first['state'], first['isClean']), ('dmt.check-receipt/1', 'done', False))
+        self.assertEqual({key: first['count'][key] for key in ('checked', 'same', 'different', 'missing')}, {'checked': 10, 'same': 1, 'different': 1, 'missing': 8})
+        again = self.call('check/action/run', spec=spec)['receipt']
+        self.assertEqual(again['count'], first['count'])
+        # nothing is kept of it
+        self.assertEqual(self.call('check/plan/list')['planList'], [])
+        self.assertEqual(self.call('check/exec/list')['execList'], [])
+        # the first rows alone
+        self.assertEqual(self.call('check/action/run', spec=spec, rowMax=4)['receipt']['count']['read'], 4)
+        # the two tables counted
+        count = self.call('check/action/run', spec={**spec, 'action': {'kind': 'row-count', 'source': {'param': 'a', 'table': 'new_area'}, 'target': {'param': 'b', 'table': 'new_area'},
+                                                                        'targetFilter': {'column': 'new_name', 'op': 'contains', 'value': '改称'}}})['receipt']
+        self.assertEqual((count['count']['sourceCount'], count['count']['targetRead'], count['count']['targetCount'], count['isClean']), (10, 2, 1, False))
+
+
+class TestWebApi(unittest.TestCase):
+    def test_the_name_of_what_a_lookup_refers_to_is_read_through_the_web_api(self):
+        from dmt.driver.webapi import WebApiDriver
+        from dmt.local.mock_webapi import MockServer
+        example = ExampleProject(row_count=10)
+        server = MockServer(local_store_open(example.project.path('local-db', 'legacy'))).start()
+        try:
+            driver = WebApiDriver({'id': 'mock', 'url': server.url, 'auth': {'kind': 'none'}, 'option': {}}, lambda key: None)
+            table = next(one for one in DatabaseObject(example.project, 'legacy').reading_active()['schema']['tableList'] if one['logical'] == 'new_property')
+            page = driver.row_page(table, [{'logical': 'new_thirdareaid', 'isLookup': True, 'isNameWanted': True}, {'logical': 'new_name'}], None, 3)
+            self.assertEqual(len(page), 3)
+            for row in page:
+                self.assertTrue(row['new_thirdareaid@name'].endswith('エリア'), row)
+            self.assertNotIn('new_thirdareaid@name', driver.row_page(table, [{'logical': 'new_thirdareaid', 'isLookup': True}], None, 1)[0])
+        finally:
+            server.stop()
+            example.close()
+
+
+class TestKind(CheckCase):
+    def test_what_the_tool_writes_fits_the_kinds_its_package_declares(self):
+        """the shape of a check plan, of an action, of a report, of an option set map, as type.yaml of
+        the package says it (react-doc reads an item against its kind)"""
+        with open(os.path.join(HERE, '..', '..', 'react-doc-package', 'db-migration-tool', 'type.yaml'), 'r', encoding='utf-8') as f:
+            kind_by = {one['id']: one for one in yaml.safe_load(f)['typeList'][0]['kindList']}
+        made = example_check_create(self.project, self.example.schema_make())
+        workspace = self.project.workspace
+        seen = set()
+        for record in workspace.records():
+            schema = ((kind_by.get(record['kind']) or {}).get('content') or {}).get('schema')
+            if not record['kind'].startswith('check-') and record['kind'] != 'mig-choice-map':
+                continue
+            self.assertIn(record['kind'], kind_by)
+            prefix = kind_by[record['kind']].get('pathPrefix')
+            if prefix:
+                self.assertTrue(any(path.startswith(prefix) for path in record['pathList']), record)
+            if schema:
+                self.assertEqual(schema_problem_list(workspace.data(record['key']), schema, schema), [], record['key'])
+                seen.add(record['kind'])
+        self.assertEqual(seen, {'check-plan', 'check-action', 'check-report', 'mig-choice-map'})
+        self.assertEqual(workspace.record(made['exec'])['partition'], 'real')
+
+
+def schema_problem_list(data, schema: dict, root: dict, where: str = '') -> list:
+    """a value against the subset of JSON Schema a kind is written in (react-doc main/doc_page_impl_type.md#the-content-of-a-kind)"""
+    import re
+    if '$ref' in schema:
+        return schema_problem_list(data, root['$defs'][schema['$ref'].rsplit('/', 1)[1]], root, where)
+    out = []
+    kind = schema.get('type')
+    is_type = {'object': isinstance(data, dict), 'array': isinstance(data, list), 'string': isinstance(data, str), 'boolean': isinstance(data, bool),
+               'integer': isinstance(data, int) and not isinstance(data, bool), 'number': isinstance(data, (int, float)) and not isinstance(data, bool), 'null': data is None}
+    if kind and not any(is_type[one] for one in (kind if isinstance(kind, list) else [kind])):
+        return [f'{where}: not a {kind}']
+    if 'enum' in schema and data not in schema['enum']:
+        out.append(f'{where}: {data!r} is none of {schema["enum"]}')
+    if 'const' in schema and data != schema['const']:
+        out.append(f'{where}: not {schema["const"]!r}')
+    if 'pattern' in schema and isinstance(data, str) and not re.search(schema['pattern'], data):
+        out.append(f'{where}: does not match {schema["pattern"]}')
+    if 'minimum' in schema and isinstance(data, (int, float)) and data < schema['minimum']:
+        out.append(f'{where}: less than {schema["minimum"]}')
+    if isinstance(data, dict):
+        out.extend(f'{where}/{key}: missing' for key in schema.get('required') or [] if key not in data)
+        for key, sub in (schema.get('properties') or {}).items():
+            if key in data:
+                out.extend(schema_problem_list(data[key], sub, root, f'{where}/{key}'))
+    if isinstance(data, list) and schema.get('items'):
+        for index, one in enumerate(data):
+            out.extend(schema_problem_list(one, schema['items'], root, f'{where}/{index}'))
+    return out
+
+
+if __name__ == '__main__':
+    unittest.main()

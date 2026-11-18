@@ -8,7 +8,9 @@ network), batching writes. A new method (SQL Server's filtered views, the SOAP o
 the TDS endpoint) is a new driver, registered by its name; nothing above changes.
 
     table   { logical, entitySet, primaryId }
-    column  { logical, isLookup? }                     what a read selects
+    column  { logical, isLookup?, isNameWanted? }      what a read selects. isNameWanted (a lookup): the row
+                                                       also carries '{logical}@name', the primary name of the
+                                                       record it refers to, as the database shows it
     write   { op: upsert | create | update, table, id?, values: { logical: value },
               lookups: { logical: { table, entitySet, navigation, id } } }
             { op: associate, table, id, navigation, target: table, targetId }
@@ -154,6 +156,11 @@ class Driver:
                 self.stat.add('retried')
                 self.stat.add('waitSec', wait)
                 time.sleep(wait)
+
+
+def lookup_name_key(logical: str) -> str:
+    """the key under which a row carries the name of what a lookup refers to (column isNameWanted)"""
+    return f'{logical}@name'
 
 
 def result_ok(rid: Optional[str] = None, status: int = 204, is_existing: bool = False) -> dict:

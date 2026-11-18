@@ -16,6 +16,12 @@ A **database** (`/database/{id}`) is one Dataverse database instance: `{ name, d
 
 **The versions are kept, and a person chooses among them**, by the rules of react-doc's asset layer: the head is what is searched, drawn and frozen by default; it may be moved to an older version, an old version removed for good (never the head). What a later resource takes from a reading it names by item and version: a migration schema ([frozen readings](dmt_core_mig_schema.md#frozen-readings)), an export.
 
+### The active reading
+
+**What the tool takes a database to be while nothing names a version**: every canvas joined, each at its head, so a table is as it was read last, whichever canvas read it; the option sets likewise, with those of the head of the option-set scan. It is not an item: it follows the heads, so a person changes it by reading again (a scan, a canvas refreshed) or by moving the head of a reading to an older version.
+
+It answers with **where everything came from** (`tableFrom`, `choiceFrom`: the item and the version each table and option set was taken from, and when that was read; `meta`: a hash, the latest time, the counts), so whatever is built on it can freeze it and say what it froze. Its readers: a table asked by name (`database/table/get`), a local database made for a rehearsal, and **the check plan**, whose database parameters stand for their active readings ([chk_impl.md](chk_impl.md#parameters)). A migration schema does not read it: it freezes readings it names, version by version ([frozen readings](dmt_core_mig_schema.md#frozen-readings)).
+
 What a table is, as read, in every reading (the **neutral form**, `dmt/schema/snapshot_format.py`, the words of Dataverse without the shape of any of its apis):
 
 ```text

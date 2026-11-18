@@ -13,6 +13,8 @@ icon/
       icon.icns           16 to 1024: the icon of the macOS app
       splash.bmp          the icon on the color of the page: shown by the portable build while it
                           unpacks itself
+  data-check/
+    20261118/             the same files
   sql2fetchxml/
     20261113/             the same files
 ```
@@ -20,6 +22,7 @@ icon/
 What they draw, each on a dark tile so it reads on any taskbar:
 
 - `db-migration-tool`: a source database (outlined), a target database (filled), and the right-angled line of a migration between them;
+- `data-check`: a source database (outlined) and a target database (filled) side by side, and over them the mark of a check that found them the same;
 - `sql2fetchxml`: the letters SQL (outlined; drawn as shapes), the same right-angled line, and the angle brackets of the FetchXML it becomes.
 
 A new version: a new folder `icon/{target}/YYYYMMDD/` with its `icon.svg`, then

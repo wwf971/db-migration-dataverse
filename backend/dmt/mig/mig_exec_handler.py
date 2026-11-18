@@ -19,14 +19,13 @@ not checkpointed are found again and keep the outcome they had (doc/dmt_core_mig
 """
 from __future__ import annotations
 
-import datetime
 import json
 import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from dmt.driver.base import DriverError
-from dmt.mig.transform import RowError, step_list_apply
+from dmt.etl import RowError, step_list_apply, value_equal
 from dmt.run.engine import Cancelled, RunContext, StepHandler, TaskContext, TaskFatal
 from dmt.schema.snapshot_format import LOOKUP_TYPE_SET
 from dmt.util.fileio import json_read, json_write_atomic
@@ -174,27 +173,6 @@ def values_of(table: dict, row: dict, resolver: Resolver, phase: str) -> Tuple[d
             continue
         values[column['target']] = value
     return values, lookups
-
-
-def value_equal(expected: Any, actual: Any, kind: str = '') -> bool:
-    if expected is None or expected == '':
-        return actual is None or actual == ''
-    if kind == 'DateTime' and isinstance(expected, str) and isinstance(actual, str):
-        try:
-            a = datetime.datetime.fromisoformat(expected.replace('Z', '+00:00'))
-            b = datetime.datetime.fromisoformat(actual.replace('Z', '+00:00'))
-            if a.tzinfo is None or b.tzinfo is None:
-                return a.replace(tzinfo=None) == b.replace(tzinfo=None)
-            return a == b
-        except ValueError:
-            return expected == actual
-    if isinstance(expected, bool) or isinstance(actual, bool):
-        return bool(expected) == bool(actual) if isinstance(expected, bool) and isinstance(actual, bool) else expected == actual
-    if isinstance(expected, (int, float)) and isinstance(actual, (int, float)):
-        return abs(float(expected) - float(actual)) < 1e-9
-    if isinstance(expected, str) and isinstance(actual, str):
-        return expected.lower() == actual.lower() if kind in ({'Uniqueidentifier'} | LOOKUP_TYPE_SET) else expected == actual
-    return expected == actual
 
 
 def diff_of(table: dict, values: dict, lookups: dict, found: dict, phase: str) -> List[dict]:

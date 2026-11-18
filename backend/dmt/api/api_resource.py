@@ -162,6 +162,11 @@ def api_connection_create(ctx, id: str = '', method: str = 'webapi', url: str = 
     return out
 
 
+@api('connection/move', 'a connection put in another place among the connections: right before one (before), right after one (after), or last; its rank changes, nothing else')
+def api_connection_move(ctx, id: str, before: str = '', after: str = ''):
+    return ConnectionStore(ctx.project).move(id, before, after)
+
+
 @api('connection/update')
 def api_connection_update(ctx, id: str, patch: dict):
     """keys of a connection changed: auth and option a key at a time (null removes one)"""

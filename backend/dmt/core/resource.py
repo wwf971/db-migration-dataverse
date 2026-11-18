@@ -249,7 +249,9 @@ def _connection_list_set(record: dict, connection_list: List[str]) -> dict:
 
 # ---------- connections
 
-CONNECTION_KEY_LIST = ['id', 'name', 'description', 'method', 'url', 'apiVersion', 'auth', 'option', 'isExample', 'timeCreated', 'timeUpdated']
+# rank: where it stands among the connections, as a person put them in order (dmt/util/rank.py): the order
+# of the folder of the accounts in the side panel and of every list of them
+CONNECTION_KEY_LIST = ['id', 'name', 'description', 'method', 'url', 'apiVersion', 'auth', 'option', 'rank', 'isExample', 'timeCreated', 'timeUpdated']
 
 
 class ConnectionStore:
@@ -259,7 +261,39 @@ class ConnectionStore:
         self.secret_dir = project.path(FOLDER_SECRET)
 
     def list(self) -> List[dict]:
-        return [self.describe(self.folder.read(rid)) for rid in self.folder.id_list()]
+        return [self.describe(record) for record in self._record_list()]
+
+    def _record_list(self) -> List[dict]:
+        """the records in the order a person gave them: by rank; those without one (made before ranks)
+        after them, in the order they were made"""
+        from dmt.util.rank import rank_is
+        record_list = [self.folder.read(rid) for rid in self.folder.id_list()]
+        return sorted(record_list, key=lambda one: (0, one['rank'], '') if rank_is(one.get('rank')) else (1, str(one.get('timeCreated') or ''), one['id']))
+
+    def move(self, rid: str, before: str = '', after: str = '') -> dict:
+        """a connection put right before one (before), right after one (after), or last: its rank is a
+        text between those of its neighbours, so it alone changes (and, once, those that had none)"""
+        from dmt.util.rank import rank_between, rank_list_fill
+        self.folder.read(rid)
+        sibling_list = [one for one in self._record_list() if one['id'] != rid]
+        rank_list = rank_list_fill(one.get('rank') for one in sibling_list)
+        for one, rank in zip(sibling_list, rank_list):
+            if one.get('rank') != rank:
+                self.folder.write({**one, 'rank': rank})
+        id_list = [one['id'] for one in sibling_list]
+        if before:
+            if before not in id_list:
+                raise not_found(f'no connection {before}')
+            at = id_list.index(before)
+        elif after:
+            if after not in id_list:
+                raise not_found(f'no connection {after}')
+            at = id_list.index(after) + 1
+        else:
+            at = len(id_list)
+        rank = rank_between(rank_list[at - 1] if at > 0 else '', rank_list[at] if at < len(rank_list) else '')
+        self.folder.write({**self.folder.read(rid), 'rank': rank})
+        return {'id': rid, 'rank': rank}
 
     def get(self, rid: str) -> dict:
         return self.describe(self.folder.read(rid))
@@ -319,6 +353,10 @@ class ConnectionStore:
         record.setdefault('method', 'webapi')
         record.setdefault('auth', {'kind': 'none'})
         record['timeCreated'] = time_now()
+        # the last of the connections, whatever ranks the others have
+        from dmt.util.rank import rank_between, rank_is
+        rank_list = sorted(one['rank'] for one in (self.folder.read(other) for other in self.folder.id_list()) if rank_is(one.get('rank')))
+        record['rank'] = rank_between(rank_list[-1] if rank_list else '', '')
         self.check(record)
         self.folder.write(record)
         return self.get(rid)

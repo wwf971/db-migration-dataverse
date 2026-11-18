@@ -17,7 +17,7 @@ What a list of readings needs without opening them (the time and count of each n
 | `item_version_list`, `item_detail`, `item_data_of(key, version)` | the versions of a reading; one as the asset layer keeps it; the data of one version, parsed |
 | `item_head_set`, `item_version_remove` | the head moved; a version removed (never the head, never the only one); the summary of the entry brought in step |
 | `scan_run(action, progress, param)` | a scan: the names first, then what it reads; one at a time per database (`scan_progress_get`) |
-| `schema_known()` | every canvas joined, each table as read last: what `database/table/get` and a local database of a rehearsal read |
+| `reading_active()` | [the active reading](dmt_core_database.md#the-active-reading): every canvas joined at its head, each table as read last, the option sets of the head of the option-set scan too, with the item and version each came from: what `database/table/get`, a local database of a rehearsal and a check plan read |
 | `canvas_view(id)` | a canvas with what it draws: its tables and option sets as items of the shape of cloud-dev-vis (`schema-table`, `schema-choice`, built by `dmt/schema/schema_item.py`) |
 
 A plugin adds a scan of a list (`register_list_scan`: its action, its reader, under the same lock, versions and table of actions) or a kind it only reads (`register_list_kind`). The neutral form of a reading, and its comparison (`schema_diff`: what a canvas keeps as its changes, what freezing a side of a migration schema answers), are `dmt/schema/snapshot_format.py` and `schema_check.py`.

@@ -19,7 +19,8 @@ python -m dmt <command>                       # with main/backend on PYTHONPATH
 ```text
 dmt [--project DIR] [--json] …
   project init DIR [--name] [--no-doc-page]       project show
-  example create DIR [--rows N] [--webapi]
+  example create DIR [--rows N] [--webapi]          a new workspace holding the example data
+          add [--rows N --webapi] | reset | remove | show   the example data of the workspace (dmt_impl_example.md)
   database list | show ID | add ID [--connection] | bind ID [CONNECTION] | remove ID
   connection list | methods | show ID | add ID --method --url [--auth KIND --auth-field k=v --option k=v]
              secret ID [--password | --client-secret | --token]  ("-" asks without echo)
@@ -41,13 +42,19 @@ dmt [--project DIR] [--json] …
            list | show ID | bind ID [--source-pool --target-pool --max-concurrency]
            run ID [--until-action --action-limit --detach] | pause ID | exit ID [--note] | done ID ACTION
            outcome ID [--action --outcome] | log ID [--since N --follow] | report ID
+  check-plan list | create [--name --schema SCHEMA] | show ID | remove ID
+             param ID [--param P] (--database DB [--connection C | --pool P] | --schema SCHEMA)
+             add ID SOURCE TARGET [--kind row-compare|row-count]     an action for a pair of tables (param.table), its rules proposed
+             try ID ACTION [--rows N]                                 an action run now, nothing kept: its receipt
+  check-exec create PLAN [--name] | list | show ID | run ID [--detach] | pause ID | report ID
+             outcome ID ACTION [--outcome --batch] | export ID [--format json|yaml] | remove ID
   local create DIR --from-database DB                     a local database of the tables read of a database
   local serve DIR [--port --token --throttle-every --fail-rate --latency-ms]   the mock Web API
   serve [--port --token --host]       the apis over http        stdio      the apis over stdin / stdout
   call NAME [JSON]                    any api                   apis       the list of the apis
 ```
 
-`mig-exec run` in the foreground prints the actions as they start and end; the first ctrl-c pauses (the actions going finish), the second stops them at their next page. Its exit code is 0 when the run completed, paused or reached its scope, 2 otherwise.
+`mig-exec run` in the foreground prints the actions as they start and end; the first ctrl-c pauses (the actions going finish), the second stops them at their next page. Its exit code is 0 when the run completed, paused or reached its scope, 2 otherwise. `check-exec run` does the same with the batches of a check execution, and prints its receipts when it ends; `check-plan try` and `check-exec report` print a receipt as counts, the columns that differ and the first rows of each outcome (`--json`: the receipt itself).
 
 ## A migration from the command line
 
@@ -68,4 +75,7 @@ dmt mig-plan derive <schema> --name "rehearsal 1"
 dmt mig-exec create <plan> --target-pool <pool> && dmt mig-exec run <execution> --action-limit 20
 dmt mig-exec run <execution>                    # goes on
 dmt mig-exec outcome <execution> --outcome conflict
+dmt check-plan create --schema <schema> --name "after rehearsal 1"   # is every row there, and the same? (chk_impl.md)
+dmt check-exec create <check plan> && dmt check-exec run <check execution>
+dmt check-exec report <check execution> && dmt check-exec export <check execution> --format yaml
 ```

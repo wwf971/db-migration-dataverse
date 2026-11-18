@@ -1,4 +1,4 @@
-<!-- The configuration of the machine: the settings a person chooses (config.yaml), and the shape the app was left in (ui-state.json). The semantic config of a workspace: dmt_core_config.md. Parent document: dmt_impl.md -->
+<!-- The configuration of the machine: the settings a person chooses (config.yaml), and the shape the app was left in (ui-state.json); several windows on one data folder, one of them writing. The semantic config of a workspace: dmt_core_config.md. Parent document: dmt_impl.md -->
 
 # Application Configuration
 
@@ -144,3 +144,40 @@ Before the data folder kept the shape, the browser of the app did (`localStorage
 ### The apis
 
 `ui-state/get { target, targetIdList? }` (the valid entries of a target and every stale entry; with `targetIdList`, the entries of a target not in it are stale too), `ui-state/update { target, patch }` (each entry of `patch` declared and of its type, else nothing is written; `null` forgets an entry), `ui-state/prune { targetIdList? }`, `ui-state/reset { target }`, `ui-state/entry/list`. None needs a project.
+
+## Several windows on one data folder
+
+### What is required
+
+**The executables of one build share a data folder** (`DbMigrationTool`, `DataCheck`, `Sql2FetchXml` standing beside one another: [Build targets](dmt_impl_build.md#build-targets)), and a person may open several of them at once, or two windows of one. Each window has a backend of its own (`dmt serve`) over the same files: the workspace, its objects, the config. Two of them writing one file at the same moment would lose a change (each read the list, each wrote it back with its own line) or leave a file half of each. The requirement:
+
+- **The data is never broken by two windows**: no change lost, no file half written, whatever the windows do and in whatever order.
+- **A person sees which window works**, and can choose it at any time, with one click; nothing is taken from a window without a person doing something.
+- A window not working shows what it had, without hiding it: it is not closed, nor emptied.
+- What runs on its own (a run of an execution, started by a window) is not stopped by a window being chosen.
+
+### What it is now
+
+**One window writes at a time: the one holding the lease of the data folder** (`dmt/core/app_instance.py`, `view/InstanceCover.jsx`). Another solution may take its place later (a lock per workspace, writes merged instead of refused); what is required stays.
+
+```text
+{data}/instance/{id}.json     a backend serving a window: { id, pid, target, name, timeStart, timeBeat },
+                              beaten every 3 s; gone when it ends, stale when its process is gone or it has
+                              not beaten for 15 s (removed by whoever finds it so)
+{data}/instance/lease.json    { id, time }: the backend that may write
+```
+
+| | |
+| --- | --- |
+| a backend starts (`dmt serve`) | it registers; nobody alive holds the lease: it takes it |
+| the window asks (`instance/state { target, name }`, every 2 s and when the window is looked at again) | whether it holds the lease, and the other windows open; the window says what it is (its target, its name) |
+| a window without the lease, others open | **covered**: a cover over the whole window, half transparent, saying which windows are open too, the page still seen under it |
+| a click on the cover (`instance/take`) | it takes the lease, and reads everything again (the other window may have changed it); the window that had it is covered at its next question |
+| the window holding it closes (or dies) | its file goes (or turns stale): the next question of another window finds nobody holding it, and that window takes it |
+| a write of a backend without the lease | **refused** (`-3`): every write of a frontend object asks first (`WRITE_GUARD` of `dmt/schema/frontend_object_write.py`: the items, their lists, the entry, a partition emptied), whatever asked for it |
+
+- The cover is what a person sees; the refusal is what keeps the files. A request sent just before the cover came is refused, and says why.
+- What is guarded: the frontend objects (every resource, the config layers, the queries kept). Not guarded: `ui-state.json`, which is written per build target (two windows of one executable share it: the last shape written wins, which loses no data); the message log, appended a line at a time.
+- A run of an execution is a process of its own (`python -m dmt mig-exec run …`), not a window: it registers nowhere and is never refused. It writes its own run folder, and the items of its execution, which no window writes while it runs.
+- Only `dmt serve` registers: the command line and `dmt stdio` work as before, on a data folder a window may have open (a person using both is told nothing).
+

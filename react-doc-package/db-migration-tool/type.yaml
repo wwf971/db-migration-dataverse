@@ -11,27 +11,175 @@ typeList:
   # own yet (the built-in overview lists its items); the app of the tool is where it is drawn.
   - id: db-migration.workspace
     label: データベース移行ワークスペース
-    description: 移行ツールのリソース。データベース・接続・プール・読み取り結果・移行スキーマ・移行計画・移行実行・図
+    description: 移行ツールのリソース。データベース・接続・プール・読み取り結果・移行スキーマ・移行計画・移行実行・図・検証計画・検証実行
     icon: database
     partitionList:
       - { id: example, label: 例, description: 例が作ったリソース。git に含める }
       - { id: real, label: 実データ, description: 利用者が作ったリソース。git には含めない, isGitIgnored: true, isDefault: true }
-    assetKindList:
-      - { id: database, label: データベース, langList: [yaml], pathPrefix: /database/, isIncomingRefused: true }
-      - { id: connection, label: 接続, langList: [yaml], pathPrefix: /connection/, isIncomingRefused: true }
-      - { id: pool, label: 接続プール, langList: [yaml], pathPrefix: /pool/, isIncomingRefused: true }
-      - { id: table-list, label: テーブル名の一覧, langList: [json], pathPrefix: /database/, isIncomingRefused: true }
-      - { id: choice-list, label: 選択肢の一覧, langList: [json], pathPrefix: /database/, isIncomingRefused: true }
-      - { id: option-set-list, label: すべての選択肢の一覧（以前のスキャン）, langList: [json], pathPrefix: /database/, isIncomingRefused: true }
-      - { id: canvas, label: キャンバス, langList: [json], pathPrefix: /database/, isIncomingRefused: true }
-      - { id: mig-schema, label: 移行スキーマ, langList: [yaml], pathPrefix: /mig-schema/, isIncomingRefused: true }
-      - { id: mig-schema-frozen, label: 固定した読み取り結果, langList: [json], pathPrefix: /mig-schema/, isIncomingRefused: true }
-      - { id: mig-table-map, label: テーブル対応, langList: [yaml], pathPrefix: /mig-schema/, isIncomingRefused: true }
-      - { id: mig-choice-map, label: 選択肢対応, langList: [yaml], pathPrefix: /mig-schema/, isIncomingRefused: true }
-      - { id: mig-plan, label: 移行計画, langList: [json], pathPrefix: /mig-plan/, isIncomingRefused: true }
-      - { id: mig-exec, label: 移行実行, langList: [yaml], pathPrefix: /mig-exec/, isIncomingRefused: true }
-      - { id: diagram, label: 図, langList: [yaml], pathPrefix: /diagram/, isIncomingRefused: true }
-      - { id: diagram-source, label: 図の取り込み元, langList: [yaml], pathPrefix: /diagram-source/, isIncomingRefused: true }
+    # its kinds (react-doc main/doc_page_impl_type.md#kinds-of-data-items): a connection has a schema, the
+    # shape the backend checks when it writes one (backend/dmt/core/resource.py); what a read leaves
+    # behind (the names of tables and choices, a canvas, a frozen read) is the tool's own: internal,
+    # registered nowhere, checked the same way
+    kindList:
+      - { id: database, label: データベース, content: { form: data, langList: [yaml] }, pathPrefix: /database/, isIncomingRefused: true }
+      - id: connection
+        label: 接続
+        content:
+          form: data
+          langList: [yaml]
+          schema:
+            type: object
+            properties:
+              name: { type: string }
+              method: { enum: [webapi, local] }
+              url: { type: string }
+              auth:
+                type: object
+                properties:
+                  kind: { enum: [none, entra-user, oauth-client-credentials, ntlm, basic, bearer] }
+        pathPrefix: /connection/
+        isIncomingRefused: true
+      - { id: pool, label: 接続プール, content: { form: data, langList: [yaml] }, pathPrefix: /pool/, isIncomingRefused: true }
+      - { id: table-list, label: テーブル名の一覧, content: { form: data, langList: [json] }, pathPrefix: /database/, isIncomingRefused: true, isInternal: true }
+      - { id: choice-list, label: 選択肢の一覧, content: { form: data, langList: [json] }, pathPrefix: /database/, isIncomingRefused: true, isInternal: true }
+      - { id: option-set-list, label: すべての選択肢の一覧（以前のスキャン）, content: { form: data, langList: [json] }, pathPrefix: /database/, isIncomingRefused: true, isInternal: true }
+      - { id: canvas, label: キャンバス, content: { form: data, langList: [json] }, pathPrefix: /database/, isIncomingRefused: true, isInternal: true }
+      - { id: mig-schema, label: 移行スキーマ, content: { form: data, langList: [yaml] }, pathPrefix: /mig-schema/, isIncomingRefused: true }
+      - { id: mig-schema-frozen, label: 固定した読み取り結果, content: { form: data, langList: [json] }, pathPrefix: /mig-schema/, isIncomingRefused: true, isInternal: true }
+      - { id: mig-table-map, label: テーブル対応, content: { form: data, langList: [yaml] }, pathPrefix: /mig-schema/, isIncomingRefused: true }
+      # an option set of a source written as one of a target, value to value. Held by a migration schema
+      # ({schema}.choice.{map}: the option sets are those of its frozen sides) and by a check plan
+      # ({plan}.choice.{map}: each side names the database parameter of the plan its option set is of),
+      # so its paths start with either
+      - id: mig-choice-map
+        label: 選択肢対応
+        content:
+          form: data
+          langList: [yaml]
+          schema:
+            type: object
+            required: [source, target]
+            properties:
+              name: { type: string }
+              source: { $ref: "#/$defs/side" }
+              target: { $ref: "#/$defs/side" }
+              optionList: { type: array, items: { type: object } }
+              onMissing: { enum: [fail, "null", keep] }
+            $defs:
+              side: { type: object, required: [choice], properties: { choice: { type: string }, param: { type: string } } }
+        isIncomingRefused: true
+      - { id: mig-plan, label: 移行計画, content: { form: data, langList: [json] }, pathPrefix: /mig-plan/, isIncomingRefused: true }
+      - { id: mig-exec, label: 移行実行, content: { form: data, langList: [yaml] }, pathPrefix: /mig-exec/, isIncomingRefused: true }
+      - { id: diagram, label: 図, content: { form: data, langList: [yaml] }, pathPrefix: /diagram/, isIncomingRefused: true }
+      - { id: diagram-source, label: 図の取り込み元, content: { form: data, langList: [yaml] }, pathPrefix: /diagram-source/, isIncomingRefused: true }
+      # The tool Data check (doc/chk_impl.md): a check plan with its actions, its executions, their
+      # reports. Apart from the pipeline of a migration, and on the same databases and readings. An
+      # action is the parameters of a function (doc/chk_impl_action.md): what a schema says of it here
+      # is what the backend refuses to write otherwise (backend/dmt/check/check_plan.py action_check)
+      - id: check-plan
+        label: 検証計画
+        content:
+          form: data
+          langList: [yaml]
+          schema:
+            type: object
+            required: [name, paramList]
+            properties:
+              name: { type: string }
+              description: { type: string }
+              note: { type: string }
+              paramList:
+                type: array
+                items:
+                  type: object
+                  required: [id, type]
+                  properties:
+                    id: { type: string, pattern: "^[a-z][a-z0-9-]*$" }
+                    type: { enum: [database, mig-schema] }
+                    database: { type: string }
+                    connection: { type: string }
+                    pool: { type: string }
+                    schema: { type: string }
+              option: { type: object }
+              actionIdList: { type: array, items: { type: string } }
+        pathPrefix: /check/plan/
+        isIncomingRefused: true
+      - id: check-action
+        label: 検証アクション
+        content:
+          form: data
+          langList: [yaml]
+          schema:
+            type: object
+            required: [kind, source, target]
+            properties:
+              kind: { enum: [row-compare, row-count] }
+              name: { type: string }
+              source: { $ref: "#/$defs/tableRef" }
+              target: { $ref: "#/$defs/tableRef" }
+              filter: { $ref: "#/$defs/filter" }
+              targetFilter: { $ref: "#/$defs/filter" }
+              identify:
+                type: object
+                required: [from]
+                properties:
+                  from: { enum: [inline, table-map] }
+                  by: { enum: [guid, key] }
+                  columnList: { type: array, items: { type: object, required: [source, target] } }
+              column:
+                type: object
+                required: [from]
+                properties:
+                  from: { enum: [inline, table-map] }
+                  columnList: { type: array, items: { $ref: "#/$defs/rule" } }
+              batchSize: { type: integer, minimum: 1 }
+              isDisabled: { type: boolean }
+              note: { type: string }
+            $defs:
+              tableRef: { type: object, required: [param, table], properties: { param: { type: string }, table: { type: string } } }
+              filter:
+                type: object
+                required: [op]
+                properties:
+                  op: { type: string }
+                  column: { type: string }
+                  isCaseIgnored: { type: boolean }
+                  itemList: { type: array, items: { $ref: "#/$defs/filter" } }
+              rule:
+                type: object
+                required: [compare]
+                properties:
+                  source: { type: string }
+                  target: { type: string }
+                  compare: { enum: [same, pipeline, lookup, choice, ignore] }
+                  stepList: { type: array, items: { type: object, required: [op] } }
+                  targetStepList: { type: array, items: { type: object, required: [op] } }
+                  lookup: { type: object, properties: { by: { enum: [id, name] }, isNameChecked: { type: boolean } } }
+                  choice: { type: object, properties: { by: { enum: [value, label, map] }, map: { type: object, required: [from] } } }
+                  reason: { type: string }
+                  note: { type: string }
+        pathPrefix: /check/plan/
+        isIncomingRefused: true
+      - { id: check-exec, label: 検証実行, content: { form: data, langList: [yaml] }, pathPrefix: /check/exec/, isIncomingRefused: true }
+      - { id: check-plan-frozen, label: 固定した検証計画, content: { form: data, langList: [json] }, pathPrefix: /check/exec/, isIncomingRefused: true, isInternal: true }
+      - id: check-report
+        label: 検証レポート
+        content:
+          form: data
+          langList: [json]
+          schema:
+            type: object
+            required: [format, exec, actionList]
+            properties:
+              format: { const: dmt.check-report/1 }
+              isComplete: { type: boolean }
+              isClean: { type: boolean }
+              count: { type: object }
+              actionList:
+                type: array
+                items: { type: object, required: [format, kind, action, state, count, batchList] }
+        pathPrefix: /check/exec/
+        isIncomingRefused: true
 
   # The SQL queries kept by the SQL to FetchXML tool (doc/s2f_impl_query.md),
   # written by the tool itself in the files of the asset layer, like the object of a database. A query
@@ -45,6 +193,6 @@ typeList:
     icon: code
     partitionList:
       - { id: main, label: クエリ, description: ツールが保存した SQL クエリと T-SQL テキスト, isDefault: true }
-    assetKindList:
-      - { id: sql-query, label: SQL クエリ, langList: [sql], pathPrefix: /query/, groupPath: query, isIncomingRefused: true }
-      - { id: tsql-text, label: T-SQL テキスト, langList: [sql], pathPrefix: /tsql/, groupPath: tsql, isIncomingRefused: true }
+    kindList:
+      - { id: sql-query, label: SQL クエリ, content: { form: text, langList: [sql] }, pathPrefix: /query/, groupPath: query, isIncomingRefused: true }
+      - { id: tsql-text, label: T-SQL テキスト, content: { form: text, langList: [sql] }, pathPrefix: /tsql/, groupPath: tsql, isIncomingRefused: true }

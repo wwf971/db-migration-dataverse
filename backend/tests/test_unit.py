@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 
-from dmt.mig.transform import RowError, step_list_apply
+from dmt.etl import RowError, step_list_apply
 from dmt.util.fileio import Journal, jsonl_read, tail_cut
 from dmt.util.ids import guid_partition_bound_list, guid_sort_key
 

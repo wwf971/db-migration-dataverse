@@ -75,16 +75,17 @@ test('the scenes of cloud-dev-vis under /maps, every path inside them moved too'
   }
 });
 
-test('the rows of a table map, option pairs proposed, the parameters of a step', () => {
+test('the rows of a table map, option pairs proposed, the parameters of a step', async () => {
   const rowList = data.tableMapRowList(schema, schema.tableMapList[0]);
   assert.equal(rowList.length, 6);
   assert.deepEqual(rowList.at(-1).entry, { source: 'mas', process: 'undecided' });
   assert.equal(rowList.at(-1).index, null);
   assert.deepEqual(data.optionPairPropose(schema.frozen.source.choiceList[0], schema.frozen.target.choiceList[0]), [{ source: 1, target: 10 }, { source: 2, target: null }]);
-  const param = data.STEP_OP_BY.upn.param.find((one) => one.key === 'domainMap');
-  assert.deepEqual(data.stepParamValue(param, 'CORP=example.com, X = y.com'), { CORP: 'example.com', X: 'y.com' });
-  assert.equal(data.stepParamText(param, { CORP: 'example.com' }), 'CORP=example.com');
-  assert.equal(data.stepText({ op: 'check-length', max: 50 }), 'Refuse a longer text (50)');
+  const etl = await server.ssrLoadModule('/src/etl/etl-op.js');
+  const param = etl.ETL_OP_BY.upn.paramList.find((one) => one.key === 'domainMap');
+  assert.deepEqual(etl.stepParamValue(param, 'CORP=example.com, X = y.com'), { CORP: 'example.com', X: 'y.com' });
+  assert.equal(etl.stepParamText(param, { CORP: 'example.com' }), 'CORP=example.com');
+  assert.equal(etl.stepText({ op: 'check-length', max: 50 }), 'Refuse a longer text (50)');
   assert.deepEqual(data.tableConcernDefault([{ logical: 'a', isCustom: true }, { logical: 'b', isCustom: true }, { logical: 'c' }], [{ logical: 'b' }]), ['b']);
   assert.equal(data.problemListOfTable([{ where: 'table m · town' }, { where: 'table mm' }, { where: 'table m' }], 'm').length, 2);
 });

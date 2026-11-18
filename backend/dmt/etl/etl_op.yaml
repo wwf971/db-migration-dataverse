@@ -1,0 +1,238 @@
+# The ETL operators (doc/dmt_impl_etl_ops.md), declared once: what a step of a pipeline may be, and
+# what a condition of a row filter may be. Read by the backend (dmt/etl/etl_op.py, which checks
+# that every operator declared here has its function and the reverse; dmt/etl/etl_filter.py) and by
+# the renderer (app/frontend/src/etl/etl-op.js), which builds its editors from it. A new operator is
+# a block here and a function `op_{id}` there (a filter operator: a line of FILTER_FN).
+#
+# typeClassList: what an operator or a condition is for. A type class is not a column type of
+# Dataverse: several column types are of one class (typeList), and an operator says the classes it
+# works on. A column type of no class takes the operators that say nothing of types.
+typeClassList:
+  - { id: text, label: Text, typeList: [String, Memo, EntityName] }
+  - { id: number, label: Number, typeList: [Integer, BigInt, Decimal, Double, Money] }
+  - { id: time, label: Date and time, typeList: [DateTime] }
+  - { id: boolean, label: Yes or no, typeList: [Boolean] }
+  - { id: choice, label: Option set, typeList: [Picklist, State, Status, MultiSelectPicklist] }
+  - { id: id, label: Id, typeList: [Uniqueidentifier, Lookup, Customer, Owner] }
+
+# opList: the operators of a value, in the order an editor lists them
+#   id          the op of a step: { op: id, ...its parameters }
+#   label       for people, in English (the app translates it)
+#   group       how an editor groups them (groupList)
+#   typeList    the type classes it is for; absent: any value
+#   paramList   [{ key, label, type: text | number | boolean | map | value, isRequired? }]; a `value`
+#               is typed as the column it is for
+#   does        one sentence: what it does to the value
+#   example     { in, out } of the usual case, for the document and the tests
+#   isOffered   false: never chosen by hand in a step editor (written by the tool, or an older form)
+groupList:
+  - { id: text, label: Text }
+  - { id: number, label: Number }
+  - { id: time, label: Date and time }
+  - { id: value, label: Any value }
+  - { id: check, label: Refuse a value }
+  - { id: map, label: Map values }
+  - { id: sink, label: Carry nothing over }
+  - { id: note, label: Note }
+opList:
+  - id: trim
+    label: Trim spaces
+    group: text
+    typeList: [text]
+    does: the spaces at both ends are removed
+    example: { in: '  A b ', out: 'A b' }
+  - id: collapse-space
+    label: Collapse spaces
+    group: text
+    typeList: [text]
+    does: every run of spaces (full-width ones too), tabs and line breaks becomes one space, the ends trimmed
+    example: { in: "a  b　　c ", out: a b c }
+  - id: lower
+    label: Lower case
+    group: text
+    typeList: [text]
+    does: letters in lower case
+    example: { in: AbC, out: abc }
+  - id: upper
+    label: Upper case
+    group: text
+    typeList: [text]
+    does: letters in upper case
+    example: { in: AbC, out: ABC }
+  - id: half-width
+    label: Full-width to half-width
+    group: text
+    typeList: [text]
+    paramList:
+      - { key: isKana, label: Katakana too, type: boolean }
+    does: full-width letters, digits, signs and spaces become half-width (全角→半角); with isKana, katakana too
+    example: { in: "ＡＢＣ　１２３－４", out: ABC 123-4 }
+  - id: full-width
+    label: Half-width to full-width
+    group: text
+    typeList: [text]
+    paramList:
+      - { key: isAscii, label: Letters and digits too, type: boolean }
+    does: half-width katakana becomes full-width (半角→全角), a sound mark joined to its letter; with isAscii, letters, digits, signs and spaces too
+    example: { in: "ｶﾞｲﾄﾞ", out: ガイド }
+  - id: nfkc
+    label: Unify compatible characters
+    group: text
+    typeList: [text]
+    does: the compatibility form of Unicode (NFKC), full-width letters and digits half-width, half-width katakana full-width, ㈱ as (株)
+    example: { in: "ＡＢＣ ｶﾀｶﾅ ㈱", out: "ABC カタカナ (株)" }
+  - id: digits
+    label: Digits only
+    group: text
+    typeList: [text]
+    does: everything but the digits 0 to 9 is removed
+    example: { in: 090-1234-5678, out: '09012345678' }
+  - id: replace
+    label: Replace
+    group: text
+    typeList: [text]
+    paramList:
+      - { key: pattern, label: Pattern, type: text, isRequired: true }
+      - { key: with, label: Replace with, type: text }
+      - { key: isRegex, label: Regular expression, type: boolean }
+    does: every occurrence of a text (or of a regular expression) replaced
+    example: { in: a@corp.local, out: a@example.com, step: { pattern: '@corp.local', with: '@example.com' } }
+  - id: truncate
+    label: Cut to a length
+    group: text
+    typeList: [text]
+    paramList:
+      - { key: length, label: Length, type: number, isRequired: true }
+    does: the first characters, up to a length
+    example: { in: abcdef, out: abc, step: { length: 3 } }
+  - id: format
+    label: Format
+    group: text
+    paramList:
+      - { key: template, label: 'Template ({value}, {column})', type: text }
+    does: 'a text built from a template: {value}, and {column} for any column read of the same row'
+    example: { in: x, out: B-1/x, step: { template: '{code}/{value}' }, row: { code: B-1 } }
+  - id: upn
+    label: DOMAIN\user as user@domain
+    group: text
+    typeList: [text]
+    paramList:
+      - { key: domain, label: Domain for all, type: text }
+      - { key: domainMap, label: 'Domain of each (CORP=example.com, …)', type: map }
+    does: 'an on-premises sign-in name written as the name of a user online'
+    example: { in: 'CORP\Taro.Yamada', out: taro.yamada@example.com, step: { domainMap: { CORP: example.com } } }
+
+  - id: round
+    label: Round
+    group: number
+    typeList: [number]
+    paramList:
+      - { key: digits, label: Decimal places, type: number }
+    does: a number rounded to so many decimal places (0 without one)
+    example: { in: 12.345, out: 12.35, step: { digits: 2 } }
+  - id: date-only
+    label: Date only
+    group: time
+    typeList: [time]
+    paramList:
+      - { key: zone, label: 'Zone (+09, UTC without one)', type: text }
+    does: a time as the date it falls on in a zone, the time of day left out
+    example: { in: '2026-01-01T15:30:00Z', out: '2026-01-02', step: { zone: '+09' } }
+
+  - id: string
+    label: As text
+    group: value
+    does: the value as a text
+    example: { in: 12, out: '12' }
+  - id: number
+    label: As a number
+    group: value
+    does: the value as a number; a text that is none is refused
+    example: { in: '12.5', out: 12.5 }
+  - id: integer
+    label: As a whole number
+    group: value
+    does: the value as a whole number; a text that is none is refused
+    example: { in: '12', out: 12 }
+  - id: null-if-empty
+    label: Empty as nothing
+    group: value
+    does: an empty text becomes no value
+    example: { in: '', out: null }
+  - id: default
+    label: A value when empty
+    group: value
+    paramList:
+      - { key: value, label: Value, type: value, isRequired: true }
+    does: a value in the place of none
+    example: { in: null, out: Legacy, step: { value: Legacy } }
+  - id: const
+    label: Always a value
+    group: value
+    paramList:
+      - { key: value, label: Value, type: value, isRequired: true }
+    does: always one value, whatever came in
+    example: { in: x, out: Legacy, step: { value: Legacy } }
+
+  - id: check-length
+    label: Refuse a longer text
+    group: check
+    typeList: [text]
+    paramList:
+      - { key: max, label: Most characters, type: number, isRequired: true }
+    does: a text longer than a length is refused (the row fails, with the reason); a shorter one goes on unchanged
+  - id: check-required
+    label: Refuse an empty value
+    group: check
+    does: no value is refused (the row fails, with the reason)
+
+  - id: map
+    label: Map values
+    group: map
+    isOffered: false
+    paramList:
+      - { key: map, label: 'Values (from=to, …)', type: map, isRequired: true }
+      - { key: onMissing, label: A value the map lacks, type: text }
+    does: 'a value written as another by a table { from: to }: what an option set mapping becomes; a value the table lacks fails the row, is written empty (null) or kept (keep)'
+    example: { in: 2, out: 20, step: { map: { '1': 10, '2': 20 } } }
+  - id: mapping
+    label: Map values (rows)
+    group: map
+    isOffered: false
+    does: 'the same as map, written as rows [{ key, value }]: the form the diagrams of a migration draw'
+  - id: choice
+    label: Option set mapping
+    group: map
+    isOffered: false
+    does: the same as map, under the name the diagrams of a migration give a map of option sets
+
+  - id: abandon
+    label: Abandon
+    group: sink
+    isOffered: false
+    does: 'the value goes nowhere (廃棄): a column not migrated, a column not compared. A pipeline holding it carries nothing over'
+  - id: text
+    label: Described only
+    group: note
+    isOffered: false
+    does: describes a step in words and changes nothing; whoever runs the pipeline lists it as a note
+
+# filterOpList: the conditions of a row filter, each on one column
+#   id          the op of a condition: { column, op: id, value? }
+#   label       for people: how it reads between the column and the value
+#   typeList    the type classes it is for; absent: any
+#   isValued    false: it takes no value
+#   isList      its value is a list
+filterOpList:
+  - { id: eq, label: is, does: the value of the column is the value given }
+  - { id: ne, label: is not, does: 'the value of the column is another, or none' }
+  - { id: gt, label: is more than, typeList: [text, number, time], does: 'after the value, in the order of its type' }
+  - { id: ge, label: is at least, typeList: [text, number, time], does: the value or after it }
+  - { id: lt, label: is less than, typeList: [text, number, time], does: before the value }
+  - { id: le, label: is at most, typeList: [text, number, time], does: the value or before it }
+  - { id: contains, label: contains, typeList: [text], does: the text holds the value }
+  - { id: starts-with, label: starts with, typeList: [text], does: the text starts with the value }
+  - { id: ends-with, label: ends with, typeList: [text], does: the text ends with the value }
+  - { id: in, label: is one of, isList: true, does: the value of the column is one of a list }
+  - { id: is-empty, label: is empty, isValued: false, does: 'the column holds no value, or an empty text' }
+  - { id: is-not-empty, label: is not empty, isValued: false, does: the column holds a value }

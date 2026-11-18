@@ -18,8 +18,10 @@ Everything here is what the database was when it was read; the database may have
 whatever reads for a canvas reads the database, never another canvas, and a table whose name the
 name list still holds may be gone when it is read.
 
-What the tool knows of the schema of a database (schema_known: what a plan is derived against, what
-the migration schema is checked against) is every canvas joined: each table as it was read last.
+What the tool takes a database to be while nothing names a version is its active reading
+(reading_active): every canvas joined at its head, each table as it was read last, the option sets
+with those of the head of the option-set list. A check plan works on it; a migration schema freezes
+versions it names.
 """
 from __future__ import annotations
 
@@ -644,14 +646,26 @@ class DatabaseObject:
             with _progress_lock:
                 _progress.pop(key, None)
 
-    # ---------- what is known of the schema
-    def schema_known(self) -> dict:
-        """every canvas joined: { schema, meta: { hash, time, tableCount, canvasCount }, tableTime }, each
-        table as it was read last, whichever canvas read it; the option sets likewise, with the global
-        ones of the list. An empty schema (meta.time None) when nothing was read"""
+    # ---------- the active reading: what the database is taken to be
+    def reading_active(self) -> dict:
+        """The active reading of the database (doc/dmt_core_database.md#the-active-reading): what the
+        tool takes the database to be while nothing names a version. Every canvas joined, each at its
+        head: a table as it was read last, whichever canvas read it; the option sets likewise, with
+        those of the head of the option-set list.
+
+            { schema, tableTime: { logical: time }, tableFrom: { logical: { item, versionId, timeRead } },
+              choiceFrom: { name: { item, versionId, timeRead } },
+              meta: { hash, time, tableCount, choiceCount, canvasCount } }
+
+        tableFrom, choiceFrom: the item and the version each was taken from, so whatever is built on
+        the active reading can freeze it and say what it froze. An empty schema (meta.time None) when
+        nothing was read. A person changes it by moving the head of an item (item_head_set), or by
+        reading again"""
         table_by: Dict[str, dict] = {}
         time_by: Dict[str, str] = {}
+        table_from: Dict[str, dict] = {}
         choice_by: Dict[str, tuple] = {}
+        choice_from: Dict[str, dict] = {}
         many_by: Dict[str, dict] = {}
         canvas_count = 0
         for summary in self.canvas_summary_list():
@@ -660,33 +674,40 @@ class DatabaseObject:
             if not schema.get('tableList'):
                 continue
             canvas_count += 1
+            item = self._k(_canvas_key(summary['id']))
+            version = self.workspace.version_head(item)
             table_time = doc.get('tableTime') or {}
             for table in schema.get('tableList') or []:
                 read = table_time.get(table['logical']) or doc.get('time') or ''
                 if table['logical'] not in table_by or read > time_by[table['logical']]:
                     table_by[table['logical']] = table
                     time_by[table['logical']] = read
+                    table_from[table['logical']] = {'item': item, 'versionId': version, 'timeRead': read}
             for choice in schema.get('choiceList') or []:
                 if choice['name'] not in choice_by or (doc.get('time') or '') > choice_by[choice['name']][0]:
                     choice_by[choice['name']] = (doc.get('time') or '', choice)
+                    choice_from[choice['name']] = {'item': item, 'versionId': version, 'timeRead': doc.get('time')}
             for rel in schema.get('relationshipManyToManyList') or []:
                 many_by[rel['schema']] = rel
         for kind in sorted(CHOICE_LIST_KIND_SET):
             listed = self.name_list_get(kind) or {}
+            version = self.workspace.version_head(self._k(kind)) if listed else None
             for choice in listed.get('itemList') or []:
                 if choice['name'] not in choice_by or (listed.get('time') or '') >= choice_by[choice['name']][0]:
                     choice_by[choice['name']] = (listed.get('time') or '', choice)
+                    choice_from[choice['name']] = {'item': self._k(kind), 'versionId': version, 'timeRead': listed.get('time')}
         schema = {'format': SCHEMA_FORMAT, 'tableList': sorted(table_by.values(), key=lambda one: one['logical']),
                   'choiceList': sorted((choice for _, choice in choice_by.values()), key=lambda one: one['name']),
                   'relationshipManyToManyList': sorted(many_by.values(), key=lambda one: one['schema'])}
-        return {'schema': schema, 'tableTime': time_by,
-                'meta': {'hash': schema_hash(schema), 'time': max(time_by.values()) if time_by else None, 'tableCount': len(table_by), 'canvasCount': canvas_count}}
+        return {'schema': schema, 'tableTime': time_by, 'tableFrom': table_from, 'choiceFrom': choice_from,
+                'meta': {'hash': schema_hash(schema), 'time': max(time_by.values()) if time_by else None, 'tableCount': len(table_by),
+                         'choiceCount': len(choice_by), 'canvasCount': canvas_count}}
 
     def table_read(self, logical: str, is_live: bool = False) -> dict:
         """one table with its columns, its option sets and its relationships: as it was read last, or,
         when it never was (or is_live), read from the database now and kept nowhere:
         { table, choiceList, relationshipList, timeRead, isLive }"""
-        known = None if is_live else self.schema_known()
+        known = None if is_live else self.reading_active()
         table = SchemaIndex(known['schema']).table(logical) if known else None
         if table:
             schema, time_read, live = known['schema'], known['tableTime'].get(logical), False
