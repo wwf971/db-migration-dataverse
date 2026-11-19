@@ -47,7 +47,18 @@ _lock = threading.RLock()
 WRITE_GUARD = None
 
 
+# how many writes this process began: whoever keeps an object read (WorkspaceObject) looks again
+# when it moved, without scanning the folders of the object at every use
+_write_count = 0
+
+
+def write_count() -> int:
+    return _write_count
+
+
 def write_guard() -> None:
+    global _write_count
+    _write_count += 1
     if WRITE_GUARD is not None:
         WRITE_GUARD()
 

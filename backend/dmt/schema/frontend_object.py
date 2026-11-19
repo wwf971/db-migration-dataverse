@@ -25,7 +25,7 @@ from typing import Dict, List, Optional
 import yaml
 
 from dmt.core.error import invalid, not_found
-from dmt.util.fileio import text_read, yaml_read
+from dmt.util.fileio import text_read, yaml_parse, yaml_read
 
 OBJECT_FOLDER = os.path.join('.doc-page', 'object-frontend')
 ITEM_FOLDER = 'item'
@@ -202,7 +202,7 @@ class FrontendObject:
 
 def item_head_file(item_dir: str) -> Optional[str]:
     """the file holding the head of an item, or None"""
-    meta = yaml_read(os.path.join(item_dir, 'item.yaml'), {}) or {}
+    meta = yaml_read(os.path.join(item_dir, 'item.yaml'), {}, is_shared=True) or {}
     head = meta.get('versionIdHead')
     if not head:
         return None
@@ -213,7 +213,10 @@ def item_head_file(item_dir: str) -> Optional[str]:
 # the data of a head already read, by its file as it stands: a large item (the schema of a whole
 # database) is parsed once per process, and again only when its file changed
 _data_cache: Dict[str, tuple] = {}
-_DATA_CACHE_MAX = 24
+# a workspace is many small items (a plan, each of its actions, each table map of a schema) beside
+# a few large ones (the reading of a database): kept by how much they hold, not by how many they are
+_DATA_CACHE_MAX = 4096
+_DATA_CACHE_SIZE_MAX = 384 * 1024 * 1024
 
 
 def item_data_read(item_dir: str):
@@ -231,8 +234,9 @@ def item_data_read(item_dir: str):
     if file.endswith('.json'):
         data = json.loads(text) if text.strip() else {}
     else:
-        data = yaml.safe_load(text) if text.strip() else {}
-    if len(_data_cache) >= _DATA_CACHE_MAX:
+        data = yaml_parse(text) if text.strip() else {}
+    _data_cache.pop(file, None)
+    while _data_cache and (len(_data_cache) >= _DATA_CACHE_MAX or sum(one[0][1] for one in _data_cache.values()) + stat.st_size > _DATA_CACHE_SIZE_MAX):
         _data_cache.pop(next(iter(_data_cache)))
     _data_cache[file] = (stamp, data)
     return data

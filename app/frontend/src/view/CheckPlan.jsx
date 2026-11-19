@@ -2,10 +2,11 @@
 // plan is given. The page of one says what it is given (its parameters: databases with what each is
 // reached through and its active reading, migration schemas), lists its actions, then draws the plan
 // as scenes (graph/check-plan-scenes.js: the plan as a block board, an action as its tables and
-// column rules, an option set mapping), where what the forms do is done too: a double-click on a canvas,
-// a right-click on a thing, a click on a label. Then its own option set mappings, its problems and its
-// executions; every change is a form one level down (CheckPlanDialog.jsx). Running it makes an
-// execution at once and shows it.
+// column rules, an option set mapping), where what the forms do is done too: an action and a mapping
+// are edited where they are drawn (a click on a cell, a row, a line, the label of the settings, the
+// title), and what makes, orders or removes something is a command (the + of the bar, a right-click).
+// Then its own option set mappings, its problems and its executions; every change is a form one
+// level down (CheckPlanDialog.jsx). Running it makes an execution at once and shows it.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
@@ -134,7 +135,13 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   const path = `/check/plan/${id}`;
   const load = useCallback(() => store.call('check/plan/get', { id }).then(setData).catch((error) => setData({ error: error.message })), [id]);
   useEffect(() => { setData(null); }, [id]);
-  useEffect(() => { load(); }, [load, store.refreshCount]);
+  // read again when the app is (store.refreshCount), but for a refresh this page asked for itself
+  // after reading the plan (reload, below): that one would only read the same plan twice
+  const refreshOwn = useRef(0);
+  useEffect(() => {
+    if (refreshOwn.current > 0) { refreshOwn.current -= 1; return; }
+    load();
+  }, [load, store.refreshCount]);
   // the viewport of the scenes, and the scene to go to once the plan is read again (a command that made it)
   const [switchStore, setSwitchStore] = useState(null);
   const pathWanted = useRef('');
@@ -144,8 +151,14 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
     call: (name, param) => store.call(name, param),
     run: (key, work, message) => store.run(key, work, message),
     go: (to) => store.go(to),
-    refresh: () => store.refresh(),
-    sceneGo: (to) => { pathWanted.current = to; store.refresh(); },
+    // the plan read again at once, alone: the scenes are drawn anew as soon as it answers. What else
+    // shows the plan (the side panel, the lists of the app) is read after it, without being waited for
+    reload: async () => {
+      await load();
+      refreshOwn.current += 1;
+      store.refresh().catch(() => { refreshOwn.current = Math.max(0, refreshOwn.current - 1); });
+    },
+    sceneGo: async (to) => { pathWanted.current = to; await act.reload(); },
     execNew: () => checkExecNew(id),
     listOf: (kind) => store.listShown(kind === 'database' ? store.databaseList : store.schemaList).map((one) => ({ id: one.id, name: one.name, isExample: one.isExample })),
     // what a database is reached through when the plan runs: a pool of it, or a connection of it
@@ -153,7 +166,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
       ...store.poolList.filter((one) => one.database === database).map((one) => ({ id: `pool:${one.id}`, label: t('the pool {name} ({count} workers)', { name: one.name, count: one.workerCount }) })),
       ...store.connectionList.filter((one) => (one.databaseList || []).includes(database)).map((one) => ({ id: `connection:${one.id}`, label: t('the connection {name}', { name: one.name }) })),
     ],
-  }), [id]);
+  }), [id, load]);
   const provider = useMemo(() => {
     if (!data || data.error) return null;
     const signature = `${id}:${JSON.stringify(data.versionByKey)}:${JSON.stringify(data.paramList.map((one) => one.reading?.hash))}:${JSON.stringify(data.actionList.map((one) => one.id))}:${language.code}`;
@@ -222,7 +235,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
       </Section>
       {provider && (
         <Section title={t('The plan in scenes')}
-          lead={t('The plan as a board: its parameters, its actions in the order they run, its option set mappings; an action opens its tables, a line per column rule labelled with how the column is judged. Everything is done here, in place: double-click a canvas (or its +) for what can be done there, right-click or click a row, a card or a label for what can be done with it, and the pencil edits an action or a mapping where it is drawn.')}>
+          lead={t('The plan as a board: its parameters, its actions in the order they run, its option set mappings. An action opens its two tables, each column of the source saying how it is compared, a line to the column it is held against; a mapping, its two option sets. Both are changed where they are drawn: click a cell, a row, a line, the label Settings or the title, draw a line between two rows, then Save. What makes, orders or removes something is under the + of the bar and a right-click.')}>
           <Box sx={{ height: 600 }}><DiagramScenes provider={provider} height={600} onStore={setSwitchStore} title={data.name} /></Box>
         </Section>
       )}

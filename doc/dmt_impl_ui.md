@@ -200,7 +200,10 @@ src/diagram/DiagramHost.jsx
                      them takes: a diagram of the app is made of the kinds of its registry alone. One
                      component it does give: the menu the framework opens (componentConfig.Menu: the
                      views of a scene, the menus of a card), of Material UI, to the contract of the
-                     Menu of react-comp-misc a doc page gives (HostMenu)
+                     Menu of react-comp-misc a doc page gives (HostMenu). The text of a cell is typed
+                     with the framework's own plain control, and the edit card is its plain form: both
+                     stand in where a host gives no control of its own
+                     (@react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#card-editing)
   DiagramStill       a diagram without a canvas (DiagramStatic of the framework): the side panel. As large as what it draws; with isFit, scaled down to its place
   DiagramScenes      many scenes in one viewport with their path bar (SwitchViewport): a canvas made by a
                      scan, the schema, a check plan. The button at the end of its bar opens the same scenes

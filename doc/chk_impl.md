@@ -37,7 +37,7 @@ check-report ── the receipt of every action: counts, batches, the columns th
 | batches by ranges of ids | `dmt/run/id_range.py` | [below](#batches) |
 | the graph | `dmt/check/check_graph.py` | [below](#as-resources) |
 | the apis, the command line | `dmt/api/api_check.py`, `dmt/cli.py` | [below](#the-apis) |
-| the tool | `app/frontend/src/view/Check*.jsx`, `check-data.js`, `graph/check-plan-scenes.js` | [chk_impl_ui.md](chk_impl_ui.md) |
+| the tool | `app/frontend/src/view/Check*.jsx`, `check-data.js`, `graph/check-plan-scenes.js`, `graph/check-plan-scene-edit.js` | [chk_impl_ui.md](chk_impl_ui.md) |
 
 ## The check plan
 

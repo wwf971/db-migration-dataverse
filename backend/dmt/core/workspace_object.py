@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from typing import Any, Dict, List, Optional
 
 from dmt.core.error import invalid, not_found
 from dmt.schema.frontend_object import FrontendObject, item_data_read, object_list
-from dmt.schema.frontend_object_write import ObjectWriter, object_create, partition_ensure
+from dmt.schema.frontend_object_write import ObjectWriter, object_create, partition_ensure, write_count
 from dmt.util.fileio import yaml_dump, yaml_read
 
 TYPE_WORKSPACE = 'db-migration.workspace'
@@ -28,6 +29,8 @@ PARTITION_EXAMPLE = 'example'
 PARTITION_REAL = 'real'
 PARTITION_LIST = [PARTITION_EXAMPLE, PARTITION_REAL]
 PARTITION_DEFAULT = PARTITION_REAL
+# how long the object is taken as read before another process's writes are looked for again
+SIGNATURE_CHECK_SECOND = 0.05
 
 
 def partition_of_flag(is_example: Any) -> str:
@@ -48,6 +51,8 @@ class WorkspaceObject:
         self._obj: Optional[FrontendObject] = None
         self._is_read = False
         self._signature = None
+        self._time_checked = 0.0
+        self._write_count = -1
 
     # ---------- the object
     @property
@@ -57,13 +62,24 @@ class WorkspaceObject:
     @property
     def obj(self) -> Optional[FrontendObject]:
         """the object, or None while nothing was written; read again when another process (or another
-        project instance) wrote its lists or its entry since"""
-        if self._is_read and self._obj is not None and self._signature_of(self._obj) != self._signature:
-            self._is_read = False
+        project instance) wrote its lists or its entry since. Whether one did is looked at when this
+        process began a write (write_count: at once), and for another process once in a while, not at
+        every use: a call of the apis asks for the object hundreds of times, and looking is a scan
+        of its folders"""
+        if self._is_read and self._obj is not None:
+            now = time.monotonic()
+            count = write_count()
+            if count != self._write_count or now - self._time_checked >= SIGNATURE_CHECK_SECOND:
+                self._time_checked = now
+                self._write_count = count
+                if self._signature_of(self._obj) != self._signature:
+                    self._is_read = False
         if not self._is_read:
             self._is_read = True
             self._obj = self._find()
             self._signature = self._signature_of(self._obj) if self._obj else None
+            self._time_checked = time.monotonic()
+            self._write_count = write_count()
         return self._obj
 
     @staticmethod
@@ -121,6 +137,8 @@ class WorkspaceObject:
             self._obj = writer.obj
             self._is_read = True
             self._signature = self._signature_of(self._obj)
+            self._time_checked = time.monotonic()
+            self._write_count = write_count()
         else:
             self._is_read = False
             self._obj = None

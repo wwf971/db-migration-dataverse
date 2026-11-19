@@ -220,7 +220,9 @@ def version_list_of(known: DatabaseObject) -> List[dict]:
                 param = {'scope': 'all', 'columns': bool(items) and all('usageList' in choice for choice in items)}
             out.append({'itemKey': item_key, 'versionId': one['versionId'], 'time': one.get('time'), 'note': one.get('note') or '',
                         'isHead': bool(one.get('isHead')), **param})
-    return sorted(out, key=lambda one: one['time'] or '', reverse=True)
+    # a time is written to the hundredth of a second: two versions saved within one are told apart by
+    # their ids, which sort by when they were made
+    return sorted(out, key=lambda one: (one['time'] or '', one['versionId'] or ''), reverse=True)
 
 
 def _version_chosen(known: DatabaseObject, item_key: str, version: Optional[str]) -> dict:

@@ -5,9 +5,14 @@
 - a journal is a file of JSON lines, only ever appended; a line is written whole with its newline
   and fsynced; a reader skips a last line without its newline (the process died while writing it),
   and the next writer cuts it off before appending.
+
+A YAML file is parsed once per file as it stands (yaml_read): the workspace is many small files
+(the entry of an object, the meta of every item) that every call of the apis reads again, and
+parsing is what a call costs. What is answered is the caller's own copy.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -59,12 +64,42 @@ def yaml_write_atomic(path: str, data: Any, header: str = '', mode: Optional[int
     text_write_atomic(path, head + yaml_dump(data), mode=mode)
 
 
-def yaml_read(path: str, default: Any = None) -> Any:
-    if not os.path.exists(path):
+# the parser of libyaml where the yaml package was built with it: the same data, many times faster
+_YAML_LOADER = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+# a file parsed, by its path, as it stood: (time changed, size, identity) -> data. A file written
+# again is another file (text_write_atomic renames a new one over it), so its stamp differs
+_yaml_cache: dict = {}
+_YAML_CACHE_MAX = 8192
+_YAML_CACHE_FILE_MAX = 8 * 1024 * 1024
+
+
+def yaml_parse(text: str) -> Any:
+    return yaml.load(text, Loader=_YAML_LOADER)
+
+
+def yaml_read(path: str, default: Any = None, is_shared: bool = False) -> Any:
+    """the data of a YAML file, default when there is none or it is empty. Parsed once per file as
+    it stands: read again, it costs a copy. is_shared: answered without the copy, to a caller who
+    only reads it"""
+    try:
+        stat = os.stat(path)
+    except OSError:
         return default
-    with open(path, 'r', encoding='utf-8') as f:
-        data = yaml.safe_load(f)
-    return default if data is None else data
+    stamp = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+    cached = _yaml_cache.get(path)
+    if cached is not None and cached[0] == stamp:
+        data = cached[1]
+    else:
+        with open(path, 'r', encoding='utf-8') as f:
+            data = yaml.load(f, Loader=_YAML_LOADER)
+        if stat.st_size > _YAML_CACHE_FILE_MAX:
+            return default if data is None else data
+        if len(_yaml_cache) >= _YAML_CACHE_MAX:
+            _yaml_cache.pop(next(iter(_yaml_cache)), None)
+        _yaml_cache[path] = (stamp, data)
+    if data is None:
+        return default
+    return data if is_shared else copy.deepcopy(data)
 
 
 def hash_text(text: str) -> str:
