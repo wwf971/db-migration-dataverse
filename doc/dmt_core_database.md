@@ -41,12 +41,12 @@ A **scan** is an action of a database that reads from it and keeps what it read 
 | scan | reads | makes |
 | --- | --- | --- |
 | `scan-table-list` | the names of every table (one request) | a version of `table-list` |
-| `scan-choice-list` | option sets; `scope` `global` (default) or `all` (the local sets of every table too), `columns` `false` (default) or `true` (the columns using each set) | a version of `choice-list` |
+| `scan-choice-list` | option sets; `scope` `global` (default) or `all` (the local sets of every table too), `columns` `false` (default) or `true` (the columns using each set) | a version of `choice-list`, and the canvas *Scan: option sets* (every set read a card of its own, with where it is used when the columns were read; read again with the parameters it was read with: `scanParam`) |
 | `scan-all` | every table with its columns, local option sets, keys, relationships; every global option set | the canvas *Scan: every table* |
 | `scan-custom`, `scan-system`, `scan-intersect` | the custom tables; the system's; the intersect tables of N:N relationships | a canvas each |
 | `scan-schema` | the tables the migration schemas of the workspace name on this database, and those they look up | a canvas |
 
-Every scan of tables lists the names first, so the list is never older than a canvas. A scan of many tables takes minutes on a real database: `database/action/progress` says where one is, and one database runs one scan at a time.
+Every scan of tables lists the names first, so the list is never older than a canvas. A scan of many tables takes minutes on a real database: `database/action/progress` says where one is, and one database runs one scan at a time. A list of option sets scanned before such a scan made a canvas is given its canvas when its database is opened or the tree of resources is read (`database/get`, `base_graph`: `choice_canvas_adopt`), from the head of the list, read at the time the list was read: nothing is read from the database.
 
 ## Canvases
 

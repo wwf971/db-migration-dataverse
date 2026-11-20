@@ -247,4 +247,6 @@ def _database_scan(project: Project, target: str, param: dict) -> dict:
     item_list.append({'label': 'Listed', 'value': out['count']})
     if change.get('added') or change.get('removed'):
         item_list += [{'label': 'New since the last list', 'value': ', '.join(change['added'][:20]) or 'none'}, {'label': 'Gone since the last list', 'value': ', '.join(change['removed'][:20]) or 'none'}]
+    if out.get('canvas'):
+        content.append({'type': 'component', 'name': 'resource-link', 'data': {'path': f'/database/{database_id}/canvas/{out["canvas"]["id"]}'}})
     return {'title': f'{out["count"]} listed', 'content': content}

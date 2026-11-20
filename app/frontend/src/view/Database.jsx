@@ -33,7 +33,7 @@ import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import { ActionButton, ActionMenu, DataTable, Empty, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, Section, SelectField, StatusChip, TwoLine, timeShort, useInterval } from '../components/index.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { CanvasLook, canvasPathOf } from './Canvas.jsx';
+import { CanvasCover, CanvasLook, canvasPathOf } from './Canvas.jsx';
 import { DiagramAttachedSection } from './Diagram.jsx';
 import { MessageSection } from './Message.jsx';
 import { NameTagSearch } from '../components/NameTag.jsx';
@@ -77,7 +77,7 @@ export const ProductTable = observer(function ProductTable({ id, detail, actionL
   const isBusy = actionList.some((action) => Boolean(store.busy[`scan:${id}:${action.id}`]));
   const canvasUserList = (detail.canvasList || []).filter((one) => one.origin === 'user');
   const rowList = [
-    ...actionList.map((action) => ({ key: action.id, action, product: action.product, canvas: action.product?.kind === 'canvas' ? action.product : null })),
+    ...actionList.map((action) => ({ key: action.id, action, product: action.product, canvas: action.product?.kind === 'canvas' ? action.product : action.canvas ?? null })),
     ...canvasUserList.map((canvas) => ({ key: `canvas:${canvas.id}`, canvas: { ...canvas, count: canvas.tableCount }, product: { kind: 'canvas', ...canvas, count: canvas.tableCount } })),
   ];
   const reason = detail.connection ? '' : 'Reached by no connection yet.';
@@ -92,7 +92,7 @@ export const ProductTable = observer(function ProductTable({ id, detail, actionL
             {!row.action && row.canvas.isExample && <ExampleMark />}
           </Stack>
         ) },
-        { key: 'kind', title: 'Kind', isNoWrap: true, render: (row) => <Typography component="span" variant="inherit" color="text.secondary">{t(row.action ? (row.action.productKind === 'canvas' ? 'Scan, into a canvas' : 'Scan, into a list') : 'Canvas made by hand')}</Typography> },
+        { key: 'kind', title: 'Kind', isNoWrap: true, render: (row) => <Typography component="span" variant="inherit" color="text.secondary">{t(row.action ? (row.action.productKind === 'canvas' ? 'Scan, into a canvas' : row.canvas ? 'Scan, into a list and a canvas' : 'Scan, into a list') : 'Canvas made by hand')}</Typography> },
         { key: 'count', title: 'Count', isNum: true, render: (row) => (row.product ? row.product.count : '') },
         { key: 'time', title: 'Read', isNoWrap: true, render: (row) => {
           if (isBusy && progress && row.action && progress.action === row.action.id) return <Stack spacing={0.5} sx={{ minWidth: 150 }}><Typography variant="caption" color="text.secondary" noWrap>{progress.total ? t('{done} of {total}: {table}', progress) : t('Reading…')}</Typography><LinearProgress variant={progress.total ? 'determinate' : 'indeterminate'} value={progress.total ? Math.round((100 * progress.done) / progress.total) : undefined} /></Stack>;
@@ -103,7 +103,7 @@ export const ProductTable = observer(function ProductTable({ id, detail, actionL
           <Stack direction="row" spacing={0.25} sx={{ justifyContent: 'flex-end', my: -0.5 }} onClick={(event) => event.stopPropagation()}>
             {row.product && (
               <Tooltip title={t('The data item: its versions, its head, its data')} disableInteractive>
-                <IconButton size="small" onClick={() => store.dialogOpen('item-version', { database: id, itemKey: row.canvas ? `canvas.${row.canvas.id}` : row.product.kind, name: row.action ? row.action.label : row.canvas.name })}><HistoryOutlined sx={{ fontSize: 18 }} /></IconButton>
+                <IconButton size="small" onClick={() => store.dialogOpen('item-version', { database: id, itemKey: row.product.kind === 'canvas' ? `canvas.${row.canvas.id}` : row.product.kind, name: row.action ? row.action.label : row.canvas.name })}><HistoryOutlined sx={{ fontSize: 18 }} /></IconButton>
               </Tooltip>
             )}
             {row.action && (
@@ -128,29 +128,50 @@ export const ProductTable = observer(function ProductTable({ id, detail, actionL
   );
 });
 
-// the main canvas of a database, on its page: looked at here, opened to work on it
+// the main canvas of a database, on its page: looked at here, opened to work on it. A canvas chosen
+// is read at once; until it is drawn the one before stays under a cover saying so, and nothing
+// else of the page waits for it
 const MainCanvas = observer(function MainCanvas({ id, detail, onMain }) {
   const [data, setData] = useState(null);
   const canvasList = detail.canvasList || [];
   const main = detail.canvasMain;
-  const stamp = canvasList.find((one) => one.id === main)?.time;
+  const [wanted, setWanted] = useState(main);
+  useEffect(() => { setWanted(main); }, [main]);
+  const stamp = canvasList.find((one) => one.id === wanted)?.time;
+  const [loadedKey, setLoadedKey] = useState('');
+  const wantedKey = `${id}:${wanted}:${stamp}`;
   useEffect(() => {
-    if (!main) { setData(null); return; }
-    store.call('canvas/get', { database: id, id: main }).then(setData).catch(() => setData(null));
-  }, [id, main, stamp]);
+    if (!wanted) { setData(null); setLoadedKey(wantedKey); return undefined; }
+    let isLive = true;
+    store.call('canvas/get', { database: id, id: wanted })
+      .then((next) => { if (isLive) { setData(next); setLoadedKey(wantedKey); } })
+      .catch(() => { if (isLive) { setData(null); setLoadedKey(wantedKey); } });
+    return () => { isLive = false; };
+  }, [wantedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isLoading = loadedKey !== wantedKey;
+  const choose = (next) => { setWanted(next); onMain(next); };
   if (canvasList.length === 0) return <Empty>{t('No canvas yet: run a scan below, or make a canvas of your own and add tables to it.')}</Empty>;
+  const wantedName = canvasList.find((one) => one.id === wanted)?.name;
+  const countText = data && (data.tableList.length === 0 && data.canvas.choiceCount
+    ? (data.canvas.time ? t('{count} option sets · read {time}', { count: data.canvas.choiceCount, time: timeShort(data.canvas.time) }) : t('{count} option sets', { count: data.canvas.choiceCount }))
+    : (data.canvas.time ? t('{count} tables · read {time}', { count: data.tableList.length, time: timeShort(data.canvas.time) }) : t('{count} tables', { count: data.tableList.length })));
   return (
     <Box>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1.25 }}>
-        <SelectField isCompact label={t('Canvas')} value={main} onChange={onMain} fullWidth={false} sx={{ width: 300, flex: 'none' }} optionList={canvasList.map((one) => ({ value: one.id, label: one.name }))} />
-        {data && <Typography variant="caption" color="text.secondary" noWrap sx={{ minWidth: 0 }}>{data.canvas.time ? t('{count} tables · read {time}', { count: data.tableList.length, time: timeShort(data.canvas.time) }) : t('{count} tables', { count: data.tableList.length })}</Typography>}
+        <SelectField isCompact label={t('Canvas')} value={wanted} onChange={choose} fullWidth={false} sx={{ width: 300, flex: 'none' }} optionList={canvasList.map((one) => ({ value: one.id, label: t(one.name) }))} />
+        {data && !isLoading && <Typography variant="caption" color="text.secondary" noWrap sx={{ minWidth: 0 }}>{countText}</Typography>}
         <Box sx={{ flex: 1 }} />
-        <ActionButton icon={<OpenInFullOutlined />} sx={{ flex: 'none' }} disabled={!main} onClick={() => store.go(canvasPathOf(id, main))}>{t('Open the canvas')}</ActionButton>
+        <ActionButton icon={<OpenInFullOutlined />} sx={{ flex: 'none' }} disabled={!wanted} onClick={() => store.go(canvasPathOf(id, wanted))}>{t('Open the canvas')}</ActionButton>
       </Stack>
-      <Box sx={{ height: 520 }}>
+      <Box sx={{ height: 520, position: 'relative' }}>
         {data && data.itemList.length > 0
-          ? <CanvasLook data={data} height={520} />
-          : <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}><Typography variant="body2" color="text.secondary">{data ? t('This canvas holds no table yet: open it and add some.') : t('Reading…')}</Typography></Box>}
+          ? <CanvasLook data={data} height={520} isLoading={isLoading} loadingText={wantedName ? t('Switching to {name}…', { name: t(wantedName) }) : ''} />
+          : (
+            <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
+              <Typography variant="body2" color="text.secondary">{data && !isLoading ? t('This canvas holds no table yet: open it and add some.') : ''}</Typography>
+              {isLoading && <CanvasCover text={wantedName ? t('Switching to {name}…', { name: t(wantedName) }) : t('Loading the canvas…')} />}
+            </Box>
+          )}
       </Box>
     </Box>
   );

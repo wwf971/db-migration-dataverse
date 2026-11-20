@@ -78,8 +78,11 @@ def api_database_list(ctx):
 
 @api('database/get')
 def api_database_get(ctx, id: str):
-    """one database"""
-    return _database_view(ctx.project, DatabaseStore(ctx.project).get(id))
+    """one database. A list of option sets scanned before such a scan made a canvas is given its canvas now"""
+    from dmt.schema.database_object import DatabaseObject
+    database = DatabaseStore(ctx.project).get(id)
+    DatabaseObject(ctx.project, id).choice_canvas_adopt()
+    return _database_view(ctx.project, database)
 
 
 @api('database/create')

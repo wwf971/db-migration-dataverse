@@ -78,6 +78,8 @@ SCAN_ACTION_BY_ID = {one['id']: one for one in SCAN_ACTION_LIST}
 NAME_LIST_LABEL_BY_KIND = {KIND_TABLE_LIST: 'Table names', KIND_CHOICE_LIST: 'Option sets'}
 CHOICE_LIST_KIND_SET = {KIND_CHOICE_LIST}
 LIST_SCAN_READER: Dict[str, Callable] = {}
+# the canvases that hold every option set read, used by a column of theirs or not
+CHOICE_ALL_ACTION_SET = {'scan-all', 'scan-choice-list'}
 
 
 CHOICE_SCAN_DEFAULT = {'scope': 'global', 'columns': False}
@@ -143,8 +145,9 @@ def _canvas_key(canvas_id: str) -> str:
 
 
 def _json_text(doc: dict) -> str:
-    # a large reading (the whole schema of a database) is written compact
-    is_large = len((doc.get('schema') or {}).get('tableList') or doc.get('tableList') or doc.get('choiceList') or []) > 60
+    # a large reading (the whole schema of a database, every option set) is written compact
+    schema = doc.get('schema') or {}
+    is_large = max(len(schema.get('tableList') or doc.get('tableList') or []), len(schema.get('choiceList') or doc.get('choiceList') or [])) > 60
     return json.dumps(doc, ensure_ascii=False, indent=None if is_large else 1, separators=(',', ':') if is_large else None) + '\n'
 
 
@@ -515,16 +518,19 @@ class DatabaseObject:
         """a canvas read again from the database: a new version, with what changed since the last"""
         doc = dict(self.canvas_doc(canvas_id))
         if doc.get('origin') == 'action':
-            return self.scan_run(doc['action'], progress)['canvas']
+            # the option sets are read again as they were read (global or all, with the columns or not)
+            param = doc.get('scanParam') if doc['action'] == 'scan-choice-list' else None
+            return self.scan_run(doc['action'], progress, param=param)['canvas']
         logical_list = [table['logical'] for table in doc['schema'].get('tableList') or []]
         if not logical_list:
             return doc
         schema, source = self._live(lambda driver: driver.schema_read(table_filter=logical_list, progress=progress))
         return self._canvas_reading_write(doc, schema, source, 'read again')
 
-    def _canvas_reading_write(self, doc: dict, schema: dict, source: dict, note: str, is_choice_all: bool = False) -> dict:
-        """a canvas given a new reading of its tables: what changed is kept at the head of its changes"""
-        now = time_now()
+    def _canvas_reading_write(self, doc: dict, schema: dict, source: dict, note: str, is_choice_all: bool = False, time_read: Optional[str] = None) -> dict:
+        """a canvas given a new reading of its tables: what changed is kept at the head of its changes.
+        time_read: when what it holds was read, when that was before now (a list read earlier)"""
+        now = time_read or time_now()
         old = doc.get('schema') or _schema_empty()
         tidy = self._schema_tidy(schema.get('tableList') or [], {choice['name']: choice for choice in schema.get('choiceList') or []},
                                  {rel['schema']: rel for rel in schema.get('relationshipManyToManyList') or []}, is_choice_all)
@@ -552,7 +558,10 @@ class DatabaseObject:
                 summary = self.name_list_summary(action['product'])
                 if summary['time']:
                     product = {'kind': action['product'], 'name': action['label'], **summary}
-            out.append({**action, 'productKind': action['product'], 'product': product})
+            # a scan into a list may make a canvas too (the option sets): opened from its row
+            found = canvas_by_action.get(action['id']) if action['product'] != KIND_CANVAS else None
+            canvas = {'id': found['id'], 'name': found['name'], 'time': found.get('time'), 'isMain': found.get('isMain'), 'versionCount': found.get('versionCount')} if found else None
+            out.append({**action, 'productKind': action['product'], 'product': product, **({'canvas': canvas} if canvas else {})})
         return out
 
     def _schema_table_list(self) -> List[str]:
@@ -608,8 +617,11 @@ class DatabaseObject:
                 choice_list, source = self._live(read_choices)
                 doc = self.name_list_write(KIND_CHOICE_LIST, choice_list, source, scan=choice_param)
                 version = next(one['versionId'] for one in self.item_version_list(KIND_CHOICE_LIST) if one['isHead'])
+                # the option sets read are a canvas too: each a card of its own, and where it is used when the columns were read
+                canvas = self._canvas_action_write(action, {**_schema_empty(), 'choiceList': choice_list}, source, f'{action_id}{choice_scan_tag(choice_param)}: {len(choice_list)} option sets',
+                                                   extra={'scanParam': choice_param})
                 return {'action': action_id, 'kind': KIND_CHOICE_LIST, 'count': len(choice_list), 'version': version, 'param': choice_param,
-                        'nameList': {'time': doc['time'], 'change': doc['change']}}
+                        'nameList': {'time': doc['time'], 'change': doc['change']}, 'canvas': canvas}
             name_list, source = self._live(lambda driver: driver.table_name_list())
             name_doc = self.name_list_write(KIND_TABLE_LIST, name_list, source)
             if action['product'] == KIND_TABLE_LIST:
@@ -632,19 +644,37 @@ class DatabaseObject:
                     schema = {**schema, 'choiceList': list(choice_by.values())}
                 return schema
             schema, source = self._live(read)
-            found = next((one for one in self.canvas_summary_list() if one.get('origin') == 'action' and one.get('action') == action_id), None)
-            if found:
-                doc = dict(self.canvas_doc(found['id']))
-            else:
-                doc = {'id': id_new(), 'name': action['label'], 'description': action['description'], 'origin': 'action', 'action': action_id, 'time': None,
-                       'timeCreated': time_now(), 'source': None, 'schema': _schema_empty(), 'tableTime': {}, 'diagram': None, 'isSystemColumnShown': False, 'changeList': []}
             if action_id == 'scan-all':
                 self.name_list_write(KIND_CHOICE_LIST, [choice for choice in schema['choiceList'] if choice.get('isGlobal')], source)
-            canvas = self._canvas_reading_write(doc, schema, source, f'{action_id}: {len(schema.get("tableList") or [])} tables', is_choice_all=action_id == 'scan-all')
+            canvas = self._canvas_action_write(action, schema, source, f'{action_id}: {len(schema.get("tableList") or [])} tables')
             return {'action': action_id, 'kind': KIND_CANVAS, 'count': len(canvas['schema']['tableList']), 'canvas': canvas}
         finally:
             with _progress_lock:
                 _progress.pop(key, None)
+
+    def _canvas_action_write(self, action: dict, schema: dict, source: dict, note: str, extra: Optional[dict] = None, time_read: Optional[str] = None) -> dict:
+        """the canvas an action makes, read anew: the one it made before as a new version, else a new
+        one. A scan of everything, or of option sets, keeps every option set it read, used or not"""
+        found = next((one for one in self.canvas_summary_list() if one.get('origin') == 'action' and one.get('action') == action['id']), None)
+        if found:
+            doc = dict(self.canvas_doc(found['id']))
+        else:
+            doc = {'id': id_new(), 'name': action['label'], 'description': action['description'], 'origin': 'action', 'action': action['id'], 'time': None,
+                   'timeCreated': time_now(), 'source': None, 'schema': _schema_empty(), 'tableTime': {}, 'diagram': None, 'isSystemColumnShown': False, 'changeList': []}
+        return self._canvas_reading_write({**doc, **(extra or {})}, schema, source, note, is_choice_all=action['id'] in CHOICE_ALL_ACTION_SET, time_read=time_read)
+
+    def choice_canvas_adopt(self) -> Optional[dict]:
+        """the canvas of the option sets, made once from the head of their list when that list was
+        scanned before a scan of option sets made a canvas: nothing is read from the database, and
+        the canvas says when the list was read. None when there is one already, or no list"""
+        if not self.obj or any(one.get('action') == 'scan-choice-list' for one in (self.metadata.get('canvasById') or {}).values()):
+            return None
+        listed = self.name_list_get(KIND_CHOICE_LIST)
+        if not listed or not listed.get('itemList'):
+            return None
+        scan = choice_scan_param(listed.get('scan'))
+        return self._canvas_action_write(SCAN_ACTION_BY_ID['scan-choice-list'], {**_schema_empty(), 'choiceList': listed['itemList']}, listed.get('source') or {},
+                                         f'made from the option sets listed {listed.get("time")}{choice_scan_tag(scan)}', extra={'scanParam': scan}, time_read=listed.get('time'))
 
     # ---------- the active reading: what the database is taken to be
     def reading_active(self) -> dict:
@@ -749,8 +779,8 @@ class DatabaseObject:
                 if column.get('lookupTable'):
                     external.setdefault(column['lookupTable'], {'logical': column['lookupTable'], 'name': column.get('lookupTableName') or column['lookupTable'],
                                                                 'isInDatabase': column['lookupTable'] in name_by if name_by else True})
-        # a whole scan holds option sets no column of its tables uses: they are drawn too
-        if doc.get('action') == 'scan-all':
+        # a whole scan, or a scan of option sets, holds option sets no column of its tables uses: they are drawn too
+        if doc.get('action') in CHOICE_ALL_ACTION_SET:
             for choice in index.choice_by_name.values():
                 choice_needed.setdefault(f'canvas.{db}.choice.{choice["name"]}', choice)
         for key, choice in choice_needed.items():

@@ -11,8 +11,9 @@
 //
 // Either way a canvas says when it was read: the database may have drifted since, and reading it
 // again keeps what changed.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
+import { alpha } from '@mui/material/styles';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -47,7 +48,7 @@ import { ActionButton, ExampleMark, Page, RenameButton, ResourceIcon, timeShort 
 import { DiagramEdit, DiagramScenes, DiagramView } from '../diagram/DiagramHost.jsx';
 import { canvasArrangeAfterAdd } from '../graph/canvas-diagram.js';
 import { store } from '../store.js';
-import { t } from '../i18n.js';
+import { language, t } from '../i18n.js';
 import { nameMatch, wordListOf } from '../components/NameTag.jsx';
 
 const ROOT = '/canvas';
@@ -59,11 +60,24 @@ const SEARCH_ENTRY_MAX = 40;
 
 export const canvasPathOf = (database, id) => `/database/${database}/canvas/${id}`;
 
+// the words of the scenes of a canvas, in the language of the app (system.labels of the model)
+function sceneLabels() {
+  return {
+    viewDiagram: t('ER diagram'), viewLookupMatrix: t('Lookup matrix'), viewIndex: t('Tables'), indexMore: t('more: open one by its name in the path bar'), legend: t('Legend'),
+    viewRelation: t('Relationships'), viewRelationGlobal: t('Relationships and global option sets'), viewRelationAll: t('Relationships and all option sets'),
+    tableSystem: t('System tables'), tableCustom: t('Custom tables'), tableIntersect: t('N:N relationship tables'), tableExternal: t('Looked up, not on this canvas'),
+    choiceGlobal: t('Global option sets'), choiceLocal: t('Local option sets'), legendTable: t('Kinds of table'), legendLine: t('Kinds of line'),
+    lineLookup: t('Lookup (to the table looked up)'), lineManyToMany: t('N:N relationship'), lineChoice: t('Uses the option set'), lineHub: t('Lookup of a table most tables look up'),
+    relationCardUnit: t('cards'), relationTooMany: t('Too many to draw at once. Open a table from the index: its scene shows what it looks up and what looks it up.'),
+    lookupFrom: t('Looks up'), lookupTo: t('Is looked up'), columnUnit: t('columns'), tableUnit: t('tables'), choiceUnit: t('option sets'), columnValue: t('Value'), columnLabel: t('Label'),
+  };
+}
+
 // the model the views of cloud-dev-vis draw, from the items of a canvas
 function canvasModelOf(data) {
   const model = migrationModelBuild('canvas', data.itemList);
   const db = data.database.id;
-  model.system = { ...model.system, source: { id: db, name: data.database.name } };
+  model.system = { ...model.system, source: { id: db, name: data.database.name }, labels: sceneLabels() };
   return { model, db };
 }
 
@@ -74,19 +88,51 @@ export function canvasDiagramOf(data) {
   return migrationCanvasSync(data.diagram, model, db, { erColumnCountMax: COLUMN_COUNT_MAX }).diagram;
 }
 
+// what covers a canvas while another is read or drawn: the canvas under it takes nothing, the rest of
+// the page goes on
+export function CanvasCover({ text }) {
+  return (
+    <Box role="status" aria-live="polite" sx={(theme) => ({ position: 'absolute', inset: 0, zIndex: 5, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 2, cursor: 'progress',
+      bgcolor: alpha(theme.palette.background.default, 0.62), backdropFilter: 'blur(1.5px)' })}>
+      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', px: 2, py: 1.25, bgcolor: 'background.paper', borderRadius: 2, boxShadow: 3 }}>
+        <CircularProgress size={18} thickness={5} />
+        <Typography variant="body2">{text}</Typography>
+      </Stack>
+    </Box>
+  );
+}
+
 // a canvas only looked at: the scenes of what a scan read, or what a person drew
-// isFill: a drawing of a person as high as its place
-export const CanvasLook = observer(function CanvasLook({ data, height, onStore, isFill = false }) {
-  const provider = useMemo(() => {
-    if (!data?.itemList?.length || data.canvas.origin === 'user') return null;
-    const { model, db } = canvasModelOf(data);
-    return migrationDbProviderBuild(model, db, { root: ROOT, label: data.canvas.name, title: `${data.canvas.name} — ${data.database.name}`, erColumnCountMax: COLUMN_COUNT_MAX,
-      erTableCountMax: TABLE_COUNT_MAX, isChoiceLocalShown: true, signature: `${data.canvas.id}:${data.canvas.time}:${data.canvas.isSystemColumnShown}` });
+// isFill: a drawing of a person as high as its place. A canvas given is drawn once the cover over
+// the one before is on the screen (drawing a large one holds the page a moment), and the cover goes
+// when it is drawn. isLoading: a canvas is being read, the cover says so meanwhile
+export const CanvasLook = observer(function CanvasLook({ data, height, onStore, isFill = false, isLoading = false, loadingText = '' }) {
+  const [shown, setShown] = useState(null);
+  useEffect(() => {
+    if (!data) { setShown(null); return undefined; }
+    let isLive = true;
+    // two frames: the cover is painted before the new drawing takes the page
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => { if (isLive) startTransition(() => setShown(data)); }));
+    return () => { isLive = false; cancelAnimationFrame(frame); };
   }, [data]);
-  const source = useMemo(() => (data?.canvas.origin === 'user' && data.itemList.length ? JSON.stringify(canvasDiagramOf(data)) : ''), [data]);
-  if (provider) return <DiagramScenes provider={provider} onStore={onStore} height={height} />;
-  if (source) return <DiagramView key={`${data.canvas.id}:${data.versionList?.[0]?.versionId}`} source={source} viewKey={`canvas:${data.canvas.id}`} height={height} isFill={isFill} />;
-  return null;
+  const isDrawing = Boolean(data) && shown !== data;
+  const provider = useMemo(() => {
+    if (!shown?.itemList?.length || shown.canvas.origin === 'user') return null;
+    const { model, db } = canvasModelOf(shown);
+    const name = t(shown.canvas.name);
+    return migrationDbProviderBuild(model, db, { root: ROOT, label: name, title: `${name} — ${shown.database.name}`, erColumnCountMax: COLUMN_COUNT_MAX,
+      erTableCountMax: TABLE_COUNT_MAX, isChoiceLocalShown: true, signature: `${shown.canvas.id}:${shown.canvas.time}:${shown.canvas.isSystemColumnShown}:${language.code}` });
+  }, [shown, language.code]); // eslint-disable-line react-hooks/exhaustive-deps
+  const source = useMemo(() => (shown?.canvas.origin === 'user' && shown.itemList.length ? JSON.stringify(canvasDiagramOf(shown)) : ''), [shown]);
+  const look = provider ? <DiagramScenes provider={provider} onStore={onStore} height={height} />
+    : source ? <DiagramView key={`${shown.canvas.id}:${shown.versionList?.[0]?.versionId}`} source={source} viewKey={`canvas:${shown.canvas.id}`} height={height} isFill={isFill} />
+      : null;
+  return (
+    <Box sx={{ position: 'relative', height: isFill || !height ? '100%' : height, minHeight: 0 }}>
+      {look}
+      {(isLoading || isDrawing) && <CanvasCover text={isLoading ? loadingText || t('Loading the canvas…') : t('Drawing the canvas…')} />}
+    </Box>
+  );
 });
 
 const originLabel = (canvas) => (canvas.origin === 'action' ? 'made by a scan' : 'made by hand');
@@ -252,7 +298,7 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
         </Box>
         {canvas.isMain && <Tooltip title={t('The main canvas: the one the page of its database shows')} disableInteractive><PushPin sx={{ fontSize: 17, color: 'primary.main' }} /></Tooltip>}
         <Chip icon={<ResourceIcon kind="database" size={18} />} label={database.name} onClick={() => store.go(`/database/${database.id}`)} sx={{ pl: 0.5 }} />
-        <Chip icon={<TableRowsOutlined sx={{ fontSize: 15 }} />} label={t('{count} tables', { count: data.tableList.length })} onClick={(event) => setTableAnchor(event.currentTarget)} disabled={data.tableList.length === 0} />
+        <Chip icon={<TableRowsOutlined sx={{ fontSize: 15 }} />} label={data.tableList.length === 0 && canvas.choiceCount ? t('{count} option sets', { count: canvas.choiceCount }) : t('{count} tables', { count: data.tableList.length })} onClick={(event) => setTableAnchor(event.currentTarget)} disabled={data.tableList.length === 0} />
         <Box sx={{ flex: 1 }} />
         {tableShown && (tableShown.isInSchema
           ? <Chip icon={<CheckOutlined sx={{ fontSize: 15 }} />} color="success" label={t('in the migration schema')} />
@@ -268,7 +314,7 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
           </>
         )}
         <Tooltip title={t('Read its tables from the database again: a new version, keeping what changed')} disableInteractive>
-          <span><IconButton size="small" disabled={!database.connection || data.tableList.length === 0 || Boolean(store.busy['canvas-refresh'])} onClick={refresh} sx={{ borderRadius: 1.5 }}>
+          <span><IconButton size="small" disabled={!database.connection || (isUser && data.tableList.length === 0) || Boolean(store.busy['canvas-refresh'])} onClick={refresh} sx={{ borderRadius: 1.5 }}>
             {store.busy['canvas-refresh'] ? <CircularProgress size={16} thickness={5} /> : <RefreshOutlined sx={{ fontSize: 19 }} />}
           </IconButton></span>
         </Tooltip>

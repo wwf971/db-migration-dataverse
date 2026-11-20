@@ -84,6 +84,8 @@ def base_graph(project, root: str = '/') -> tuple:
     node('/database', 'database', 'Databases', _count(len(database_list), 'database'), isCollection=True)
     for one in database_list:
         known = DatabaseObject(project, one['id'])
+        # a list of option sets scanned before such a scan made a canvas: its canvas, made now, is in the tree
+        known.choice_canvas_adopt()
         name_list = known.name_list_summary(KIND_TABLE_LIST)
         canvas_list = known.canvas_summary_list()
         is_read = bool(name_list['time'] or canvas_list)
@@ -95,7 +97,9 @@ def base_graph(project, root: str = '/') -> tuple:
             edge_list.append({'source': f'/database/{one["id"]}', 'target': f'/connection/{connection}', 'label': 'reached through' if index == 0 else 'also reached through',
                               'isMany': index > 0})
         for canvas in canvas_list:
-            text = ' · '.join(part for part in ('scan' if canvas.get('origin') == 'action' else '', _count(canvas.get('tableCount') or 0, 'table'), 'main' if canvas.get('isMain') else '') if part)
+            # a canvas of option sets alone says how many it holds
+            count_text = _count(canvas.get('choiceCount') or 0, 'option set') if not canvas.get('tableCount') and canvas.get('choiceCount') else _count(canvas.get('tableCount') or 0, 'table')
+            text = ' · '.join(part for part in ('scan' if canvas.get('origin') == 'action' else '', count_text, 'main' if canvas.get('isMain') else '') if part)
             node(f'/database/{one["id"]}/canvas/{canvas["id"]}', 'canvas', canvas.get('name') or canvas['id'], text, isExample=bool(one.get('isExample')),
                  origin=canvas.get('origin'), isMain=bool(canvas.get('isMain')))
     return node_list, edge_list

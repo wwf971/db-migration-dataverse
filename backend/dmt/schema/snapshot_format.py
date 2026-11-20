@@ -77,8 +77,10 @@ class SchemaIndex:
             self.column_by_table[table['logical']] = {col['logical']: col for col in table.get('columnList') or []}
         self.choice_by_name = {choice['name']: choice for choice in self.schema.get('choiceList') or []}
         self.many_to_many_by_intersect: Dict[str, dict] = {}
+        self.many_to_many_by_table1: Dict[str, List[dict]] = {}
         for rel in self.schema.get('relationshipManyToManyList') or []:
             self.many_to_many_by_intersect[rel['intersect']] = rel
+            self.many_to_many_by_table1.setdefault(rel.get('table1'), []).append(rel)
 
     def table(self, logical: str) -> Optional[dict]:
         return self.table_by_logical.get(logical)

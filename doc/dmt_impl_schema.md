@@ -24,7 +24,7 @@ A plugin adds a scan of a list (`register_list_scan`: its action, its reader, un
 
 ## Canvases
 
-`canvas/get` answers `{ canvas, database, itemList, tableList, externalList, diagram, changeList, versionList }`: the items the views of cloud-dev-vis draw (a lookup names the item of its table when the canvas holds it, else the table by its names), the tables with when each was read and whether a migration schema of the workspace freezes it (`isInSchema`), the tables looked up and not on it. A canvas of a person is drawn as saved: its tables made again from what it holds whenever it is opened (cloud-dev-vis `migrationCanvasSync`), each card where it stood, so the backend reads a canvas again without knowing how it is drawn.
+`canvas/get` answers `{ canvas, database, itemList, tableList, externalList, diagram, changeList, versionList }`: the items the views of cloud-dev-vis draw (a lookup names the item of its table when the canvas holds it, else the table by its names; the two id columns of an intersect table are drawn as lookups of the tables its N:N relationship joins, from `relationshipManyToManyList`, marked `isManyToMany`; a table says `isCustom` and `isIntersect`, and the N:N relationships it is the first table of, `manyToManyList`; an option set read with its columns says where it is used, `usageList`), the tables with when each was read and whether a migration schema of the workspace freezes it (`isInSchema`), the tables looked up and not on it. A canvas of a person is drawn as saved: its tables made again from what it holds whenever it is opened (cloud-dev-vis `migrationCanvasSync`), each card where it stood, so the backend reads a canvas again without knowing how it is drawn.
 
 ## The apis
 

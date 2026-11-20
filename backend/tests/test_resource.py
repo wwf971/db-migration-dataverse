@@ -69,6 +69,53 @@ class TestCanvas(unittest.TestCase):
         call(self.project, 'canvas/remove', database='legacy', id=copy['id'])
         self.assertEqual([one['id'] for one in call(self.project, 'canvas/list', database='legacy')['canvasList'] if one['origin'] == 'user'], [cid])
 
+    def test_canvas_draws_the_columns_of_an_intersect_table_as_lookups_of_the_tables_it_joins(self):
+        cid = call(self.project, 'canvas/create', database='legacy', name='N:N', tableList=['new_systemuser_new_area'])['id']
+        try:
+            data = call(self.project, 'canvas/get', database='legacy', id=cid)
+            column_by = {column['logical']: column for column in data['itemList'][0]['data']['columnList']}
+            self.assertEqual((column_by['systemuserid']['key'], column_by['systemuserid']['lookupTable']), ('FK', 'systemuser'))
+            self.assertEqual((column_by['new_areaid']['key'], column_by['new_areaid']['lookupTable']), ('FK', 'new_area'))
+            # one end of an N:N relationship, told apart from a lookup; the table says its kind
+            self.assertTrue(column_by['new_areaid']['isManyToMany'] and column_by['systemuserid']['isManyToMany'])
+            self.assertTrue(data['itemList'][0]['data']['isIntersect'])
+            self.assertEqual(column_by['new_areaid']['type'], 'Unique identifier')
+            self.assertTrue(column_by['new_areaid']['lookupTableName'])
+            self.assertEqual(sorted(one['logical'] for one in data['externalList']), ['new_area', 'systemuser'])
+            # a joined table on the canvas: a lookup inside it
+            data = call(self.project, 'canvas/table/add', database='legacy', id=cid, tableList=['new_area'])
+            table = next(item for item in data['itemList'] if item['data']['logical'] == 'new_systemuser_new_area')['data']
+            self.assertEqual(next(column for column in table['columnList'] if column['logical'] == 'new_areaid').get('lookup'), 'canvas.legacy.table.new_area')
+        finally:
+            call(self.project, 'canvas/remove', database='legacy', id=cid)
+
+    def test_a_scan_of_option_sets_makes_a_canvas_of_them_read_again_as_it_was_read(self):
+        action_of = lambda: {one['id']: one for one in call(self.project, 'database/action/list', id='legacy')['actionList']}['scan-choice-list']
+        # local ones too, with the columns using each: every one a card, with where it is used
+        out = call(self.project, 'database/action/run', id='legacy', action='scan-choice-list', param={'scope': 'all', 'columns': True})
+        cid = out['canvas']['id']
+        self.assertEqual(action_of()['canvas']['id'], cid)
+        data = call(self.project, 'canvas/get', database='legacy', id=cid)
+        choice_list = [item for item in data['itemList'] if item['kind'] == 'schema-choice']
+        self.assertEqual(data['tableList'], [])
+        self.assertEqual(len(choice_list), out['count'])
+        self.assertTrue(any(item['data'].get('isGlobal') is False for item in choice_list))
+        self.assertTrue(all(item['data'].get('usageList') for item in choice_list))
+        # read again: with the parameters it was read with, a new version of the list and of the canvas
+        call(self.project, 'canvas/refresh', database='legacy', id=cid)
+        self.assertTrue(call(self.project, 'database/item/version/list', id='legacy', key='choice-list')['versionList'][0]['note'].endswith('-all-cols'))
+        self.assertGreaterEqual(len(call(self.project, 'canvas/get', database='legacy', id=cid)['versionList']), 2)
+        # a list scanned before a scan made a canvas of it: the canvas is made when its database is opened, nothing read
+        call(self.project, 'canvas/remove', database='legacy', id=cid)
+        self.assertNotIn('canvas', action_of())
+        call(self.project, 'database/get', id='legacy')
+        made = action_of()['canvas']
+        self.assertNotEqual(made['id'], cid)
+        self.assertEqual(made['time'], call(self.project, 'database/get', id='legacy')['choiceList']['time'])
+        self.assertEqual(len([item for item in call(self.project, 'canvas/get', database='legacy', id=made['id'])['itemList'] if item['kind'] == 'schema-choice']), out['count'])
+        call(self.project, 'database/get', id='legacy')
+        self.assertEqual(action_of()['canvas']['id'], made['id'], 'made once')
+
     def test_scans_make_name_lists_and_canvases_with_versions(self):
         action_by = {one['id']: one for one in call(self.project, 'database/action/list', id='cloud')['actionList']}
         self.assertEqual(sorted(action_by), ['scan-all', 'scan-choice-list', 'scan-custom', 'scan-intersect', 'scan-schema', 'scan-system', 'scan-table-list'])

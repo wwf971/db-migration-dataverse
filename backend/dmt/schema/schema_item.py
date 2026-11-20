@@ -18,8 +18,12 @@ def table_item_build(index: SchemaIndex, logical: str, db: str, table_key_by_log
     by its logical name (lookupTable; with is_external_named also lookupTableName, its display name,
     which table_name_of answers for a table the schema does not hold).
     The option sets its columns use are collected into choice_needed, by the key choice_key_of gives:
-    those of the column types of choice_type_set (a canvas draws every one, state and status too)"""
+    those of the column types of choice_type_set (a canvas draws every one, state and status too).
+    The two id columns of an intersect table are drawn as lookups of the tables its N:N relationship
+    joins (relationshipManyToManyList), though their type is Uniqueidentifier"""
     table = index.table(logical)
+    rel = index.many_to_many_by_intersect.get(logical) if table.get('isIntersect') else None
+    joined_by_column = {rel['column1']: rel['table1'], rel['column2']: rel['table2']} if rel else {}
     column_list = []
     for column in table.get('columnList') or []:
         if column['logical'] in column_skip:
@@ -29,9 +33,11 @@ def table_item_build(index: SchemaIndex, logical: str, db: str, table_key_by_log
         if column['logical'] == table.get('primaryId'):
             one['key'] = 'PK'
             one['isRequired'] = True
-        elif column.get('type') in LOOKUP_TYPE_SET:
+        elif column.get('type') in LOOKUP_TYPE_SET or column['logical'] in joined_by_column:
             one['key'] = 'FK'
-            target = (column.get('targetList') or [None])[0]
+            if column['logical'] in joined_by_column:
+                one['isManyToMany'] = True
+            target = joined_by_column.get(column['logical']) or (column.get('targetList') or [None])[0]
             if target in table_key_by_logical:
                 one['lookup'] = table_key_by_logical[target]
             elif target:
@@ -49,9 +55,16 @@ def table_item_build(index: SchemaIndex, logical: str, db: str, table_key_by_log
             choice_needed[key] = choice
         column_list.append(one)
     data = {'db': db, 'logical': logical, 'name': table.get('name') or logical, 'entitySet': table.get('entitySet'),
-            'primaryId': table.get('primaryId'), 'columnList': column_list}
+            'primaryId': table.get('primaryId'), 'isCustom': bool(table.get('isCustom')), 'columnList': column_list}
     if table.get('isIntersect'):
         data['isIntersect'] = True
+    # the N:N relationships it is the first table of, for a line straight to the other one where the
+    # intersect table is not drawn: { schema, intersect, intersectName, table }
+    many_list = [{'schema': one['schema'], 'intersect': one['intersect'], 'table': one['table2'],
+                  'intersectName': (index.table(one['intersect']) or {}).get('name') or (table_name_of(one['intersect']) if table_name_of else '') or one['intersect']}
+                 for one in index.many_to_many_by_table1.get(logical, []) if one.get('table2')]
+    if many_list:
+        data['manyToManyList'] = sorted(many_list, key=lambda one: one['schema'])
     return data
 
 
@@ -60,4 +73,7 @@ def choice_item_build(choice: dict, db: str) -> dict:
             'optionList': [{'value': option.get('value'), 'label': option.get('label')} for option in choice.get('optionList') or []]}
     if not choice.get('isGlobal'):
         data['isGlobal'] = False
+    # where it is used, when the scan of option sets read the columns: drawn where no table of the canvas uses it
+    if choice.get('usageList'):
+        data['usageList'] = [{key: use.get(key) for key in ('table', 'tableDisplayName', 'column', 'columnDisplayName')} for use in choice['usageList']]
     return data
