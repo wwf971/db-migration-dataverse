@@ -148,7 +148,7 @@ export const DiagramList = observer(function DiagramList() {
         {sourceList === null ? null : (
           <DataTable rowList={sourceList} rowKey={(row) => row.id} empty="No source yet: import a diagram to name one."
             columnList={[
-              { key: 'name', title: 'Import source', render: (row) => <NameCell name={row.name} isExample={row.partition === 'example'} /> },
+              { key: 'name', title: 'Import source', render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
               { key: 'path', title: 'Path', render: (row) => <Tooltip title={row.pathResolved} disableInteractive><Box component="span" sx={{ whiteSpace: 'nowrap' }}>{row.path}</Box></Tooltip> },
               { key: 'status', title: 'State', isNoWrap: true, render: (row) => <StatusChip status={row.status === 'found' ? 'done' : 'failed'} label={row.status === 'found' ? 'found' : 'not there'} /> },
               { key: 'diagramCount', title: 'Diagrams', isNum: true },
@@ -298,12 +298,21 @@ const DiagramCreate = observer(function DiagramCreate({ attachPath, onClose }) {
   const [name, setName] = useState('');
   const [format, setFormat] = useState('card-diagram');
   const [text, setText] = useState(textOf(TEMPLATE['card-diagram']));
-  const [sourceList, setSourceList] = useState([]);
+  const [sourceListAll, setSourceList] = useState([]);
+  // what it explains decides where it lies: the sources it may be imported from are of that data folder
+  const attachNode = attachPath ? store.graph.get(attachPath) : null;
+  const sourceList = attachPath ? store.listOfFolder(sourceListAll, store.folderOf(attachNode)) : sourceListAll;
   const [source, setSource] = useState('');
   const [path, setPath] = useState('');
   const [offer, setOffer] = useState(null);
   const [chosen, setChosen] = useState([]);
-  useEffect(() => { store.call('diagram/source/list').then((out) => { setSourceList(out.sourceList); if (out.sourceList[0]) setSource(out.sourceList[0].id); }).catch(() => {}); }, []);
+  useEffect(() => {
+    store.call('diagram/source/list').then((out) => {
+      setSourceList(out.sourceList);
+      const first = attachPath ? store.listOfFolder(out.sourceList, store.folderOf(store.graph.get(attachPath)))[0] : out.sourceList[0];
+      if (first) setSource(first.id);
+    }).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setOffer(null);
     setChosen([]);
@@ -322,7 +331,9 @@ const DiagramCreate = observer(function DiagramCreate({ attachPath, onClose }) {
   const candidateList = (offer?.candidateList || []).map((one, index) => ({ ...one, key: String(index) }));
   return (
     <FormDialog title={t('New diagram')} width="md" busyKey="diagram-create" onClose={onClose}
-      lead={attachPath ? t('It will explain {name}. It goes to the partition real, kept out of git.', { name: store.graph.get(attachPath)?.label ?? attachPath }) : t('It goes to the partition real, kept out of git.')}
+      lead={!attachPath ? t('It lies in your data, kept out of git.') : attachNode?.isExample
+        ? t('It will explain {name}, and lies in the example {example} with it: an example relates only to itself.', { name: t(attachNode.label), example: store.exampleLabel(attachNode) })
+        : t('It will explain {name}. It lies in your data, kept out of git.', { name: attachNode ? t(attachNode.label) : attachPath })}
       actionLabel={origin === 'held' ? t('Make') : t('Import {count}', { count: chosen.length })} isDisabled={origin === 'held' ? Boolean(parsed?.error) : chosen.length === 0}
       onAction={() => (origin === 'held'
         ? act('diagram-create', () => store.call('diagram/create', { name: name.trim() || placeholder, format, data: parsed.data, attachList }), { go: (out) => `/diagram/${out.id}` })
@@ -359,7 +370,7 @@ const DiagramCreate = observer(function DiagramCreate({ attachPath, onClose }) {
 const DiagramEdit = observer(function DiagramEdit({ id, onClose }) {
   const [data, setData] = useState(null);
   const [text, setText] = useState('');
-  useEffect(() => { store.call('diagram/get', { id }).then((out) => { setData(out); setText(textOf(out.data)); }).catch((error) => { store.noticeSet('error', error.message); onClose(); }); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { store.call('diagram/get', { id }).then((out) => { setData(out); setText(textOf(out.data)); }).catch((error) => { store.errorNote(error); onClose(); }); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const parsed = dataOf(text);
   return (
     <DetailDialog title={t('Edit {name}', { name: data?.name ?? '' })} width="lg" actionLabel={t('Save')} busyKey="diagram-save" isDisabled={!data || Boolean(parsed.error)} onClose={onClose}
@@ -410,8 +421,11 @@ const DiagramLocate = observer(function DiagramLocate({ id, source: sourceGiven,
 const DiagramAttach = observer(function DiagramAttach({ id, path, onClose }) {
   const [diagram, setDiagram] = useState(id || '');
   const [target, setTarget] = useState(path || '');
-  const resourceList = store.graph.nodeList.filter((node) => node.path !== '/' && !node.isCollection && !node.isBuiltIn && node.kind !== 'diagram' && !node.path.startsWith('/sql2fetchxml'));
-  const diagramList = store.diagramList.filter((one) => !(one.attachList || []).includes(target));
+  // a diagram explains what lies in its own data folder (an example's diagram, its instance)
+  const diagramFolder = diagram ? store.folderOf(store.diagramList.find((one) => one.id === diagram)) : '';
+  const targetFolder = target ? store.folderOf(store.graph.get(target)) : '';
+  const resourceList = store.listOfFolder(store.graph.nodeList.filter((node) => node.path !== '/' && !node.isCollection && !node.isBuiltIn && node.kind !== 'diagram' && !node.path.startsWith('/sql2fetchxml')), diagramFolder);
+  const diagramList = store.listOfFolder(store.diagramList.filter((one) => !(one.attachList || []).includes(target)), targetFolder);
   return (
     <FormDialog title={id ? t('Attach to a resource') : t('Attach a diagram')} actionLabel={t('Attach')} busyKey="diagram-attach" isDisabled={!diagram || !target} onClose={onClose}
       lead={t('The diagram explains the resource: it is listed on its page, under Diagrams. Nothing else reads it.')}

@@ -2,9 +2,10 @@
 // sections listed at its left:
 //
 //   General        what every tool shares (the language at the start)
-//   Example data   whether the workspace holds the example, shown or hidden; made, reset, removed
-//   Data folders   the workspace worked in, and the folders its resources are kept in (the example,
-//                  managed by the app; your data); another workspace
+//   Example data   the examples shown or hidden; the types an example is added of; the instances the
+//                  workspace holds, each reset or removed on its own
+//   Data folders   the workspace worked in, and the folders its resources are kept in (your data, each
+//                  example instance, managed by the app); another workspace
 //   {a tool}       the keys of one tool, for each tool the executable holds (Migration, Data check)
 //   Layers         the layers the values come from, in the order of the stack, and the one a change
 //                  goes into
@@ -12,7 +13,7 @@
 // A key says the section it is in (group, backend/dmt/core/app_config_declare.yaml). The config is a
 // frontend object of layers (react-doc package app-config): the backend stacks them (app-config/get)
 // and writes a value into the layer chosen (app-config/set). The example and the folders are asked of
-// the workspace (example/state, data/folder/list) and changed through their apis.
+// the workspace (example/list, data/folder/list) and changed through their apis.
 import { useCallback, useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
@@ -52,7 +53,7 @@ const layerLabel = (layer) => `${layer.label} (${t(layer.partition)})`;
 // the sections: shared ones, then one per tool the executable holds (its keys of that group), then the layers
 const SECTION_SHARED = [
   { id: 'general', label: 'General', what: 'What every tool of the app shares.', icon: TuneOutlined },
-  { id: 'example', label: 'Example data', what: 'Resources made by the app to try it with no Dataverse at hand: added, reset and removed as a whole, shown or hidden.', icon: ScienceOutlined },
+  { id: 'example', label: 'Example data', what: 'Resources made by the app to try it with no Dataverse at hand: examples of several types, each added as many times as wanted, reset or removed on its own, shown or hidden together.', icon: ScienceOutlined },
   { id: 'data', label: 'Data folders', what: 'The workspace the app works in, and the folders its resources are kept in.', icon: FolderOutlined },
 ];
 const SECTION_LAYER = { id: 'layers', label: 'Layers', what: 'The values come from layers stacked in order, a later layer winning: shared layers (kept with the workspace by git), then local ones (this checkout only).', icon: LayersOutlined };
@@ -167,72 +168,106 @@ function exampleCountText(countByKind = {}) {
   return Object.entries(countByKind).filter(([kind]) => COUNT_WORD[kind]).map(([kind, count]) => t(COUNT_WORD[kind][count === 1 ? 0 : 1], { count })).join(' · ');
 }
 
-// The example data: whether the workspace holds it, shown or not, and what can be done with it. Reset
-// and remove ask once more in place: what was changed in it, or made from it, goes with it
+// The example data (doc/dmt_impl_example.md): whether examples are shown, the types an example is added
+// of (as many times as wanted), and the instances the workspace holds, each reset or removed on its own.
+// Reset and remove ask once more in the row: what was changed or made in the instance goes with it
 const ExampleSection = observer(function ExampleSection({ section, state, onChanged }) {
   const [sure, setSure] = useState('');
   const isHidden = Boolean(store.configValue('example.isHidden'));
-  const act = (key, name, success) => store.run(key, async () => {
-    await store.call(name);
+  // answers what the api answered: the success said of it reads it (the instance added)
+  const act = (key, name, arg, success) => store.run(key, async () => {
+    const out = await store.call(name, arg);
     setSure('');
     await store.refresh();
     await onChanged();
+    return out;
   }, success);
+  if (!state) return <Box><SectionHead section={section} /><Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography></Box>;
+  const instanceList = state.instanceList ?? [];
   return (
     <Box>
       <SectionHead section={section} />
-      {!state ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : !state.isPresent ? (
+      <Stack spacing={2}>
         <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }}>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
-            <StatusChip label={t('none')} />
-            <Typography variant="body2" sx={{ flex: '1 1 260px' }}>{t('The workspace holds no example data. Adding it makes two local databases of example rows, read, with a migration schema, a plan, an execution, a check plan already run, and diagrams: everything to try with no Dataverse at hand.')}</Typography>
-            <ActionButton variant="contained" icon={<AddOutlined />} busyKey="example-add" onClick={() => act('example-add', 'example/add', 'The example data is added.')}>Add the example data</ActionButton>
+            <StatusChip status={!instanceList.length ? '' : isHidden ? 'paused' : 'done'} label={t(!instanceList.length ? 'none' : isHidden ? 'there, hidden' : 'there, shown')} />
+            <Typography variant="body2" sx={{ flex: '1 1 240px' }}>{t(instanceList.length === 1 ? '{count} example in this workspace' : '{count} examples in this workspace', { count: instanceList.length })}</Typography>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+              {isHidden ? <VisibilityOffOutlined sx={{ fontSize: 18, color: 'text.secondary' }} /> : <VisibilityOutlined sx={{ fontSize: 18, color: 'text.secondary' }} />}
+              <Typography variant="body2">{t('Shown')}</Typography>
+              <Switch size="small" checked={!isHidden} onChange={(event) => store.exampleShownSet(event.target.checked)} slotProps={{ input: { 'aria-label': t('Show the example data') } }} />
+            </Stack>
+          </Stack>
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.75 }}>{t('Hidden, it is left out of the side panel, the landing pages and the lists of every tool; a link to one of its resources still opens it.')}</Typography>
+          <Typography variant="caption" color="text.secondary" component="div">{t('Each example relates only to itself: nothing of your data, nor of another example, can name its resources, so it is reset or removed whole, whatever was changed in it.')}</Typography>
+        </Box>
+        <Box>
+          <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{t('Add an example')}</Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 1.5 }}>
+            {(state.typeList ?? []).map((type) => (
+              <Box key={type.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <ScienceOutlined sx={{ fontSize: 20, color: 'text.secondary' }} />
+                  <Typography variant="body2" sx={{ fontWeight: 600, flex: 1 }}>{t(type.label)}</Typography>
+                  <ActionButton icon={<AddOutlined />} busyKey={`example-add:${type.id}`} disabled={Object.keys(store.busy).some((key) => key.startsWith('example-'))}
+                    onClick={() => act(`example-add:${type.id}`, 'example/add', { type: type.id }, (out) => t('The example {name} is added.', { name: store.exampleLabel({ example: { type: out.type, number: out.instance.split('-')[1] } }) }))}>Add</ActionButton>
+                </Stack>
+                <Typography variant="caption" color="text.secondary" component="div">{t(type.what)}</Typography>
+              </Box>
+            ))}
+          </Box>
+        </Box>
+        <Box>
+          <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{t('The examples in this workspace')}</Typography>
+          {!instanceList.length && <Typography variant="body2" color="text.secondary">{t('No example yet: add one of a type above. Each is a data folder of its own.')}</Typography>}
+          <Stack spacing={1.5}>
+            {instanceList.map((one) => {
+              const name = store.exampleLabel({ example: one });
+              return (
+                <Box key={one.instance} sx={{ border: 1, borderColor: 'divider', borderStyle: 'dashed', borderRadius: 2, p: 2 }}>
+                  <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+                    <ScienceOutlined sx={{ fontSize: 20, color: 'text.secondary' }} />
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{name}</Typography>
+                    <Typography variant="body2" color="text.secondary">{one.instance}</Typography>
+                    {!one.isComplete && <StatusChip status="warning" label={t('not finished')} />}
+                    {!one.isTypeKnown && <StatusChip status="warning" label={t('a type this version does not make')} />}
+                    <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 200px' }}>
+                      {t('{count} resources, made {time}', { count: one.resourceCount, time: one.timeMade ? timeShort(one.timeMade) : '–' })}
+                    </Typography>
+                    {sure !== `reset:${one.instance}` && sure !== `remove:${one.instance}` && (
+                      <Stack direction="row" spacing={0.5}>
+                        <Button size="small" startIcon={<RestartAltOutlined />} disabled={!one.isTypeKnown} onClick={() => setSure(`reset:${one.instance}`)}>{t('Reset…')}</Button>
+                        <Button size="small" color="error" startIcon={<DeleteOutline />} onClick={() => setSure(`remove:${one.instance}`)}>{t('Remove…')}</Button>
+                      </Stack>
+                    )}
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>{exampleCountText(one.countByKind)}</Typography>
+                  {sure === `reset:${one.instance}` && (
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1, mt: 1 }}>
+                      <Typography variant="body2" sx={{ flex: '1 1 260px' }}>{t('Reset {name}: what was changed or made in it is gone, and it is made again as it was made.', { name })}</Typography>
+                      <Button onClick={() => setSure('')}>{t('Cancel')}</Button>
+                      <ActionButton variant="contained" icon={<RestartAltOutlined />} busyKey={`example-reset:${one.instance}`}
+                        onClick={() => act(`example-reset:${one.instance}`, 'example/reset', { instance: one.instance }, t('The example {name} is made again.', { name }))}>Reset it</ActionButton>
+                    </Stack>
+                  )}
+                  {sure === `remove:${one.instance}` && (
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1, mt: 1 }}>
+                      <Typography variant="body2" sx={{ flex: '1 1 260px' }}>{t('Remove {name}: every resource of it, what was made in it, its files and what its runs left are gone. Your data and the other examples stay as they are.', { name })}</Typography>
+                      <Button onClick={() => setSure('')}>{t('Cancel')}</Button>
+                      <ActionButton variant="contained" color="error" icon={<DeleteOutline />} busyKey={`example-remove:${one.instance}`}
+                        onClick={() => act(`example-remove:${one.instance}`, 'example/remove', { instance: one.instance }, t('The example {name} is removed.', { name }))}>Remove it</ActionButton>
+                    </Stack>
+                  )}
+                  <Box sx={{ mt: 0.75 }}>
+                    <PathLine label="Resources" path={one.itemDir} />
+                    <PathLine label="Its files" path={one.fileDir} />
+                  </Box>
+                </Box>
+              );
+            })}
           </Stack>
         </Box>
-      ) : (
-        <Stack spacing={1.5}>
-          <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }}>
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
-              <StatusChip status={isHidden ? 'paused' : 'done'} label={t(isHidden ? 'there, hidden' : 'there, shown')} />
-              <Typography variant="body2" sx={{ flex: '1 1 240px' }}>
-                {t('{count} resources, made {time}', { count: state.resourceCount, time: state.timeMade ? timeShort(state.timeMade) : '–' })}
-              </Typography>
-              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                {isHidden ? <VisibilityOffOutlined sx={{ fontSize: 18, color: 'text.secondary' }} /> : <VisibilityOutlined sx={{ fontSize: 18, color: 'text.secondary' }} />}
-                <Typography variant="body2">{t('Shown')}</Typography>
-                <Switch size="small" checked={!isHidden} onChange={(event) => store.exampleShownSet(event.target.checked)} slotProps={{ input: { 'aria-label': t('Show the example data') } }} />
-              </Stack>
-            </Stack>
-            <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.75 }}>{exampleCountText(state.countByKind)}</Typography>
-            <Typography variant="caption" color="text.secondary" component="div">{t('Hidden, it is left out of the side panel, the landing pages and the lists of every tool; a link to one of its resources still opens it.')}</Typography>
-          </Box>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
-            {sure === 'reset' ? (
-              <>
-                <Typography variant="body2" sx={{ flex: '1 1 260px' }}>{t('Reset: what was changed in the example, or made from it, is gone, and it is made again as it was made.')}</Typography>
-                <Button onClick={() => setSure('')}>{t('Cancel')}</Button>
-                <ActionButton variant="contained" icon={<RestartAltOutlined />} busyKey="example-reset" onClick={() => act('example-reset', 'example/reset', 'The example data is made again.')}>Reset it</ActionButton>
-              </>
-            ) : sure === 'remove' ? (
-              <>
-                <Typography variant="body2" sx={{ flex: '1 1 260px' }}>{t('Remove: every resource of the example, what was made from it, and its folder are gone. Your data stays as it is.')}</Typography>
-                <Button onClick={() => setSure('')}>{t('Cancel')}</Button>
-                <ActionButton variant="contained" color="error" icon={<DeleteOutline />} busyKey="example-remove" onClick={() => act('example-remove', 'example/remove', 'The example data is removed.')}>Remove it</ActionButton>
-              </>
-            ) : (
-              <>
-                <Box sx={{ flex: 1 }} />
-                <Button startIcon={<RestartAltOutlined />} onClick={() => setSure('reset')}>{t('Reset…')}</Button>
-                <Button color="error" startIcon={<DeleteOutline />} onClick={() => setSure('remove')}>{t('Remove…')}</Button>
-              </>
-            )}
-          </Stack>
-          <Box>
-            <PathLine label="Resources" path={state.itemDir} />
-            <PathLine label="Its files" path={state.fileDir} />
-          </Box>
-        </Stack>
-      )}
+      </Stack>
     </Box>
   );
 });
@@ -257,7 +292,7 @@ const DataSection = observer(function DataSection({ section, folder, onSection }
             <Box key={one.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2, ...(one.isManaged ? { borderStyle: 'dashed' } : {}) }}>
               <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
                 {one.isManaged ? <ScienceOutlined sx={{ fontSize: 20, color: 'text.secondary' }} /> : <FolderOutlined sx={{ fontSize: 20, color: 'text.secondary' }} />}
-                <Typography variant="body2" sx={{ fontWeight: 600 }}>{t(one.label)}</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>{one.example ? store.exampleLabel(one) : t(one.label)}</Typography>
                 {one.isManaged && <StatusChip label={t('managed by the app')} />}
                 {one.isDefault && <StatusChip status="done" label={t('new resources go here')} />}
                 {one.isManaged && one.isHidden && <StatusChip status="paused" label={t('hidden')} />}
@@ -271,7 +306,7 @@ const DataSection = observer(function DataSection({ section, folder, onSection }
             </Box>
           ))}
           {!folder.folderList.some((one) => one.isManaged) && (
-            <Typography variant="body2" color="text.secondary">{t('No example data: it is a data folder of its own once it is added.')} <Button size="small" onClick={() => onSection('example')}>{t('Example data…')}</Button></Typography>
+            <Typography variant="body2" color="text.secondary">{t('No example yet: each one added is a data folder of its own.')} <Button size="small" onClick={() => onSection('example')}>{t('Example data…')}</Button></Typography>
           )}
         </Stack>
       )}
@@ -348,7 +383,7 @@ export const AppConfigDialog = observer(function AppConfigDialog({ section: sect
   const [example, setExample] = useState(null);
   const [folder, setFolder] = useState(null);
   const read = useCallback(async () => {
-    const [exampleNext, folderNext] = await Promise.all([store.call('example/state').catch(() => null), store.call('data/folder/list').catch(() => null)]);
+    const [exampleNext, folderNext] = await Promise.all([store.call('example/list').catch(() => null), store.call('data/folder/list').catch(() => null)]);
     setExample(exampleNext);
     setFolder(folderNext);
   }, []);

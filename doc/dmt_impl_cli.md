@@ -19,8 +19,9 @@ python -m dmt <command>                       # with main/backend on PYTHONPATH
 ```text
 dmt [--project DIR] [--json] …
   project init DIR [--name] [--no-doc-page]       project show
-  example create DIR [--rows N] [--webapi]          a new workspace holding the example data
-          add [--rows N --webapi] | reset | remove | show   the example data of the workspace (dmt_impl_example.md)
+  example create DIR [--type small|medium] [--webapi]   a new workspace holding an example instance
+          add [--type T --webapi] | reset INSTANCE | remove INSTANCE | list
+                                                    the examples of the workspace, an instance at a time (dmt_impl_example.md)
   database list | show ID | add ID [--connection] | bind ID [CONNECTION] | remove ID
   connection list | methods | show ID | add ID --method --url [--auth KIND --auth-field k=v --option k=v]
              secret ID [--password | --client-secret | --token]  ("-" asks without echo)

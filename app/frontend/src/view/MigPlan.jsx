@@ -195,7 +195,7 @@ const MigPlanDerive = observer(function MigPlanDerive({ schema: schemaGiven = ''
   return (
     <FormDialog title={planGiven ? t('Derive {name} again', { name: before?.name ?? '' }) : t('Derive a migration plan')} busyKey="plan-derive" onClose={onClose}
       lead={planGiven ? t('The schema read again, item by item at their heads: a new version of the plan. The executions made from it keep the version they run.')
-        : t('Everything an execution does, compiled from the schema: names resolved in its frozen readings, lookups ordered, each table cut into ranges of ids. It goes to the partition of the schema ({partition}).', { partition: schemaItem?.isExample ? t('example') : t('real, kept out of git') })}
+        : t('Everything an execution does, compiled from the schema: names resolved in its frozen readings, lookups ordered, each table cut into ranges of ids. It lies where its schema lies: {where}.', { where: schemaItem?.isExample ? t('the example {name}', { name: store.exampleLabel(schemaItem) }) : t('your data, kept out of git') })}
       actionLabel={planGiven ? t('Derive again') : t('Derive')} isDisabled={!schema || !form}
       onAction={() => act('plan-derive', () => store.call('mig-plan/derive', { schema, ...(planGiven ? { id: planGiven } : { name: name.trim() || placeholder }), option: { ...option, ...(beforeOption ? { manualList: beforeOption.manualList || [] } : {}) } }),
         { go: (out) => `/mig-plan/${out.id}`, success: planGiven ? 'Derived again: a new version.' : 'Derived.' })}>

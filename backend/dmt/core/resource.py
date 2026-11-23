@@ -17,7 +17,7 @@ from typing import Dict, List, Optional
 
 from dmt.core.error import conflict, invalid, not_found
 from dmt.core.project import FOLDER_SECRET, Project
-from dmt.core.workspace_object import PARTITION_EXAMPLE, partition_of_flag
+from dmt.core.workspace_object import example_of_folder, folder_check, folder_is_example
 from dmt.driver.api_system import API_SYSTEM_DEFAULT, API_SYSTEM_ID_LIST
 from dmt.util.fileio import yaml_read, yaml_write_atomic
 from dmt.util.ids import id_new, name_default, slug_check, time_now
@@ -45,8 +45,8 @@ CONNECTION_OPTION_DEFAULT = {
 
 class ResourceItems:
     """the resources of one kind: items of the workspace object, keyed by their ids
-    (dmt/core/workspace_object.py). A resource is an example because it lies in the partition example;
-    what it says of itself is its data, its id the key"""
+    (dmt/core/workspace_object.py). A resource is an example because it lies in the data folder of an
+    example instance (example/{instance}); what it says of itself is its data, its id the key"""
 
     def __init__(self, project: Project, kind: str, path_root: str = ''):
         self.project = project
@@ -66,8 +66,7 @@ class ResourceItems:
             raise not_found(f'no {self.kind} {rid}')
         data = dict(self.workspace.data(rid) or {})
         data['id'] = rid
-        data['partition'] = record.get('partition') or ''
-        data['isExample'] = record.get('partition') == PARTITION_EXAMPLE
+        data.update(folder_describe(record.get('partition')))
         return data
 
     def find(self, rid: str) -> Optional[dict]:
@@ -77,15 +76,34 @@ class ResourceItems:
             return None
 
     def write(self, data: dict, partition: Optional[str] = None, note: str = '') -> None:
+        """written; a new one into the data folder given (the example builds its own), else the one of
+        what it names (dmt/core/isolation.py folder_for: real when it names nothing)"""
         rid = slug_check(str(data.get('id') or ''), f'the id of a {self.kind}')
-        body = {key: value for key, value in data.items() if key not in ('id', 'partition', 'isExample') and value is not None}
-        if partition is None and not self.workspace.has(rid):
-            partition = partition_of_flag(data.get('isExample'))
+        body = {key: value for key, value in data.items() if key not in FOLDER_KEY_LIST and value is not None}
+        if not self.workspace.has(rid):
+            from dmt.core.isolation import folder_for, references_of
+            partition = folder_check(partition or data.get('partition')) if (partition or data.get('partition')) else \
+                folder_for(self.project, references_of(self.kind, body), f'the {self.kind} {data.get("name") or rid}')
         self.workspace.put(self.kind, rid, body, partition=partition, name=str(data.get('name') or rid), path_list=[f'{self.path_root}/{rid}'], note=note)
 
     def remove(self, rid: str) -> None:
         self.read(rid)
         self.workspace.remove(rid)
+
+
+# what a resource says of where it lies, read from its record and never written into its data
+FOLDER_KEY_LIST = ('id', 'partition', 'isExample', 'example')
+
+
+def folder_describe(folder) -> dict:
+    """{ partition, isExample, example? }: the data folder of a resource as every answer says it (the
+    partition: real, or example/{instance}; example: { instance, type, number } of its instance)"""
+    folder = folder or 'real'
+    out = {'partition': folder, 'isExample': folder_is_example(folder)}
+    found = example_of_folder(folder)
+    if found:
+        out['example'] = {key: found[key] for key in ('instance', 'type', 'number')}
+    return out
 
 
 def _clean(data: dict, key_list: List[str]) -> dict:
@@ -96,9 +114,9 @@ def _clean(data: dict, key_list: List[str]) -> dict:
 
 # a database is neither source nor target: a migration schema says which it is (doc/dmt_core_database.md)
 # connectionList: the connections reaching it, the first the one it is reached through when nothing
-# says otherwise (connection names that one too). isExample: made by the example, said by its
-# partition. api: the API system the tool speaks to it, chosen when the database is made and kept
-DATABASE_KEY_LIST = ['id', 'name', 'description', 'kind', 'api', 'connection', 'connectionList', 'note', 'isExample', 'timeCreated', 'timeUpdated']
+# says otherwise (connection names that one too). partition: the data folder a new one is made in
+# (the example builds its own; else that of its connections), never written into it. api: the API system the tool speaks to it, chosen when the database is made and kept
+DATABASE_KEY_LIST = ['id', 'name', 'description', 'kind', 'api', 'connection', 'connectionList', 'note', 'partition', 'timeCreated', 'timeUpdated']
 # what a database said of itself before (side, its id in the migration schema, its own object): dropped
 DATABASE_KEY_GONE = {'side': 'a database is neither source nor target: a migration schema says which it is',
                      'schemaDb': 'a migration schema names its databases by their ids', 'object': 'what is read from a database lies in the workspace object'}
@@ -173,7 +191,7 @@ class DatabaseStore:
         record = self.folder.read(rid)
         before = connection_list_of(record)
         for key, value in patch.items():
-            if key in ('id', 'timeCreated'):
+            if key in ('id', 'timeCreated', *FOLDER_KEY_LIST):
                 continue
             if key in DATABASE_KEY_GONE:
                 if value:
@@ -251,7 +269,7 @@ def _connection_list_set(record: dict, connection_list: List[str]) -> dict:
 
 # rank: where it stands among the connections, as a person put them in order (dmt/util/rank.py): the order
 # of the folder of the accounts in the side panel and of every list of them
-CONNECTION_KEY_LIST = ['id', 'name', 'description', 'method', 'url', 'apiVersion', 'auth', 'option', 'rank', 'isExample', 'timeCreated', 'timeUpdated']
+CONNECTION_KEY_LIST = ['id', 'name', 'description', 'method', 'url', 'apiVersion', 'auth', 'option', 'rank', 'partition', 'timeCreated', 'timeUpdated']
 
 
 class ConnectionStore:
@@ -364,7 +382,7 @@ class ConnectionStore:
     def update(self, rid: str, patch: dict) -> dict:
         record = self.folder.read(rid)
         for key, value in patch.items():
-            if key in ('id', 'timeCreated'):
+            if key in ('id', 'timeCreated', *FOLDER_KEY_LIST):
                 continue
             if key not in CONNECTION_KEY_LIST:
                 raise invalid(f'a connection has no key {key}')
@@ -432,7 +450,7 @@ class ConnectionStore:
 
 # ---------- connection pools
 
-POOL_KEY_LIST = ['id', 'name', 'description', 'database', 'connectionList', 'workerPerConnection', 'isExample', 'timeCreated', 'timeUpdated']
+POOL_KEY_LIST = ['id', 'name', 'description', 'database', 'connectionList', 'workerPerConnection', 'partition', 'timeCreated', 'timeUpdated']
 POOL_WORKER_MAX = 16
 
 
@@ -484,16 +502,14 @@ class PoolStore:
         record['connectionList'] = list(record.get('connectionList') or [])
         record.setdefault('workerPerConnection', 1)
         record['timeCreated'] = time_now()
-        # what is made from a resource goes into its partition: a pool of an example database is an example
-        database = DatabaseStore(self.project).folder.find(str(record.get('database') or ''))
-        if database and 'isExample' not in data:
-            record['isExample'] = database.get('isExample')
+        # what is made from a resource goes into its data folder: a pool of an example database is of its
+        # instance (ResourceItems.write, dmt/core/isolation.py folder_for)
         return self._write(record)
 
     def update(self, rid: str, patch: dict) -> dict:
         record = self.folder.read(rid)
         for key, value in patch.items():
-            if key in ('id', 'timeCreated', 'database') or value is None:
+            if key in ('id', 'timeCreated', 'database', *FOLDER_KEY_LIST) or value is None:
                 continue
             if key not in POOL_KEY_LIST:
                 raise invalid(f'a pool has no key {key}')

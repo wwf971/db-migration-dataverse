@@ -66,7 +66,7 @@ class TestGuidOrder(unittest.TestCase):
 
 class TestExampleModel(unittest.TestCase):
     def test_the_tables_of_the_example_read_as_a_schema(self):
-        from dmt.example.build import example_schema_read
+        from dmt.example.small import example_schema_read
         from dmt.schema.snapshot_format import SchemaIndex
         for db, table in (('legacy', 'new_memberbasic'), ('cloud', 'new_member')):
             index = SchemaIndex(example_schema_read(db))

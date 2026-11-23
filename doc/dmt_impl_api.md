@@ -42,7 +42,7 @@ Built-in plugins are loaded by `dmt/plugins/__init__.py` during registry initial
 
 | layer | apis |
 | --- | --- |
-| project | `project/init`, `project/get`, `project/update`, `project/open`, `project/graph`, `home/get`, `home/workspace`, `project/recent/list`, `project/forget`, `api/list`; the data folders `data/folder/list`; the example data `example/state`, `example/add`, `example/reset`, `example/remove`, `example/create` (a new workspace holding it) ([dmt_impl_project.md](dmt_impl_project.md#data-folders)) |
+| project | `project/init`, `project/get`, `project/update`, `project/open`, `project/graph`, `home/get`, `home/workspace`, `project/recent/list`, `project/forget`, `api/list`; the data folders `data/folder/list`; the example data `example/list` (its types, the instances held), `example/add { type }`, `example/reset { instance }`, `example/remove { instance }`, `example/create` (a new workspace holding an instance) ([dmt_impl_project.md](dmt_impl_project.md#data-folders)) |
 | windows | `instance/state { target?, name? }`, `instance/take`: the windows working on the data folder, the one that may write ([dmt_impl_config.md](dmt_impl_config.md#several-windows-on-one-data-folder)); no project |
 | configuration | `config/get`, `config/update`; the remembered shape: `ui-state/get`, `ui-state/update`, `ui-state/prune`, `ui-state/reset`, `ui-state/entry/list` (application-wide; no project required: [dmt_impl_config.md](dmt_impl_config.md)) |
 | doc page | `doc/init`, `doc/server/status`, `doc/server/start`, `doc/server/stop` |

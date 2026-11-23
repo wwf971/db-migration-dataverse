@@ -225,7 +225,7 @@ class TestKilled(unittest.TestCase):
                 answer = api_call('database/create', {'id': f'{side}-web', 'api': 'webapi', 'connection': f'{side}-mock'}, api)
                 self.assertEqual(answer['code'], 0, answer)
                 self.assertEqual(api_call('database/action/run', {'id': f'{side}-web', 'action': 'scan-all'}, api)['code'], 0)
-            from dmt.example.build import example_schema_decide
+            from dmt.example.small import example_schema_decide
             sid = schema_create(example.project, 'legacy-web', 'cloud-web', table_list=SOURCE_TABLE_LIST)['id']
             example_schema_decide(example.project, sid)
             plan = plan_derive(example.project, sid, option={'rangeCount': 2, 'pageSize': 4, 'maxConcurrency': 3})

@@ -158,7 +158,7 @@ async function connectionConnect(id, { isByPassword }) {
     if (settled.connection.url) store.noticeSet('success', t('Connected: {url}', { url: settled.connection.url }));
     else store.dialogOpen('connection-environment', { id, environmentList: settled.environmentList });
   } catch (error) {
-    store.noticeSet('error', error.message);
+    store.errorNote(error);
   }
 }
 
@@ -259,7 +259,7 @@ function ConnectionEnvironment({ id, environmentList: listGiven, onClose }) {
 
 function useConnection(id) {
   const [detail, setDetail] = useState(null);
-  useEffect(() => { store.call('connection/get', { id }).then(setDetail).catch((error) => { store.noticeSet('error', error.message); store.dialogClose(); }); }, [id]);
+  useEffect(() => { store.call('connection/get', { id }).then(setDetail).catch((error) => { store.errorNote(error); store.dialogClose(); }); }, [id]);
   return detail;
 }
 
@@ -373,7 +373,8 @@ function Rename({ path, name: nameGiven, onClose }) {
 }
 
 // a list of things to tick, for a choice of several of many (the connections of a database, of a pool)
-const connectionCheckList = () => store.connectionList.map((one) => ({ value: one.id, label: one.name, note: [one.method === 'webapi' ? one.auth?.user : '', one.url].filter(Boolean).join(' · ') }));
+// folder: only the connections of that data folder (an example's database or pool takes those of its instance)
+const connectionCheckList = (folder) => store.listOfFolder(store.connectionList, folder).map((one) => ({ value: one.id, label: one.name, note: [one.method === 'webapi' ? one.auth?.user : '', one.url].filter(Boolean).join(' · ') }));
 
 // the connections reaching a database: several may (other accounts, another method), and one is
 // the one it is reached through when nothing says otherwise
@@ -386,7 +387,7 @@ function DatabaseBind({ id, onClose }) {
     <FormDialog title={t('Connections of {name}', { name: database?.name ?? id })} lead={t('A database may be reached by several connections: other accounts, another method. One is the one it is reached through by default; an execution may work through a pool of them instead. Changing them changes no plan: an execution checks the schema it meets before it writes.')}
       actionLabel={t('Save')} busyKey="bind" onClose={onClose}
       onAction={() => act('bind', () => store.call('database/update', { id, patch: { connectionList: [firstNow, ...list.filter((one) => one !== firstNow)].filter(Boolean) } }), { success: 'Saved.' })}>
-      <CheckList optionList={connectionCheckList().filter((one) => store.connectionList.find((connection) => connection.id === one.value)?.method === database?.api)} valueList={list} onChange={setList}
+      <CheckList optionList={connectionCheckList(store.folderOf(database)).filter((one) => store.connectionList.find((connection) => connection.id === one.value)?.method === database?.api)} valueList={list} onChange={setList}
         empty={t('No connection of its API system ({api}) yet.', { api: store.apiList.find((one) => one.id === database?.api)?.name ?? database?.api })} />
       {list.length > 1 && <SelectField label={t('Reached through by default')} value={firstNow} onChange={setFirst} optionList={store.connectionList.filter((one) => list.includes(one.id)).map((one) => ({ value: one.id, label: one.name }))} />}
     </FormDialog>
@@ -417,7 +418,7 @@ function PoolEdit({ id, onClose }) {
       <TextField label={t('At once through each connection')} type="number" value={form.workerPerConnection} onChange={(e) => setForm({ ...form, workerPerConnection: e.target.value })}
         helperText={t('How many tasks may be in flight through one account at a time: 1 keeps every account within its own limits. The pool carries {count} at once.', { count: form.connectionList.length * (Number(form.workerPerConnection) || 1) })} />
       <Typography variant="body2" color="text.secondary">{t('Its connections')}</Typography>
-      <CheckList optionList={connectionCheckList()} valueList={form.connectionList} onChange={(connectionList) => setForm({ ...form, connectionList })} empty={t('No connection yet.')} />
+      <CheckList optionList={connectionCheckList(store.folderOf(pool))} valueList={form.connectionList} onChange={(connectionList) => setForm({ ...form, connectionList })} empty={t('No connection yet.')} />
     </FormDialog>
   );
 }

@@ -15,6 +15,7 @@ import copy
 from typing import Dict, List, Optional, Tuple
 
 from dmt.core.error import invalid, not_found
+from dmt.core.resource import FOLDER_KEY_LIST, folder_describe
 from dmt.mig.mig_schema import KIND_SCHEMA, MigSchema, SYSTEM_COLUMN_REASON, schema_check
 from dmt.etl import OP_DESCRIPTIVE, step_check
 from dmt.run.id_range import range_list_fixed
@@ -440,8 +441,7 @@ def plan_get(project, pid: str, version: Optional[str] = None) -> dict:
     data = project.workspace.data_of_version(pid, version) if version else project.workspace.data(pid)
     data = dict(data or {})
     data['id'] = pid
-    data['partition'] = record.get('partition') or ''
-    data['isExample'] = data['partition'] == 'example'
+    data.update(folder_describe(record.get('partition')))
     data['versionId'] = version or project.workspace.version_head(pid)
     data['versionList'] = project.workspace.version_list(pid)
     return data
@@ -454,8 +454,8 @@ def plan_summary(project, pid: str) -> dict:
         count[one['level']] = count.get(one['level'], 0) + 1
     return {'id': pid, 'name': data.get('name') or pid, 'schema': data.get('schema') or {}, 'source': data.get('source'), 'target': data.get('target'),
             'tableCount': len(data.get('tableList') or []), 'actionCount': len(data.get('actionList') or []), 'groupCount': len(data.get('groupList') or []),
-            'problemCount': count, 'isExecutable': data.get('isExecutable'), 'timeDerived': data.get('timeDerived'), 'partition': data['partition'],
-            'isExample': data['isExample'], 'versionId': data['versionId'], 'hash': data.get('hash')}
+            'problemCount': count, 'isExecutable': data.get('isExecutable'), 'timeDerived': data.get('timeDerived'), **folder_describe(data['partition']),
+            'versionId': data['versionId'], 'hash': data.get('hash')}
 
 
 def plan_list(project) -> List[dict]:
@@ -470,7 +470,7 @@ def plan_list(project) -> List[dict]:
 
 def plan_update(project, pid: str, patch: dict) -> dict:
     data = plan_get(project, pid)
-    body = {key: value for key, value in data.items() if key not in ('id', 'partition', 'isExample', 'versionId', 'versionList')}
+    body = {key: value for key, value in data.items() if key not in (*FOLDER_KEY_LIST, 'versionId', 'versionList')}
     for key in ('name', 'note'):
         if patch.get(key) is not None:
             body[key] = str(patch[key])

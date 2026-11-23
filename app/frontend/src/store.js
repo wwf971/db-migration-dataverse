@@ -3,7 +3,8 @@
 // the reader was before, what is being done. The backend is the truth: after a write everything is
 // read again, never patched here.
 import { makeAutoObservable, observable, runInAction } from 'mobx';
-import { apiCall, backendGet } from './api.js';
+import { ApiError, apiCall, backendGet } from './api.js';
+import { timeNowText } from './components/time-text.js';
 import { language, t } from './i18n.js';
 import { ResourceGraph, pathNormalize, pathRead } from './resource.js';
 import { target } from './target.js';
@@ -28,6 +29,11 @@ const hashPathGet = () => {
 };
 
 const GRAPH_EMPTY = { nodeList: [], edgeList: [] };
+// how many errors the app keeps for the Details of its notice (doc/dmt_impl_ui.md#errors)
+const ERROR_KEPT = 30;
+
+// the types of example data (backend dmt/example/build.py EXAMPLE_TYPE_LIST): how a person names them
+export const EXAMPLE_TYPE_LABEL = { small: 'Small', medium: 'Medium' };
 // the graph of each tool an executable may hold, by the api answering it (each of the form of project/graph)
 const GRAPH_API_BY_TOOL = { migration: 'project/graph', check: 'check/graph', 'sql2fetchxml': 'sql2fetchxml/graph' };
 
@@ -93,6 +99,9 @@ export class AppStore {
   methodInfo = null;
   busy = {};
   notice = null;
+  // the errors met, the last first (errorNote), and the one whose details are shown
+  errorList = [];
+  errorShown = null;
   // the form open over the page: { name, param } (view/Dialog.jsx)
   dialog = null;
   // the messages of the workspace as the backend keeps them, oldest first (view/Message.jsx), with
@@ -158,6 +167,29 @@ export class AppStore {
   // a list of resources as shown: without the example when it is hidden
   listShown(list) {
     return this.configValue('example.isHidden') ? list.filter((one) => !one.isExample) : list;
+  }
+
+  // The data folder a resource lies in (doc/dmt_core.md#example-data-is-isolated): your data (real), or an
+  // example instance (example/small-1); a resource of a list says it as its partition, a node of the
+  // graph as its exampleInstance. **An example relates only to its own instance**: a choice of what a
+  // resource names (its connections, the databases of a schema, a parameter, what a diagram explains)
+  // offers those of its folder alone, so the backend's refusal is never what a person meets first
+  folderOf(resource) {
+    if (!resource) return 'real';
+    if (resource.partition) return resource.partition;
+    return resource.isExample && resource.exampleInstance ? `example/${resource.exampleInstance}` : 'real';
+  }
+
+  // the resources of a list a resource of a folder may name; folder empty: all of them
+  listOfFolder(list, folder) {
+    return folder ? list.filter((one) => this.folderOf(one) === folder) : list;
+  }
+
+  // how an example instance is named for a person: its type, its number (Small 1)
+  exampleLabel(resource) {
+    const found = resource?.example ?? (resource?.exampleInstance ? { type: resource.exampleInstance.split('-')[0], number: resource.exampleInstance.split('-')[1] } : null);
+    if (!found) return '';
+    return t('{type} {number}', { type: t(EXAMPLE_TYPE_LABEL[found.type] ?? found.type), number: found.number });
   }
 
   // the example data (doc/dmt_impl_example.md): there when a resource of the graph is of it, hidden or
@@ -303,25 +335,65 @@ export class AppStore {
     return apiCall(name, full);
   }
 
+  // an action of a button: busy while it runs; what failed is an error noted with the action's key,
+  // and a success said. Saying the success is apart: an error there is the app's, not the action's
   async run(key, fn, success) {
     this.busy = { ...this.busy, [key]: true };
+    let out;
     try {
-      const out = await fn();
-      if (success) this.noticeSet('success', typeof success === 'function' ? success(out) : success);
-      return out;
+      out = await fn();
     } catch (error) {
-      this.noticeSet('error', error.message);
+      this.errorNote(error, { action: key });
       return undefined;
     } finally {
       runInAction(() => { const next = { ...this.busy }; delete next[key]; this.busy = next; });
     }
+    if (success) {
+      try {
+        this.noticeSet('success', typeof success === 'function' ? success(out) : success);
+      } catch (error) {
+        this.errorNote(error, { action: key, phase: 'saying what it did, after it was done' });
+      }
+    }
+    return out;
+  }
+
+  // **An error is kept with where it came from** (doc/dmt_impl_ui.md#errors): its message, what was
+  // being done (the key of the action, the phase), the api asked and with what (secrets masked: api.js
+  // paramMasked), what the backend answered (its code, its data), the page shown, when; of an error of
+  // the app itself its stack. Its notice has Details, showing all of it (view/ErrorDetail.jsx)
+  errorNote(error, context = {}) {
+    const isApi = error instanceof ApiError;
+    return this.errorKeep({
+      message: String(error?.message ?? error ?? 'an error without a message'), kind: isApi ? 'backend' : 'app', action: context.action ?? '', phase: context.phase ?? '',
+      api: error?.api ?? '', param: error?.param, code: error?.code, data: error?.data, stack: isApi ? '' : String(error?.stack ?? ''),
+    });
+  }
+
+  errorKeep(said) {
+    const one = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, time: timeNowText(), path: this.path, tool: this.tool, ...said };
+    // the same error again at once (a render failing twice) is one
+    const last = this.errorList[0];
+    if (last && last.message === one.message && last.action === one.action && Date.now() - Number(last.id.split('-')[0]) < 1500) return last;
+    this.errorList = [one, ...this.errorList].slice(0, ERROR_KEPT);
+    this.notice = { tone: 'error', text: t(one.message), time: Date.now(), errorId: one.id };
+    return one;
+  }
+
+  errorShow(id) {
+    this.errorShown = id;
   }
 
   noticeSet(tone, text) {
+    // an error said in words by the app is kept too, with where it was said
+    if (tone === 'error') {
+      this.errorKeep({ message: t(text), kind: 'app', action: '', phase: 'said by the app', stack: String(new Error().stack ?? '').split('\n').slice(2).join('\n') });
+      return;
+    }
     this.notice = { tone, text: t(text), time: Date.now() };
     const time = this.notice.time;
     // an error stays until it is closed; a success goes by itself
-    if (tone !== 'error') setTimeout(() => runInAction(() => { if (this.notice?.time === time) this.notice = null; }), 3500);
+    setTimeout(() => runInAction(() => { if (this.notice?.time === time) this.notice = null; }), 3500);
   }
 
   noticeClear() {
@@ -348,7 +420,7 @@ export class AppStore {
       return out.reply;
     } catch (error) {
       runInAction(() => { this.messageList = this.messageList.filter((one) => one.id !== pending.id); });
-      this.noticeSet('error', error.message);
+      this.errorNote(error, { action: `message ${kind}` });
       return null;
     }
   }

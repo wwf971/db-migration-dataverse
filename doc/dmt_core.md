@@ -45,23 +45,41 @@ Each resource is a kind of data item of the type `db-migration.workspace` (`reac
 | the workspace object | `db-migration.workspace` | every resource above but the config, each as one item or a few, related **by key** |
 | the config object | `app-config.config` (react-doc package `app-config`) | the config layers ([dmt_core_config.md](dmt_core_config.md)) |
 
-**The data folders of a workspace are the partitions of the workspace object**, each a folder of its own (`item/{partition}/`), and the app reads all of them at once:
+**The data folders of a workspace are folders of the workspace object**, and the app reads all of them at once:
 
-| data folder | partition | |
+| data folder | where | |
 | --- | --- | --- |
-| Example data | `example` | **managed by the tool**: there only while the workspace holds the example, added, reset and removed as a whole (`example/add`, `/reset`, `/remove`); what it is made of beside its items (its local databases, its documents) lies in the folder `example/` of the workspace. Kept by git |
-| Your data | `real` | everything a person makes, the default; kept out of git |
+| Your data | the partition `real` | everything a person makes, the default; kept out of git |
+| An example instance | `example/{instance}` in the partition `example` (`small-1`, `medium-2`) | **managed by the tool**: an instance of a type of example, added as many times as wanted, reset and removed whole (`example/add`, `/reset`, `/remove`); what it is made of beside its items (its local databases, its documents) lies in the folder `example/{instance}/` of the workspace ([dmt_impl_example.md](dmt_impl_example.md)). Kept by git |
 
-A resource is an example because it lies in `example`; whatever is made from a resource goes into its partition, so a plan derived from the example schema is example data and goes with it when the example is removed. **The example is shown or hidden as a whole** (the config `example.isHidden`, switched on the landing page of every tool and in the settings): hidden, it is left out of every list and diagram of resources. A workspace is one folder at a time ([dmt_impl_project.md](dmt_impl_project.md#data-folders)), and every tool works in the same one.
+A resource is an example because it lies in the folder of an instance, which says of which type and which instance, whatever became of the resource since; whatever is made from a resource goes into its data folder, so a plan derived from an example schema is of the same instance and goes with it when the instance is removed. **The examples are shown or hidden together** (the config `example.isHidden`, switched on the landing page of every tool and in the settings): hidden, they are left out of every list and diagram of resources. A workspace is one folder at a time ([dmt_impl_project.md](dmt_impl_project.md#data-folders)), and every tool works in the same one.
 
 Two things are not items, on purpose:
 
 - **secrets** (`secret/{connection}.yaml`, mode 600, never in git): an item is versioned and read by anyone who reads the doc page;
 - **run data** of an execution (`run/{partition}/{exec}/`: its journal, its record outcomes): appended many times a second, never a version of anything; the item of the execution says what it is, the run folder what happened ([dmt_core_mig_exec.md](dmt_core_mig_exec.md#where-a-run-is-kept)).
 
+## Example data is isolated
+
+**The resources of an example instance relate only to one another.** Never to your data, never to another instance, whether of another type or of the same one: a schema of two databases of one instance, a pool of an example database holding accounts of that instance, a check plan given what one instance has, a diagram explaining resources of one instance. So an instance is removed whole at any time, whatever was changed, made or removed in it since, and nothing outside it is left naming what is gone.
+
+| between | a relation is |
+| --- | --- |
+| your data and your data | allowed |
+| the resources of one instance | allowed |
+| your data and an instance, in either direction | refused |
+| two instances (two types, or two of one type) | refused |
+
+- A relation is whatever an item names in its data (a key, a path, a file of the workspace). **Every write is checked** (`backend/dmt/core/isolation.py`, called by the one place items are written), and a new kind of item declares what it names, or is refused.
+- **What is made from or for a resource lies in its data folder**; what names nothing lies in your data. A person may add to an example (a canvas on its database, a pool of it, a plan of its schema): it becomes part of the instance and goes with it.
+- What a built-in resource is (an API system) lies in no folder: anyone may name it.
+- The app offers only what may be named: a choice of what a resource relates to lists those of its folder.
+
+The rule, its implementation and the types of example: [dmt_impl_example.md](dmt_impl_example.md#isolation).
+
 ## Principles
 
-- **Example data is managed, never mixed.** The example is a data folder the tool makes and takes away whole; nothing a person makes from scratch is written into it, and removing it leaves the other data folders as they are.
+- **Example data is managed, never mixed.** An example instance is a data folder the tool makes and takes away whole, isolated from your data and from every other instance ([above](#example-data-is-isolated)); nothing a person makes from scratch is written into it, and removing it leaves the other data folders as they are.
 - **Freeze what is built on.** What a later resource is built from is copied into it with where it came from (object, item key, version): a schema freezes the readings it maps, an execution the version of the plan it runs, a check execution its check plan resolved. A newer reading or plan changes nothing until a person takes it.
 - **Roles belong to the relation.** A database is neither source nor target; a schema makes one its source and one its target (the same database may be both).
 - **Reading is an action**, never a side effect of looking; so is everything else done to a resource: a request sent to it, its result the reply ([dmt_impl_message.md](dmt_impl_message.md)).

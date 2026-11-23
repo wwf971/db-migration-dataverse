@@ -4,9 +4,11 @@ Before, every resource was a yaml file of its own (database/, connection/, pool/
 database a frontend object per database (type db-migration.database), plans and executions folders of
 another model (plan/, execution/). Adopting:
 
-    connection/{id}.yaml, database/{id}.yaml, pool/{id}.yaml   items of the workspace object, in the
-                                                               partition example when isExample, else real;
-                                                               side, schemaDb, object of a database dropped
+    connection/{id}.yaml, database/{id}.yaml, pool/{id}.yaml   items of the workspace object, in real; what
+                                                               the example of then made (isExample) is not
+                                                               adopted: an example is added anew, of a type
+                                                               (doc/dmt_impl_example.md); side, schemaDb,
+                                                               object of a database dropped
     the object of each database                                its items moved into the workspace object under
                                                                the key of the database, with every version;
                                                                the object marked deleted (its folder stays)
@@ -48,19 +50,22 @@ def _yaml_list(folder: str) -> List[dict]:
 
 
 def legacy_adopt(project) -> dict:
-    from dmt.core.workspace_object import partition_of_flag
+    from dmt.core.workspace_object import FOLDER_REAL
     from dmt.schema.frontend_object import FrontendObject
     from dmt.schema.frontend_object_write import ObjectWriter, partition_ensure
 
     workspace = project.workspace
-    report = {'connection': 0, 'database': 0, 'pool': 0, 'readingItem': 0, 'movedTo': ''}
+    report = {'connection': 0, 'database': 0, 'pool': 0, 'readingItem': 0, 'exampleLeft': 0, 'movedTo': ''}
 
     def put(kind: str, record: dict, drop=()) -> None:
         rid = str(record['id'])
+        if record.get('isExample'):
+            report['exampleLeft'] += 1
+            return
         if workspace.has(rid):
             return
         body = {key: value for key, value in record.items() if key not in ('id', 'isExample', *drop) and value is not None}
-        workspace.put(kind, rid, body, partition=partition_of_flag(record.get('isExample')), name=str(record.get('name') or rid),
+        workspace.put(kind, rid, body, partition=FOLDER_REAL, name=str(record.get('name') or rid),
                       path_list=[f'/{kind}/{rid}'], note='adopted from the layout before')
         report[kind] += 1
 
@@ -75,14 +80,14 @@ def legacy_adopt(project) -> dict:
     # what was read from each database: its items moved under the key of the database, with their versions
     for record in database_list:
         ref = record.get('object')
-        if not ref:
+        if not ref or record.get('isExample'):
             continue
         try:
             old = FrontendObject(project.doc_dir, ref)
         except Exception:
             continue
         db = str(record['id'])
-        partition = partition_of_flag(record.get('isExample'))
+        partition = FOLDER_REAL
         writer = workspace.writer()
         partition_ensure(writer.obj, partition)
         list_file = writer._list_file(partition)

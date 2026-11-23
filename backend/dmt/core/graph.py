@@ -13,7 +13,7 @@ system of the ui and of the command line is this one.
     /mig-exec, /mig-exec/{id}           the migration executions
     /diagram, /diagram/{id}             the diagrams
 
-    node   { path, parent, kind, label, text, status?, isCollection?, isExample? }
+    node   { path, parent, kind, label, text, status?, isCollection?, isExample?, exampleInstance? }
     edge   { source, target, label }: source uses target (a database its API system and its connections,
            a schema its source and target databases, a plan its schema, an execution its plan and the
            accounts bound to it, a diagram what it explains)
@@ -38,6 +38,14 @@ HELD_KIND_LIST = ['canvas']
 FORMAT_TEXT = {'card-diagram': 'a diagram', 'card-diagram-switch': 'scenes', 'card-diagram-animation': 'an animation', 'migration-scenes': 'migration scenes'}
 EXEC_STATUS = {('before', ''): 'created', ('ongoing', ''): 'running', ('ongoing', 'waiting'): 'waiting', ('exited', 'finished'): 'completed',
                ('exited', 'ended'): 'stopped'}
+
+
+def example_mark(one: dict) -> dict:
+    """what a node says of an example resource: isExample, and the instance it is of (exampleInstance:
+    small-1), so a drawing tells two instances apart"""
+    if not one.get('isExample'):
+        return {}
+    return {'isExample': True, 'exampleInstance': (one.get('example') or {}).get('instance') or ''}
 
 
 def _count(number: int, word: str, plural: str = '') -> str:
@@ -67,7 +75,7 @@ def base_graph(project, root: str = '/') -> tuple:
     connection_list = ConnectionStore(project).list()
     node('/connection', 'connection', 'Connections', _count(len(connection_list), 'connection'), isCollection=True, hasTree=True)
     for one in connection_list:
-        node(f'/connection/{one["id"]}', 'connection', one.get('name') or one['id'], one.get('method') or '', isExample=bool(one.get('isExample')),
+        node(f'/connection/{one["id"]}', 'connection', one.get('name') or one['id'], one.get('method') or '', **example_mark(one),
              isTree=True, treeKey=f'connection:{one["id"]}', rank=one.get('rank') or '')
     pool_list = PoolStore(project).list()
     # a pool is made of connections: its kind stands under theirs; in the side panel each pool is a folder
@@ -76,7 +84,7 @@ def base_graph(project, root: str = '/') -> tuple:
     node_list[-1]['parent'] = '/connection'
     for one in pool_list:
         node(f'/pool/{one["id"]}', 'pool', one.get('name') or one['id'], f'{_count(len(one["connectionList"]), "connection")} · {_count(one["workerCount"], "worker")}',
-             isExample=bool(one.get('isExample')), isTree=True, treeKey=f'pool:{one["id"]}', connectionList=list(one['connectionList']), database=one.get('database'))
+             **example_mark(one), isTree=True, treeKey=f'pool:{one["id"]}', connectionList=list(one['connectionList']), database=one.get('database'))
         edge_list.append({'source': f'/pool/{one["id"]}', 'target': f'/database/{one["database"]}', 'label': 'connections to'})
         for connection in one['connectionList']:
             edge_list.append({'source': f'/pool/{one["id"]}', 'target': f'/connection/{connection}', 'label': 'account', 'isMany': True})
@@ -90,7 +98,7 @@ def base_graph(project, root: str = '/') -> tuple:
         canvas_list = known.canvas_summary_list()
         is_read = bool(name_list['time'] or canvas_list)
         text = _count(name_list['count'], 'table') if name_list['time'] else ('nothing read yet' if not is_read else f'{_count(len(canvas_list), "canvas", "canvases")}')
-        node(f'/database/{one["id"]}', 'database', one.get('name') or one['id'], text, status='' if is_read else 'pending', isExample=bool(one.get('isExample')))
+        node(f'/database/{one["id"]}', 'database', one.get('name') or one['id'], text, status='' if is_read else 'pending', **example_mark(one))
         edge_list.append({'source': f'/database/{one["id"]}', 'target': f'/api/{one["api"]}', 'label': 'speaks'})
         for index, connection in enumerate(one['connectionList']):
             # isMany: one of many of a kind (the accounts of a pool), which a drawing of everything leaves out
@@ -100,7 +108,7 @@ def base_graph(project, root: str = '/') -> tuple:
             # a canvas of option sets alone says how many it holds
             count_text = _count(canvas.get('choiceCount') or 0, 'option set') if not canvas.get('tableCount') and canvas.get('choiceCount') else _count(canvas.get('tableCount') or 0, 'table')
             text = ' · '.join(part for part in ('scan' if canvas.get('origin') == 'action' else '', count_text, 'main' if canvas.get('isMain') else '') if part)
-            node(f'/database/{one["id"]}/canvas/{canvas["id"]}', 'canvas', canvas.get('name') or canvas['id'], text, isExample=bool(one.get('isExample')),
+            node(f'/database/{one["id"]}/canvas/{canvas["id"]}', 'canvas', canvas.get('name') or canvas['id'], text, **example_mark(one),
                  origin=canvas.get('origin'), isMain=bool(canvas.get('isMain')))
     return node_list, edge_list
 
@@ -116,7 +124,7 @@ def project_graph(project) -> dict:
     schemas = schema_list(project)
     node('/mig-schema', 'mig-schema', 'Migration schemas', _count(len(schemas), 'schema'), isCollection=True)
     for one in schemas:
-        node(f'/mig-schema/{one["id"]}', 'mig-schema', one.get('name') or one['id'], _count(one.get('tableMapCount') or 0, 'table'), isExample=bool(one.get('isExample')))
+        node(f'/mig-schema/{one["id"]}', 'mig-schema', one.get('name') or one['id'], _count(one.get('tableMapCount') or 0, 'table'), **example_mark(one))
         for side in ('source', 'target'):
             database = (one.get(side) or {}).get('database')
             if database:
@@ -126,7 +134,7 @@ def project_graph(project) -> dict:
     for one in plans:
         problem = one.get('problemCount') or {}
         status = 'failed' if problem.get('error') or one.get('problem') else 'warning' if problem.get('warning') else 'done'
-        node(f'/mig-plan/{one["id"]}', 'mig-plan', one.get('name') or one['id'], _count(one.get('actionCount') or 0, 'action'), status=status, isExample=bool(one.get('isExample')))
+        node(f'/mig-plan/{one["id"]}', 'mig-plan', one.get('name') or one['id'], _count(one.get('actionCount') or 0, 'action'), status=status, **example_mark(one))
         schema = (one.get('schema') or {}).get('key')
         if schema:
             edge_list.append({'source': f'/mig-plan/{one["id"]}', 'target': f'/mig-schema/{schema}', 'label': 'derived from'})
@@ -138,7 +146,7 @@ def project_graph(project) -> dict:
         status = EXEC_STATUS.get((one.get('state'), one.get('reason') or ''), 'paused' if one.get('state') == 'paused' else '')
         if one.get('state') == 'paused' and one.get('reason') in ('failed', 'abnormal', 'crash'):
             status = 'interrupted' if one['reason'] == 'crash' else 'failed'
-        node(f'/mig-exec/{one["id"]}', 'mig-exec', one.get('name') or one['id'], text, status=status, state=one.get('state'), isExample=bool(one.get('isExample')))
+        node(f'/mig-exec/{one["id"]}', 'mig-exec', one.get('name') or one['id'], text, status=status, state=one.get('state'), **example_mark(one))
         plan = (one.get('plan') or {}).get('key')
         if plan:
             edge_list.append({'source': f'/mig-exec/{one["id"]}', 'target': f'/mig-plan/{plan}', 'label': 'executes'})
@@ -151,7 +159,7 @@ def project_graph(project) -> dict:
     node('/diagram', 'diagram', 'Diagrams', _count(len(diagrams), 'diagram'), isCollection=True)
     for one in diagrams:
         text = 'imported' if one.get('origin') == 'import' else FORMAT_TEXT.get(one.get('format') or '', one.get('format') or '')
-        node(f'/diagram/{one["id"]}', 'diagram', one.get('name') or one['id'], text, isExample=bool(one.get('isExample')))
+        node(f'/diagram/{one["id"]}', 'diagram', one.get('name') or one['id'], text, **example_mark(one))
         for path in one.get('attachList') or []:
             edge_list.append({'source': f'/diagram/{one["id"]}', 'target': path, 'label': 'explains'})
     path_set = {one['path'] for one in node_list}

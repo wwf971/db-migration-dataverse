@@ -30,20 +30,30 @@
 //     act     what the scenes do, given by the page (the store stays there): { call(name, param),
 //             run(key, work, message?), go(path) (a page of the app), reload() (the plan read again:
 //             a promise), sceneGo(path) (a scene, once the plan is read again), execNew(),
-//             listOf(kind), throughListOf(database) }
+//             listOf(kind), throughListOf(database), ruleCard({ plan, action, column, connectionId,
+//             editor, word }) (the card of a line: the rule of its column, drawn by the page) }
+//
+// An action has two views: what is compared (a line from each column compared to the column it is
+// held against), and also what is not (a line from each column not compared to the card 廃棄); each
+// is edited in place with a draft of its own. A line let go on the empty canvas while editing opens
+// a search of the columns of the target there, prefilled with the name of the column it comes from
 import { diagramArrangeApply } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrange.js';
 import { diagramArrangerLanesAcross } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrangeLayers.js';
+import { labelSizeEstimate } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramLabelPlace.js';
 import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/power-platform-node-registry.js';
 import { yamlParse } from '@react-doc/main/frontend/src/lib/yaml.js';
 import { ArrowDown, ArrowUp, Check, Database, EyeOff, Filter, ListChecks, Pencil, Play, Plus, Settings, Table2, Trash2, Undo2, Workflow } from '@react-doc/main/frontend/UICommon.js';
 import { ETL_FILTER_OP_LIST, filterEditEnd, filterValueOf, stepListText, typeClassOf } from '../etl/etl-op.js';
 import { KIND } from '../resource.js';
+import { typeLabelOf } from './mig-schema-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 import {
-  CONST_COLOR, PAIR_COLOR, SCENE_DEFAULTS, SETTINGS_ID, SOURCE_ID, TARGET_ID, WAY_IGNORE, WAY_KEPT, WAY_LIST, WAY_NONE,
-  actionDraftRead, actionDraftReact, actionDraftRuleSignature, columnHandleOf, draftFieldIsEditable, lineStyleOf, mappingDraftRead, mappingDraftReact, optionHandleOf,
-  ruleWayOf, sceneRouteApply, wayColorOf, wayIsCompared, wayListOf, wayToneOf,
+  ABANDON_HANDLE, ABANDON_ID, abandonIdOf, abandonNodeOf, abandonStackOf, PAIR_COLOR, SCENE_DEFAULTS, SETTINGS_ID, SOURCE_ID, TARGET_ID, WAY_IGNORE, WAY_KEPT, WAY_LIST, WAY_NONE,
+  actionDraftRead, actionDraftReact, actionDraftRuleSignature, actionLinesDecorate, columnHandleOf, compareShortOf, draftFieldIsEditable, lineColumnOf, lineStyleOf,
+  mappingDraftRead, mappingDraftReact, optionHandleOf, ruleWayOf, sceneRouteApply, wayIsCompared, wayListOf, wayToneOf,
 } from './check-plan-scene-edit.js';
+
+export { compareShortOf };
 
 export const CHECK_PLAN_SCENE_ROOT = '/plan';
 export const ACTIONS = '/plan/actions';
@@ -58,6 +68,10 @@ const TABLE_GAP = 380;
 // the table of an action that says how each column is compared: a column wider
 const SOURCE_WIDTH = 560;
 const ACTION_GAP = 300;
+// the gap between the tables of an action holds the labels of its lines, two beside each other where
+// lines run close: as wide as two of the longest, within these
+const ACTION_GAP_MAX = 640;
+const ACTION_GAP_ROOM = 120;
 // under the label of the settings
 const TABLE_TOP = 60;
 // a row whose words take two lines: what stands under a table keeps clear of it
@@ -68,7 +82,9 @@ const COLOR = { same: '#0d9488' };
 const LABEL_MAX = 34;
 export const ON_MISSING_WORD = { fail: 'The row cannot be judged', null: 'Compared as empty', keep: 'Compared as it is' };
 
-const handleOf = (id, direction, side, target) => ({ id, direction, anchor: { side, ...(target ? { target } : {}) }, isMarkerHidden: true });
+// a handle a line ends at. In the scenes of an action and of a mapping its square is drawn, also when
+// reading (isMarkerShown): where a line may be drawn from is seen, filled where one is
+const handleOf = (id, direction, side, target, { isMarkerShown = false } = {}) => ({ id, direction, anchor: { side, ...(target ? { target } : {}) }, isMarkerHidden: !isMarkerShown });
 const shorten = (text, max = LABEL_MAX) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const tableHeightOf = (table) => TABLE_HEAD + (table?.columnList?.length ?? 0) * TABLE_ROW;
 
@@ -89,26 +105,6 @@ function tableNodeBuild(table, { id, x, y, width = TABLE_WIDTH, handleList = [],
 
 // the name an action goes by: its own, else its two tables
 export const actionNameOf = (action) => action.resolved?.name || action.name || `${action.source.table} → ${action.target.table}`;
-
-// how a column is judged the same, in a few words: what its row says of a rule kept as written
-export function compareShortOf(column, word = (text) => text) {
-  const compare = column.judge === 'ignore' ? 'ignore' : column.compare ?? 'same';
-  if (compare === 'ignore') return column.reason ? shorten(column.reason, 26) : '';
-  if (!column.source) return shorten(`${word('constant')}: ${stepListText(column.stepList, word)}`);
-  if (compare === 'same') return word('same value');
-  if (compare === 'lookup') {
-    if (column.lookup?.by === 'name') return word('same name');
-    return column.lookup?.isNameChecked ? word('same id and name') : word('same record');
-  }
-  if (compare === 'choice') {
-    if (column.choice?.by === 'label') return word('same label');
-    if (column.choice?.by === 'map') return shorten(word('via {name}', { name: column.choice.name ?? column.choice.map?.key ?? '' }));
-    return word('same option value');
-  }
-  const source = stepListText(column.stepList, word);
-  const target = stepListText(column.targetStepList, word);
-  return shorten(target ? `${source || word('as it is')} = ${target}` : source || word('same value'));
-}
 
 // the tone of what an action has to say: red with an error, amber with a warning
 const levelToneOf = (problemList) => ((problemList ?? []).some((one) => one.level === 'error') ? 'red' : (problemList ?? []).some((one) => one.level === 'warning') ? 'amber' : undefined);
@@ -229,8 +225,10 @@ function compareFieldBuild(plan, { word }) {
     valueTones: Object.fromEntries(valueList.filter((way) => way !== WAY_NONE).map((way) => [way, wayToneOf(way)])), width: '9.5rem' };
 }
 
-// One action as a diagram: read as it is, and the draft of its edit (check-plan-scene-edit.js)
-export function actionSceneBuild(plan, action, { word }) {
+// One action as a diagram: read as it is, and the draft of its edit (check-plan-scene-edit.js).
+// isAbandonShown: the view drawing what is not compared too, a line from each such column to a card
+// 廃棄 of its own under the target table (a line drawn to one is a column not compared)
+export function actionSceneBuild(plan, action, { word, isAbandonShown = false }) {
   const source = plan.tableByParam?.[action.source.param]?.[action.source.table];
   const target = plan.tableByParam?.[action.target.param]?.[action.target.table];
   const resolved = action.resolved ?? {};
@@ -256,7 +254,7 @@ export function actionSceneBuild(plan, action, { word }) {
   const xTarget = SOURCE_WIDTH + ACTION_GAP;
   nodes.push(
     tableNodeBuild(source, { id: SOURCE_ID, x: 0, y: TABLE_TOP, width: SOURCE_WIDTH,
-      handleList: (source.columnList ?? []).map((column) => ({ ...handleOf(columnHandleOf(column.logical), 'out', 'right', `column/${column.logical}`), attachPolicy: 'single' })),
+      handleList: (source.columnList ?? []).map((column) => ({ ...handleOf(columnHandleOf(column.logical), 'out', 'right', `column/${column.logical}`, { isMarkerShown: true }), attachPolicy: 'single' })),
       columnOf: (column) => {
         const rule = ruleBySource.get(column.logical);
         const way = rule ? ruleWayOf(rule, plan) : WAY_NONE;
@@ -266,14 +264,17 @@ export function actionSceneBuild(plan, action, { word }) {
       },
       dataExtra: { fieldExtraList: [compareFieldBuild(plan, { word })],
         rowPropertyExtraList: [{ id: 'reason', label: word('Why it is not compared'), kind: 'text', isMultiline: true }, { id: 'note', label: word('Note'), kind: 'text', isMultiline: true }] } }),
-    tableNodeBuild(target, { id: TARGET_ID, x: xTarget, y: TABLE_TOP, handleList: (target.columnList ?? []).map((column) => handleOf(columnHandleOf(column.logical), 'in', 'left', `column/${column.logical}`)) }),
+    tableNodeBuild(target, { id: TARGET_ID, x: xTarget, y: TABLE_TOP, handleList: (target.columnList ?? []).map((column) => handleOf(columnHandleOf(column.logical), 'in', 'left', `column/${column.logical}`, { isMarkerShown: true })) }),
   );
   let yConst = TABLE_TOP + TABLE_HEAD + (target.columnList?.length ?? 0) * TABLE_ROW_TALL + 40;
   for (const rule of ruleList) {
     if (rule.source) {
       const way = ruleWayOf(rule, plan);
-      if (wayIsCompared(way) && ruleBySource.get(rule.source) === rule && rule.target && targetColumnSet.has(rule.target) && (source.columnList ?? []).some((column) => column.logical === rule.source)) {
-        connections.push({ id: `rule:${rule.source}`, source: { nodeId: SOURCE_ID, handleId: columnHandleOf(rule.source) }, target: { nodeId: TARGET_ID, handleId: columnHandleOf(rule.target) }, style: lineStyleOf(wayColorOf(way)) });
+      const isColumnDrawn = ruleBySource.get(rule.source) === rule && (source.columnList ?? []).some((column) => column.logical === rule.source);
+      if (wayIsCompared(way) && isColumnDrawn && rule.target && targetColumnSet.has(rule.target)) {
+        connections.push({ id: `rule:${rule.source}`, source: { nodeId: SOURCE_ID, handleId: columnHandleOf(rule.source) }, target: { nodeId: TARGET_ID, handleId: columnHandleOf(rule.target) } });
+      } else if (way === WAY_IGNORE && isColumnDrawn && isAbandonShown) {
+        connections.push({ id: `rule:${rule.source}`, source: { nodeId: SOURCE_ID, handleId: columnHandleOf(rule.source) }, target: { nodeId: abandonIdOf(rule.source), handleId: ABANDON_HANDLE } });
       }
     } else if (rule.target && targetColumnSet.has(rule.target)) {
       // a constant: a card of its own under the target table, into its column from the left
@@ -282,10 +283,24 @@ export function actionSceneBuild(plan, action, { word }) {
       nodes.push({ id, renderer: { type: 'operator-text' }, position: { x: xTarget + 40, y: yConst }, size: { width: CONST_WIDTH, height: 'auto' },
         data: { name: word('Constant'), description: value === null || value === undefined ? '' : String(value) }, handles: [handleOf('left', 'out', 'left')] });
       yConst += 96;
-      connections.push({ id: `rule:target:${rule.target}`, source: { nodeId: id, handleId: 'left' }, target: { nodeId: TARGET_ID, handleId: columnHandleOf(rule.target) }, style: lineStyleOf(CONST_COLOR) });
+      connections.push({ id: `rule:target:${rule.target}`, source: { nodeId: id, handleId: 'left' }, target: { nodeId: TARGET_ID, handleId: columnHandleOf(rule.target) } });
     }
   }
-  return sceneRouteApply({ defaults: DEFAULTS, nodes: nodes.map((node) => ({ ...node, isPositionLocked: true })), connections });
+  if (isAbandonShown) {
+    // 廃棄: where a column of the target would be, under the target table and its constants, one per
+    // column not compared and the one to draw to. Not in the gap: the arranger would take them for a
+    // layer of their own, and every line would cross it
+    nodes.push(abandonNodeOf(ABANDON_ID, { x: xTarget, y: yConst }, { word, stack: { x: xTarget, y: yConst } }));
+    nodes.splice(0, nodes.length, ...abandonStackOf(nodes, connections, (source.columnList ?? []).map((column) => column.logical), { word }).nodes);
+  }
+  // every line says how its column is compared, in its color: as every draft of it does (actionLinesDecorate)
+  const decorated = actionLinesDecorate({ nodes, connections }, { word, plan }).connections;
+  // what stands right of the gap moves right as far as the labels need
+  const labelWidth = Math.max(0, ...decorated.map((line) => (line.label?.text ? labelSizeEstimate(line.label.text).width : 0)));
+  const shift = Math.min(ACTION_GAP_MAX, Math.max(ACTION_GAP, 2 * labelWidth + ACTION_GAP_ROOM)) - ACTION_GAP;
+  const nodeShifted = (node) => (shift && node.id !== SOURCE_ID && node.id !== SETTINGS_ID ? { ...node, position: { ...node.position, x: node.position.x + shift },
+    ...(node.data?.stack ? { data: { ...node.data, stack: { ...node.data.stack, x: node.data.stack.x + shift } } } : {}) } : node);
+  return sceneRouteApply({ defaults: DEFAULTS, nodes: nodes.map((node) => ({ ...nodeShifted(node), isPositionLocked: true })), connections: decorated });
 }
 
 // ---------- the actions in the order they run
@@ -364,7 +379,7 @@ export function mappingSceneBuild(plan, map, { word }) {
     return { id: side, renderer: { type: 'table' }, position: { x, y: TABLE_TOP }, size: { width, height: 'auto' },
       data: { name: choice?.displayName || choice?.name || map[side]?.choice, nameLogical: choice?.displayName ? sideText(side) : map[side]?.param ?? '', isCompact: false, tone: 'violet', fields,
         rows: optionList.map((option) => ({ id: optionHandleOf(option.value), value: String(option.value), label: option.label ?? '', ...rowOf?.(option) })), columnTemplate: fields.length === 3 ? '4.5rem 1fr 10rem' : '4.5rem 1fr' },
-      handles: optionList.map((option) => ({ ...handleOf(optionHandleOf(option.value), handleSide === 'right' ? 'out' : 'in', handleSide, `row/${optionHandleOf(option.value)}`), ...(handleSide === 'right' ? { attachPolicy: 'single' } : {}) })) };
+      handles: optionList.map((option) => ({ ...handleOf(optionHandleOf(option.value), handleSide === 'right' ? 'out' : 'in', handleSide, `row/${optionHandleOf(option.value)}`, { isMarkerShown: true }), ...(handleSide === 'right' ? { attachPolicy: 'single' } : {}) })) };
   };
   const valueField = { id: 'value', label: word('Value'), isReadOnly: true };
   const labelField = { id: 'label', label: word('Label'), isReadOnly: true };
@@ -678,20 +693,75 @@ function commandAnswerGet(plan, { word, act }, path, target) {
 
 // ---------- the provider
 
+// the columns a search finds: every word in the name or the logical name, those equal to what is typed
+// first, then those starting with it, then the others in their order
+const COLUMN_PICK = 'column-pick';
+export function columnSearch(columnList, text) {
+  const query = String(text ?? '').trim().toLowerCase();
+  const wordList = query.split(/\s+/).filter(Boolean);
+  const rankOf = (column) => {
+    const nameList = [column.name ?? '', column.logical ?? ''].map((one) => one.toLowerCase());
+    return nameList.includes(query) ? 0 : nameList.some((one) => one.startsWith(query)) ? 1 : 2;
+  };
+  return columnList.filter((column) => wordList.every((one) => `${column.name ?? ''} ${column.logical ?? ''}`.toLowerCase().includes(one)))
+    .map((column, index) => ({ column, index, rank: wordList.length ? rankOf(column) : 0 })).sort((a, b) => a.rank - b.rank || a.index - b.index).map((one) => one.column);
+}
+
 export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? text.replace(/\{(\w+)\}/g, (_, key) => param[key] ?? '') : text), act, signature } = {}) {
   const actionList = plan.actionList ?? [];
   const actionLabelOf = (action) => `${actionList.indexOf(action) + 1}. ${actionNameOf(action)}`;
   const sceneByPath = new Map();
-  // an action edited where it is drawn: its scene is the draft; Save writes it back and reads the plan again
+  // the columns of the target a line let go on the empty canvas may be held against: searched by their
+  // names and logical names, the words typed marked in both (the create panel draws them). Opened by the
+  // line alone (isHidden), with the column it comes from, the name of that column typed first
+  const columnPickOf = (action) => ({
+    id: COLUMN_PICK, label: word('A column of the target'), isHidden: true,
+    start: ({ param }) => {
+      const source = plan.tableByParam?.[action.source.param]?.[action.source.table];
+      const target = plan.tableByParam?.[action.target.param]?.[action.target.table];
+      const from = (source?.columnList ?? []).find((column) => column.logical === param?.column);
+      if (!target || !from) return null;
+      return {
+        id: COLUMN_PICK, label: word('Held against a column of {table}', { table: target.name || target.logical }), placeholder: word('A name or a logical name'),
+        queryInitial: from.name || from.logical,
+        search: (text) => ({ entryList: columnSearch(target.columnList ?? [], text).map((column) => ({ id: column.logical, label: column.name || column.logical, description: `${column.logical} · ${word(typeLabelOf(column.type))}` })),
+          note: text.trim() ? '' : word('Every column of {table}: type a name or a logical name', { table: target.name || target.logical }) }),
+        choose: (entry, { editor }) => {
+          const end = { nodeId: TARGET_ID, handleId: columnHandleOf(entry.id) };
+          // the line of the column, when it has one already (a column has one line): moved to the column chosen
+          const from = { nodeId: SOURCE_ID, handleId: columnHandleOf(param.column) };
+          const lineId = param.connectionId ?? editor.store.connections.find((line) => line.source?.nodeId === from.nodeId && line.source?.handleId === from.handleId)?.id;
+          let isDone = false;
+          editor.change(() => { isDone = lineId ? editor.store.connectionEndpointSet(lineId, 'target', end) : Boolean(editor.store.connectionCreate(from, end)); });
+          if (!isDone) throw new Error(editor.store.message || word('The line could not be drawn there.'));
+        },
+      };
+    },
+  });
+  // an action edited where it is drawn: its view is the draft; Save writes it back and reads the plan again
   const actionEditOf = (action, diagram) => (act && diagram.nodes.length > 1 ? {
     label: word('Check action'), source: diagram, isStructureFixed: true, isTitleEditable: true, fieldIsEditable: draftFieldIsEditable,
-    react: (value, before) => actionDraftReact(value, before, { word }),
+    react: (value, before) => actionDraftReact(value, before, { word, plan }),
+    // a line of a column: its rule, in the card beside it (the form of the action dialog, drawn by the page)
+    lineCardGet: act.ruleCard ? (connection, editor) => {
+      const at = lineColumnOf(connection);
+      if (!at) return null;
+      const column = (plan.tableByParam?.[action.source.param]?.[action.source.table]?.columnList ?? []).find((one) => one.logical === at.column);
+      return { title: column?.name || at.column, kindLabel: word('How it is compared'), width: 500, render: () => act.ruleCard({ plan, action, column: at.column, connectionId: connection.id, editor, word }) };
+    } : undefined,
+    // a line from a column let go on the empty canvas: the columns of the target searched there
+    connectEmpty: ({ from, position, connectionId }, editor) => {
+      if (from.nodeId !== SOURCE_ID) return false;
+      editor.createOpen(position, { actionId: COLUMN_PICK, param: { column: String(from.handleId).slice(2), connectionId } });
+      return true;
+    },
+    createActionList: [columnPickOf(action)],
     save: async (raw) => {
       const draft = yamlParse(raw);
       // rules taken from a table map stay the map's while none of them is changed here
       const isRuleUntouched = actionDraftRuleSignature(draft) === actionDraftRuleSignature(diagram);
       const base = !isRuleUntouched && action.column?.from === 'table-map' ? ((await act.call('check/plan/action/inline', { id: plan.id, action: action.id })).action ?? action) : action;
-      await act.call('check/plan/action/set', { id: plan.id, action: action.id, data: actionDraftRead(draft, base, { word, nameDefault: actionNameOf(action), isRuleUntouched }) });
+      await act.call('check/plan/action/set', { id: plan.id, action: action.id, data: actionDraftRead(draft, base, { word, plan, nameDefault: actionNameOf(action), isRuleUntouched }) });
       await act.reload();
     },
   } : undefined);
@@ -719,7 +789,17 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
     if (action) {
       // the title is the name alone (typed where it stands); its place in the order is said by the path
       const diagram = actionSceneBuild(plan, action, { word });
-      scene = { path, label: actionLabelOf(action), title: actionNameOf(action), diagram, edit: actionEditOf(action, diagram) };
+      const edit = actionEditOf(action, diagram);
+      scene = { path, label: actionLabelOf(action), title: actionNameOf(action), diagram, edit };
+      if (action.kind !== 'row-count') {
+        // what is not compared: no line (the first view), or a line to 廃棄 (the second), each edited as it is drawn
+        const diagramAbandon = actionSceneBuild(plan, action, { word, isAbandonShown: true });
+        scene.viewDefault = 'compared';
+        scene.viewList = [
+          { id: 'compared', label: word('Compared'), description: word('The columns compared, each with a line to the column it is held against'), diagram, edit },
+          { id: 'abandon', label: word('And what is not'), description: word('Also the columns not compared, each with a line to 廃棄'), diagram: diagramAbandon, edit: actionEditOf(action, diagramAbandon) },
+        ];
+      }
     }
     const mappingMatch = path.match(/^\/plan\/mappings\/([^/]+)$/);
     const map = mappingMatch ? (plan.choiceMapList ?? []).find((one) => one.key === mappingMatch[1]) : null;

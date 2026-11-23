@@ -1,5 +1,5 @@
-"""Where the data is, and who changes it: the example data a data folder of the workspace managed by the
-tool (added, reset, removed as a whole; doc/dmt_impl_example.md), the data folders of a workspace
+"""Where the data is, and who changes it: example instances, each a data folder of the workspace managed
+by the tool (added, reset, removed whole; doc/dmt_impl_example.md), the data folders of a workspace
 (dmt/core/data_folder.py), the connections in the order a person gives them (rank), the graph of the
 accounts and the pools, and one window of a data folder writing at a time (dmt/core/app_instance.py)."""
 from __future__ import annotations
@@ -16,109 +16,112 @@ from dmt.core.data_folder import data_folder_list
 from dmt.core.error import DmtError
 from dmt.core.graph import base_graph
 from dmt.core.project import project_init
-from dmt.core.resource import ConnectionStore, PoolStore
-from dmt.example.build import EXPLAIN_DOC, example_add, example_remove, example_reset, example_state
+from dmt.core.resource import ConnectionStore, DatabaseStore, PoolStore
+from dmt.example.build import example_add, example_list, example_remove, example_reset
 from dmt.schema import frontend_object_write
-from dmt.util.fileio import text_write_atomic
 
 
 class ExampleDataCase(unittest.TestCase):
-    """one workspace, the example added to it beside a connection of a person's own (row count small: the example is built whole)"""
+    """one workspace holding a connection of a person's own and three example instances: small-1, small-2,
+    medium-1 (doc/dmt_impl_example.md#instances)"""
 
     @classmethod
     def setUpClass(cls):
         cls.root = tempfile.mkdtemp(prefix='dmt-test-data-')
         cls.project = project_init(cls.root, 'test')
         ConnectionStore(cls.project).create({'id': 'mine', 'name': 'Mine', 'method': 'webapi', 'url': 'https://org.example.com', 'auth': {'kind': 'none'}})
-        cls.made = example_add(cls.project, row_count=20)
+        cls.made = {one: example_add(cls.project, type_id) for one, type_id in (('small-1', 'small'), ('small-2', 'small'), ('medium-1', 'medium'))}
 
     @classmethod
     def tearDownClass(cls):
         from dmt.driver.local import local_store_forget
-        for side in ('source', 'target'):
-            local_store_forget(cls.project.path('example', 'local-db', side))
+        for instance in ('small-1', 'small-2', 'medium-1'):
+            for side in ('source', 'target'):
+                local_store_forget(cls.project.path('example', instance, 'local-db', side))
         shutil.rmtree(cls.root, ignore_errors=True)
 
-    def test_1_the_example_lies_in_its_partition_and_its_folder_with_a_check_plan_run(self):
-        state = example_state(self.project)
-        self.assertTrue(state['isPresent'])
-        self.assertTrue(state['isComplete'])
-        # its resources: databases, connections, a pool, a schema, a plan, an execution, diagrams, a check plan and its execution
-        for kind in ('database', 'connection', 'pool', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram', 'check-plan', 'check-exec'):
-            self.assertGreaterEqual(state['countByKind'].get(kind, 0), 1, kind)
-        self.assertTrue(os.path.isdir(self.project.path('example', 'local-db', 'source')))
-        self.assertTrue(os.path.isfile(self.project.path('example', 'doc', 'explain.md')))
-        self.assertTrue(os.path.isfile(self.project.path('example', 'example.yaml')))
-        # nothing of it in the workspace itself
-        self.assertFalse(os.path.exists(self.project.path('local-db')))
-        self.assertFalse(os.path.exists(os.path.join(self.project.doc_dir, 'explain.md')))
-        # the check execution was run: its report is there
-        from dmt.check.check_exec import exec_list
-        self.assertTrue(any(one.get('isExample') and one.get('hasReport') for one in exec_list(self.project)))
-        # added twice: refused
-        with self.assertRaises(DmtError):
-            example_add(self.project, row_count=20)
+    def instance(self, name: str) -> dict:
+        return next(one for one in example_list(self.project)['instanceList'] if one['instance'] == name)
 
-    def test_2_the_data_folders_say_where_each_partition_lies(self):
+    def test_1_each_instance_lies_in_a_folder_of_its_own_with_a_check_plan_run(self):
+        self.assertEqual({one: made['instance'] for one, made in self.made.items()}, {'small-1': 'small-1', 'small-2': 'small-2', 'medium-1': 'medium-1'})
+        for name in ('small-1', 'small-2', 'medium-1'):
+            one = self.instance(name)
+            self.assertTrue(one['isComplete'], name)
+            for kind in ('database', 'connection', 'pool', 'mig-schema', 'mig-plan', 'mig-exec', 'check-plan', 'check-exec'):
+                self.assertGreaterEqual(one['countByKind'].get(kind, 0), 1, (name, kind))
+            self.assertTrue(one['itemDir'].endswith(os.path.join('item', 'example', name)))
+            self.assertTrue(os.path.isdir(self.project.path('example', name, 'local-db', 'source')))
+            self.assertTrue(os.path.isfile(self.project.path('example', name, 'example.yaml')))
+        self.assertTrue(os.path.isfile(self.project.path('example', 'small-1', 'doc', 'explain.md')))
+        # every resource of an instance lies in its folder, says which, and is named by its short label
+        for one in DatabaseStore(self.project).list():
+            if one['id'] == 'mine':
+                continue
+            self.assertEqual(one['partition'], f'example/{one["example"]["instance"]}')
+            self.assertTrue(one['name'].startswith({'small-1': 'S1 ', 'small-2': 'S2 ', 'medium-1': 'M1 '}[one['example']['instance']]), one['name'])
+        node = {one['path']: one for one in api_call('project/graph', {}, ApiContext(self.root))['data']['nodeList']}
+        database = self.made['medium-1']['database']['source']
+        self.assertEqual(node[f'/database/{database}']['exampleInstance'], 'medium-1')
+        # the check executions were run: their reports are there
+        from dmt.check.check_exec import exec_list
+        self.assertEqual(sum(1 for one in exec_list(self.project) if one.get('isExample') and one.get('hasReport')), 3)
+        # an instance named twice is refused; a type no version makes too
+        with self.assertRaises(DmtError):
+            example_add(self.project, 'small', instance='small-1')
+        with self.assertRaises(DmtError):
+            example_add(self.project, 'large')
+
+    def test_2_the_data_folders_are_your_data_then_each_instance(self):
         folder = data_folder_list(self.project)
-        self.assertEqual([one['id'] for one in folder['folderList']], ['example', 'real'])
-        example, real = folder['folderList']
-        self.assertTrue(example['isManaged'] and not example['isDefault'])
+        self.assertEqual([one['id'] for one in folder['folderList']], ['real', 'example/medium-1', 'example/small-1', 'example/small-2'])
+        real, medium = folder['folderList'][:2]
         self.assertTrue(real['isDefault'] and not real['isManaged'])
         self.assertEqual(real['resourceCount'], 1)
-        self.assertTrue(example['dir'].endswith(os.path.join('item', 'example')))
-        self.assertEqual(example['fileDir'], self.project.path('example'))
+        self.assertTrue(medium['isManaged'] and not medium['isDefault'])
+        self.assertEqual((medium['label'], medium['example']['type']), ('Medium 1', 'medium'))
+        self.assertEqual(medium['fileDir'], self.project.path('example', 'medium-1'))
 
-    def test_3_reset_makes_it_again_and_leaves_your_data(self):
-        ids_before = {one['id'] for one in ConnectionStore(self.project).list() if one.get('isExample')}
-        example_reset(self.project)
+    def test_3_reset_makes_one_instance_again_and_leaves_the_others(self):
+        other_before = {one['id'] for one in ConnectionStore(self.project).list() if one['partition'] != 'example/small-2'}
+        ids_before = {one['id'] for one in ConnectionStore(self.project).list() if one['partition'] == 'example/small-2'}
+        out = example_reset(self.project, 'small-2')
+        self.assertEqual(out['instance'], 'small-2')
         connection_list = ConnectionStore(self.project).list()
-        self.assertIn('mine', [one['id'] for one in connection_list])
-        ids_after = {one['id'] for one in connection_list if one.get('isExample')}
+        self.assertEqual({one['id'] for one in connection_list if one['partition'] != 'example/small-2'}, other_before)
+        ids_after = {one['id'] for one in connection_list if one['partition'] == 'example/small-2'}
         self.assertEqual(len(ids_after), len(ids_before))
-        self.assertFalse(ids_after & ids_before, 'the example is made anew, with new ids')
-        self.assertEqual(example_state(self.project)['rowCount'], 20)
+        self.assertFalse(ids_after & ids_before, 'the instance is made anew, with new ids')
 
-    def test_4_remove_takes_its_partition_its_run_data_and_its_folder(self):
-        databases_before = dict(self.project.workspace.metadata.get('databaseById') or {})
-        self.assertTrue(databases_before)
-        out = example_remove(self.project)
-        self.assertGreater(out['removedCount'], 0)
-        state = example_state(self.project)
-        self.assertFalse(state['isPresent'])
-        self.assertFalse(os.path.exists(self.project.path('example')))
-        self.assertFalse(os.path.exists(self.project.path('run', 'example')))
-        self.assertEqual([one['id'] for one in ConnectionStore(self.project).list()], ['mine'])
-        # what the entry said of its databases is gone with them
-        self.assertEqual(self.project.workspace.metadata.get('databaseById') or {}, {})
-        self.assertEqual([one['id'] for one in data_folder_list(self.project)['folderList']], ['real'])
-        # added again, it is a data folder again
-        example_add(self.project, row_count=20)
-        self.assertTrue(example_state(self.project)['isPresent'])
-
-
-class ExampleLayoutBeforeCase(unittest.TestCase):
-    """an example made before it had a folder of its own: its local databases and its document in the workspace"""
-
-    def test_removing_it_takes_what_it_left_in_the_workspace_and_nothing_of_yours(self):
-        root = tempfile.mkdtemp(prefix='dmt-test-before-')
-        try:
-            project = project_init(root, 'test')
-            connections = ConnectionStore(project)
-            os.makedirs(project.path('local-db', 'source'))
-            os.makedirs(project.path('mine-db'))
-            connections.create({'id': 'old', 'method': 'local', 'url': './local-db/source', 'isExample': True})
-            connections.create({'id': 'mine', 'method': 'local', 'url': './mine-db'})
-            text_write_atomic(os.path.join(project.doc_dir, 'explain.md'), EXPLAIN_DOC)
-            text_write_atomic(os.path.join(project.doc_dir, 'mine.md'), '# mine\n')
-            example_remove(project)
-            self.assertFalse(os.path.exists(project.path('local-db')))
-            self.assertFalse(os.path.exists(os.path.join(project.doc_dir, 'explain.md')))
-            self.assertTrue(os.path.isdir(project.path('mine-db')))
-            self.assertTrue(os.path.isfile(os.path.join(project.doc_dir, 'mine.md')))
-            self.assertEqual([one['id'] for one in connections.list()], ['mine'])
-        finally:
-            shutil.rmtree(root, ignore_errors=True)
+    def test_4_remove_takes_an_instance_whole_whatever_was_changed_in_it(self):
+        from dmt.mig.mig_exec import MigExec
+        from dmt.mig.mig_plan import plan_derive
+        call = lambda name, **arg: api_call(name, arg, ApiContext(self.root))  # noqa: E731
+        made = self.made['small-1']
+        # changed, made in, removed from, run: what a person does to an example after it is made
+        DatabaseStore(self.project).update(made['database']['source'], {'description': 'changed by a person'})
+        derived = plan_derive(self.project, made['schema'], 'derived later')
+        self.assertEqual(derived['partition'], 'example/small-1')
+        self.assertEqual(call('diagram/remove', id=next(one['id'] for one in call('diagram/list')['data']['diagramList'] if one['partition'] == 'example/small-1'))['code'], 0)
+        one = MigExec(self.project, made['exec'])
+        for step in one.step_list():
+            if step['kind'] == 'manual':
+                one.manual_done(step['id'])
+        self.assertEqual(one.run({})['reason'], 'completed')
+        self.assertTrue(os.path.isdir(self.project.path('run', 'example', 'small-1')))
+        database_list = set(made['database'].values())
+        self.assertTrue(database_list <= set(self.project.workspace.metadata.get('databaseById') or {}))
+        others = {one['key'] for one in self.project.workspace.records() if one.get('partition') != 'example/small-1'}
+        out = example_remove(self.project, 'small-1')
+        self.assertGreater(out['removedCount'], 20)
+        self.assertEqual([one for one in self.project.workspace.records() if one.get('partition') == 'example/small-1'], [])
+        self.assertEqual({one['key'] for one in self.project.workspace.records()}, others)
+        self.assertFalse(os.path.exists(self.project.path('example', 'small-1')))
+        self.assertFalse(os.path.exists(self.project.path('run', 'example', 'small-1')))
+        self.assertFalse(database_list & set(self.project.workspace.metadata.get('databaseById') or {}))
+        self.assertEqual([one['instance'] for one in example_list(self.project)['instanceList']], ['medium-1', 'small-2'])
+        # added again, it takes the first number free
+        self.assertEqual(example_add(self.project, 'small')['instance'], 'small-1')
 
 
 class ConnectionOrderCase(unittest.TestCase):

@@ -6,7 +6,10 @@ import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import IconButton from '@mui/material/IconButton';
 import Snackbar from '@mui/material/Snackbar';
+import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import Typography from '@mui/material/Typography';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import { ActionButton, Page } from './components/index.jsx';
@@ -20,6 +23,7 @@ import { CheckView } from './view/Check.jsx';
 import { ConnectionDetail, ConnectionList } from './view/Connection.jsx';
 import { DatabaseDetail, DatabaseList } from './view/Database.jsx';
 import { DialogHost } from './view/Dialog.jsx';
+import { ErrorDetail } from './view/ErrorDetail.jsx';
 import { DiagramDetail, DiagramList } from './view/Diagram.jsx';
 import { MigExecDetail, MigExecList } from './view/MigExec.jsx';
 import { MigPlanDetail, MigPlanList } from './view/MigPlan.jsx';
@@ -63,15 +67,38 @@ const Content = observer(function Content() {
   return <Overview tool={store.tool} />;
 });
 
-// what an action said: an error stays until closed, a success goes by itself
+// what an action said: an error stays until closed, a success goes by itself. An error has Details:
+// where it came from, what was asked, what was answered (view/ErrorDetail.jsx)
 const Notice = observer(function Notice() {
   const notice = store.notice;
+  const action = notice?.errorId ? (
+    <>
+      <Button color="inherit" size="small" onClick={() => store.errorShow(notice.errorId)} sx={{ fontWeight: 600 }}>{t('Details')}</Button>
+      <IconButton color="inherit" size="small" aria-label={t('Close')} onClick={store.noticeClear}><CloseOutlined fontSize="small" /></IconButton>
+    </>
+  ) : undefined;
   return (
     <Snackbar open={Boolean(notice)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} onClose={(event, reason) => { if (reason !== 'clickaway') store.noticeClear(); }}>
-      {notice ? <Alert variant="filled" severity={notice.tone === 'error' ? 'error' : 'success'} onClose={store.noticeClear} sx={{ maxWidth: 560 }}>{notice.text}</Alert> : <span />}
+      {notice ? <Alert variant="filled" severity={notice.tone === 'error' ? 'error' : 'success'} onClose={store.noticeClear} action={action} sx={{ maxWidth: 620, alignItems: 'center' }}>{notice.text}</Alert> : <span />}
     </Snackbar>
   );
 });
+
+// an error nothing caught (a failing render, a promise no action waited for) is noted as the errors
+// of the actions are, so it is seen and its place in the app known; the loop warnings of
+// ResizeObserver are not errors
+function useUncaughtNoted() {
+  useEffect(() => {
+    const onError = (event) => {
+      if (/ResizeObserver loop/.test(event.message || '')) return;
+      store.errorNote(event.error ?? event.message, { phase: 'not caught' });
+    };
+    const onRejection = (event) => store.errorNote(event.reason, { phase: 'a promise no action waited for' });
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => { window.removeEventListener('error', onError); window.removeEventListener('unhandledrejection', onRejection); };
+  }, []);
+}
 
 // the cover of index.html: what the start is doing, then gone
 const Cover = observer(function Cover() {
@@ -100,6 +127,7 @@ const Cover = observer(function Cover() {
 
 export const App = observer(function App() {
   useEffect(() => { store.start(); }, []);
+  useUncaughtNoted();
   return (
     // drawn anew in another language: every text is read where it is drawn
     <Box key={language.code} sx={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
@@ -115,6 +143,8 @@ export const App = observer(function App() {
       {/* a C# program shown in a window of its own, whatever page the main window shows */}
       <CsharpWindow />
       <Notice />
+      {/* over any dialog, the one an error came from included */}
+      <ErrorDetail />
       {/* one window changes the data folder at a time: the others are covered (doc/dmt_impl_config.md#several-windows-on-one-data-folder) */}
       <InstanceCover />
     </Box>

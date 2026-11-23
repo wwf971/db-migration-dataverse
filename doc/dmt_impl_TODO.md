@@ -33,7 +33,9 @@ Grouped by layer; the design documents point here. When an item is built, remove
 
 ## data folders and windows
 
-- **More data folders of one's own**: a partition of the workspace object bound to another place (a folder shared by a team, a storage point of react-doc's asset storage layer) and read beside *Your data*, a person choosing where new resources go; the example data kept in a folder of its own beside the workspace rather than as a partition of its object, once react-doc reads a partition bound to a local folder.
+- **More data folders of one's own**: a partition of the workspace object bound to another place (a folder shared by a team, a storage point of react-doc's asset storage layer) and read beside *Your data*, a person choosing where new resources go; an example instance kept in a folder of its own beside the workspace rather than inside the partition `example` of its object, once react-doc reads a partition bound to a local folder.
+- **Example instances on the overview, apart**: two instances reached through the same built-in API system (*local database*) are drawn as one group of the linked view, since an API system joins what speaks it; drawn apart, a group per instance, the overview would say what the rule of isolation says.
+- **More types of example**: a large one (hundreds of tables and option sets, tables of 100–200 columns, as production databases have), polymorphic lookups (a customer of account or contact, an owner of user or team) once a plan writes each to the table it names rather than to the first mapped one.
 - **An account dragged from Accounts onto a pool** joins it (two trees of the side panel: a drag across them); pools put in order by a rank of their own.
 - **Several windows, further**: a lease per workspace rather than per data folder (two windows on two workspaces need not cover each other); what the other window changed shown when the lease comes back, beyond reading everything again; the command line told when a window holds the lease.
 

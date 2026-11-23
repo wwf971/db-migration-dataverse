@@ -115,17 +115,18 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('--no-doc-page', action='store_true')
     p.add_parser('show')
 
-    p = sub.add_parser('example', help='the example data: a new workspace holding it, or added to, reset in, removed from the workspace').add_subparsers(dest='command')
-    one = p.add_parser('create', help='a new workspace in DIR holding the example data')
+    p = sub.add_parser('example', help='example data: types of example, instances of them added to the workspace (small-1, medium-2), reset, removed whole').add_subparsers(dest='command')
+    one = p.add_parser('create', help='a new workspace in DIR holding an instance of an example')
     one.add_argument('dir')
-    one.add_argument('--rows', type=int, default=300)
+    one.add_argument('--type', default='small', help='the type of example: small, medium (dmt example list)')
     one.add_argument('--webapi', action='store_true', help='reach the databases through the mock Web API (dmt local serve) instead of directly')
-    for name, text in (('add', 'the example data added to the workspace'), ('reset', 'the example data removed and added again')):
+    one = p.add_parser('add', help='an instance of a type of example added to the workspace (as many as wanted)')
+    one.add_argument('--type', default='small', help='the type of example: small, medium (dmt example list)')
+    one.add_argument('--webapi', action='store_true', help='reach the databases through the mock Web API (dmt local serve) instead of directly')
+    for name, text in (('reset', 'an example instance removed and made again as it was made'), ('remove', 'an example instance taken away whole, whatever was changed in it')):
         one = p.add_parser(name, help=text)
-        one.add_argument('--rows', type=int)
-        one.add_argument('--webapi', action='store_true', default=None)
-    p.add_parser('remove', help='the example data removed from the workspace')
-    p.add_parser('show', help='whether the workspace holds the example data, and what')
+        one.add_argument('instance', help='the instance: small-1, medium-2 (dmt example list)')
+    p.add_parser('list', help='the types of example, and the instances the workspace holds')
 
     p = sub.add_parser('database', help='databases').add_subparsers(dest='command')
     p.add_parser('list')
@@ -418,17 +419,25 @@ def run_command(cli: Cli) -> int:
         return 0
     if group == 'example':
         if command == 'create':
-            data = cli.call('example/create', dir=a.dir, rowCount=a.rows, isWebApi=a.webapi)
+            data = cli.call('example/create', dir=a.dir, type=a.type, isWebApi=bool(a.webapi))
         elif command == 'add':
-            data = cli.call('example/add', rowCount=a.rows or 300, isWebApi=bool(a.webapi))
+            data = cli.call('example/add', type=a.type, isWebApi=bool(a.webapi))
         elif command == 'reset':
-            data = cli.call('example/reset', rowCount=a.rows, isWebApi=a.webapi)
+            data = cli.call('example/reset', instance=a.instance)
         elif command == 'remove':
-            data = cli.call('example/remove')
-            cli.out(data, lambda d: print(f'removed: {d["removedCount"]} items of the example'))
+            data = cli.call('example/remove', instance=a.instance)
+            cli.out(data, lambda d: print(f'removed: the example {d["instance"]}, {d["removedCount"]} items'))
             return 0
         else:
-            cli.out(cli.call('example/state'))
+            def show(d):
+                for one in d['typeList']:
+                    print(f'type {one["id"]:<8} {one["what"]}')
+                for one in d['instanceList']:
+                    print(f'{one["instance"]:<12} {one["label"]:<10} {one["resourceCount"]:>3} resources  made {one.get("timeMade") or "?"}'
+                          f'{"" if one["isComplete"] else "  (not finished)"}{"  (mock Web API)" if one["isWebApi"] else ""}')
+                if not d['instanceList']:
+                    print('no example in the workspace: dmt example add --type small')
+            cli.out(cli.call('example/list'), show)
             return 0
         cli.out(data, lambda d: [print(line) for line in d.get('stepList', [])])
         return 0

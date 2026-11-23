@@ -4,18 +4,30 @@ db-migration.workspace, written by the tool itself in the files of react-doc's a
 
     {workspace}/doc/.doc-page/object-frontend/{id}--{name}/
       item/{entryId}/               the entry: name, type, description, metadata (summaries of readings)
-      item/example/                 partition example: what the example made (kept by git)
       item/real/                    partition real: what a person made (kept out of git; the default)
         item-list.yaml              the records: key, kind, itemId, name, pathList
         {kind}/{itemId}/            an item: item.yaml, a file per version
+      item/example/                 partition example (kept by git): one folder per example instance
+        {type}-{n}/                 an instance (small-1, medium-2): its own item list, its items
+          item-list.yaml
+          {kind}/{itemId}/
+
+**The data folder of an item** is where its record lies: the partition real, or the folder of an
+example instance inside the partition example (example/small-1). In this tool the partition of a
+record means that folder (records(), record(): 'partition'), so whatever is made from a resource is
+written into the same folder, and its run data into run/{folder}/. An item never leaves its folder:
+the folder of an example item says, whatever became of the item, that it is an example, of which type
+and of which instance, and removing the instance is removing its folder (folder_clear).
 
 A resource is one item (or a few, under its key: {db}.canvas.{id}, {schema}.table.{t}); its key is its
-id; it is an example because it lies in the partition example. Relations are written by key.
+id. Relations are written by key, and every write passes the rule of the data folders
+(dmt/core/isolation.py): an example relates only to the resources of its own instance.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -29,12 +41,52 @@ PARTITION_EXAMPLE = 'example'
 PARTITION_REAL = 'real'
 PARTITION_LIST = [PARTITION_EXAMPLE, PARTITION_REAL]
 PARTITION_DEFAULT = PARTITION_REAL
+FOLDER_REAL = PARTITION_REAL
+# an instance of a type of example: {type}-{n} (small-1, medium-2), its data folder example/{instance}
+EXAMPLE_INSTANCE_REGEX = re.compile(r'^([a-z][a-z0-9]*)-([1-9][0-9]{0,3})$')
 # how long the object is taken as read before another process's writes are looked for again
 SIGNATURE_CHECK_SECOND = 0.05
 
 
-def partition_of_flag(is_example: Any) -> str:
-    return PARTITION_EXAMPLE if is_example else PARTITION_DEFAULT
+def folder_is_example(folder: Any) -> bool:
+    """whether a data folder is example data: an instance (example/small-1), or the partition example itself"""
+    text = str(folder or '')
+    return text == PARTITION_EXAMPLE or text.startswith(PARTITION_EXAMPLE + '/')
+
+
+def example_folder(instance: str) -> str:
+    return f'{PARTITION_EXAMPLE}/{instance}'
+
+
+def example_instance_parse(instance: Any) -> Optional[dict]:
+    """{ instance, type, number } of the id of an example instance (small-1); None when it is no such id"""
+    found = EXAMPLE_INSTANCE_REGEX.match(str(instance or ''))
+    return {'instance': found.group(0), 'type': found.group(1), 'number': int(found.group(2))} if found else None
+
+
+def example_of_folder(folder: Any) -> Optional[dict]:
+    """{ instance, type, number, folder } of the data folder of an example instance; None for any other"""
+    text = str(folder or '')
+    if not text.startswith(PARTITION_EXAMPLE + '/'):
+        return None
+    found = example_instance_parse(text.split('/', 1)[1])
+    return {**found, 'folder': text} if found else None
+
+
+def folder_check(folder: Any) -> str:
+    """a data folder an item may be written into: real, or the folder of an example instance"""
+    text = str(folder or FOLDER_REAL)
+    if text == FOLDER_REAL or example_of_folder(text):
+        return text
+    raise invalid(f'an item lies in the data folder {FOLDER_REAL} or in that of an example instance ({PARTITION_EXAMPLE}/{{type}}-{{n}}), not in {text}')
+
+
+def _partition_as_folder(obj: Optional[FrontendObject]) -> Optional[FrontendObject]:
+    """the records of the object say their data folder as their partition (the docstring above)"""
+    if obj is not None:
+        for record in obj.asset_list:
+            record['partition'] = record.get('folder') or record.get('partition') or PARTITION_DEFAULT
+    return obj
 
 
 def text_of(data: Any, lang: str) -> str:
@@ -76,7 +128,7 @@ class WorkspaceObject:
                     self._is_read = False
         if not self._is_read:
             self._is_read = True
-            self._obj = self._find()
+            self._obj = _partition_as_folder(self._find())
             self._signature = self._signature_of(self._obj) if self._obj else None
             self._time_checked = time.monotonic()
             self._write_count = write_count()
@@ -134,7 +186,7 @@ class WorkspaceObject:
 
     def reread(self, writer: Optional[ObjectWriter] = None) -> None:
         if writer is not None:
-            self._obj = writer.obj
+            self._obj = _partition_as_folder(writer.obj)
             self._is_read = True
             self._signature = self._signature_of(self._obj)
             self._time_checked = time.monotonic()
@@ -164,7 +216,8 @@ class WorkspaceObject:
     def has(self, key: str) -> bool:
         return self.record(key) is not None
 
-    def partition_of(self, key: str) -> str:
+    def folder_of(self, key: str) -> str:
+        """the data folder of an item: real, or example/{instance}"""
         record = self.record(key)
         if not record:
             raise not_found(f'the workspace has no item {key}')
@@ -172,7 +225,14 @@ class WorkspaceObject:
 
     def is_example(self, key: str) -> bool:
         record = self.record(key)
-        return bool(record) and record.get('partition') == PARTITION_EXAMPLE
+        return bool(record) and folder_is_example(record.get('partition'))
+
+    def record_of_path(self, path: str) -> Optional[dict]:
+        """the record of the item a path names (its pathList: /database/{id}/canvas/{id})"""
+        for record in self.records():
+            if path in (record.get('pathList') or []):
+                return record
+        return None
 
     def data(self, key: str) -> Any:
         """the head of an item, parsed (shared: read it, do not change it); None when absent"""
@@ -219,15 +279,18 @@ class WorkspaceObject:
     # ---------- the writes
     def put(self, kind: str, key: str, data: Any, partition: Optional[str] = None, lang: str = 'yaml', name: Optional[str] = None,
             path_list: Optional[List[str]] = None, note: str = '') -> dict:
-        """an item written: made when absent (in the partition named, else the default), else a new
-        version when its text changed. Answers { key, versionId, isChanged }"""
+        """an item written: made when absent (in the data folder named, else real), else a new version
+        when its text changed. Answers { key, versionId, isChanged }. Every write passes the rule of the
+        data folders: what it names lies in its own folder when either is an example (dmt/core/isolation.py)"""
         text = text_of(data, lang)
+        before = self.record(key)
+        folder = (before.get('partition') or PARTITION_DEFAULT) if before else folder_check(partition)
+        from dmt.core.isolation import isolation_check
+        isolation_check(self.project, kind, key, data, folder)
         writer = self.writer()
         record = writer.obj.record_of(key)
         if record is None:
-            partition = partition or PARTITION_DEFAULT
-            if partition not in PARTITION_LIST:
-                raise invalid(f'the workspace object has the partitions {PARTITION_LIST}, not {partition}')
+            partition = folder
             partition_ensure(writer.obj, partition)
             writer.asset_create(kind, key, text, lang=lang, name=name or '', path_list=path_list, partition=partition, note=note or 'made')
             self.reread(writer)
@@ -272,29 +335,38 @@ class WorkspaceObject:
             self.reread(writer)
         return key_list
 
-    def partition_clear(self, partition: str) -> int:
-        """a whole partition emptied, its items and their versions gone from the disk (the example
-        removed): unlike remove, nothing is kept marked deleted, since what a partition holds is
-        managed as a whole. Answers how many items it held"""
-        if partition not in PARTITION_LIST:
-            raise invalid(f'the workspace object has the partitions {PARTITION_LIST}, not {partition}')
+    def folder_clear(self, folder: str) -> int:
+        """the data folder of an example instance taken away whole, its items and their versions gone
+        from the disk, whatever was changed, made or removed in it since: unlike remove, nothing is kept
+        marked deleted, since what an example holds is managed as a whole. Answers how many items it held"""
+        if not example_of_folder(folder):
+            raise invalid(f'only the data folder of an example instance is taken away whole, not {folder}')
         if not self.obj:
             return 0
         from dmt.schema.frontend_object_write import write_guard
         write_guard()
-        count = sum(1 for one in self.obj.asset_list if one.get('partition') == partition)
-        folder = os.path.join(self.obj.item_dir, partition)
-        if os.path.isdir(folder):
+        count = sum(1 for one in self.records() if one.get('partition') == folder)
+        path = os.path.join(self.obj.item_dir, *folder.split('/'))
+        if os.path.isdir(path):
             import shutil
-            shutil.rmtree(folder)
-        writer = self.writer()
-        partition_ensure(writer.obj, partition)
+            shutil.rmtree(path)
         self.reread()
         return count
 
-    def partition_dir(self, partition: str) -> str:
-        """the folder of a partition (a data folder of the workspace), '' while the object is not made"""
-        return os.path.join(self.obj.item_dir, partition) if self.obj else ''
+    def folder_dir(self, folder: str) -> str:
+        """where a data folder lies on the disk, '' while the object is not made"""
+        return os.path.join(self.obj.item_dir, *folder.split('/')) if self.obj else ''
+
+    def example_folder_list(self) -> List[str]:
+        """the instance folders of the partition example on the disk, whatever they hold"""
+        if not self.obj:
+            return []
+        root = os.path.join(self.obj.item_dir, PARTITION_EXAMPLE)
+        try:
+            name_list = sorted(entry.name for entry in os.scandir(root) if entry.is_dir())
+        except OSError:
+            return []
+        return [example_folder(name) for name in name_list if example_instance_parse(name)]
 
     def describe(self) -> dict:
         if not self.obj:
@@ -302,4 +374,4 @@ class WorkspaceObject:
         count: Dict[str, int] = {}
         for one in self.obj.asset_list:
             count[one.get('partition') or ''] = count.get(one.get('partition') or '', 0) + 1
-        return {'ref': self.obj.ref, 'name': self.obj.name, 'dir': self.obj.dir, 'partitionList': PARTITION_LIST, 'itemCountByPartition': count}
+        return {'ref': self.obj.ref, 'name': self.obj.name, 'dir': self.obj.dir, 'partitionList': PARTITION_LIST, 'itemCountByFolder': count}

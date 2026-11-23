@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
+import Tooltip from '@mui/material/Tooltip';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
@@ -29,6 +30,7 @@ import { checkPlanProviderBuild } from '../graph/check-plan-scenes.js';
 import { store } from '../store.js';
 import { language, t } from '../i18n.js';
 import { checkExecNew, checkPlanNew } from './check-act.js';
+import { ruleCardOf } from './CheckRuleCard.jsx';
 import { ACTION_KIND_LABEL, COMPARE_COLOR, COMPARE_LABEL, COMPARE_LIST, RULE_FROM_LABEL, checkExecStateColor, checkExecStateWord, countText, filterShownOf, identifyText } from './check-data.js';
 
 const filterShown = (filter, text) => filterShownOf(filter, text, t);
@@ -37,15 +39,16 @@ const filterShown = (filter, text) => filterShownOf(filter, text, t);
 export const CompareChip = ({ compare, count }) => (
   <Chip size="small" variant="outlined" color={COMPARE_COLOR[compare ?? 'same']}
     label={count === undefined ? t(COMPARE_LABEL[compare ?? 'same']) : `${t(COMPARE_LABEL[compare ?? 'same'])} ${count}`}
-    sx={{ height: 19, fontSize: 11.5, '& .MuiChip-label': { px: 0.75 }, fontVariantNumeric: 'tabular-nums' }} />
+    sx={{ height: 19, maxWidth: '100%', fontSize: 11.5, '& .MuiChip-label': { px: 0.75 }, fontVariantNumeric: 'tabular-nums' }} />
 );
 
-// how many columns are compared each way: chips side by side, wrapping into a second line at most where the list is narrow
+// how many columns are compared each way: chips side by side, wrapping as the cell is narrow (a gap,
+// not a margin, so a line that wraps starts where the first did), never wider than the cell
 function CompareCount({ count }) {
   return (
-    <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', rowGap: 0.5, minWidth: 300 }}>
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, minWidth: 0 }}>
       {COMPARE_LIST.filter((compare) => count?.[compare]).map((compare) => <CompareChip key={compare} compare={compare} count={count[compare]} />)}
-    </Stack>
+    </Box>
   );
 }
 
@@ -122,6 +125,29 @@ const ParamCard = observer(function ParamCard({ plan, param }) {
 const LEVEL_COLOR = { error: 'error', warning: 'warning', note: 'default' };
 
 // where the rules of an action come from, in a few words
+// where the rules of an action come from, short: the migration schema it takes them from, its mark and
+// its name on one line (the table map named only when it is of another table than the source), or
+// written in the action; the whole sentence is its tooltip
+function RuleFrom({ plan, action }) {
+  const said = action.column ?? {};
+  if (action.kind === 'row-count') return null;
+  if (said.from !== 'table-map') return <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>{t(RULE_FROM_LABEL.inline)}</Typography>;
+  const schema = plan.paramList.find((one) => one.id === said.param);
+  return (
+    <Tooltip title={ruleFromText(plan, action)} disableInteractive>
+      <Box sx={{ minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+          <ResourceIcon kind="mig-schema" size={16} />
+          <Typography noWrap sx={{ fontSize: 12.5, minWidth: 0 }}>{schema?.name ?? said.param}</Typography>
+        </Box>
+        {said.table && said.table !== action.source?.table && (
+          <Typography variant="caption" color="text.secondary" component="div" noWrap>{t('its table map of {table}', { table: said.table })}</Typography>
+        )}
+      </Box>
+    </Tooltip>
+  );
+}
+
 function ruleFromText(plan, action) {
   const said = action.column ?? {};
   if (action.kind === 'row-count') return '';
@@ -160,7 +186,11 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
     },
     sceneGo: async (to) => { pathWanted.current = to; await act.reload(); },
     execNew: () => checkExecNew(id),
-    listOf: (kind) => store.listShown(kind === 'database' ? store.databaseList : store.schemaList).map((one) => ({ id: one.id, name: one.name, isExample: one.isExample })),
+    // the card of a line of an action edited in its scene: how its column is compared
+    ruleCard: ruleCardOf,
+    // what a parameter may name: of the data folder of the plan (an example relates only to its instance)
+    listOf: (kind) => store.listShown(store.listOfFolder(kind === 'database' ? store.databaseList : store.schemaList, store.folderOf(store.checkPlanList.find((one) => one.id === id))))
+      .map((one) => ({ id: one.id, name: one.name, isExample: one.isExample })),
     // what a database is reached through when the plan runs: a pool of it, or a connection of it
     throughListOf: (database) => [
       ...store.poolList.filter((one) => one.database === database).map((one) => ({ id: `pool:${one.id}`, label: t('the pool {name} ({count} workers)', { name: one.name, count: one.workerCount }) })),
@@ -223,8 +253,9 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
                 </Stack>) },
               { key: 'identify', title: 'Rows found by', render: (row) => (row.kind === 'row-count' ? '' : <Typography variant="body2" sx={{ fontSize: 12.5 }}>{row.resolved ? identifyText(row.resolved.identify, t) : ''}</Typography>) },
               { key: 'filter', title: 'Rows checked', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{filterShown(row.resolved?.filter ?? row.filter, row.resolved?.filterText)}</Typography> },
-              { key: 'column', title: 'Columns', render: (row) => <CompareCount count={row.resolved?.compareCount} /> },
-              { key: 'from', title: 'Rules from', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{ruleFromText(data, row)}</Typography> },
+              // as wide as three chips in a line when the table lays itself out; in widths a reader gave, they wrap
+              { key: 'column', title: 'Columns', widthSample: 'The same value 00 · Lookup 00 · Option set 00', render: (row) => <CompareCount count={row.resolved?.compareCount} /> },
+              { key: 'from', title: 'Rules from', render: (row) => <RuleFrom plan={data} action={row} /> },
               { key: 'problem', title: 'Problems', isNoWrap: true, render: (row) => {
                 const error = row.problemList.filter((one) => one.level === 'error').length;
                 const warning = row.problemList.filter((one) => one.level === 'warning').length;

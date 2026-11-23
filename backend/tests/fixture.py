@@ -1,4 +1,4 @@
-"""What the tests build on: a workspace of the example's two local databases (dmt/example/database-*.yaml)
+"""What the tests build on: a workspace of the example's two local databases of the small example (dmt/example/small-*.yaml)
 with their rows, a connection and a database each (ids legacy and cloud), their tables read by a scan.
 No react-doc runs: the workspace object is written by the tool itself."""
 from __future__ import annotations
@@ -8,7 +8,7 @@ import tempfile
 
 from dmt.core.project import project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore
-from dmt.example.build import example_schema_decide, example_schema_read, local_database_create, seed_rows
+from dmt.example.small import example_schema_decide, example_schema_read, local_database_create, seed_rows
 from dmt.schema.database_object import DatabaseObject
 
 SOURCE_TABLE_LIST = ['systemuser', 'new_area', 'new_systemuser_new_area', 'new_propertymaster', 'new_memberbasic', 'new_property', 'new_unit']

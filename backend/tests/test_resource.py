@@ -202,12 +202,10 @@ class TestCanvas(unittest.TestCase):
             self.assertEqual(record[key]['partition'], 'real')
             self.assertEqual(obj.asset_head(record[key]['itemId'])['status'], 'found')
         self.assertIn('/database/legacy/table-list', record['legacy.table-list']['pathList'])
-        # a resource made as an example lies in example, and says so
-        made = call(self.project, 'database/create', name='an example', isExample=True)
-        self.assertTrue(made['isExample'])
-        self.assertEqual(made['partition'], 'example')
-        node = next(one for one in call(self.project, 'project/graph')['nodeList'] if one['path'] == f'/database/{made["id"]}')
-        self.assertTrue(node['isExample'])
+        # nobody makes a resource an example by hand: only the example data does (tests/test_data_folder.py)
+        self.assertNotEqual(api_call('database/create', {'name': 'an example', 'isExample': True}, ApiContext(self.project.root))['code'], 0)
+        made = call(self.project, 'database/create', name='of a person')
+        self.assertEqual((made['partition'], made['isExample']), ('real', False))
         call(self.project, 'database/remove', id=made['id'])
         # a database is neither source nor target
         self.assertNotEqual(api_call('database/update', {'id': 'legacy', 'patch': {'side': 'source'}}, ApiContext(self.project.root))['code'], 0)
@@ -352,7 +350,8 @@ class TestLegacyAdopt(unittest.TestCase):
             database = call(project, 'database/get', id='d1')
             self.assertEqual((database['name'], database['connection'], database['partition']), ('old db', 'c1', 'real'))
             self.assertNotIn('side', database)
-            self.assertEqual(call(project, 'database/get', id='d2')['partition'], 'example')
+            # what the example of then made is not adopted: an example is added anew, of a type
+            self.assertNotEqual(api_call('database/get', {'id': 'd2'}, ApiContext(project.root))['code'], 0)
             self.assertFalse(os.path.exists(os.path.join(root, 'database')))
             self.assertTrue(any(os.path.isdir(os.path.join(root, '.legacy', name, 'plan')) for name in os.listdir(os.path.join(root, '.legacy'))))
         finally:

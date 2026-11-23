@@ -88,7 +88,7 @@ function QueryVersion({ id, onClose }) {
   const shownId = chosen || query?.versionIdHead;
   useEffect(() => {
     let isCurrent = true;
-    if (shownId) store.call('sql2fetchxml/query/get', { id, version: shownId }).then((one) => { if (isCurrent) setText({ version: shownId, sql: one.sql }); }).catch((error) => store.noticeSet('error', error.message));
+    if (shownId) store.call('sql2fetchxml/query/get', { id, version: shownId }).then((one) => { if (isCurrent) setText({ version: shownId, sql: one.sql }); }).catch((error) => store.errorNote(error));
     return () => { isCurrent = false; };
   }, [id, shownId]);
   if (!query) return null;
@@ -256,7 +256,7 @@ function SourcePick({ draftKey, onClose }) {
   const [text, setText] = useState({ version: '', sql: '' });
   useEffect(() => {
     let isCurrent = true;
-    if (tsqlId) store.call('sql2fetchxml/tsql/get', { id: tsqlId }).then((one) => { if (isCurrent) { setTsql(one); setVersion((old) => (one.versionList.some((row) => row.versionId === old) ? old : one.versionHead)); } }).catch((error) => store.noticeSet('error', error.message));
+    if (tsqlId) store.call('sql2fetchxml/tsql/get', { id: tsqlId }).then((one) => { if (isCurrent) { setTsql(one); setVersion((old) => (one.versionList.some((row) => row.versionId === old) ? old : one.versionHead)); } }).catch((error) => store.errorNote(error));
     return () => { isCurrent = false; };
   }, [tsqlId]);
   useEffect(() => {

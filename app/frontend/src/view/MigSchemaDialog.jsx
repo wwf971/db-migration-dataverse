@@ -129,7 +129,8 @@ function TableTickList({ tableList, valueList, onChange, empty }) {
 
 // ---------- a new schema
 
-const databaseOptionList = () => store.listShown(store.databaseList).map((one) => ({ value: one.id, label: one.isExample ? `${one.name} (${t('example')})` : one.name }));
+// folder: only the databases of that data folder (an example's schema is of two databases of its instance)
+const databaseOptionList = (folder) => store.listShown(store.listOfFolder(store.databaseList, folder)).map((one) => ({ value: one.id, label: one.isExample ? `${one.name} (${t('example')})` : one.name }));
 
 function MigSchemaCreate({ source: sourceGiven = '', target: targetGiven = '', onClose }) {
   const [form, setForm] = useState({ name: '', source: sourceGiven, target: targetGiven });
@@ -157,9 +158,14 @@ function MigSchemaCreate({ source: sourceGiven = '', target: targetGiven = '', o
       }), { success: 'Made.', go: (out) => `/mig-schema/${out.id}` })}>
       <NameField value={form.name} onChange={(name) => setForm({ ...form, name })} placeholder={placeholder} />
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-        <SelectField label={t('Source database')} value={form.source} onChange={(source) => setForm({ ...form, source })} optionList={databaseOptionList()} emptyLabel={t('choose one')} sx={{ flex: 1 }} />
+        <SelectField label={t('Source database')} value={form.source} sx={{ flex: 1 }} emptyLabel={t('choose one')} optionList={databaseOptionList()}
+          onChange={(source) => {
+            // a target of another data folder cannot be the target of this source: it is chosen again
+            const target = store.databaseList.find((one) => one.id === form.target);
+            setForm({ ...form, source, target: target && store.folderOf(target) !== store.folderOf(store.databaseList.find((one) => one.id === source)) ? '' : form.target });
+          }} />
         <EastOutlined sx={{ color: 'text.secondary', flex: 'none' }} />
-        <SelectField label={t('Target database')} value={form.target} onChange={(target) => setForm({ ...form, target })} optionList={databaseOptionList()} emptyLabel={t('choose one')} sx={{ flex: 1 }} />
+        <SelectField label={t('Target database')} value={form.target} onChange={(target) => setForm({ ...form, target })} optionList={databaseOptionList(sourceDb ? store.folderOf(sourceDb) : '')} emptyLabel={t('choose one')} sx={{ flex: 1 }} />
       </Stack>
       {isSame && <Alert severity="info">{t('The same database is the source and the target: a migration inside one database.')}</Alert>}
       {form.source && form.target && (
@@ -181,7 +187,7 @@ function MigSchemaCreate({ source: sourceGiven = '', target: targetGiven = '', o
       )}
       {sourceDb && (
         <Typography variant="body2" color="text.secondary">
-          {sourceDb.isExample ? t('Goes to the partition example of the workspace object, kept by git, as its source database.') : t('Goes to the partition real of the workspace object, kept out of git.')}
+          {sourceDb.isExample ? t('It lies in the example {name} with its two databases, and goes with it: an example relates only to itself.', { name: store.exampleLabel(sourceDb) }) : t('It lies in your data, kept out of git.')}
         </Typography>
       )}
     </FormDialog>

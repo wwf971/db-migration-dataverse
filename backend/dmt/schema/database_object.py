@@ -50,11 +50,12 @@ ORIGIN_LIST = ['action', 'user']
 CHANGE_KEEP = 30
 
 # what a scan reads, and what it makes: a name list (one item, a new version), or a canvas (one per
-# action, a new version each time it is run). Their names share a prefix, as the actions do
+# action, a new version each time it is run); productAlso: what it makes besides, every time (the
+# option sets are a canvas too), said before it is run. Their names share a prefix, as the actions do
 SCAN_ACTION_LIST = [
     {'id': 'scan-table-list', 'label': 'Scan: table names', 'product': KIND_TABLE_LIST,
      'description': 'The names of every table, without their columns: one request. What the search of tables reads.'},
-    {'id': 'scan-choice-list', 'label': 'Scan: option sets', 'product': KIND_CHOICE_LIST,
+    {'id': 'scan-choice-list', 'label': 'Scan: option sets', 'product': KIND_CHOICE_LIST, 'productAlso': KIND_CANVAS,
      'description': 'Option sets with their values and labels. By default the global ones only, in one request; '
                     'with local ones, or with the table columns using each set, every table is read (may take several minutes).',
      'paramChoiceList': [
@@ -165,8 +166,9 @@ class DatabaseObject:
         self.database = DatabaseStore(project).get(database_id)
         self.id = self.database['id']
         self.workspace = project.workspace
-        # what is read from a database lies in its partition
+        # what is read from a database lies in its data folder (real, or the folder of its example instance)
         self.partition = self.database.get('partition') or 'real'
+        self.is_example = bool(self.database.get('isExample'))
 
     # ---------- the workspace object, the keys of this database in it
     @property
@@ -289,7 +291,7 @@ class DatabaseObject:
         by_id = self.metadata.get('canvasById') or {}
         main = self.canvas_main_id()
         # an example because its database lies in the partition example
-        out = [{'id': canvas_id, 'database': self.id, 'isMain': canvas_id == main, **summary, 'isExample': self.partition == 'example'} for canvas_id, summary in by_id.items()]
+        out = [{'id': canvas_id, 'database': self.id, 'isMain': canvas_id == main, **summary, 'isExample': self.is_example} for canvas_id, summary in by_id.items()]
         return sorted(out, key=lambda one: (one.get('origin') != 'action', one.get('timeCreated') or ''))
 
     def canvas_main_id(self) -> Optional[str]:
@@ -330,7 +332,7 @@ class DatabaseObject:
         schema = doc.get('schema') or {}
         return {'name': doc['name'], 'description': doc.get('description') or '', 'origin': doc['origin'], 'action': doc.get('action'),
                 'time': doc.get('time'), 'timeCreated': doc.get('timeCreated'), 'tableCount': len(schema.get('tableList') or []),
-                'choiceCount': len(schema.get('choiceList') or []), 'isExample': bool(doc.get('isExample')), 'versionCount': version_count}
+                'choiceCount': len(schema.get('choiceList') or []), 'versionCount': version_count}
 
     # ---------- the versions of a data item: the table names, the option sets, a canvas
     def _item_key(self, key: str) -> str:
@@ -408,15 +410,15 @@ class DatabaseObject:
         self._item_summary_refresh(writer, key)
         return self.item_version_list(key)
 
-    def canvas_create(self, name: str = '', description: str = '', table_list: Optional[List[str]] = None, is_example: bool = False) -> dict:
-        """a canvas of a person: empty, or with tables read now"""
+    def canvas_create(self, name: str = '', description: str = '', table_list: Optional[List[str]] = None) -> dict:
+        """a canvas of a person: empty, or with tables read now; in the data folder of its database"""
         name = (name or '').strip() or name_default('Canvas', [one.get('name') for one in self.canvas_summary_list()])
         now = time_now()
         doc = {'id': id_new(), 'name': name, 'description': description, 'origin': 'user', 'action': None, 'time': None, 'timeCreated': now, 'source': None,
-               'schema': _schema_empty(), 'tableTime': {}, 'diagram': None, 'isSystemColumnShown': False, 'changeList': [], **({'isExample': True} if is_example else {})}
+               'schema': _schema_empty(), 'tableTime': {}, 'diagram': None, 'isSystemColumnShown': False, 'changeList': []}
         if table_list:
             doc = self._table_merge(doc, list(dict.fromkeys(table_list)))
-        return self._canvas_write(doc, 'made')
+        return {**self._canvas_write(doc, 'made'), 'isExample': self.is_example}
 
     def canvas_update(self, canvas_id: str, patch: dict) -> dict:
         doc = dict(self.canvas_doc(canvas_id))
@@ -786,8 +788,8 @@ class DatabaseObject:
         for key, choice in choice_needed.items():
             item_list.append({'key': key, 'kind': 'schema-choice', 'name': choice.get('displayName') or choice['name'], 'path': f'/canvas/schema/{db}/choice/{choice["name"]}',
                               'data': choice_item_build(choice, db)})
-        meta = {key: doc.get(key) for key in ('id', 'name', 'description', 'origin', 'action', 'time', 'timeCreated', 'source', 'isSystemColumnShown', 'isExample')}
-        meta.update({'database': self.id, 'isMain': self.canvas_main_id() == canvas_id, 'tableCount': len(present), 'choiceCount': len(choice_needed)})
+        meta = {key: doc.get(key) for key in ('id', 'name', 'description', 'origin', 'action', 'time', 'timeCreated', 'source', 'isSystemColumnShown')}
+        meta.update({'isExample': self.is_example, 'database': self.id, 'isMain': self.canvas_main_id() == canvas_id, 'tableCount': len(present), 'choiceCount': len(choice_needed)})
         return {'canvas': meta, 'database': self.database, 'itemList': item_list, 'tableList': table_list,
                 'externalList': sorted(external.values(), key=lambda one: one['logical']), 'diagram': doc.get('diagram'),
                 'changeList': doc.get('changeList') or [], 'versionList': self.obj.version_list_of(self._k(_canvas_key(canvas_id)))}

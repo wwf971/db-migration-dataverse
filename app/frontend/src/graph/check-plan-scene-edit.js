@@ -14,22 +14,89 @@
 //
 // A cell and its line say the same thing twice, so each follows the other (…DraftReact, given to
 // the editor as edit.react): choosing a way draws the line to the column of the same name, choosing
-// Not compared takes the line away, a line drawn gives its column the way its types call for, a
-// line taken away drops the rule. The name typed in the title of the scene is the name of the
-// settings. …DraftRead turns a draft back into what the plan keeps.
+// Not compared takes the line away (or, in the view of what is not compared, takes it to the card
+// 廃棄), a line drawn gives its column the way its types call for (to 廃棄: Not compared), a line
+// taken away drops the rule. **Every line says how its column is compared** (its label, its color:
+// actionLinesDecorate, the same for the scene as built and for every draft), and **a click on it
+// opens its rule in the card of the line**, which the page draws (the rule form of the action
+// dialog): what is set there is kept on the line (data.rule) and the cell follows it. The name typed
+// in the title of the scene is the name of the settings. …DraftRead turns a draft back into what the
+// plan keeps.
 //
 // Pure: no store, no api (tests/check.test.mjs).
 import { diagramArrangeApply } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrange.js';
 import { diagramArrangerLanesAcross } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrangeLayers.js';
 import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/power-platform-node-registry.js';
 import { SWITCH_TITLE_EDIT_ID } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram-switch/SwitchData.js';
-import { stepListIsAbandoned } from '../etl/etl-op.js';
+import { stepListIsAbandoned, stepListText } from '../etl/etl-op.js';
 
 export const SCENE_DEFAULTS = { connection: { renderer: { type: 'smoothstep' }, markerEnd: 'none' } };
 export const SETTINGS_ID = 'settings';
 export const SOURCE_ID = 'source';
 export const TARGET_ID = 'target';
+// the cards 廃棄 of the view drawing what is not compared: a line from a column to one is that column
+// not compared (abandoned). Each such column ends at a 廃棄 of its own, one under another in the order
+// of the columns, so each line has a stretch of its own for its label; under them the 廃棄 a line is
+// drawn to (ABANDON_ID). A line dropped on any 廃棄 is moved to the one of its column
+export const ABANDON_ID = 'abandon';
+export const ABANDON_HANDLE = 'in';
+export const ABANDON_SIZE = { width: 120, height: 32 };
+const ABANDON_STEP = 46;
+export const abandonIdOf = (column) => `${ABANDON_ID}:${column}`;
+export const isAbandonId = (id) => id === ABANDON_ID || String(id ?? '').startsWith(`${ABANDON_ID}:`);
+// a card 廃棄; stack: where the first stands (the one a line is drawn to keeps it, for the draft)
+export function abandonNodeOf(id, position, { word = (text) => text, stack } = {}) {
+  return { id, renderer: { type: 'operator-abandon' }, position, size: { ...ABANDON_SIZE }, isPositionLocked: true, data: { name: word(id === ABANDON_ID ? 'Abandon a column' : 'Abandon'), ...(stack ? { stack } : {}) },
+    handles: [{ id: ABANDON_HANDLE, direction: 'in', anchor: { side: 'left' }, isMarkerHidden: false }] };
+}
+// the cards 廃棄 of a diagram as its lines want them: one per column whose line ends at its own, in
+// the order of the columns, the one to draw to under them. Answers the nodes, and whether they changed
+export function abandonStackOf(nodes, connections, columnIdList, { word } = {}) {
+  const general = nodes.find((node) => node.id === ABANDON_ID);
+  if (!general) return { nodes, isChanged: false };
+  const stack = general.data?.stack ?? { ...general.position };
+  const endSet = new Set((connections ?? []).map((line) => line.target?.nodeId).filter((id) => id !== ABANDON_ID && isAbandonId(id)));
+  const usedList = columnIdList.filter((id) => endSet.has(abandonIdOf(id)));
+  const byId = new Map(nodes.filter((node) => isAbandonId(node.id)).map((node) => [node.id, node]));
+  const stacked = [...usedList.map(abandonIdOf), ABANDON_ID].map((id, index) => {
+    const position = { x: stack.x, y: stack.y + index * ABANDON_STEP };
+    const node = byId.get(id) ?? abandonNodeOf(id, position, { word });
+    return node.position.x === position.x && node.position.y === position.y ? node : { ...node, position };
+  });
+  const next = [...nodes.filter((node) => !isAbandonId(node.id)), ...stacked];
+  const isChanged = next.length !== nodes.length || next.some((node, index) => node !== nodes[index]);
+  return { nodes: isChanged ? next : nodes, isChanged };
+}
 const LANE_MARGIN = 24;
+const LABEL_MAX = 34;
+// every label of a line at the same part of it: lines side by side keep their labels in one column
+// (the arranger moves a label only off a card or another label)
+export const LINE_LABEL_POSITION = 0.5;
+const shorten = (text, max = LABEL_MAX) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+// how a column is judged the same, in a few words: what its row and its line say of a rule as written
+export function compareShortOf(column, word = (text) => text) {
+  const compare = column.judge === 'ignore' ? 'ignore' : column.compare ?? 'same';
+  if (compare === 'ignore') return column.reason ? shorten(column.reason, 26) : '';
+  if (!column.source) return shorten(`${word('constant')}: ${stepListText(column.stepList, word)}`);
+  if (compare === 'same') return word('same value');
+  if (compare === 'lookup') {
+    if (column.lookup?.by === 'name') return word('same name');
+    return column.lookup?.isNameChecked ? word('same id and name') : word('same record');
+  }
+  if (compare === 'choice') {
+    if (column.choice?.by === 'label') return word('same label');
+    // a map of its own: as written (from inline) or as compiled (the backend names it 'its own map')
+    if (column.choice?.by === 'map') {
+      const isOwn = column.choice.map?.from === 'inline' || (!column.choice.map && column.choice.name === 'its own map');
+      return shorten(word('via {name}', { name: isOwn ? word('its own map') : column.choice.name ?? column.choice.map?.key ?? '' }));
+    }
+    return word('same option value');
+  }
+  const source = stepListText(column.stepList, word);
+  const target = stepListText(column.targetStepList, word);
+  return shorten(target ? `${source || word('as it is')} = ${target}` : source || word('same value'));
+}
 
 // ---------- how a column is compared: one value of the field Compared
 
@@ -138,56 +205,137 @@ function nameFollow(value, before) {
 
 // ---------- an action
 
+// the source column a line leaves from, and where it ends: { column (its id), end (the node it ends
+// on), handleId }, or null for a line not leaving a column of the source (a constant's)
+export function lineColumnOf(line) {
+  const [end, other] = endsOf(line, SOURCE_ID);
+  if (!end) return null;
+  return { column: String(end.handleId).slice(2), end: other?.nodeId ?? null, handleId: other?.handleId ?? null };
+}
+
+// the rule a line keeps (its card set it), when it says what its column's cell says: else none
+export const ruleOfLine = (line, column, plan) => {
+  const rule = line?.data?.rule;
+  return rule && ruleWayOf(rule, plan) === (column?.compare ?? WAY_NONE) ? rule : null;
+};
+
+// The look of every line of an action: the color of how its column is compared (a constant's in its
+// own), dashed to 廃棄, and **a label saying how** (the words of its rule, of its way, or why it is not
+// compared). The same for the scene as built and for every draft, so nothing changes until something
+// does. Answers the lines, and whether one changed
+export function actionLinesDecorate(diagram, { word = (text) => text, plan = {} } = {}) {
+  const source = nodeOf(diagram, SOURCE_ID);
+  const columnBy = new Map((source?.data?.columns ?? []).map((column) => [column.id, column]));
+  const wordOfWay = { ...(source?.data?.fieldExtraList ?? []).find((field) => field.id === 'compare')?.valueLabels };
+  let isChanged = false;
+  const connections = (diagram.connections ?? []).map((line) => {
+    const at = lineColumnOf(line);
+    let style;
+    let text;
+    if (at) {
+      const column = columnBy.get(at.column);
+      const way = column?.compare ?? WAY_NONE;
+      const rule = ruleOfLine(line, column, plan);
+      style = way === WAY_IGNORE ? { ...lineStyleOf(wayColorOf(way)), strokeDasharray: '4 4' } : lineStyleOf(wayColorOf(way === WAY_NONE ? 'same' : way));
+      if (way === WAY_IGNORE) text = shorten(String(rule?.reason ?? column?.reason ?? '').trim()) || word('not compared');
+      else text = rule ? compareShortOf({ ...rule, source: at.column }, word) : column?.compareLabels?.[way] ?? wordOfWay[way] ?? word(way);
+    } else if (endsOf(line, TARGET_ID)[0]) {
+      style = lineStyleOf(CONST_COLOR);
+      text = word('constant');
+    } else return line;
+    // where the arranger put it stays (it moves a label off a card or another label only)
+    const label = { text, position: line.label?.position ?? LINE_LABEL_POSITION };
+    if (JSON.stringify(line.style) === JSON.stringify(style) && line.label?.text === label.text && line.label?.position === label.position) return line;
+    isChanged = true;
+    return { ...line, style, label };
+  });
+  return { connections, isChanged };
+}
+
 // After a change of the draft of an action, what follows from it (edit.react). Answers the draft
 // to hold instead, or nothing when nothing follows. A way chosen for a column the target has no
-// column of the same name for is refused, with why
-export function actionDraftReact(value, before, { word = (text) => text } = {}) {
+// column of the same name for is refused, with why.
+//
+//   the cell of a column chosen           its line follows: to the column of the same name; Not
+//                                         compared: none, or to 廃棄 where the view draws it; no rule: none
+//   the line of a column drawn, moved,    the cell follows where it ends: a column of the target (the
+//   taken away                            way its types call for, unless it is compared already),
+//                                         廃棄 (Not compared), nowhere (no rule; Not compared stays
+//                                         where the view draws no 廃棄)
+//   the rule of a line set (its card)     the cell follows it: its way, why it is not compared, its note
+export function actionDraftReact(value, before, { word = (text) => text, plan = {} } = {}) {
   const source = nodeOf(value, SOURCE_ID);
   const target = nodeOf(value, TARGET_ID);
   let isChanged = nameFollow(value, before);
   if (!source || !target || !Array.isArray(source.data?.columns)) return isChanged ? { ...value } : undefined;
+  const isAbandonDrawn = Boolean(nodeOf(value, ABANDON_ID));
   const columnBeforeBy = new Map((nodeOf(before, SOURCE_ID)?.data?.columns ?? []).map((column) => [column.id, column]));
   const targetColumnBy = new Map((target.data?.columns ?? []).map((column) => [column.id, column]));
   let connections = [...(value.connections ?? [])];
+  const endSet = (line, nodeId, handleId) => {
+    const next = { ...line, target: { nodeId, handleId } };
+    connections = connections.map((one) => (one === line ? next : one));
+    return next;
+  };
+  const lineAdd = (handleId, nodeId, otherHandleId) => connections.push({ id: lineIdNext(connections, 'rule-'), source: { nodeId: SOURCE_ID, handleId }, target: { nodeId, handleId: otherHandleId } });
   for (const column of source.data.columns) {
     const handleId = columnHandleOf(column.id);
-    const way = column.compare ?? WAY_NONE;
-    const wayBefore = columnBeforeBy.get(column.id)?.compare ?? WAY_NONE;
-    const line = lineOfHandle(connections, SOURCE_ID, handleId);
+    const columnBefore = columnBeforeBy.get(column.id);
+    let way = column.compare ?? WAY_NONE;
+    const wayBefore = columnBefore?.compare ?? WAY_NONE;
+    let line = lineOfHandle(connections, SOURCE_ID, handleId);
     const lineBefore = lineOfHandle(before?.connections, SOURCE_ID, handleId);
-    if (way !== wayBefore) {
-      // the cell was chosen: the line follows
-      if (!wayIsCompared(way)) {
-        if (line) { connections = connections.filter((one) => one !== line); isChanged = true; }
-      } else if (!line) {
-        if (!targetColumnBy.has(column.id)) throw new Error(word('{column}: the target has no column of this name. Draw a line from it to the column it is compared with.', { column: column.name || column.id }));
-        connections.push({ id: lineIdNext(connections, 'rule-'), source: { nodeId: SOURCE_ID, handleId }, target: { nodeId: TARGET_ID, handleId: columnHandleOf(column.id) } });
-        isChanged = true;
-      }
-    } else if (line && !lineBefore && !wayIsCompared(way)) {
-      // a line was drawn from a column not compared: it is compared now, the way its types call for
-      const [, other] = endsOf(line, SOURCE_ID);
-      const targetColumn = other?.nodeId === TARGET_ID ? targetColumnBy.get(String(other.handleId).slice(2)) : null;
-      column.compare = wayDefaultOf(column.type, targetColumn?.type);
-      isChanged = true;
-    } else if (!line && lineBefore && wayIsCompared(way)) {
-      // its line was taken away: the rule is dropped
-      column.compare = WAY_NONE;
+    const rule = line?.data?.rule;
+    // the rule of the line was set in its card: the cell follows it
+    if (rule && way === wayBefore && JSON.stringify(rule) !== JSON.stringify(lineBefore?.id === line.id ? lineBefore?.data?.rule : undefined)) {
+      const wayOfRule = ruleWayOf(rule, plan);
+      if (wayOfRule === WAY_KEPT && !(column.compareValueList ?? []).includes(WAY_KEPT)) column.compareValueList = [...(column.compareValueList ?? []), WAY_KEPT];
+      if (wayOfRule !== way) { column.compare = wayOfRule; way = wayOfRule; }
+      if (wayOfRule === WAY_IGNORE && String(rule.reason ?? '') !== String(column.reason ?? '')) column.reason = rule.reason ?? '';
+      if (String(rule.note ?? '') !== String(column.note ?? '')) column.note = rule.note ?? '';
       isChanged = true;
     }
+    const end = line ? lineColumnOf(line).end : null;
+    const endBefore = lineBefore ? lineColumnOf(lineBefore).end : null;
+    if (way !== wayBefore) {
+      // the cell was chosen (or the rule of the line): the line follows. A rule of another way the line kept is dropped
+      if (line?.data?.rule && !ruleOfLine(line, column, plan)) {
+        const { rule: _rule, ...data } = line.data;
+        const next = { ...line, data };
+        connections = connections.map((one) => (one === line ? next : one));
+        line = next;
+        isChanged = true;
+      }
+      if (way === WAY_NONE || (way === WAY_IGNORE && !isAbandonDrawn)) {
+        if (line) { connections = connections.filter((one) => one !== line); isChanged = true; }
+      } else if (way === WAY_IGNORE) {
+        if (!line) { lineAdd(handleId, abandonIdOf(column.id), ABANDON_HANDLE); isChanged = true; } else if (end !== abandonIdOf(column.id)) { endSet(line, abandonIdOf(column.id), ABANDON_HANDLE); isChanged = true; }
+      } else if (end !== TARGET_ID) {
+        if (!targetColumnBy.has(column.id)) throw new Error(word('{column}: the target has no column of this name. Draw a line from it to the column it is compared with.', { column: column.name || column.id }));
+        if (line) endSet(line, TARGET_ID, columnHandleOf(column.id)); else lineAdd(handleId, TARGET_ID, columnHandleOf(column.id));
+        isChanged = true;
+      }
+    } else if (end !== endBefore || (line && lineBefore && lineColumnOf(line).handleId !== lineColumnOf(lineBefore).handleId)) {
+      // the line was drawn, moved or taken away: the cell follows where it ends
+      if (end === TARGET_ID && !wayIsCompared(way)) {
+        column.compare = wayDefaultOf(column.type, targetColumnBy.get(String(lineColumnOf(line).handleId).slice(2))?.type);
+        isChanged = true;
+      } else if (isAbandonId(end) && way !== WAY_IGNORE) {
+        column.compare = WAY_IGNORE;
+        isChanged = true;
+      } else if (!end && (wayIsCompared(way) || (way === WAY_IGNORE && isAbandonDrawn && isAbandonId(endBefore)))) {
+        column.compare = WAY_NONE;
+        isChanged = true;
+      }
+      // dropped on a 廃棄 not of its column (the one to draw to, another's): moved to its own
+      if (line && isAbandonId(end) && end !== abandonIdOf(column.id)) { endSet(line, abandonIdOf(column.id), ABANDON_HANDLE); isChanged = true; }
+    }
   }
-  // a line in the color of how its column is compared; one from a constant in that of a constant
-  const wayByHandle = new Map(source.data.columns.map((column) => [columnHandleOf(column.id), column.compare ?? WAY_NONE]));
-  connections = connections.map((line) => {
-    const [end] = endsOf(line, SOURCE_ID);
-    const stroke = end ? wayColorOf(wayByHandle.get(end.handleId) ?? 'same') : endsOf(line, TARGET_ID)[0] ? CONST_COLOR : line.style?.stroke;
-    if (!stroke || (line.style?.stroke === stroke && line.style?.strokeWidth === 1.5 && !line.style?.strokeDasharray)) return line;
-    isChanged = true;
-    return { ...line, style: lineStyleOf(stroke) };
-  });
-  if (!isChanged) return undefined;
-  const next = { ...value, connections };
-  return endsSignature(connections) !== endsSignature(before?.connections) ? sceneRouteApply(next) : next;
+  const stacked = abandonStackOf(value.nodes ?? [], connections, source.data.columns.map((column) => column.id), { word });
+  const decorated = actionLinesDecorate({ ...value, nodes: stacked.nodes, connections }, { word, plan });
+  if (!isChanged && !decorated.isChanged && !stacked.isChanged) return undefined;
+  const next = { ...value, nodes: stacked.nodes, connections: decorated.connections };
+  return endsSignature(next.connections) !== endsSignature(before?.connections) ? sceneRouteApply(next) : next;
 }
 
 // The draft of an action as the action the plan keeps: its settings, and a rule per column of
@@ -197,7 +345,7 @@ export function actionDraftReact(value, before, { word = (text) => text } = {}) 
 // of it (how rows are found, which rows are checked, rules of columns the tables no longer
 // have) is kept. nameDefault: the name it goes by while it has none of its own. isRuleUntouched:
 // no rule was changed in the draft (actionDraftRuleSignature), so where they come from is kept too
-export function actionDraftRead(diagram, base, { word = (text) => text, nameDefault = '', isRuleUntouched = false } = {}) {
+export function actionDraftRead(diagram, base, { word = (text) => text, nameDefault = '', isRuleUntouched = false, plan = {} } = {}) {
   const { id: _id, resolved: _resolved, problemList: _problemList, isRunnable: _isRunnable, ...written } = base;
   const settings = nodeOf(diagram, SETTINGS_ID)?.data ?? {};
   const name = String(settings.name ?? '').trim();
@@ -223,13 +371,16 @@ export function actionDraftRead(diagram, base, { word = (text) => text, nameDefa
       ruleList.push({ source: column.id, ...(before?.compare === 'ignore' && before.target ? { target: before.target } : {}), compare: 'ignore', ...(reason ? { reason } : {}), ...(note ? { note } : {}) });
       continue;
     }
-    const [, other] = endsOf(lineOfHandle(diagram.connections, SOURCE_ID, columnHandleOf(column.id)) ?? {}, SOURCE_ID);
+    const line = lineOfHandle(diagram.connections, SOURCE_ID, columnHandleOf(column.id));
+    const [, other] = endsOf(line ?? {}, SOURCE_ID);
     if (other?.nodeId !== TARGET_ID) {
       // compared as before with a column the target no longer has: kept as it was written
       if (before && way === column.compareBefore) { ruleList.push(before); continue; }
       throw new Error(word('{column} is compared, and has no line: draw one to the column of the target it is compared with.', { column: column.name || column.id }));
     }
-    const rule = ruleOfWay(way, column.id, String(other.handleId).slice(2), before);
+    // the rule set in the card of the line, as it was set (its steps, its map); else the one of its way
+    const ruleSet = ruleOfLine(line, column, plan);
+    const rule = ruleSet ? { ...ruleSet, source: column.id, target: String(other.handleId).slice(2) } : ruleOfWay(way, column.id, String(other.handleId).slice(2), before);
     ruleList.push({ ...rule, ...(note ? { note } : rule.note ? { note: undefined } : {}) });
   }
   // a constant: the words of its card, joined to a column of the target
@@ -251,6 +402,7 @@ export function actionDraftRuleSignature(diagram) {
   return JSON.stringify([
     (source?.data?.columns ?? []).map((column) => [column.id, column.compare ?? WAY_NONE, String(column.reason ?? ''), String(column.note ?? '')]),
     endsSignature(diagram?.connections),
+    (diagram?.connections ?? []).map((line) => JSON.stringify(line.data?.rule ?? null)),
     (diagram?.nodes ?? []).filter((node) => node.renderer?.type === 'operator-text').map((node) => [node.id, String(node.data?.description ?? '')]),
   ]);
 }

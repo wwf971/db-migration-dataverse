@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from dmt.core.error import invalid, not_found
+from dmt.core.isolation import folder_for, references_of
+from dmt.core.resource import folder_describe
 from dmt.util.fileio import hash_data, text_read
 from dmt.util.ids import id_new, name_default, time_now
 
@@ -205,8 +207,8 @@ class Diagram:
 
     def describe(self, is_detailed: bool = False, is_checked: bool = False) -> dict:
         out = {'id': self.id, 'name': self.data.get('name') or self.id, 'description': self.data.get('description') or '',
-               'format': self.data.get('format'), 'attachList': list(self.data.get('attachList') or []), 'partition': self.partition,
-               'isExample': self.partition == 'example', 'origin': 'import' if self.data.get('import') else 'held'}
+               'format': self.data.get('format'), 'attachList': list(self.data.get('attachList') or []), **folder_describe(self.partition),
+               'origin': 'import' if self.data.get('import') else 'held'}
         imported = self.data.get('import')
         if imported:
             source = source_get(self.project, imported.get('source'))
@@ -243,7 +245,10 @@ def diagram_list(project, path: Optional[str] = None) -> List[dict]:
 
 
 def diagram_create(project, name: str = '', fmt: str = 'card-diagram', data: Any = None, attach_list: Optional[List[str]] = None, description: str = '',
-                   is_example: bool = False, imported: Optional[dict] = None) -> dict:
+                   imported: Optional[dict] = None) -> dict:
+    """a diagram held, or imported (imported: where from); it lies in the data folder of what it is
+    attached to and imported from (an example's diagram explains the resources of its instance alone),
+    else in your data"""
     data = data if data is not None else {'nodes': [], 'connections': []}
     _check_format(fmt, data)
     did = id_new()
@@ -252,7 +257,8 @@ def diagram_create(project, name: str = '', fmt: str = 'card-diagram', data: Any
             'timeCreated': time_now()}
     if imported:
         body['import'] = imported
-    project.workspace.put(KIND_DIAGRAM, did, body, partition='example' if is_example else None, name=name, path_list=[f'/diagram/{did}'], note='made')
+    partition = folder_for(project, references_of(KIND_DIAGRAM, body), f'the diagram {name}')
+    project.workspace.put(KIND_DIAGRAM, did, body, partition=partition, name=name, path_list=[f'/diagram/{did}'], note='made')
     return Diagram(project, did).describe(is_detailed=True)
 
 
@@ -296,7 +302,7 @@ def source_get(project, sid: Optional[str]) -> Optional[dict]:
     record = project.workspace.record(sid)
     if not record or record.get('kind') != KIND_SOURCE:
         return None
-    return {'id': sid, **(project.workspace.data(sid) or {}), 'partition': record.get('partition')}
+    return {'id': sid, **(project.workspace.data(sid) or {}), **folder_describe(record.get('partition'))}
 
 
 def source_list(project) -> List[dict]:
@@ -310,12 +316,15 @@ def source_list(project) -> List[dict]:
     return out
 
 
-def source_create(project, path: str, name: str = '', is_example: bool = False) -> dict:
+def source_create(project, path: str, name: str = '') -> dict:
+    """a source of diagrams; it lies in the data folder of the files it names (the documents of an
+    example instance: its folder), else in your data"""
     resolved = source_path_resolve(project, path)
     kind = 'file' if os.path.isfile(resolved) else 'doc-page'
     sid = id_new()
     name = (name or '').strip() or os.path.basename(resolved.rstrip(os.sep)) or 'Source'
-    project.workspace.put(KIND_SOURCE, sid, {'name': name, 'kind': kind, 'path': path, 'timeCreated': time_now()}, partition='example' if is_example else None,
+    body = {'name': name, 'kind': kind, 'path': path, 'timeCreated': time_now()}
+    project.workspace.put(KIND_SOURCE, sid, body, partition=folder_for(project, references_of(KIND_SOURCE, body), f'the source {name}'),
                           name=name, path_list=[f'/diagram-source/{sid}'], note='made')
     return source_get(project, sid)
 
@@ -360,7 +369,7 @@ def diagram_import(project, sid: str, locator_list: List[dict], attach_list: Opt
         if not found:
             raise not_found(f'the source {one.get("name")} has nothing at {locator}')
         data = _content_of(project, one, found)
-        out.append(diagram_create(project, found['label'], found['format'], data, attach_list, is_example=one.get('partition') == 'example',
+        out.append(diagram_create(project, found['label'], found['format'], data, attach_list,
                                   imported={'source': sid, 'locator': found['locator'], 'hash': hash_data(data), 'timeImported': time_now()}))
     return out
 

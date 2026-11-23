@@ -132,8 +132,8 @@ def api_doc_server_stop(ctx):
     return DocServer(ctx.project).stop()
 
 
-@api('example/create', 'a new workspace in a folder, holding the example data (the command line: dmt example create DIR); without dir, in the data folder (project/example, example-2, ...)', is_project=False)
-def api_example_create(ctx, dir: str = '', rowCount: int = 300, isWebApi: bool = False):
+@api('example/create', 'a new workspace in a folder, holding an instance of an example (the command line: dmt example create DIR); without dir, in the data folder (project/example, example-2, ...)', is_project=False)
+def api_example_create(ctx, dir: str = '', type: str = 'small', isWebApi: bool = False):
     from dmt.example.build import example_create
     if not dir:
         count = 1
@@ -142,37 +142,37 @@ def api_example_create(ctx, dir: str = '', rowCount: int = 300, isWebApi: bool =
         dir = os.path.join(home_project_dir(), 'example' if count == 1 else f'example-{count}')
     if os.path.exists(os.path.join(dir, 'dmt-project.yaml')):
         raise invalid(f'{dir} is a project already')
-    out = example_create(os.path.abspath(os.path.expanduser(dir)), row_count=rowCount, is_webapi=isWebApi)
+    out = example_create(os.path.abspath(os.path.expanduser(dir)), type_id=type, is_webapi=isWebApi)
     recent_add(out['project']['root'])
     return out
 
 
-@api('example/state', 'whether the workspace holds the example data: what it holds, when it was made, where it lies, whether it is hidden')
-def api_example_state(ctx):
+@api('example/list', 'the types of example, and the instances the workspace holds: of which type, what each holds, when it was made, where it lies; whether examples are hidden')
+def api_example_list(ctx):
     from dmt.core.data_folder import example_is_hidden
-    from dmt.example.build import example_state
-    return {**example_state(ctx.project), 'isHidden': example_is_hidden(ctx.project)}
+    from dmt.example.build import example_list
+    return {**example_list(ctx.project), 'isHidden': example_is_hidden(ctx.project)}
 
 
-@api('example/add', 'the example data added to the workspace: its resources in the partition example, its files in the folder example/; refused when it is there already')
-def api_example_add(ctx, rowCount: int = 300, isWebApi: bool = False):
+@api('example/add', 'an instance of a type of example added to the workspace (small-1, medium-2): its resources in a data folder of their own, its files in example/{instance}/; a type is added as many times as wanted')
+def api_example_add(ctx, type: str = 'small', isWebApi: bool = False):
     from dmt.example.build import example_add
-    return example_add(ctx.project, row_count=rowCount, is_webapi=isWebApi)
+    return example_add(ctx.project, type, is_webapi=isWebApi)
 
 
-@api('example/reset', 'the example data removed and added again, as it was made unless said: what was changed or made from it is gone')
-def api_example_reset(ctx, rowCount: Optional[int] = None, isWebApi: Optional[bool] = None):
+@api('example/reset', 'an example instance removed and made again as it was made: what was changed or made in it is gone')
+def api_example_reset(ctx, instance: str):
     from dmt.example.build import example_reset
-    return example_reset(ctx.project, row_count=rowCount, is_webapi=isWebApi)
+    return example_reset(ctx.project, instance)
 
 
-@api('example/remove', 'the example data removed: every resource of the partition example (what was made from them too), its run data, the folder example/; refused while an execution of it runs')
-def api_example_remove(ctx):
+@api('example/remove', 'an example instance taken away whole: its data folder (whatever was changed or made in it), its files, its run data; nothing else names it. Refused while an execution of it runs')
+def api_example_remove(ctx, instance: str):
     from dmt.example.build import example_remove
-    return example_remove(ctx.project)
+    return example_remove(ctx.project, instance)
 
 
-@api('data/folder/list', 'the data folders of the workspace: where the resources are kept, each a partition of the workspace object (the example, managed by the app, only while it is there; your data)')
+@api('data/folder/list', 'the data folders of the workspace: where the resources are kept (your data, then each example instance, managed by the app)')
 def api_data_folder_list(ctx):
     from dmt.core.data_folder import data_folder_list
     return data_folder_list(ctx.project)

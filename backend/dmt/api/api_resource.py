@@ -86,11 +86,13 @@ def api_database_get(ctx, id: str):
 
 
 @api('database/create')
-def api_database_create(ctx, id: str = '', name: str = '', description: str = '', connection: str = '', note: str = '', api: str = '', isExample: bool = False):
+def api_database_create(ctx, id: str = '', name: str = '', description: str = '', connection: str = '', note: str = '', api: str = ''):
     """a new database; without id it is given one, without name a name of its own (Database 2). api:
     the API system the tool speaks to it, kept for good (absent: what its connection speaks, else webapi).
-    A database is neither source nor target: a migration schema says which it is"""
-    data = {'id': id, 'name': name, 'description': description, 'note': note, 'isExample': isExample}
+    A database is neither source nor target: a migration schema says which it is. It lies in the data
+    folder of its connection (an example database only takes connections of its own instance), else in
+    your data: nobody makes a resource into an example by hand (doc/dmt_core.md#example-data-is-isolated)"""
+    data = {'id': id, 'name': name, 'description': description, 'note': note}
     if api:
         if not next((one for one in api_system_available_list() if one['id'] == api and one['isAvailable']), None):
             raise invalid(f'the API system {api} is not available: {[one["id"] for one in api_system_available_list() if one["isAvailable"]]}')

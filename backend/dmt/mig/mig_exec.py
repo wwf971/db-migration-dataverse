@@ -21,6 +21,7 @@ import sys
 from typing import Dict, List, Optional
 
 from dmt.core.error import conflict, invalid, not_found
+from dmt.core.resource import FOLDER_KEY_LIST, folder_describe
 from dmt.mig.mig_exec_handler import HANDLER_BY_KIND, OUTCOME_LIST, manual_file, outcome_read
 from dmt.mig.mig_plan import KIND_PLAN, action_expand, plan_get
 from dmt.run.instance import (RUN_LOG_FILE, STATUS_COMPLETED, STATUS_CREATED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_PAUSED,
@@ -61,7 +62,7 @@ class MigExec:
         if not os.path.isfile(self.plan_file):
             raise not_found(f'the execution {self.id} lost the plan it runs ({PLAN_FILE})')
         plan = json.loads(text_read(self.plan_file))
-        if hash_data({key: value for key, value in plan.items() if key not in ('name', 'note', 'timeDerived', 'hash', 'id', 'partition', 'isExample',
+        if hash_data({key: value for key, value in plan.items() if key not in ('name', 'note', 'timeDerived', 'hash', *FOLDER_KEY_LIST,
                                                                               'versionId', 'versionList')}) != (self.data.get('plan') or {}).get('hash'):
             raise conflict(f'the plan of the execution {self.id} changed since it was made: an execution never runs another plan')
         return plan
@@ -175,7 +176,7 @@ class MigExec:
                                         'error': one.get('error') or task.get('error'), 'result': result if status == 'done' else None,
                                         'timeStart': one.get('timeStart'), 'timeEnd': one.get('timeEnd')}
         out = {'id': self.id, 'name': self.data.get('name') or self.id, 'note': self.data.get('note') or '', 'plan': plan_meta,
-               'partition': self.partition, 'isExample': self.partition == 'example', 'timeCreated': self.data.get('timeCreated'),
+               **folder_describe(self.partition), 'timeCreated': self.data.get('timeCreated'),
                **state, 'binding': self.binding(), 'count': count, 'progress': {'actionDone': action_done, 'actionTotal': action_total},
                'runCount': len(st.run_list), 'maxConcurrency': self.data.get('maxConcurrency'), 'abnormal': self.data.get('abnormal')}
         if is_detailed:
@@ -387,7 +388,7 @@ def exec_create(project, plan_id: str, name: str = '', binding: Optional[dict] =
     partition = plan['partition'] or 'real'
     folder = project.run_dir(partition, eid)
     os.makedirs(folder, exist_ok=True)
-    body = {key: value for key, value in plan.items() if key not in ('id', 'partition', 'isExample', 'versionId', 'versionList')}
+    body = {key: value for key, value in plan.items() if key not in (*FOLDER_KEY_LIST, 'versionId', 'versionList')}
     file = os.path.join(folder, PLAN_FILE)
     with open(file, 'w', encoding='utf-8') as f:
         json.dump(body, f, ensure_ascii=False, indent=1)

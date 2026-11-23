@@ -186,7 +186,7 @@ function useTableSource({ database, dataRef, onAdded }) {
       placeholder: t('Search for a table of the database, or a node to add'),
       isBeforeKinds: true,
       search: (text) => tableSearch(text, SEARCH_ENTRY_MAX),
-      choose: (entry, position, editor) => tableAdd([entry.entryId], position, editor).catch((error) => store.noticeSet('error', error.message)),
+      choose: (entry, position, editor) => tableAdd([entry.entryId], position, editor).catch((error) => store.errorNote(error)),
     }];
     // an action of the panel: several tables at once. The panel goes into a state where tables are
     // found and ticked, then taken together

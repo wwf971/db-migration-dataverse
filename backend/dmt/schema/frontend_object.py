@@ -80,6 +80,7 @@ class FrontendObject:
         self.entry = self.entry_read(self.dir, self.entry_id)
         self._item_dir_by_id = self._item_dir_index()
         self.asset_list = self._asset_list_read()
+        self._record_by_key = {record['key']: record for record in self.asset_list}
 
     @property
     def name(self) -> str:
@@ -123,13 +124,16 @@ class FrontendObject:
             data = yaml_read(file, {}) or {}
             rel = os.path.relpath(os.path.dirname(file), self.item_dir)
             partition = '' if rel == '.' else rel.split(os.sep)[0]
+            # the folder of the list recording it, under the item folder: its partition, or a folder
+            # inside one holding a list of its own (the workspace object: an example, example/{instance})
+            folder = '' if rel == '.' else rel.replace(os.sep, '/')
             for record in data.get('assetList') or []:
                 key, item_id = record.get('key'), record.get('itemId')
                 if not key or not item_id or key in key_seen or item_id in item_seen:
                     continue
                 key_seen.add(key)
                 item_seen.add(item_id)
-                out.append({**record, 'pathList': list(record.get('pathList') or []), 'partition': partition, 'listFile': file})
+                out.append({**record, 'pathList': list(record.get('pathList') or []), 'partition': partition, 'folder': folder, 'listFile': file})
         return out
 
     def asset_text(self, item_id: str) -> Optional[str]:
@@ -140,7 +144,7 @@ class FrontendObject:
         return self._item_dir_by_id.get(item_id)
 
     def record_of(self, key: str) -> Optional[dict]:
-        return next((record for record in self.asset_list if record['key'] == key), None)
+        return self._record_by_key.get(key)
 
     def data_of(self, key: str):
         """the data of the head of an asset by its key (yaml or json, by its language); None when the

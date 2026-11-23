@@ -26,9 +26,8 @@ export const JA_MIG_RUN = {
   'Derive a migration plan': '移行計画を導出',
   'The schema read again, item by item at their heads: a new version of the plan. The executions made from it keep the version they run.':
     'スキーマを各データ項目の先頭バージョンで読み直し、計画の新しいバージョンを作ります。この計画から作った実行は、動かしているバージョンのままです。',
-  'Everything an execution does, compiled from the schema: names resolved in its frozen readings, lookups ordered, each table cut into ranges of ids. It goes to the partition of the schema ({partition}).':
-    '実行が行うことをすべてスキーマから組み立てます。名前は固定した読み取り結果で解決し、ルックアップの順序を決め、各テーブルを ID の範囲に分けます。スキーマのパーティション（{partition}）に置かれます。',
-  'real, kept out of git': 'real・git に含めない',
+  'Everything an execution does, compiled from the schema: names resolved in its frozen readings, lookups ordered, each table cut into ranges of ids. It lies where its schema lies: {where}.':
+    '実行が行うことをすべてスキーマから組み立てます。名前は固定した読み取り結果で解決し、ルックアップの順序を決め、各テーブルを ID の範囲に分けます。スキーマと同じ場所（{where}）に置かれます。',
   'a batch action each': '範囲ごとにバッチアクション 1 つ',
   'An action stops and the execution pauses when, among its records, more than these fail or are in conflict:': 'アクションのレコードのうち、次の割合を超えて失敗または競合すると、アクションは止まり実行は一時停止します：',
   'Done by hand': '手作業',
@@ -207,8 +206,10 @@ export const JA_MIG_RUN = {
   'attempt failed': '試行失敗',
   'done again by this run': 'この実行でやり直し',
   'New migration execution': '新しい移行の実行',
-  'It runs the head of the plan, copied into its run folder and frozen: a plan derived again later changes nothing of it. It goes to the partition of the plan ({partition}).':
-    '計画の先頭バージョンを実行フォルダにコピーして固定し、それを動かします。後で計画を導出し直しても影響しません。計画のパーティション（{partition}）に置かれます。',
+  'It runs the head of the plan, copied into its run folder and frozen: a plan derived again later changes nothing of it. It lies where its plan lies: {where}.':
+    '計画の先頭バージョンを実行フォルダにコピーして固定し、それを動かします。後で計画を導出し直しても影響しません。計画と同じ場所（{where}）に置かれます。',
+  'the example {name}': 'サンプル {name}',
+  'your data, kept out of git': 'あなたのデータ・git に含めない',
   '{name} ({count} actions)': '{name}（アクション {count} 件）',
   'The source, {name}, worked through': '移行元 {name} の接続先',
   'The target, {name}, worked through': '移行先 {name} の接続先',
@@ -297,8 +298,9 @@ export const JA_MIG_RUN = {
   'No diagram explains it. A diagram is never needed: attach one to explain it to a person.': '説明する図はありません。図は必須ではありません。人に説明するときに付けてください。',
   imported: '取り込み',
   'The text is no mapping.': 'テキストがマッピングではありません。',
-  'It will explain {name}. It goes to the partition real, kept out of git.': '{name} を説明します。パーティション real（git に含めない）に置かれます。',
-  'It goes to the partition real, kept out of git.': 'パーティション real（git に含めない）に置かれます。',
+  'It will explain {name}. It lies in your data, kept out of git.': '{name} を説明します。あなたのデータ（git に含めない）に置かれます。',
+  'It will explain {name}, and lies in the example {example} with it: an example relates only to itself.': '{name} を説明し、それとともにサンプル {example} に置かれます。サンプルはそれ自身の中でだけ関係を持ちます。',
+  'It lies in your data, kept out of git.': 'あなたのデータ（git に含めない）に置かれます。',
   'Import {count}': '{count} 件を取り込む',
   'Where the diagram comes from': '図の出どころ',
   'Held: written here': '保持：ここで書く',

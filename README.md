@@ -10,7 +10,8 @@ Why it exists and what it replaces: `@react-doc-db-migration-tool/0-report-xrmto
 
 ```sh
 cd main/backend
-script-cli/dmt example create ~/dmt-example              # a workspace holding the example data: two local databases read, a schema, a plan, an execution, a check plan run
+script-cli/dmt example create ~/dmt-example              # a workspace holding an example (small-1): two local databases read, a schema, a plan, an execution, a check plan run
+                                                          # --type medium: 36 tables, about 7000 rows (hierarchies, a cycle, N:N, tables renamed)
 cd ~/dmt-example
 DMT=…/main/backend/script-cli/dmt
 $DMT mig-exec list                                          # the execution the example made
@@ -20,11 +21,11 @@ $DMT mig-exec run <execution id>                            # goes on
 $DMT mig-exec report <execution id>                         # created, same, conflict, failed by table
 ```
 
-Over HTTP instead: `dmt local serve example/local-db/source --port 45201 --throttle-every 20` and the same for `target` on 45202, with an example made for it (`dmt example create DIR --webapi`: a database speaks one API system for good, so the databases behind the mock Web API are databases of their own), scan them (`dmt scan run <database id> scan-all`), make a schema of them (`dmt mig-schema create <source> <target>`) and derive a plan. The example also has a pool of four connections to its target: bound to an execution, they work side by side.
+Over HTTP instead: `dmt local serve example/small-1/local-db/source --port 45201 --throttle-every 20` and the same for `target` on 45202, with an example made for it (`dmt example create DIR --webapi`: a database speaks one API system for good, so the databases behind the mock Web API are databases of their own), scan them (`dmt scan run <database id> scan-all`), make a schema of them (`dmt mig-schema create <source> <target>`) and derive a plan. The example also has a pool of four connections to its target: bound to an execution, they work side by side.
 
 The app (Material UI, and the diagrams of react-doc's card diagram framework, bundled from its checkout): `cd main/app && npm install && npm run build:frontend && npm start` (its window is there at once; it finds a python and starts `dmt serve` beside it; from VS Code, unset `ELECTRON_RUN_AS_NODE`). It opens on the resources, not on a project: the landing page is a diagram of them in blocks, the side panel the graph around the one shown, the title bar of the window a header line holding the path and the controls; forms are dialogs. In a browser: [`doc/dmt_impl_ui.md`](doc/dmt_impl_ui.md#the-start). A Windows build sent to the test PC: `npm run build:win && python3 ../../copy_to_dest.py --example` (the scripts that deliver stand beside the repository) ([Delivering a build](doc/dmt_impl_build.md#delivering-a-build-to-a-test-machine)).
 
-In the app the example data is added to the workspace you work in, beside your own data, from *⋯ › Example data…* (added, reset, removed as a whole, shown or hidden: [`doc/dmt_impl_example.md`](doc/dmt_impl_example.md)); *⋯ › Data folders…* says where the workspace keeps what. Several executables of one build may be open on one data folder: one window writes at a time, the others are covered until clicked ([`doc/dmt_impl_config.md`](doc/dmt_impl_config.md#several-windows-on-one-data-folder)).
+In the app examples are added to the workspace you work in, beside your own data, from *⋯ › Example data…*: an instance of a type (small, medium) as many times as wanted, each isolated from your data and from the others, reset or removed on its own, all shown or hidden together ([`doc/dmt_impl_example.md`](doc/dmt_impl_example.md)); *⋯ › Data folders…* says where the workspace keeps what. Several executables of one build may be open on one data folder: one window writes at a time, the others are covered until clicked ([`doc/dmt_impl_config.md`](doc/dmt_impl_config.md#several-windows-on-one-data-folder)).
 
 Needs python 3.8+ with `pyyaml` and `requests>=2.32.3` (`python -m pip install -r backend/requirements.txt`; also `requests_ntlm` for NTLM), node for react-doc and the app, and react-doc (`DMT_REACT_DOC`, else the checkout beside this repository or beside the folder holding it; other places go into `reactDoc.pathCandidateList` of the configuration below). Windows HTTPS can opt into the system's trusted certificate authorities, including corporate roots, without disabling certificate verification.
 
@@ -65,5 +66,5 @@ They build a workspace on disk (no react-doc needed), and make schemas, plans, e
 | [chk_impl.md](doc/chk_impl.md) | the data check: check plans, executions, reports; its parts [actions](doc/chk_impl_action.md), [the tool](doc/chk_impl_ui.md) |
 | [s2f_impl.md](doc/s2f_impl.md) | SQL to FetchXML, and its parts `s2f_impl_{part}.md` |
 | [dmt_impl_ui.md](doc/dmt_impl_ui.md) | the Electron app: its start, the path system, the diagrams, the side panel and the overview, canvases, the forms, packaging |
-| [dmt_impl_example.md](doc/dmt_impl_example.md) | the example data: a data folder of the workspace the app manages |
+| [dmt_impl_example.md](doc/dmt_impl_example.md) | the example data: types of example, instances of them each a data folder the app manages, isolated from everything else |
 | [dmt_impl_TODO.md](doc/dmt_impl_TODO.md) | what is left for later |

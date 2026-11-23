@@ -21,7 +21,7 @@ from typing import List
 
 from dmt.check.check_exec import STATE_COMPLETE, STATE_ONGOING, STATE_PAUSED, exec_list
 from dmt.check.check_plan import ROOT_PATH, plan_list
-from dmt.core.graph import _count, base_graph
+from dmt.core.graph import _count, base_graph, example_mark
 from dmt.core.project import Project
 
 PLAN_PATH = f'{ROOT_PATH}/plan'
@@ -48,7 +48,7 @@ def check_graph(project: Project) -> dict:
     for one in plans:
         path = f'{PLAN_PATH}/{one["id"]}'
         node_list.append({'path': path, 'parent': PLAN_PATH, 'kind': 'check-plan', 'label': one.get('name') or one['id'], 'text': one.get('problem') or _count(one.get('actionCount') or 0, 'action'),
-                          'isExample': bool(one.get('isExample')), **({'status': 'failed'} if one.get('problem') else {})})
+                          **example_mark(one), **({'status': 'failed'} if one.get('problem') else {})})
         for param in one.get('paramList') or []:
             if param.get('type') == 'database':
                 edge_list.append({'source': path, 'target': f'/database/{param.get("database")}', 'label': str(param.get('id'))})
@@ -65,12 +65,12 @@ def check_graph(project: Project) -> dict:
         progress = one.get('progress') or {}
         text = one.get('problem') or (f'{progress.get("actionDone", 0)} of {progress.get("actionTotal", 0)} actions' if progress else '')
         node_list.append({'path': path, 'parent': EXEC_PATH, 'kind': 'check-exec', 'label': one.get('name') or one['id'], 'text': text, 'status': 'failed' if one.get('problem') else exec_status_of(one),
-                          'state': one.get('state'), 'isExample': bool(one.get('isExample'))})
+                          'state': one.get('state'), **example_mark(one)})
         plan = (one.get('plan') or {}).get('key')
         if plan:
             edge_list.append({'source': path, 'target': f'{PLAN_PATH}/{plan}', 'label': 'executes'})
         if one.get('hasReport'):
             node_list.append({'path': f'{path}/report', 'parent': path, 'kind': 'check-report', 'label': 'Report', 'text': 'clean' if one.get('isClean') else 'with differences',
-                              'status': 'completed' if one.get('isClean') else 'warning', 'isExample': bool(one.get('isExample'))})
+                              'status': 'completed' if one.get('isClean') else 'warning', **example_mark(one)})
     # an edge to a resource of another tool (a migration schema) is kept: whoever holds both graphs draws it
     return {'nodeList': node_list, 'edgeList': edge_list}

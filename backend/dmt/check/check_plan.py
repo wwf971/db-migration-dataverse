@@ -31,7 +31,9 @@ from dmt.check.check_action import ACTION_KIND_BY_ID, step_list_column_list
 from dmt.check.check_rule import (RuleContext, compare_count_of, identify_check, identify_compile, identify_of_table_map, rule_check, rule_compile,
                                   rule_list_of_table_map, rule_list_propose)
 from dmt.core.error import conflict, invalid, not_found
-from dmt.core.resource import ConnectionStore, DatabaseStore, PoolStore
+from dmt.core.isolation import folder_for, references_of
+from dmt.core.resource import ConnectionStore, DatabaseStore, PoolStore, folder_describe
+from dmt.core.workspace_object import folder_is_example
 from dmt.etl import filter_check, filter_column_list, filter_is_empty, filter_text
 from dmt.mig.mig_schema import KIND_CHOICE_MAP, KIND_SCHEMA, ON_MISSING_LIST, MigSchema, choice_map_build, map_id_of
 from dmt.schema.database_object import DatabaseObject
@@ -181,7 +183,7 @@ class PlanResolver:
                     self.problem('error', where, f'no migration schema {param.get("schema")}')
                     out.append({**one, 'name': str(param.get('schema') or ''), 'isMissing': True})
                     continue
-                one.update({'name': schema.data.get('name') or schema.id, 'isExample': schema.partition == 'example', 'source': schema.database_of('source'), 'target': schema.database_of('target'),
+                one.update({'name': schema.data.get('name') or schema.id, 'isExample': folder_is_example(schema.partition), 'source': schema.database_of('source'), 'target': schema.database_of('target'),
                             'tableMapCount': len(schema.table_map_list()), 'choiceMapCount': len(schema.choice_map_list()), 'versionByKey': schema.version_by_key()})
             else:
                 self.problem('error', where, f'a parameter is one of {PARAM_TYPE_LIST}')
@@ -444,7 +446,7 @@ class CheckPlan:
     def describe(self, is_detailed: bool = False) -> dict:
         action_list = self.action_list()
         out = {'id': self.id, 'name': self.data.get('name') or self.id, 'description': self.data.get('description') or '', 'note': self.data.get('note') or '',
-               'partition': self.partition, 'isExample': self.partition == 'example', 'timeCreated': self.data.get('timeCreated'), 'paramList': self.param_list,
+               **folder_describe(self.partition), 'timeCreated': self.data.get('timeCreated'), 'paramList': self.param_list,
                'actionCount': len(action_list), 'actionDisabledCount': sum(1 for _, one in action_list if one.get('isDisabled')), 'choiceMapCount': len(self.choice_map_list())}
         if not is_detailed:
             return out
@@ -571,27 +573,24 @@ def _param_check(project, param: dict, taken: List[str]) -> dict:
     return {'id': pid, **out}
 
 
-def plan_create(project, name: str = '', description: str = '', schema: str = '', param_list: Optional[List[dict]] = None, is_example: Optional[bool] = None) -> dict:
+def plan_create(project, name: str = '', description: str = '', schema: str = '', param_list: Optional[List[dict]] = None) -> dict:
     """A check plan made at once: empty, with the parameters given, or from a migration schema (its
     two databases and itself as parameters, an action for every table map that can be checked, its
-    rules taken from the map)"""
+    rules taken from the map). It lies in the data folder of what its parameters name (all of one
+    example instance, or all your data: doc/dmt_core.md#example-data-is-isolated); with none, your data"""
     workspace = project.workspace
     said: List[dict] = []
-    partition = 'example' if is_example else 'real'
     found_schema = None
     if schema:
         found_schema = MigSchema(project, schema)
         said = [{'id': 'source', 'type': 'database', 'database': found_schema.database_of('source')}, {'id': 'target', 'type': 'database', 'database': found_schema.database_of('target')},
                 {'id': 'schema', 'type': 'mig-schema', 'schema': found_schema.id}]
-        if is_example is None:
-            partition = found_schema.partition
     checked: List[dict] = []
     for one in [*said, *(param_list or [])]:
         checked.append(_param_check(project, one, [param['id'] for param in checked]))
-    if is_example is None and not found_schema and any((DatabaseStore(project).folder.find(one.get('database') or '') or {}).get('isExample') for one in checked):
-        partition = 'example'
     pid = id_new()
     name = (name or '').strip() or name_default('Check plan', [one.get('name') for one in plan_list(project)])
+    partition = folder_for(project, references_of(KIND_PLAN, {'paramList': checked}), f'the check plan {name}')
     data = {'format': 'dmt.check-plan/1', 'name': name, 'description': description or '', 'note': '', 'paramList': checked, 'option': {}, 'actionIdList': [], 'timeCreated': time_now()}
     workspace.put(KIND_PLAN, pid, data, partition=partition, name=name, path_list=[plan_path(pid)], note='made')
     if found_schema:

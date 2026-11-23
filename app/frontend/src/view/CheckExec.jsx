@@ -21,7 +21,7 @@ import PauseOutlined from '@mui/icons-material/PauseOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import { isApp } from '../api.js';
-import { ActionButton, ActionMenu, Bar, DataTable, DetailDialog, Empty, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, timeShort, useInterval } from '../components/index.jsx';
+import { ActionButton, ActionMenu, Bar, DataTable, DetailDialog, Empty, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, countPad, timeShort, useInterval } from '../components/index.jsx';
 import { BlockMap } from '../components/BlockMap.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
@@ -73,7 +73,7 @@ export const CheckExecList = observer(function CheckExecList() {
             { key: 'progress', title: 'Batches', render: (row) => (
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 140 }}>
                 <Bar value={row.progress?.batchDone ?? 0} total={row.progress?.batchTotal ?? 0} />
-                <Typography variant="caption" color="text.secondary" noWrap>{row.progress?.batchDone ?? 0}/{row.progress?.batchTotal ?? 0}</Typography>
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{countPad(row.progress?.batchDone, row.progress?.batchTotal)}/{row.progress?.batchTotal ?? 0}</Typography>
               </Stack>) },
             { key: 'count', title: 'Rows', render: (row) => countText(row.count, t) },
             { key: 'plan', title: 'Plan', render: (row) => (row.plan?.key ? <ParamResource path={`/check/plan/${row.plan.key}`} kind="check-plan" name={row.plan.name} /> : '') },
@@ -96,7 +96,7 @@ function ActionTable({ actionList, onOpen }) {
         { key: 'batch', title: 'Batches', isNoWrap: true, render: (row) => {
           const total = row.batchTotal ?? (row.batchList ?? []).length;
           const done = row.batchDone ?? (row.batchList ?? []).filter((one) => one.state === 'done').length;
-          return total ? `${done} / ${total}` : '';
+          return total ? <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums' }}>{`${countPad(done, total)} / ${total}`}</Box> : '';
         } },
         { key: 'checked', title: 'Checked', isNum: true, render: (row) => (row.kind === 'row-count' ? `${row.count?.sourceCount ?? ''} / ${row.count?.targetCount ?? ''}` : row.count?.checked ?? 0) },
         ...OUTCOME_LIST.map((key) => ({ key, title: OUTCOME_SHORT[key], isNum: true, render: (row) => (row.kind === 'row-count' ? '' : row.count?.[key] ? <Typography component="span" variant="body2" sx={{ color: OUTCOME_COLOR[key] }}>{row.count[key]}</Typography> : 0) })),

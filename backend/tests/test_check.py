@@ -20,7 +20,7 @@ from dmt.check.check_exec import KIND_REPORT, CheckExec, exec_create, exec_list,
 from dmt.check.check_graph import check_graph
 from dmt.check.check_plan import plan_action_add, plan_action_get, plan_action_set, plan_create, plan_get, plan_param_set, plan_update
 from dmt.driver.local import local_store_open
-from dmt.example.build import example_check_create
+from dmt.example.small import example_check_create
 from dmt.schema.database_object import DatabaseObject
 
 HERE = os.path.dirname(os.path.abspath(__file__))

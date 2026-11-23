@@ -12,3 +12,12 @@ export function timeShort(text) {
   const zone = !iso[4] ? '' : iso[4] === 'Z' ? ' +00' : ` ${iso[4].replace(':', '').replace(/00$/, '')}`;
   return `${iso[1]} ${iso[2]}${iso[3] ?? ':00'}${zone}`;
 }
+
+// now, in the zone of this machine, as timeShort reads it: 2026-11-24 09:12:40 +09
+export function timeNowText() {
+  const now = new Date();
+  const offset = -now.getTimezoneOffset();
+  const local = new Date(now.getTime() + offset * 60000).toISOString().slice(0, 19);
+  const abs = Math.abs(offset);
+  return `${local}${offset >= 0 ? '+' : '-'}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+}

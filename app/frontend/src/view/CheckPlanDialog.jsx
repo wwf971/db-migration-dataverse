@@ -60,8 +60,9 @@ function usePlan(id) {
 
 const columnOptionLabel = (column) => `${column.logical} · ${column.name || column.logical} · ${t(typeLabelOf(column.type))}`;
 const columnInfo = (column) => [column.name && column.name !== column.logical ? column.name : '', column.logical, t(typeLabelOf(column.type)), column.choice ? t('option set {name}', { name: column.choice }) : ''].filter(Boolean).join(' · ');
-const schemaOptionList = () => store.listShown(store.schemaList).map((one) => ({ value: one.id, label: one.isExample ? `${one.name} (${t('example')})` : one.name }));
-const databaseOptionList = () => store.listShown(store.databaseList).map((one) => ({ value: one.id, label: one.isExample ? `${one.name} (${t('example')})` : one.name }));
+// folder: only those of the data folder of the plan (an example's plan is given what its instance has)
+const schemaOptionList = (folder) => store.listShown(store.listOfFolder(store.schemaList, folder)).map((one) => ({ value: one.id, label: one.isExample ? `${one.name} (${t('example')})` : one.name }));
+const databaseOptionList = (folder) => store.listShown(store.listOfFolder(store.databaseList, folder)).map((one) => ({ value: one.id, label: one.isExample ? `${one.name} (${t('example')})` : one.name }));
 
 // ---------- a plan made from a migration schema
 
@@ -93,6 +94,7 @@ const CheckPlanParam = observer(function CheckPlanParam({ id, param, onClose }) 
     through: param?.pool ? `pool:${param.pool}` : param?.connection && !param.isConnectionDefault ? `connection:${param.connection}` : '', paramId: param?.id ?? '' }));
   const [isRemoving, setIsRemoving] = useState(false);
   const isDatabase = form.type === 'database';
+  const folder = store.folderOf(store.checkPlanList.find((one) => one.id === id));
   const said = isDatabase ? { type: 'database', database: form.database, ...throughOf(form.through) } : { type: 'mig-schema', schema: form.schema };
   return (
     <FormDialog title={isNew ? t('Add a parameter') : t('Parameter {id}', { id: param.id })} actionLabel={t('Save')} busyKey="check-plan-param" isDisabled={isDatabase ? !form.database : !form.schema} onClose={onClose}
@@ -109,12 +111,12 @@ const CheckPlanParam = observer(function CheckPlanParam({ id, param, onClose }) 
       )}
       {isDatabase ? (
         <>
-          <SelectField label={t('Database')} value={form.database} onChange={(database) => setForm({ ...form, database, through: '' })} optionList={databaseOptionList()} emptyLabel={t('choose one')} />
+          <SelectField label={t('Database')} value={form.database} onChange={(database) => setForm({ ...form, database, through: '' })} optionList={databaseOptionList(folder)} emptyLabel={t('choose one')} />
           <SelectField label={t('Reached through, when the plan runs')} value={form.through} onChange={(through) => setForm({ ...form, through })} emptyLabel={t('its first connection')} optionList={throughOptionList(form.database)} disabled={!form.database} />
           <Typography variant="body2" color="text.secondary">{t('The tables and option sets the actions name are those of the active reading of the database: each table as it was read last. Read it again on the page of the database to check against what it holds now.')}</Typography>
         </>
       ) : (
-        <SelectField label={t('Migration schema')} value={form.schema} onChange={(schema) => setForm({ ...form, schema })} optionList={schemaOptionList()} emptyLabel={t('choose one')} />
+        <SelectField label={t('Migration schema')} value={form.schema} onChange={(schema) => setForm({ ...form, schema })} optionList={schemaOptionList(folder)} emptyLabel={t('choose one')} />
       )}
       {isNew && <TextField label={t('Id in the plan')} value={form.paramId} onChange={(event) => setForm({ ...form, paramId: event.target.value.toLowerCase() })} placeholder={isDatabase ? t('source, then target') : 'schema'}
         helperText={t('What the actions call it. Left empty, it is given one.')} slotProps={{ inputLabel: { shrink: true } }} />}
@@ -477,10 +479,33 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
 
 const choiceMapValueOf = (ref) => (ref?.from === 'plan' ? `plan:${ref.key}` : ref?.from === 'schema' ? `schema:${ref.param}:${ref.key}` : ref?.from === 'inline' ? 'inline' : '');
 
-// the form of one rule. row: { index, rule, sourceColumn, targetColumn, isConst }
-function RuleEditor({ plan, detail, row, onSave, onRemove, onClose }) {
-  const [rule, setRule] = useState(() => ({ ...row.rule, compare: row.isImplicit ? '' : row.rule.compare ?? 'same' }));
-  const [isTargetStepShown, setIsTargetStepShown] = useState(Boolean(row.rule.targetStepList?.length));
+// the rule as written: what its way of comparing does not use is left out
+export function ruleClean(rule, { isTargetStepShown = false } = {}) {
+  const isCompared = rule.compare && rule.compare !== 'ignore';
+  const choiceBy = rule.choice?.by ?? 'value';
+  const out = { compare: rule.compare };
+  if (rule.source) out.source = rule.source;
+  if (isCompared && rule.target) out.target = rule.target;
+  if (rule.compare === 'pipeline') {
+    if (rule.stepList?.length) out.stepList = rule.stepList;
+    if (isTargetStepShown && rule.targetStepList?.length) out.targetStepList = rule.targetStepList;
+  }
+  if (rule.compare === 'lookup') out.lookup = { by: rule.lookup?.by ?? 'id', ...(rule.lookup?.isNameChecked && (rule.lookup?.by ?? 'id') === 'id' ? { isNameChecked: true } : {}) };
+  if (rule.compare === 'choice') out.choice = choiceBy === 'map' ? { by: 'map', map: rule.choice.map } : { by: choiceBy };
+  if (rule.compare === 'ignore' && rule.reason) out.reason = rule.reason;
+  if (rule.note) out.note = rule.note;
+  return out;
+}
+
+// The fields of one rule: how a column is judged the same, and what that way needs (the column of the
+// target, the steps, the way a lookup or an option set is compared, why it is not compared, a note).
+// Controlled: rule, onRuleChange(next, { isTyped }) (isTyped: a text being typed, one step of history
+// while it is). The form of a rule in the action dialog (RuleEditor), and the card of a line in the
+// scenes of a plan (CheckRuleCard.jsx): one way to say a rule, wherever it is said.
+// row: { rule (as first written), sourceColumn, isConst, isImplicit }
+// isCompact: the ways of comparing in a narrower row (the card of a line)
+export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStepShown, onTargetStepShow, isTargetChosen = true, isCompact = false }) {
+  const setRule = (next, isTyped = false) => onRuleChange(next, { isTyped });
   const [schemaMapList, setSchemaMapList] = useState([]);
   const sourceTable = detail.table.source;
   const targetTable = detail.table.target;
@@ -515,37 +540,18 @@ function RuleEditor({ plan, detail, row, onSave, onRemove, onClose }) {
       : { from: 'inline', optionList: rule.choice?.map?.optionList ?? optionPairPropose(sourceChoice, targetChoice), onMissing: rule.choice?.map?.onMissing ?? 'fail' };
     setRule({ ...rule, choice: { by: 'map', map } });
   };
-  // the rule as written: what its way of comparing does not use is left out
-  const ruleClean = () => {
-    const out = { compare: rule.compare };
-    if (rule.source) out.source = rule.source;
-    if (isCompared && rule.target) out.target = rule.target;
-    if (rule.compare === 'pipeline') {
-      if (rule.stepList?.length) out.stepList = rule.stepList;
-      if (isTargetStepShown && rule.targetStepList?.length) out.targetStepList = rule.targetStepList;
-    }
-    if (rule.compare === 'lookup') out.lookup = { by: rule.lookup?.by ?? 'id', ...(rule.lookup?.isNameChecked && (rule.lookup?.by ?? 'id') === 'id' ? { isNameChecked: true } : {}) };
-    if (rule.compare === 'choice') out.choice = choiceBy === 'map' ? { by: 'map', map: rule.choice.map } : { by: choiceBy };
-    if (rule.compare === 'ignore' && rule.reason) out.reason = rule.reason;
-    if (rule.note) out.note = rule.note;
-    return out;
-  };
-  const isStepOpen = [...(rule.stepList ?? []), ...(isTargetStepShown ? rule.targetStepList ?? [] : [])].some(stepProblem);
-  const isDisabled = !rule.compare || (isCompared && !rule.target) || isStepOpen || (rule.compare === 'choice' && choiceBy === 'map' && !rule.choice?.map?.from) || (row.isConst && !rule.target);
-  const title = row.isConst || !rule.source ? t('A target column held against a constant') : `${sourceColumn?.name || rule.source}`;
   const columnSide = (column, logical) => (column ? { title: column.name || column.logical, text: `${column.logical} · ${t(typeLabelOf(column.type))}` } : logical ? { title: logical, text: '' } : null);
   return (
-    <FormDialog title={title} width="md" busyKey="check-plan-action-set" actionLabel={t('Save')} isDisabled={isDisabled} onAction={() => onSave(ruleClean())} onClose={onClose}
-      lead={rule.source ? `${sourceTable?.logical} · ${sourceColumn ? columnInfo(sourceColumn) : rule.source}` : t('{table}: a column of the target that must hold a value of its own.', { table: targetTable?.logical })}>
+    <>
       {rule.source && (
         <Box>
           <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>{t('How the column is judged the same')}</Typography>
           <ToggleButtonGroup exclusive size="small" value={rule.compare} onChange={(event, compare) => compare && compareSet(compare)} sx={{ flexWrap: 'wrap' }}>
-            {COMPARE_LIST.map((compare) => <ToggleButton key={compare} value={compare} sx={{ textTransform: 'none', px: 1.5 }}>{t(COMPARE_LABEL[compare])}</ToggleButton>)}
+            {COMPARE_LIST.map((compare) => <ToggleButton key={compare} value={compare} sx={{ textTransform: 'none', px: isCompact ? 1 : 1.5, ...(isCompact ? { fontSize: 12.5, py: 0.5 } : {}) }}>{t(COMPARE_LABEL[compare])}</ToggleButton>)}
           </ToggleButtonGroup>
         </Box>
       )}
-      {isCompared && <SelectField label={t('Column of the target')} value={rule.target ?? ''} onChange={(target) => setRule({ ...rule, target })} emptyLabel={t('choose one')}
+      {isCompared && isTargetChosen && <SelectField label={t('Column of the target')} value={rule.target ?? ''} onChange={(target) => setRule({ ...rule, target })} emptyLabel={t('choose one')}
         optionList={(targetTable?.columnList ?? []).map((column) => ({ value: column.logical, label: columnOptionLabel(column) }))} />}
       {isCompared && targetColumn && <Typography variant="caption" color="text.secondary">{t('Target')}: {columnInfo(targetColumn)}</Typography>}
       {rule.compare === 'same' && <Typography variant="body2" color="text.secondary">{t('The two values are the same as their type means it: nothing and an empty text are one, two times are held as moments, two numbers as numbers, two ids without case.')}</Typography>}
@@ -553,14 +559,14 @@ function RuleEditor({ plan, detail, row, onSave, onRemove, onClose }) {
         <Stack spacing={1.25}>
           <Box>
             <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{rule.source ? t('Steps of the source value, in order') : t('The value the target must hold')}</Typography>
-            <EtlStepEditor value={rule.stepList ?? []} onChange={(stepList) => setRule({ ...rule, stepList })} typeClass={typeClassOf(sourceColumn?.type)} empty="No step: the value of the source as it is." />
+            <EtlStepEditor value={rule.stepList ?? []} onChange={(stepList) => setRule({ ...rule, stepList }, true)} typeClass={typeClassOf(sourceColumn?.type)} empty="No step: the value of the source as it is." />
           </Box>
           {isTargetStepShown ? (
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{t('Steps of the target value, before the two are held together')}</Typography>
-              <EtlStepEditor value={rule.targetStepList ?? []} onChange={(targetStepList) => setRule({ ...rule, targetStepList })} typeClass={typeClassOf(targetColumn?.type)} empty="No step: the value of the target as it is." />
+              <EtlStepEditor value={rule.targetStepList ?? []} onChange={(targetStepList) => setRule({ ...rule, targetStepList }, true)} typeClass={typeClassOf(targetColumn?.type)} empty="No step: the value of the target as it is." />
             </Box>
-          ) : <Box><Button size="small" startIcon={<AddOutlined />} onClick={() => setIsTargetStepShown(true)}>{t('Steps on the target value too')}</Button></Box>}
+          ) : <Box><Button size="small" startIcon={<AddOutlined />} onClick={onTargetStepShow}>{t('Steps on the target value too')}</Button></Box>}
         </Stack>
       )}
       {rule.compare === 'lookup' && (
@@ -599,17 +605,35 @@ function RuleEditor({ plan, detail, row, onSave, onRemove, onClose }) {
           )}
         </Stack>
       )}
-      {rule.compare === 'ignore' && <TextField label={t('Why it is not compared')} value={rule.reason ?? ''} onChange={(event) => setRule({ ...rule, reason: event.target.value })} multiline minRows={2} />}
+      {rule.compare === 'ignore' && <TextField label={t('Why it is not compared')} value={rule.reason ?? ''} onChange={(event) => setRule({ ...rule, reason: event.target.value }, true)} multiline minRows={2} />}
       {!rule.compare && <Typography variant="body2" color="text.secondary">{t('The column has no rule yet: it is not compared until a way is chosen.')}</Typography>}
       {/* the rule as a pipeline: the source value through its steps, held against the target (or ended on the card Not compared) */}
       {['same', 'pipeline', 'ignore'].includes(rule.compare) && (
         <EtlPipelineDiagram source={columnSide(sourceColumn, rule.source)} target={columnSide(targetColumn, rule.target)} stepList={rule.compare === 'pipeline' ? rule.stepList ?? [] : []}
           targetStepList={rule.compare === 'pipeline' && isTargetStepShown ? rule.targetStepList ?? [] : []} isJudged isAbandoned={rule.compare === 'ignore'} abandonLabel="Not compared" judgeLabel="the same?" />
       )}
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <TextField label={t('Note')} value={rule.note ?? ''} onChange={(event) => setRule({ ...rule, note: event.target.value })} sx={{ flex: 1 }} />
-        {onRemove && <Button color="error" startIcon={<DeleteOutline />} onClick={onRemove}>{t('Remove the rule')}</Button>}
-      </Stack>
+      <TextField label={t('Note')} value={rule.note ?? ''} onChange={(event) => setRule({ ...rule, note: event.target.value }, true)} />
+    </>
+  );
+}
+
+// the form of one rule, in the action dialog. row: { index, rule, sourceColumn, targetColumn, isConst }
+function RuleEditor({ plan, detail, row, onSave, onRemove, onClose }) {
+  const [rule, setRule] = useState(() => ({ ...row.rule, compare: row.isImplicit ? '' : row.rule.compare ?? 'same' }));
+  const [isTargetStepShown, setIsTargetStepShown] = useState(Boolean(row.rule.targetStepList?.length));
+  const sourceTable = detail.table.source;
+  const targetTable = detail.table.target;
+  const sourceColumn = row.sourceColumn;
+  const isCompared = rule.compare && rule.compare !== 'ignore';
+  const choiceBy = rule.choice?.by ?? 'value';
+  const isStepOpen = [...(rule.stepList ?? []), ...(isTargetStepShown ? rule.targetStepList ?? [] : [])].some(stepProblem);
+  const isDisabled = !rule.compare || (isCompared && !rule.target) || isStepOpen || (rule.compare === 'choice' && choiceBy === 'map' && !rule.choice?.map?.from) || (row.isConst && !rule.target);
+  const title = row.isConst || !rule.source ? t('A target column held against a constant') : `${sourceColumn?.name || rule.source}`;
+  return (
+    <FormDialog title={title} width="md" busyKey="check-plan-action-set" actionLabel={t('Save')} isDisabled={isDisabled} onAction={() => onSave(ruleClean(rule, { isTargetStepShown }))} onClose={onClose}
+      lead={rule.source ? `${sourceTable?.logical} · ${sourceColumn ? columnInfo(sourceColumn) : rule.source}` : t('{table}: a column of the target that must hold a value of its own.', { table: targetTable?.logical })}>
+      <RuleFields plan={plan} detail={detail} row={row} rule={rule} onRuleChange={setRule} isTargetStepShown={isTargetStepShown} onTargetStepShow={() => setIsTargetStepShown(true)} />
+      {onRemove && <Box><Button color="error" startIcon={<DeleteOutline />} onClick={onRemove}>{t('Remove the rule')}</Button></Box>}
     </FormDialog>
   );
 }

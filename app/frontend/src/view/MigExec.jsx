@@ -25,7 +25,7 @@ import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import SupervisorAccountOutlined from '@mui/icons-material/SupervisorAccountOutlined';
 import { isApp } from '../api.js';
-import { ActionButton, Bar, DataTable, DetailDialog, Empty, FormDialog, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, Section, SelectField, StatusChip, timeShort, useInterval } from '../components/index.jsx';
+import { ActionButton, Bar, DataTable, DetailDialog, Empty, FormDialog, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, Section, SelectField, StatusChip, countPad, timeShort, useInterval } from '../components/index.jsx';
 import { BlockMap } from '../components/BlockMap.jsx';
 import { NameField, nameDefault } from '../components/FormFields.jsx';
 import { ACTION_KIND_LABEL, ACTION_STATE_LIST, actionCountText, actionLabelOf, actionStateOf, groupLabelOf } from '../graph/mig-plan-scenes.js';
@@ -98,7 +98,7 @@ export const MigExecList = observer(function MigExecList() {
             { key: 'progress', title: 'Actions', render: (row) => (
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 140 }}>
                 <Bar value={row.progress?.actionDone ?? 0} total={row.progress?.actionTotal ?? 0} />
-                <Typography variant="caption" color="text.secondary" noWrap>{row.progress?.actionDone ?? 0}/{row.progress?.actionTotal ?? 0}</Typography>
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{countPad(row.progress?.actionDone, row.progress?.actionTotal)}/{row.progress?.actionTotal ?? 0}</Typography>
               </Stack>) },
             { key: 'count', title: 'Records', render: (row) => actionCountText(row.count) },
             { key: 'plan', title: 'Plan', render: (row) => (row.plan?.key ? <ResourceLink path={`/mig-plan/${row.plan.key}`} /> : '') },
@@ -381,7 +381,8 @@ const MigExecCreate = observer(function MigExecCreate({ plan: planGiven, onClose
   const databaseBySide = { source: planItem?.source?.database, target: planItem?.target?.database };
   return (
     <FormDialog title={t('New migration execution')} actionLabel={t('Make')} busyKey="exec-create" isDisabled={!plan} onClose={onClose}
-      lead={t('It runs the head of the plan, copied into its run folder and frozen: a plan derived again later changes nothing of it. It goes to the partition of the plan ({partition}).', { partition: planItem?.isExample ? t('example') : t('real, kept out of git') })}
+      lead={t('It runs the head of the plan, copied into its run folder and frozen: a plan derived again later changes nothing of it. It lies where its plan lies: {where}.',
+        { where: planItem?.isExample ? t('the example {name}', { name: store.exampleLabel(planItem) }) : t('your data, kept out of git') })}
       onAction={() => act('exec-create', () => store.call('mig-exec/create', {
         plan, name: name.trim() || placeholder,
         binding: Object.fromEntries(Object.entries(binding).map(([side, value]) => [side, bindingOf(value || '')]).filter(([, value]) => value)),
@@ -404,7 +405,7 @@ const MigExecBind = observer(function MigExecBind({ id, onClose }) {
       setBinding({ source: bindingValueOf(out.binding?.source), target: bindingValueOf(out.binding?.target) });
       setForm({ maxConcurrency: out.maxConcurrency ?? '', failRate: out.abnormal?.failRate !== undefined ? Math.round(out.abnormal.failRate * 100) : '',
         conflictRate: out.abnormal?.conflictRate !== undefined ? Math.round(out.abnormal.conflictRate * 100) : '', minCount: out.abnormal?.minCount ?? '' });
-    }).catch((error) => { store.noticeSet('error', error.message); store.dialogClose(); });
+    }).catch((error) => { store.errorNote(error); store.dialogClose(); });
   }, [id]);
   if (!data) return null;
   const databaseBySide = { source: data.bindingDescribe?.source?.database, target: data.bindingDescribe?.target?.database };

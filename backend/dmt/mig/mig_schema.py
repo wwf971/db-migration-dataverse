@@ -15,7 +15,8 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from dmt.core.error import invalid, not_found
-from dmt.core.resource import DatabaseStore
+from dmt.core.isolation import folder_for_keys
+from dmt.core.resource import DatabaseStore, folder_describe
 from dmt.schema.database_object import KIND_CANVAS, KIND_CHOICE_LIST, DatabaseObject
 from dmt.schema.schema_check import schema_diff, schema_diff_count
 from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SCHEMA_FORMAT, SchemaIndex
@@ -312,8 +313,7 @@ class MigSchema:
             for entry in one.get('columnList') or []:
                 count[entry.get('process') or 'undecided'] = count.get(entry.get('process') or 'undecided', 0) + 1
         out = {'id': self.id, 'name': self.data.get('name') or self.id, 'description': self.data.get('description') or '', 'note': self.data.get('note') or '',
-               'source': self.data.get('source') or {}, 'target': self.data.get('target') or {}, 'partition': self.partition,
-               'isExample': self.partition == 'example', 'timeCreated': self.data.get('timeCreated'),
+               'source': self.data.get('source') or {}, 'target': self.data.get('target') or {}, **folder_describe(self.partition), 'timeCreated': self.data.get('timeCreated'),
                'tableMapCount': len(table_list), 'tableSkippedCount': sum(1 for _, one in table_list if one.get('isSkipped')),
                'choiceMapCount': len(self.choice_map_list()), 'columnCountByProcess': count}
         for side in SIDE_LIST:
@@ -366,9 +366,12 @@ def _table_list_default(source: Reading, target: Reading) -> List[str]:
 
 
 def schema_create(project, source: str, target: str, name: str = '', description: str = '', reading: Optional[dict] = None,
-                  table_list: Optional[List[str]] = None, is_example: Optional[bool] = None) -> dict:
+                  table_list: Optional[List[str]] = None) -> dict:
+    """a schema of two databases, in their data folder: both of one example instance, or both your data
+    (example data is isolated: doc/dmt_core.md#example-data-is-isolated)"""
     databases = DatabaseStore(project)
     source_db, target_db = databases.get(source), databases.get(target)
+    partition = folder_for_keys(project, source, target, what=f'a schema of {source_db.get("name") or source} and {target_db.get("name") or target}')
     reading = reading or {}
     read_source = Reading(project, source, reading.get('source'))
     read_target = Reading(project, target, reading.get('target')) if target != source or reading.get('target') else read_source
@@ -379,7 +382,6 @@ def schema_create(project, source: str, target: str, name: str = '', description
     if missing:
         raise invalid(f'not among the tables read of {source_db.get("name") or source}: {", ".join(missing)}')
     sid = id_new()
-    partition = 'example' if (is_example if is_example is not None else source_db.get('isExample')) else 'real'
     name = (name or '').strip() or name_default('Migration schema', [one.get('name') for one in schema_list(project)])
     data = {'name': name, 'description': description, 'source': {'database': source}, 'target': {'database': target}, 'note': '', 'timeCreated': time_now()}
     project.workspace.put(KIND_SCHEMA, sid, data, partition=partition, name=name, path_list=[_path(sid)], note='made')

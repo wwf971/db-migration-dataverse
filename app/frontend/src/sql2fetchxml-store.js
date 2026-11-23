@@ -210,7 +210,7 @@ class Sql2FetchXmlStore {
   exampleListLoad() {
     this.examplePromise ??= store.call('sql2fetchxml/example/list')
       .then((out) => runInAction(() => { this.exampleList = out.exampleList; }))
-      .catch((error) => { this.examplePromise = null; store.noticeSet('error', error.message); });
+      .catch((error) => { this.examplePromise = null; store.errorNote(error); });
     return this.examplePromise;
   }
 
@@ -762,7 +762,7 @@ class Sql2FetchXmlStore {
   runtimeListLoad() {
     this.runtimePromise ??= store.call('sql2fetchxml/runtime/list')
       .then((out) => runInAction(() => { this.runtimeList = out.runtimeList; }))
-      .catch((error) => { this.runtimePromise = null; store.noticeSet('error', error.message); });
+      .catch((error) => { this.runtimePromise = null; store.errorNote(error); });
     return this.runtimePromise;
   }
 
@@ -801,7 +801,7 @@ class Sql2FetchXmlStore {
       runInAction(() => { this.tsqlShownById[id] = { number, version: one.version, sql: one.sql }; });
     } catch (error) {
       runInAction(() => { this.tsqlShownById[id] = null; });
-      store.noticeSet('error', error.message);
+      store.errorNote(error);
     }
   }
 

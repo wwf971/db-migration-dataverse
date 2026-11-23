@@ -35,6 +35,7 @@ import yaml
 from dmt.check.check_action import (ACTION_KIND_BY_ID, COUNT_KEY_LIST, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, count_add, count_empty, receipt_build)
 from dmt.check.check_plan import ROOT_PATH, CheckPlan, plan_freeze
 from dmt.core.error import conflict, invalid, not_found
+from dmt.core.resource import folder_describe
 from dmt.driver.base import DriverError
 from dmt.run.engine import Engine, StepHandler, TaskContext, TaskFatal
 from dmt.run.instance import (RUN_LOG_FILE, STATUS_COMPLETED, STATUS_CREATED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_RUNNING, Instance)
@@ -258,8 +259,8 @@ class CheckExec:
         st = self.state()
         state = self.state_of(st)
         is_ongoing = state['state'] == STATE_ONGOING
-        out = {'id': self.id, 'name': self.data.get('name') or self.id, 'note': self.data.get('note') or '', 'plan': self.data.get('plan') or {}, 'partition': self.partition,
-               'isExample': self.partition == 'example', 'timeCreated': self.data.get('timeCreated'), **state, 'runCount': len(st.run_list),
+        out = {'id': self.id, 'name': self.data.get('name') or self.id, 'note': self.data.get('note') or '', 'plan': self.data.get('plan') or {}, **folder_describe(self.partition),
+               'timeCreated': self.data.get('timeCreated'), **state, 'runCount': len(st.run_list),
                'hasReport': self.project.workspace.has(key_report(self.id))}
         try:
             frozen = self.frozen()

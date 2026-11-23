@@ -40,7 +40,7 @@ Declared once, in `backend/dmt/core/app_config_declare.yaml` (key, type, default
 | key | type | default | |
 | --- | --- | --- | --- |
 | `language.default` | enum (`en`, `ja`) | `ja` | the language the app is shown in until a person chooses one in the header line, which is then remembered ([dmt_impl_ui.md](dmt_impl_ui.md#languages)) |
-| `example.isHidden` | boolean | `false` | every resource of the example data (the partition `example`) is left out of the side panel, the landing pages and the lists of every tool; a path to one still opens it. Switched by *Example data* on a landing page and in *Settings › Example data* |
+| `example.isHidden` | boolean | `false` | every resource of every example instance (the partition `example`) is left out of the side panel, the landing pages and the lists of every tool; a path to one still opens it. Switched by *Example data* on a landing page and in *Settings › Example data* |
 | `migPlan.rangeCount` | number (1–256) | `16` | the ranges of ids a new plan cuts each table into: one batch action each ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#batches)) |
 | `migPlan.pageSize` | number (1–5000) | `500` | the records a batch action reads and writes at once |
 | `migPlan.maxConcurrency` | number (1–64) | `8` | the actions run at once when nothing binds accounts |

@@ -1,10 +1,11 @@
 """The data folders of a workspace (doc/dmt_core.md#where-it-is-kept): where the resources the app shows
-are kept, each a partition of the workspace object, a folder of its own.
+are kept, each a folder of the workspace object.
 
-    example   the example data, managed by the tool: there only while the workspace holds the example
-              (example_add, example_reset, example_remove in dmt/example/build.py); its files beside it
-              in the folder example/ of the workspace
-    real      your data: what a person makes is kept there (the default partition)
+    real                  your data: what a person makes is kept there (the partition real, the default)
+    example/{instance}    an example instance (small-1, medium-2), managed by the tool: added, reset and
+                          removed whole (dmt/example/build.py), its files beside it in the folder
+                          example/{instance}/ of the workspace; its resources relate only to one another
+                          (dmt/core/isolation.py)
 
 The workspace itself is the folder holding them, with what is never an item (secrets, run data, the
 messages); a person works in one workspace at a time and may switch to another (home/workspace,
@@ -12,14 +13,12 @@ project/open).
 """
 from __future__ import annotations
 
-import os
 from typing import Dict, List
 
-from dmt.core.workspace_object import PARTITION_EXAMPLE, PARTITION_LIST, PARTITION_REAL
+from dmt.core.workspace_object import FOLDER_REAL
 
-FOLDER_LABEL = {PARTITION_EXAMPLE: 'Example data', PARTITION_REAL: 'Your data'}
-FOLDER_WHAT = {PARTITION_EXAMPLE: 'Made by the app to try it with no Dataverse: added, reset and removed as a whole, never mixed with what you make',
-               PARTITION_REAL: 'What you make is kept here'}
+FOLDER_LABEL_REAL = 'Your data'
+FOLDER_WHAT_REAL = 'What you make is kept here'
 
 
 def example_is_hidden(project) -> bool:
@@ -32,22 +31,19 @@ def example_is_hidden(project) -> bool:
 
 def data_folder_list(project) -> dict:
     """{ workspace: { root, name, docDir }, folderList: [{ id, partition, label, what, dir, fileDir?,
-    resourceCount, isManaged, isDefault, isHidden? , example? }] }: the example only while it is there"""
-    from dmt.example.build import RESOURCE_KIND_LIST, example_state
+    resourceCount, isManaged, isDefault, isHidden?, example? }] }: your data, then each example instance"""
+    from dmt.example.build import RESOURCE_KIND_LIST, example_list
     workspace = project.workspace
     count_by: Dict[str, int] = {}
     for record in workspace.records():
         if record.get('kind') in RESOURCE_KIND_LIST:
-            count_by[record.get('partition') or PARTITION_REAL] = count_by.get(record.get('partition') or PARTITION_REAL, 0) + 1
-    folder_list: List[dict] = []
-    for partition in PARTITION_LIST:
-        one = {'id': partition, 'partition': partition, 'label': FOLDER_LABEL.get(partition, partition), 'what': FOLDER_WHAT.get(partition, ''),
-               'dir': workspace.partition_dir(partition), 'resourceCount': count_by.get(partition, 0),
-               'isManaged': partition == PARTITION_EXAMPLE, 'isDefault': partition == PARTITION_REAL}
-        if partition == PARTITION_EXAMPLE:
-            state = example_state(project)
-            if not state['isPresent']:
-                continue
-            one.update({'fileDir': state['fileDir'], 'isHidden': example_is_hidden(project), 'example': state})
-        folder_list.append(one)
+            folder = record.get('partition') or FOLDER_REAL
+            count_by[folder] = count_by.get(folder, 0) + 1
+    folder_list: List[dict] = [{'id': FOLDER_REAL, 'partition': FOLDER_REAL, 'label': FOLDER_LABEL_REAL, 'what': FOLDER_WHAT_REAL,
+                                'dir': workspace.folder_dir(FOLDER_REAL), 'resourceCount': count_by.get(FOLDER_REAL, 0), 'isManaged': False, 'isDefault': True}]
+    is_hidden = example_is_hidden(project)
+    for one in example_list(project)['instanceList']:
+        folder_list.append({'id': one['folder'], 'partition': one['folder'], 'label': one['label'], 'what': one['typeWhat'], 'dir': one['itemDir'],
+                            'fileDir': one['fileDir'], 'resourceCount': one['resourceCount'], 'isManaged': True, 'isDefault': False,
+                            'isHidden': is_hidden, 'example': one})
     return {'workspace': {'root': project.root, 'name': project.name, 'docDir': project.doc_dir}, 'folderList': folder_list}

@@ -124,7 +124,7 @@ def api_canvas_get(ctx, database: str, id: str):
 def api_canvas_create(ctx, database: str, name: str = '', tableList: Optional[List[str]] = None, description: str = ''):
     known = DatabaseObject(ctx.project, database)
     doc = known.canvas_create(name, description, tableList)
-    return {'id': doc['id'], 'database': known.id, 'name': doc['name']}
+    return {'id': doc['id'], 'database': known.id, 'name': doc['name'], 'isExample': known.is_example}
 
 
 @api('canvas/update', 'the name, the description of a canvas, whether the system columns are drawn; answers what it draws now')
@@ -166,7 +166,7 @@ def api_canvas_refresh(ctx, database: str, id: str):
 def api_canvas_duplicate(ctx, database: str, id: str, name: str = ''):
     known = DatabaseObject(ctx.project, database)
     doc = known.canvas_duplicate(id, name)
-    return {'id': doc['id'], 'database': known.id, 'name': doc['name']}
+    return {'id': doc['id'], 'database': known.id, 'name': doc['name'], 'isExample': known.is_example}
 
 
 @api('canvas/main/set', 'the canvas the page of its database shows')

@@ -216,7 +216,7 @@ export function Empty({ children }) {
   );
 }
 
-// columnList: [{ key, title, render?, isNum?, isNoWrap? }]; isNoWrap: a short value never broken (a time, a name).
+// columnList: [{ key, title, render?, isNum?, isNoWrap?, widthSample? }]; isNoWrap: a short value never broken (a time, a name).
 // A cell breaks between words only, never inside one (a word longer than its column alone is broken)
 // a value of a row as a cell shows it
 function cellFormat(value) {
@@ -236,8 +236,10 @@ const COLUMN_WIDTH_MIN = 56;
 // how far from a border a press still takes it, on either side
 const COLUMN_EDGE_TOLERANCE = 5;
 
-// rows in columns. columnList: [{ key, title, render?, isNum? }]. The columns are as wide as what
-// they hold until a reader drags a border between two headers: from then on the widths are the
+// rows in columns. columnList: [{ key, title, render?, isNum?, isNoWrap?, widthSample? }]. The columns are as wide as what
+// they hold, and a column given a widthSample (a text as wide as the widest it holds: a time, a large
+// count) is never narrower than that text, so it keeps one width while its cells change (a time
+// replaced by a progress, `CellFill`, and back; a count not there yet), until a reader drags a border between two headers: from then on the widths are the
 // reader's (kept under tableId when one is given), and a double click on a border gives them back
 // to the table. Resizing goes as in the folder view of react-comp-misc (comp_folder.md#column-width-resize-behavior):
 // - only the dragged border moves: the columns at its left keep their widths, those at its right
@@ -320,6 +322,9 @@ export function DataTable({ columnList, rowList, rowKey, onRowClick, chosenKey, 
             {columnList.map((col, index) => (
               <TableCell key={col.key} align={col.isNum ? 'right' : 'left'} sx={{ position: 'relative' }}>
                 <Box component="span" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(col.title)}</Box>
+                {/* the least width of the column: its sample, set as a cell sets it (digits of one width,
+                    as a cell holding numbers that change shows them), unseen and of no height */}
+                {col.widthSample && !isFixed && <Box component="span" aria-hidden sx={{ display: 'block', height: 0, overflow: 'hidden', visibility: 'hidden', whiteSpace: 'nowrap', fontWeight: 400, fontVariantNumeric: 'tabular-nums' }}>{col.widthSample}</Box>}
                 {index < columnList.length - 1 && (
                   <Box role="separator" aria-orientation="vertical" title={t('Drag to resize; double click to reset')} onPointerDown={(event) => dragStart(event, index)} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
                     onDoubleClick={() => widthSet(null)} onClick={(event) => event.stopPropagation()}
@@ -338,7 +343,9 @@ export function DataTable({ columnList, rowList, rowKey, onRowClick, chosenKey, 
               <TableRow key={key} hover={Boolean(onRowClick)} selected={chosenKey !== undefined && chosenKey === key}
                 onClick={onRowClick ? () => onRowClick(row) : undefined} sx={{ cursor: onRowClick ? 'pointer' : undefined, '&:last-child td': { border: 0 } }}>
                 {columnList.map((col) => (
-                  <TableCell key={col.key} align={col.isNum ? 'right' : 'left'} sx={{ verticalAlign: 'top', fontVariantNumeric: col.isNum ? 'tabular-nums' : undefined, ...(col.isNoWrap || col.isNum ? { whiteSpace: 'nowrap' } : { overflowWrap: 'break-word', wordBreak: 'normal' }) }}>
+                  <TableCell key={col.key} align={col.isNum ? 'right' : 'left'} sx={{ verticalAlign: 'top', fontVariantNumeric: col.isNum ? 'tabular-nums' : undefined, ...(col.isNoWrap || col.isNum ? { whiteSpace: 'nowrap' } : { overflowWrap: 'break-word', wordBreak: 'normal' }),
+                    // in the widths a reader gave, a cell never draws over its neighbour: what does not fit is cut, a line not broken ends in an ellipsis
+                    ...(isFixed ? { overflow: 'hidden', textOverflow: col.isNoWrap || col.isNum ? 'ellipsis' : undefined } : {}) }}>
                     {col.render ? col.render(row) : cellFormat(row[col.key])}
                   </TableCell>
                 ))}
@@ -417,6 +424,36 @@ export function Bar({ value, total, color = 'primary' }) {
   return <LinearProgress variant="determinate" value={percent} color={color} sx={{ minWidth: 80, flex: 1 }} />;
 }
 
+// how far something is, as wide while it goes as when it is done: the count done takes the digits of
+// the total (figure spaces before it, as wide as a digit), shown with digits of one width
+// (fontVariantNumeric tabular-nums), so a text holding it never grows by a digit as it counts
+const FIGURE_SPACE = '\u2007';
+export const countPad = (done, total) => String(done ?? 0).padStart(String(total ?? 0).length, FIGURE_SPACE);
+
+// what a cell of a DataTable shows for a while (a progress) without changing the width of its column:
+// as wide as the cell whatever it holds, its texts ending in an ellipsis (Typography noWrap). The
+// column keeps the width its other cells, or its widthSample, give it
+export function CellFill({ children }) {
+  return <Box sx={{ width: 0, minWidth: '100%' }}>{children}</Box>;
+}
+
+// The buttons of a row of a table, each in a place of its own: every row keeps every place, empty
+// where it lacks that button, so a button stands at the same place down the column (all the run
+// buttons in one line) and the column keeps one width whatever a row holds or comes to hold.
+// slotList: [{ key, node, width? }] in order, the main action last; width in px, an icon button by
+// default. A click on a button stays in it; one on an empty place goes to the row
+export const ROW_ACTION_WIDTH = 30;
+export function RowActions({ slotList }) {
+  return (
+    <Box sx={{ display: 'grid', gridTemplateColumns: slotList.map((slot) => `${slot.width ?? ROW_ACTION_WIDTH}px`).join(' '), columnGap: '2px', justifyContent: 'end', alignItems: 'center', my: -0.5 }}>
+      {slotList.map((slot) => (
+        <Box key={slot.key} data-slot={slot.key} onClick={slot.node ? (event) => event.stopPropagation() : undefined}
+          sx={{ display: 'flex', justifyContent: 'center', minWidth: 0 }}>{slot.node || null}</Box>
+      ))}
+    </Box>
+  );
+}
+
 // a button doing an action of the store: its busy state by key
 export const ActionButton = observer(function ActionButton({ busyKey, icon, children, isCompact = false, sx, ...rest }) {
   const isBusy = Boolean(busyKey && store.busy[busyKey]);
@@ -424,7 +461,9 @@ export const ActionButton = observer(function ActionButton({ busyKey, icon, chil
     sx={[isCompact && { height: 24, minHeight: 24, px: 1, py: 0, fontSize: 12 }, ...(Array.isArray(sx) ? sx : [sx])]} {...rest}>{t(children)}</Button>;
 });
 
-export const ActionMenu = observer(function ActionMenu({ label, icon, itemList, onChoose, disabled }) {
+// several actions behind one icon. isNarrow: the menu of a button standing just before it (a caret
+// beside a run button, the other ways to run it), as narrow as the caret, so the two read as one
+export const ActionMenu = observer(function ActionMenu({ label, icon, itemList, onChoose, disabled, isNarrow = false }) {
   const [anchor, setAnchor] = useState(null);
   const id = useId();
   if (!itemList.length) return null;
@@ -433,6 +472,7 @@ export const ActionMenu = observer(function ActionMenu({ label, icon, itemList, 
       <Tooltip title={t(label)} disableInteractive>
         <span><IconButton id={`${id}-button`} size="small" aria-label={t(label)} aria-haspopup="menu"
           aria-expanded={Boolean(anchor)} aria-controls={anchor ? `${id}-menu` : undefined}
+          sx={isNarrow ? { width: 18, height: 30, p: 0, borderRadius: '6px', '& svg': { flex: 'none' } } : undefined}
           disabled={disabled} onClick={(event) => setAnchor(event.currentTarget)}>{icon}</IconButton></span>
       </Tooltip>
       <Menu id={`${id}-menu`} anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}

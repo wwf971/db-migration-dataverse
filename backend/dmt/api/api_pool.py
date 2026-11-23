@@ -65,8 +65,8 @@ def api_pool_account_add(ctx, id: str, accountList: List[dict], template: str = 
         record['auth'] = {**{key: value for key, value in base['auth'].items() if key not in ('password', 'clientSecret', 'token', 'refreshToken')}, 'user': user}
         record['option'] = dict(base.get('option') or {})
         record['name'] = account.get('name') or user
-        if base.get('isExample'):
-            record['isExample'] = True
+        # an account of a pool lies in the data folder of the pool: an example pool takes accounts of its instance
+        record['partition'] = pool.get('partition') or 'real'
         made = connections.create(record)
         if account.get('password'):
             connections.secret_set(made['id'], {'password': account['password']})

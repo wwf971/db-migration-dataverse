@@ -11,6 +11,15 @@ export class ApiError extends Error {
   }
 }
 
+// what an api was asked with, for a person to read when it failed: every value of a key naming a secret masked
+const SECRET_KEY = /password|secret|token|credential/i;
+export function paramMasked(value, key = '') {
+  if (SECRET_KEY.test(key) && value !== undefined && value !== null && value !== '') return '••••';
+  if (Array.isArray(value)) return value.map((one) => paramMasked(one));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, paramMasked(one, name)]));
+  return value;
+}
+
 // in the app the answer comes once the backend is ready, or as { error } when it could not start;
 // isRetry asks again after such an answer
 export function backendGet(isRetry = false) {
@@ -39,9 +48,10 @@ export async function apiCall(name, param = {}) {
     });
     answer = await response.json();
   } catch (error) {
-    throw new ApiError(-5, `the backend does not answer (${backend.url}): ${error.message}`);
+    throw Object.assign(new ApiError(-5, `the backend does not answer (${backend.url}): ${error.message}`), { api: name, param: paramMasked(param) });
   }
-  if (answer.code !== 0) throw new ApiError(answer.code, answer.message, answer.data);
+  // a refusal says what was asked, so a person can tell where it came from (store.errorNote)
+  if (answer.code !== 0) throw Object.assign(new ApiError(answer.code, answer.message, answer.data), { api: name, param: paramMasked(param) });
   return answer.data;
 }
 

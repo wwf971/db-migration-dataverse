@@ -112,8 +112,7 @@ export const JA_MIG_SCHEMA = {
   'N:N': 'N:N',
   '{count} of {total} tables ticked': '{total} 件中 {count} 件を選択',
   'No table of the source was read.': '移行元のテーブルは読み取られていません。',
-  'Goes to the partition example of the workspace object, kept by git, as its source database.': '移行元データベースと同じく、ワークスペースオブジェクトのパーティション example に保存されます（git の管理対象）。',
-  'Goes to the partition real of the workspace object, kept out of git.': 'ワークスペースオブジェクトのパーティション real に保存されます（git の管理対象外）。',
+  'It lies in the example {name} with its two databases, and goes with it: an example relates only to itself.': '2 つのデータベースとともにサンプル {name} に置かれ、サンプルと一緒に削除されます。サンプルはそれ自身の中でだけ関係を持ちます。',
   'Made.': '作成しました。',
   // tables added, a side frozen again
   'Add tables of concern': '対象のテーブルを追加',

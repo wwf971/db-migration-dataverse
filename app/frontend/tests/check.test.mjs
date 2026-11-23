@@ -327,8 +327,23 @@ test('an action is its two tables: each column of the source says how it is comp
   // a line per column compared, none for one that is not: no card of the columns not compared
   assert.deepEqual(diagram.connections.map((one) => one.id).sort(), ['rule:kind', 'rule:mas', 'rule:target:origin', 'rule:town']);
   assert.deepEqual([line('rule:kind').source.handleId, line('rule:kind').target.handleId], ['c-kind', 'c-kind2']);
-  assert.ok(!line('rule:town').label?.text);
+  // every line says how its column is compared: the words of its way, or of its rule as written
+  assert.equal(line('rule:mas').label.text, 'same name');
+  assert.equal(line('rule:kind').label.text, 'via Kind');
+  assert.equal(line('rule:town').label.text, column('town').compareLabels.kept);
+  assert.equal(line('rule:target:origin').label.text, 'constant');
   assert.ok(!diagram.nodes.some((one) => one.renderer.type === 'operator-abandon'));
+  // where a line may be drawn from and to is seen when reading too: the squares of the handles
+  assert.ok([...node('source').handles, ...node('target').handles].every((handle) => handle.isMarkerHidden === false));
+  // the second view: what is not compared too, a line from each such column to 廃棄, dashed, saying why
+  assert.deepEqual(scene.viewList.map((one) => one.id), ['compared', 'abandon']);
+  const abandonView = scene.viewList[1];
+  // a 廃棄 per column not compared, the one to draw to under them
+  assert.deepEqual(abandonView.diagram.nodes.filter((one) => one.renderer.type === 'operator-abandon').map((one) => one.id), ['abandon:web', 'abandon']);
+  const toAbandon = abandonView.diagram.connections.find((one) => one.source.handleId === 'c-web');
+  assert.deepEqual([toAbandon.target.nodeId, toAbandon.label.text, Boolean(toAbandon.style.strokeDasharray)], ['abandon:web', 'gone', true]);
+  assert.notEqual(abandonView.edit, scene.edit);
+  assert.equal(abandonView.edit.source, abandonView.diagram);
   // every row has its handle, so a line can be drawn from any column; a column of the source has one rule
   assert.equal(node('source').handles.length, 5);
   assert.ok(node('source').handles.every((handle) => handle.attachPolicy === 'single' && handle.direction === 'out'));
@@ -501,6 +516,77 @@ test('an action is edited where it is drawn: a cell and its line follow each oth
   assert.equal(act.log.findLast((one) => one[1] === 'check/plan/action/set')[2].data.name, 'Renamed');
   assert.deepEqual(act.log.at(-1), ['reload']);
   assert.ok(!act.log.some((one) => one[1] === 'check/plan/action/inline'));
+});
+
+test('in the view of what is not compared a line to 廃棄 is a column not compared; a rule set in the card of a line is read back as set; a line let go searches the target', () => {
+  const ruleCardList = [];
+  const provider = scenes.checkPlanProviderBuild(plan, { act: { ...actBuild(), ruleCard: (param) => { ruleCardList.push(param); return 'the card'; } } });
+  const scene = provider.sceneGet('/plan/actions/a1');
+  const view = scene.viewList.find((one) => one.id === 'abandon');
+  const node = (draft, id) => draft.nodes.find((one) => one.id === id);
+  const column = (draft, id) => node(draft, 'source').data.columns.find((one) => one.id === id);
+  const lineOf = (draft, id) => draft.connections.find((one) => one.source.nodeId === 'source' && one.source.handleId === `c-${id}`);
+  const react = (before, change) => { const value = structuredClone(before); change(value); return edit.actionDraftReact(value, before, { plan }) ?? value; };
+  const start = structuredClone(view.diagram);
+  assert.equal(edit.actionDraftReact(structuredClone(start), start, { plan }), undefined);
+  const abandonIdList = (draft) => draft.nodes.filter((one) => one.renderer.type === 'operator-abandon').map((one) => one.id);
+  // Not compared chosen in a cell: its line goes to a 廃棄 of its own, stacked in the order of the columns
+  let draft = react(start, (value) => { column(value, 'mas').compare = 'ignore'; });
+  assert.equal(lineOf(draft, 'mas').target.nodeId, 'abandon:mas');
+  const columnOrder = node(draft, 'source').data.columns.map((one) => one.id);
+  assert.deepEqual(abandonIdList(draft), [...['mas', 'web'].sort((a, b) => columnOrder.indexOf(a) - columnOrder.indexOf(b)).map((id) => `abandon:${id}`), 'abandon']);
+  const yList = abandonIdList(draft).map((id) => node(draft, id).position.y);
+  assert.deepEqual(yList, [...yList].sort((a, b) => a - b));
+  // a line drawn to the 廃棄 under them from a column with no rule: not compared, moved to its own
+  draft = react(draft, (value) => { value.connections.push({ id: 'drawn', source: { nodeId: 'source', handleId: 'c-mid' }, target: { nodeId: 'abandon', handleId: 'in' } }); });
+  assert.deepEqual([column(draft, 'mid').compare, lineOf(draft, 'mid').target.nodeId], ['ignore', 'abandon:mid']);
+  // dropped on the 廃棄 of another column: moved to its own too
+  draft = react(draft, (value) => { lineOf(value, 'mid').target = { nodeId: 'abandon:mas', handleId: 'in' }; });
+  assert.deepEqual([column(draft, 'mid').compare, lineOf(draft, 'mid').target.nodeId], ['ignore', 'abandon:mid']);
+  // its line taken from 廃棄 to a column of the target: compared, the way its types call for
+  draft = react(draft, (value) => { lineOf(value, 'web').target = { nodeId: 'target', handleId: 'c-origin' }; });
+  assert.equal(column(draft, 'web').compare, 'same');
+  // a line to 廃棄 taken away: no rule
+  draft = react(draft, (value) => { value.connections = value.connections.filter((one) => one.source.handleId !== 'c-mid'); });
+  assert.equal(column(draft, 'mid').compare, '');
+  // the rule of a line set in its card: the cell follows it, the label says it, it is read back as set
+  draft = react(draft, (value) => { lineOf(value, 'web').data = { rule: { source: 'web', target: 'origin', compare: 'pipeline', stepList: [{ op: 'trim' }], note: 'spaces' } }; });
+  assert.deepEqual([column(draft, 'web').compare, column(draft, 'web').note], ['kept', 'spaces']);
+  // the 廃棄 of a column compared again is gone, the others close up
+  assert.ok(!abandonIdList(draft).includes('abandon:web') && !abandonIdList(draft).includes('abandon:mid'));
+  assert.ok(column(draft, 'web').compareValueList.includes('kept'));
+  assert.equal(lineOf(draft, 'web').label.text, edit.compareShortOf(lineOf(draft, 'web').data.rule));
+  const { id: _id, resolved: _resolved, problemList: _problem, isRunnable: _runnable, ...base } = plan.actionList[0];
+  assert.deepEqual(edit.actionDraftRead(draft, base, { plan }).column.columnList.find((rule) => rule.source === 'web'), { source: 'web', target: 'origin', compare: 'pipeline', stepList: [{ op: 'trim' }], note: 'spaces' });
+  // a rule set in the card saying Not compared: its line goes to 廃棄, saying why
+  draft = react(draft, (value) => { lineOf(value, 'web').data = { rule: { source: 'web', compare: 'ignore', reason: 'no longer kept' } }; });
+  assert.deepEqual([column(draft, 'web').compare, lineOf(draft, 'web').target.nodeId, lineOf(draft, 'web').label.text], ['ignore', 'abandon:web', 'no longer kept']);
+  // the card of a line of a column: drawn by the page, with the column; a constant's is the editor's
+  const card = view.edit.lineCardGet(lineOf(start, 'town'), { store: null });
+  assert.deepEqual([card.render(), ruleCardList.at(-1).column, ruleCardList.at(-1).connectionId], ['the card', 'town', lineOf(start, 'town').id]);
+  assert.equal(view.edit.lineCardGet(start.connections.find((one) => one.source.nodeId === 'const:origin'), {}), null);
+  // a line from a column let go on the empty canvas: the columns of the target searched there, its name typed first
+  const opened = [];
+  assert.equal(view.edit.connectEmpty({ from: { nodeId: 'source', handleId: 'c-web' }, position: { x: 1, y: 2 } }, { createOpen: (position, option) => opened.push([position, option]) }), true);
+  assert.deepEqual(opened[0], [{ x: 1, y: 2 }, { actionId: 'column-pick', param: { column: 'web', connectionId: undefined } }]);
+  assert.equal(view.edit.connectEmpty({ from: { nodeId: 'target', handleId: 'c-town' }, position: { x: 0, y: 0 } }, {}), false);
+  const pick = view.edit.createActionList.find((one) => one.id === 'column-pick');
+  assert.equal(pick.isHidden, true);
+  const state = pick.start({ param: { column: 'web' } });
+  assert.equal(state.queryInitial, plan.tableByParam.source.m.columnList.find((one) => one.logical === 'web').name);
+  assert.deepEqual(state.search('').entryList.map((one) => one.id), plan.tableByParam.target[plan.actionList[0].target.table].columnList.map((one) => one.logical));
+  const made = [];
+  const storeFake = (connections) => ({ connections, connectionCreate: (source, target) => { made.push(['create', source, target]); return 'line'; }, connectionEndpointSet: (id, role, end) => { made.push(['move', id, role, end]); return true; } });
+  state.choose({ id: 'origin' }, { editor: { change: (work) => work(), store: storeFake([]) } });
+  assert.deepEqual(made.at(-1), ['create', { nodeId: 'source', handleId: 'c-web' }, { nodeId: 'target', handleId: 'c-origin' }]);
+  // a column with a line already (a column has one): that line moved to the column chosen
+  state.choose({ id: 'origin' }, { editor: { change: (work) => work(), store: storeFake([{ id: 'rule:web', source: { nodeId: 'source', handleId: 'c-web' }, target: { nodeId: 'abandon:web', handleId: 'in' } }]) } });
+  assert.deepEqual(made.at(-1), ['move', 'rule:web', 'target', { nodeId: 'target', handleId: 'c-origin' }]);
+  // a column searched by a name or a logical name, every word; the one equal to what is typed first
+  const columnList = [{ logical: 'new_towncode', name: 'Town code' }, { logical: 'town', name: 'Town' }, { logical: 'kind', name: 'Kind' }];
+  assert.deepEqual(scenes.columnSearch(columnList, 'town').map((one) => one.logical), ['town', 'new_towncode']);
+  assert.deepEqual(scenes.columnSearch(columnList, 'code town').map((one) => one.logical), ['new_towncode']);
+  assert.equal(scenes.columnSearch(columnList, '').length, 3);
 });
 
 test('a mapping is edited where it is drawn: what an option is written as is its cell and its line', async () => {

@@ -11,8 +11,8 @@ The app is a client of the http transport ([Transports](dmt_impl_api.md#transpor
 - a form to create or edit something → `FormDialog` with `NameField`, `SelectField`, `CheckList`, `FolderField`, `FormStack` ([The forms](#the-forms))
 - a popup showing details (a table, an option set, a version) → `DetailDialog`
 - naming a resource anywhere (a cell, a card, a sentence) → `ResourceLink`, `ResourceLinkList`, `ResourceIcon`, `NameCell`; renaming it → `RenameButton`
-- a state, label/value pairs, progress, an empty place → `StatusChip`, `KeyValue`, `Bar`, `Empty`
-- a button running an action → `ActionButton`; several actions behind one icon → `ActionMenu`
+- a state, label/value pairs, progress, an empty place → `StatusChip`, `KeyValue`, `Bar`, `Empty`; a progress or a count that grows, in a cell of a table, without changing the width of its column → `CellFill`, `countPad`, a column's `widthSample` ([Columns that keep their width](#columns-that-keep-their-width))
+- a button running an action → `ActionButton`; several actions behind one icon → `ActionMenu` (`isNarrow`: the caret of the other ways to run the button before it); the buttons in the rows of a table → `RowActions`
 - many things of one kind, each with a state (tasks, connections) → `BlockMap`, with the domain in `src/blockmap/block-data.js` ([Block maps](#block-maps))
 - two panes with an edge the reader drags → `PanelSplit` ([Resizable panes](#resizable-panes))
 - folders and what they hold (searched, renamed, reordered by dragging) → `TreeView` ([Trees](#trees))
@@ -24,7 +24,7 @@ The app is a client of the http transport ([Transports](dmt_impl_api.md#transpor
 - many names as tags under a search → `NameTagSearch`, `Highlight`
 - a time shown → `timeShort`
 - the settings, a section of them opened from elsewhere → `store.dialogOpen('app-config', { section })` ([The settings](#the-settings))
-- the result of a button → a message (`store.messageSend`, drawn by `MessageContent`), never an alert ([The messages](#the-messages))
+- the result of a button → a message (`store.messageSend`, drawn by `MessageContent`), never an alert ([The messages](#the-messages)); an action of a button → `store.run(key, fn, success)`, whose failure is an error with its details ([Errors](#errors)); an error caught anywhere else → `store.errorNote(error, { action })`, never `noticeSet('error', error.message)`
 - a diagram → `DiagramStill`, `DiagramScenes`, `DiagramPan`, `DiagramView`, `DiagramEdit` of `src/diagram/DiagramHost.jsx` ([The diagrams](#the-diagrams)); a card or arranger that is missing is added to the framework, not drawn in the app
 - something remembered of how the app was left (a pane size, a fold) → `uiState.get/set` ([The store](#the-store))
 
@@ -265,9 +265,11 @@ It draws the overview by kind of resource ([The overview](#the-overview)) and a 
 
 ## Example resources
 
-**The example data is a data folder of the workspace, managed by the app** ([dmt_impl_example.md](dmt_impl_example.md)): added, reset and removed in *Settings › Example data* (also *Example data…* in the menu of the header line), shown or hidden there and by the button *Example data* of a landing page. Its state is known from the graph (`store.isExamplePresent`: a resource of it is there; `store.isExampleHidden`), so the button is there exactly while the example is.
+**Example data is managed by the app, an instance at a time** ([dmt_impl_example.md](dmt_impl_example.md)): an instance of a type (*Small*, *Medium*) is added as many times as wanted, each a data folder of its own, reset and removed on its own in *Settings › Example data* (also *Example data…* in the menu of the header line); the examples are shown or hidden together, there and by the button *Example data* of a landing page. Their state is known from the graph (`store.isExamplePresent`: a resource of one is there; `store.isExampleHidden`), so the button is there exactly while an example is.
 
-**What the example made is marked one way everywhere**: the word EXAMPLE in small capitals in a dashed outline after the name (`ExampleMark` of `components/index.jsx`; in a diagram, the `badge` of an icon node, which looks the same): on the page of the resource, wherever it is named as a link, in the lists, in the side panel and on the overview. Never a word put into the name or into the line under it. A canvas of an example database is an example too. The names the example gives say nothing of a real system ([dmt_impl_example.md](dmt_impl_example.md)). **The config `example.isHidden` hides them**: the side panel and the overview are drawn from `store.graphToolShown` (the graph of the tool shown without its examples, a collection counting what it shows), the lists from `store.listShown(list)`; the path of an example still opens it.
+**An example relates only to its own instance** ([dmt_core.md](dmt_core.md#example-data-is-isolated)), and the app offers nothing else: wherever a person chooses what a resource names, the choice lists the resources of its data folder (`store.folderOf(resource)`, `store.listOfFolder(list, folder)`): the target database of a new schema follows the source (a target of another folder is chosen again), the parameters of a check plan the plan, the connections of a database or a pool it, a diagram and what it is attached to each other, the sources a new diagram is imported from what it will explain. The texts saying where a new resource lies say *your data* or *the example Small 1*, never a partition.
+
+**What the example made is marked one way everywhere**: the word EXAMPLE in small capitals in a dashed outline after the name (`ExampleMark` of `components/index.jsx`; in a diagram, the `badge` of an icon node, which looks the same): on the page of the resource, wherever it is named as a link, in the lists, in the side panel and on the overview. Never the word *example* put into the name or into the line under it: **the name starts with the short label of its instance** (`S1 Legacy`, `M2 plan`), so two instances are told apart where a name stands alone (a choice, a message), and a person reads the instance as its type and number (*Small 1*: `store.exampleLabel`). A canvas of an example database is an example too. The names the example gives say nothing of a real system ([dmt_impl_example.md](dmt_impl_example.md)). **The config `example.isHidden` hides them**: the side panel and the overview are drawn from `store.graphToolShown` (the graph of the tool shown without its examples, a collection counting what it shows), the lists from `store.listShown(list)`; the path of an example still opens it.
 
 ## The page of a database
 
@@ -290,6 +292,7 @@ Activity      the scans run, as messages
 ```
 
 - **Names as tags under a search** (`NameTagSearch`, `components/NameTag.jsx`): the tags wrap into a fixed number of rows and what does not fit is not shown, so many names take little room; typing narrows them and marks the words typed, and the rows follow how many names there are in all, never what is typed, so the page keeps its height. A tag opens the table (its columns, its option sets as cards with their values, when it was read, *Read it again now*, and putting it on a canvas of a person, new or existing) or the option set (its values and labels, the columns using it), each in a dialog. A table never read is read from the database when its tag is opened, and kept nowhere until it is put on a canvas.
+- **The table of scans and canvases does not move while a scan runs** ([Columns that keep their width](#columns-that-keep-their-width)): *Read* is as wide as a time whether a row was never read, was read, or is being read (its progress fills the cell: the count padded to the digits of the total, the table read ending in an ellipsis), *Count* as wide as four digits, and the kind of a scan is what it makes, said before it runs (the option-set scan makes a list and a canvas: `productAlso` of its declaration in `SCAN_ACTION_LIST`). Its buttons each stand in a place of their own (`RowActions`): remove, make it the main canvas, its versions, then the run of the scan, last, so every run button stands in one line down the table; a scan with other parameters has a narrow caret after its run button (`ActionMenu` `isNarrow`), and the other rows keep that place empty.
 - **A scan is a request sent to the database** (`database.scan`): only the requested action runs. Its button's busy key includes both database and action (`scan:{database}:{action}`), so a table-name scan never gives the option-set button a spinner, or vice versa. Other scan controls remain disabled until it finishes, matching the backend's one-scan-per-database rule. Only the matching scan row shows available progress, and its reply stays under *Activity*. Custom-canvas rows keep their saved read time, including while progress has been cleared and the resource refresh is still finishing.
 - **The API system is said, not chosen here**: it was chosen when the database was made.
 
@@ -344,6 +347,22 @@ A thread is copied whole by the button on its line (`messageThreadText`: its sta
 
 The store holds the messages as the backend keeps them (read with everything else, in either tool), with the requests still running here; `store.messageNote` keeps a note.
 
+## Errors
+
+**An error says where it came from.** A notice at the bottom right says what went wrong in one line; an error there has **Details**, a dialog of its own (`view/ErrorDetail.jsx`) that opens over whatever dialog is open (the settings an error came from stay under it):
+
+| | |
+| --- | --- |
+| what went wrong | the message |
+| when, page | the time with its zone, the tool and the path shown |
+| doing | the action of the app (the busy key of `store.run`: `example-add:small`, `plan-derive`) and its phase: *saying what it did, after it was done* when the action succeeded and saying so failed (an error of the app, not of the action), *not caught*, *a promise no action waited for* |
+| came from | the backend refused what was asked, or the app itself |
+| request, answer code, asked with, what the backend sent with it | the api, its code, the parameters it was asked with (every value of a key naming a secret masked: `paramMasked` of `api.js`), the data of the answer |
+| where in the app | the stack of an error of the app |
+| earlier errors | the last 30 errors, each opened in its place |
+
+*Copy* puts all of it on the clipboard as text, to send on as it is. The store keeps them (`store.errorList`, `errorNote`, `errorKeep`; an `ApiError` carries `api` and `param`): `store.run` notes what its action threw with the action's key, `messageSend` with the kind of the message, and an error said in words (`noticeSet('error', text)`) is kept with the place it was said at. An error nothing caught (a render failing, an unhandled rejection) is noted too (`useUncaughtNoted` of `App.jsx`), the loop warnings of ResizeObserver left out; the same error again within 1.5 s is one.
+
 ## Languages
 
 English, which the code is written in, and Japanese (`i18n.js`, `i18n-ja.js`; a part of the app may keep its Japanese in a file of its own merged there, `i18n-ja-{part}.js`: `core`, `mig-schema`, `mig-run`, `s2f-tsql`, `check`; a key is in one file only, and a word that means something else in another part is another English text there). **A text is translated where it is drawn, by its English wording**: `t('Read the schema')`, and with what it names `t('{count} tables of {name}', { count, name })`, the places keeping their braces in every language, in any order. A language is a dictionary from the English wording; a text it does not hold is drawn in English, so a new text never breaks a language (`window.dmtTextMissing()` lists the texts drawn so far that the language shown lacks).
@@ -377,8 +396,8 @@ Every form is a dialog over the page (`view/Dialog.jsx`, `FormDialog`), opened w
 | section | what it holds |
 | --- | --- |
 | General | the keys every tool shares (the language at the start) |
-| Example data | whether the workspace holds the example, and how much of it (by kind), when it was made; shown or hidden; *Add the example data*, or *Reset…* and *Remove…*, each asking once more in its place what it takes away; where its items and its files lie |
-| Data folders | the workspace worked in (its folder, shown in the file browser by the app), *Use another workspace…* (the workspaces the app knows, or any folder), and where the resources are kept: the example (managed by the app: its actions are in Example data) and your data (new resources go there), each with how many resources and its folder |
+| Example data | the examples shown or hidden (one switch for all), and that an example relates only to itself; **the types** (*Small*, *Medium*), each with what it holds and *Add* (a new instance every time); **the instances** the workspace holds, each with its name (*Small 1*), its id, how much of it there is (by kind), when it was made, whether it was finished, *Reset…* and *Remove…* asking once more in its row what they take away, and where its items and its files lie |
+| Data folders | the workspace worked in (its folder, shown in the file browser by the app), *Use another workspace…* (the workspaces the app knows, or any folder), and where the resources are kept: your data (new resources go there), then each example instance (managed by the app: its actions are in Example data), each with how many resources and its folder |
 | {a tool} | the keys of one tool, for each tool the executable holds that has some (Migration, Data check) |
 | Layers | where the values come from: the layer a change goes into, the layers in the order of the stack, made, put out of use; what a layer holds that no key takes |
 
@@ -519,7 +538,7 @@ The registries are the domain's: the problems of a conversion have `PROBLEM_TAG`
 | `Section` | a part of a page under a heading, with a sentence and actions |
 | `PartCard` | a card saying one thing of a resource: a title, what can be done with it at the right, what it holds |
 | `CardColumns` | responsive independent card columns with uniform 12px gaps; distributes cards by row index, without sharing row heights. Used on connection, API, pool, database and schema card groups, including API/pool lists. Narrow layouts restore the original single-column order |
-| `DataTable` | rows in columns (`columnList: [{ key, title, render?, isNum?, isNoWrap? }]`), rows clickable and chosen; a number, a header and a column said `isNoWrap` (a time, a word) are never broken. **Its columns are resized by dragging the border between two headers**, as the folder view of react-comp-misc does (`2025/react-comp-misc/src/layout/folder/`, `comp_folder.md#column-width-resize-behavior`): only the dragged border moves, the columns on both sides of it keep their widths and the last column, which fills the table, gives or takes the difference, so the table never grows past its box (a table whose columns need more than its box already, and scrolls sideways, has nothing to fill: there the dragged column alone changes, never wider than the box); while dragging only a line shows where the border will be, stopping at the least width of a column and following the mouse again when it comes back, and the widths change on release; the border is taken a few pixels on either side of it, and a press that moves nowhere changes nothing. The widths are kept per table (`tableId`), and a double click on a border gives them back to the table |
+| `DataTable` | rows in columns (`columnList: [{ key, title, render?, isNum?, isNoWrap?, widthSample? }]`), rows clickable and chosen; a number, a header and a column said `isNoWrap` (a time, a word) are never broken; a column given a `widthSample` (a text as wide as the widest it holds) is never narrower than it ([Columns that keep their width](#columns-that-keep-their-width)). **Its columns are resized by dragging the border between two headers**, as the folder view of react-comp-misc does (`2025/react-comp-misc/src/layout/folder/`, `comp_folder.md#column-width-resize-behavior`): only the dragged border moves, the columns on both sides of it keep their widths and the last column, which fills the table, gives or takes the difference, so the table never grows past its box (a table whose columns need more than its box already, and scrolls sideways, has nothing to fill: there the dragged column alone changes, never wider than the box); while dragging only a line shows where the border will be, stopping at the least width of a column and following the mouse again when it comes back, and the widths change on release; the border is taken a few pixels on either side of it, and a press that moves nowhere changes nothing. The widths are kept per table (`tableId`), and a double click on a border gives them back to the table |
 | `ReorderTable` | <a id="reorderable-tables"></a>a `DataTable` whose rows a person puts in order (`components/ReorderTable.jsx`; `onReorder(nextRowList)`, `labelOf(row)`, `disabled`). Each row gets a drag handle beside up/down buttons. While dragging, the row dims and a line shows where it will land; it lands on release, Escape cancels without closing a dialog around it. Near the top or bottom 48px of the nearest scrolling area (or the window), that area scrolls by itself: faster the closer the pointer is to (or past) the edge, accelerating up to 3× while held there, in whole pixels so slow scrolling never stalls. The handle also moves its row with the arrow keys. `listMove` and `edgeScrollSpeed` are exported for reuse and tests |
 | `ResourceLink`, `ResourceLinkList` | a resource named anywhere (a cell, a card, a sentence): its mark and its name, opening it. By its path, so every kind is drawn and opened the same way |
 | `ResourceIcon` | the mark of a kind of resource, with a dot for its state |
@@ -531,6 +550,9 @@ The registries are the domain's: the problems of a conversion have `PROBLEM_TAG`
 | `FormDialog`, `NameField`, `CheckList`, `FolderField` | a form over the page and reusable fields (`components/`); create/edit forms keep their footer confirmation and cancellation |
 | `DetailDialog` | tables, option sets, data-item versions and canvas-change popups share a top-right header for close, refresh and applicable actions; no footer controls. The header stays outside the scrolling content, wraps on narrow screens, and retains Escape/backdrop dismissal |
 | `Empty`, `TwoLine`, `Bar` | a place with nothing yet; a value and a word on it; progress |
+| *(in dragged widths)* | a cell of a `DataTable` whose widths a reader gave is cut where its column ends, and a line not broken ends in an ellipsis: what does not fit never draws over the next column. A cell's own content still wraps where it can (chips side by side in a wrapping row with a `gap`, never a `Stack` spacing, which shifts a wrapped line) |
+| `CellFill`, `countPad` | what a cell shows for a while (a progress) as wide as its cell, never widening its column; a count done padded to the digits of its total, shown with digits of one width ([Columns that keep their width](#columns-that-keep-their-width)) |
+| `RowActions` | the buttons of a row of a table, each kind in a place of its own kept in every row, empty where the row lacks it (`slotList: [{ key, node, width? }]`, the main action last), so a button stands at the same place down the column and the column keeps one width; a click on a button stays in it, one on an empty place goes to the row |
 | `BlockMap` | many things of one kind as blocks in their states ([Block maps](#block-maps)) |
 | `PanelSplit` | two panes with the edge between them dragged ([Resizable panes](#resizable-panes)) |
 | `TreeView` | folders and what they hold, as a file manager draws them, searched, renamed in place and put in order by dragging ([Trees](#trees)) |
@@ -544,6 +566,17 @@ The registries are the domain's: the problems of a conversion have `PROBLEM_TAG`
 | `InstanceCover` | the cover of a window that does not write the data folder while another one does: half transparent over the whole window, a click making this one the one that writes ([Several windows on one data folder](dmt_impl_config.md#several-windows-on-one-data-folder)) |
 
 A text handed to a piece is drawn in the language of the app ([Languages](#languages)). Material UI is used directly for layout (`Box`, `Stack`), for words (`Typography`), and for a control no piece wraps yet; a control used a second time in the same way becomes a piece.
+
+### Columns that keep their width
+
+**A table does not move while something in it runs.** A `DataTable` is laid out by what its cells hold, so a cell whose text changes every second (a progress saying which table it reads, a count going from 9 to 10) would widen its column, narrow the others and break their lines again at each step. So:
+
+- **a column whose cells change says how wide it gets**: `widthSample`, a text as wide as the widest it holds (a time: `0000-00-00 00:00:00 +00`; a count: `0000`), set unseen under its header with digits of one width; the column is never narrower, whatever its cells hold at the moment (never read, a time, a progress). A time in such a column is shown with digits of one width too (`fontVariantNumeric: tabular-nums`), so every time is exactly as wide as the sample and the digits stand in line down the column.
+- **what a cell shows for a while fills the cell without widening it**: `CellFill` (a box of no width of its own, as wide as its cell); its texts end in an ellipsis.
+- **a count that grows keeps its width**: `countPad(done, total)` gives the count done the digits of its total (figure spaces before it), shown with digits of one width, so `9/120` and `10/120` are as wide (the executions of the migration and of the data check, the batches of a check action).
+- **buttons in the rows stand in places of their own** (`RowActions`): every row keeps a place for each kind of button, empty where it lacks it, so the column has one width whatever a row holds or comes to hold (a canvas made by a scan brings its buttons with it), and a button stands at the same place down the table.
+
+A reader who dragged the borders has fixed the widths ([Pieces](#pieces), `DataTable`): there a sample changes nothing, and what does not fit ends in an ellipsis.
 
 ## Packaging and delivering
 
