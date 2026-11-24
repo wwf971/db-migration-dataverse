@@ -1,11 +1,13 @@
 // Databases (doc/dmt_impl_ui.md#the-page-of-a-database, doc/dmt_core_database.md): database instances.
-// The page of one says what it is (its API system, its connections, the migration schemas it is the
-// source or the target of: a role of the schema, not of the database) and what was
-// read from it: the names of its tables and its option sets as tags under a search, its main
-// canvas, and its scans and canvases as a table; then its scopes (scope/ScopeSection.jsx) and the
-// migration orders computed for it (TableOrder.jsx). Nothing is read from the database by opening the
-// page: reading is an action, and everything read says when it was.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+// The page of one is shown in one of two modes, switched at its top right and remembered (uiState
+// database.mode): its overview, a canvas of scenes of everything read from it and done to it
+// (DatabaseOverview.jsx), or its details, which say what it is (its API system, its connections, the
+// migration schemas it is the source or the target of: a role of the schema, not of the database) and
+// what was read from it: the names of its tables and its option sets as tags under a search, and its
+// scans and canvases as a table; then its scopes (scope/ScopeSection.jsx) and the migration orders
+// computed for it (MigTableOrder.jsx). Nothing is read from the database by opening the page: reading is
+// an action, and everything read says when it was.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CardColumns } from '../components/CardColumns.jsx';
 import { PluginActionMenu } from '../plugins/index.jsx';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
@@ -18,6 +20,8 @@ import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import Stack from '@mui/material/Stack';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
@@ -25,21 +29,23 @@ import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
 import CableOutlined from '@mui/icons-material/CableOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
+import HubOutlined from '@mui/icons-material/HubOutlined';
 import LayersOutlined from '@mui/icons-material/LayersOutlined';
-import OpenInFullOutlined from '@mui/icons-material/OpenInFullOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
-import PushPin from '@mui/icons-material/PushPin';
-import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
-import { ActionButton, ActionMenu, CellFill, DataTable, Empty, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, RowActions, Section, SelectField, StatusChip, TwoLine, countPad, timeShort, useInterval } from '../components/index.jsx';
+import ViewAgendaOutlined from '@mui/icons-material/ViewAgendaOutlined';
+import { ActionButton, ActionMenu, CellFill, DataTable, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, RowActions, Section, SelectField, StatusChip, TwoLine, countPad, timeShort, useInterval } from '../components/index.jsx';
 import { store } from '../store.js';
+import { uiState } from '../ui-state.js';
 import { t } from '../i18n.js';
-import { CanvasCover, CanvasLook, canvasPathOf } from './Canvas.jsx';
+import { canvasPathOf } from './Canvas.jsx';
+import { DatabaseOverview } from './DatabaseOverview.jsx';
+import { databaseScan, scanBusyKeyOf, scanRunningOf } from './database-act.js';
 import { DiagramAttachedSection } from './Diagram.jsx';
 import { MessageSection } from './Message.jsx';
 import { NameTagSearch } from '../components/NameTag.jsx';
 import { ScopeSection } from '../scope/ScopeSection.jsx';
-import { TableOrderSection } from './TableOrder.jsx';
+import { TableOrderSection } from './MigTableOrder.jsx';
 
 const Never = () => <Typography component="span" variant="inherit" color="text.secondary">{t('never')}</Typography>;
 
@@ -93,12 +99,19 @@ function ScanProgress({ progress }) {
 }
 
 // the scans and the canvases of a database, as one table: what can be read, what it made, when.
-// Its buttons stand each in a place of its own (RowActions): remove, make it the main canvas, its
-// versions, then the run of the scan, with the caret of its other parameters after it when a scan
-// has some, so every run button stands in one line down the table
-export const ProductTable = observer(function ProductTable({ id, detail, actionList, progress, onScan, onMain }) {
-  const isBusy = actionList.some((action) => Boolean(store.busy[`scan:${id}:${action.id}`]));
+// Its buttons stand each in a place of its own (RowActions): remove, its versions, then the run of
+// the scan, with the caret of its other parameters after it when a scan has some, so every run
+// button stands in one line down the table
+export const ProductTable = observer(function ProductTable({ id, detail, actionList, progress, onScan }) {
+  const isBusy = Boolean(scanRunningOf(id, actionList));
   const hasParam = actionList.some((action) => scanParamOtherList(action).length > 0);
+  // the row the app was asked to show (an action of the overview): marked and scrolled to, never chosen by a click
+  const rowShown = store.rowShownOf(`database-scan:${id}`);
+  const boxRef = useRef(null);
+  useEffect(() => {
+    if (rowShown) boxRef.current?.querySelector('tbody tr.Mui-selected')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [rowShown]);
+  useEffect(() => () => { if (store.rowShownOf(`database-scan:${id}`)) store.rowShow(null); }, [id]);
   const canvasUserList = (detail.canvasList || []).filter((one) => one.origin === 'user');
   const rowList = [
     ...actionList.map((action) => ({ key: action.id, action, product: action.product, canvas: action.product?.kind === 'canvas' ? action.product : action.canvas ?? null })),
@@ -106,7 +119,8 @@ export const ProductTable = observer(function ProductTable({ id, detail, actionL
   ];
   const reason = detail.connection ? '' : 'Reached by no connection yet.';
   return (
-    <DataTable tableId="database-scan" rowList={rowList} rowKey={(row) => row.key}
+    <Box ref={boxRef}>
+    <DataTable tableId="database-scan" rowList={rowList} rowKey={(row) => row.key} chosenKey={rowShown}
       onRowClick={(row) => { if (row.canvas) store.go(canvasPathOf(id, row.canvas.id)); }}
       columnList={[
         { key: 'name', title: 'What', render: (row) => (
@@ -131,11 +145,6 @@ export const ProductTable = observer(function ProductTable({ id, detail, actionL
                 <IconButton size="small" onClick={() => store.dialogOpen('canvas-remove', { database: id, id: row.canvas.id, name: row.canvas.name })}><DeleteOutline sx={{ fontSize: 18 }} /></IconButton>
               </Tooltip>
             ) },
-            { key: 'main', node: row.canvas && (
-              <Tooltip title={t(row.canvas.isMain ? 'The main canvas: the one this page shows' : 'Make it the main canvas')} disableInteractive>
-                <span><IconButton size="small" disabled={row.canvas.isMain} onClick={() => onMain(row.canvas.id)}>{row.canvas.isMain ? <PushPin sx={{ fontSize: 17, color: 'primary.main' }} /> : <PushPinOutlined sx={{ fontSize: 17 }} />}</IconButton></span>
-              </Tooltip>
-            ) },
             { key: 'version', node: row.product && (
               <Tooltip title={t('The data item: its versions, its head, its data')} disableInteractive>
                 <IconButton size="small" onClick={() => store.dialogOpen('item-version', { database: id, itemKey: row.product.kind === 'canvas' ? `canvas.${row.canvas.id}` : row.product.kind, name: row.action ? row.action.label : row.canvas.name })}><HistoryOutlined sx={{ fontSize: 18 }} /></IconButton>
@@ -150,54 +159,6 @@ export const ProductTable = observer(function ProductTable({ id, detail, actionL
           ]} />
         ) },
       ]} />
-  );
-});
-
-// the main canvas of a database, on its page: looked at here, opened to work on it. A canvas chosen
-// is read at once; until it is drawn the one before stays under a cover saying so, and nothing
-// else of the page waits for it
-const MainCanvas = observer(function MainCanvas({ id, detail, onMain }) {
-  const [data, setData] = useState(null);
-  const canvasList = detail.canvasList || [];
-  const main = detail.canvasMain;
-  const [wanted, setWanted] = useState(main);
-  useEffect(() => { setWanted(main); }, [main]);
-  const stamp = canvasList.find((one) => one.id === wanted)?.time;
-  const [loadedKey, setLoadedKey] = useState('');
-  const wantedKey = `${id}:${wanted}:${stamp}`;
-  useEffect(() => {
-    if (!wanted) { setData(null); setLoadedKey(wantedKey); return undefined; }
-    let isLive = true;
-    store.call('canvas/get', { database: id, id: wanted })
-      .then((next) => { if (isLive) { setData(next); setLoadedKey(wantedKey); } })
-      .catch(() => { if (isLive) { setData(null); setLoadedKey(wantedKey); } });
-    return () => { isLive = false; };
-  }, [wantedKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const isLoading = loadedKey !== wantedKey;
-  const choose = (next) => { setWanted(next); onMain(next); };
-  if (canvasList.length === 0) return <Empty>{t('No canvas yet: run a scan below, or make a canvas of your own and add tables to it.')}</Empty>;
-  const wantedName = canvasList.find((one) => one.id === wanted)?.name;
-  const countText = data && (data.tableList.length === 0 && data.canvas.choiceCount
-    ? (data.canvas.time ? t('{count} option sets · read {time}', { count: data.canvas.choiceCount, time: timeShort(data.canvas.time) }) : t('{count} option sets', { count: data.canvas.choiceCount }))
-    : (data.canvas.time ? t('{count} tables · read {time}', { count: data.tableList.length, time: timeShort(data.canvas.time) }) : t('{count} tables', { count: data.tableList.length })));
-  return (
-    <Box>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1.25 }}>
-        <SelectField isCompact label={t('Canvas')} value={wanted} onChange={choose} fullWidth={false} sx={{ width: 300, flex: 'none' }} optionList={canvasList.map((one) => ({ value: one.id, label: t(one.name) }))} />
-        {data && !isLoading && <Typography variant="caption" color="text.secondary" noWrap sx={{ minWidth: 0 }}>{countText}</Typography>}
-        <Box sx={{ flex: 1 }} />
-        <ActionButton icon={<OpenInFullOutlined />} sx={{ flex: 'none' }} disabled={!wanted} onClick={() => store.go(canvasPathOf(id, wanted))}>{t('Open the canvas')}</ActionButton>
-      </Stack>
-      <Box sx={{ height: 520, position: 'relative' }}>
-        {data && data.itemList.length > 0
-          ? <CanvasLook data={data} height={520} isLoading={isLoading} loadingText={wantedName ? t('Switching to {name}…', { name: t(wantedName) }) : ''} />
-          : (
-            <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
-              <Typography variant="body2" color="text.secondary">{data && !isLoading ? t('This canvas holds no table yet: open it and add some.') : ''}</Typography>
-              {isLoading && <CanvasCover text={wantedName ? t('Switching to {name}…', { name: t(wantedName) }) : t('Loading the canvas…')} />}
-            </Box>
-          )}
-      </Box>
     </Box>
   );
 });
@@ -224,42 +185,54 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
   }, [id]);
   useEffect(() => { setDetail(null); }, [id]);
   useEffect(() => { load(); }, [load, store.refreshCount]);
-  const isScanning = actionList.some((action) => Boolean(store.busy[`scan:${id}:${action.id}`]));
+  const isScanning = Boolean(scanRunningOf(id, actionList));
   useInterval(() => { store.call('database/action/progress', { id }).then((out) => setProgress(out.progress)).catch(() => {}); }, 900, isScanning);
   const tableItemList = useMemo(() => (tableData?.tableList || []).map((one) => ({ id: one.logical, name: one.name || one.logical, sub: one.logical, isMarked: Boolean(one.timeRead),
     title: one.timeRead ? `${one.logical} · ${t('columns read {time}', { time: timeShort(one.timeRead) })}` : `${one.logical} · ${t('columns not read yet')}` })), [tableData]);
   const choiceItemList = (choiceData?.choiceList || []).filter((one) => choiceType === 'all' || (one.isGlobal ? 'global' : 'local') === choiceType)
     .map((one) => ({ id: one.name, name: one.displayName || one.name, sub: one.name, badge: one.isGlobal ? 'global' : 'local',
       title: `${one.name} · ${t(one.isGlobal ? 'global' : 'local')} · ${t('{count} options', { count: one.optionCount })}` }));
-  if (!detail) return <Page kind="database" title={store.graph.get(path)?.label ?? id} lead={t('Reading…')} />;
+  // the mode the page is shown in, the same for every database (uiState database.mode)
+  const mode = uiState.get('database.mode');
+  const modeSet = useCallback((next) => { if (next) uiState.set('database.mode', next); }, []);
+  if (!detail) return <Page kind="database" title={store.graph.get(path)?.label ?? id} lead={t('Reading…')} isWide isFill={mode === 'overview'} />;
   if (detail.error) return <Page kind="database" title={id} lead={detail.error} />;
   const connectionList = (detail.connectionList || []).map((one) => store.connectionList.find((connection) => connection.id === one)).filter(Boolean);
   const poolList = store.poolList.filter((one) => one.database === id);
   const api = store.apiList.find((one) => one.id === detail.api);
   // a scan is a request sent to the database: its reply stays under Activity
-  const scan = (action, param) => store.run(`scan:${id}:${action}`, async () => {
-    setProgress({ action, done: 0, total: 0, table: '' });
-    await store.messageSend('database.scan', path, param ? { action, param } : { action }, actionList.find((one) => one.id === action)?.label ?? 'Scan the database');
-    setProgress(null);
-    await store.refresh();
-  });
-  const mainSet = (canvas) => store.run('canvas-main', async () => { await store.call('canvas/main/set', { database: id, id: canvas }); await store.refresh(); });
+  const scan = (action, param) => databaseScan(id, action, { param, label: actionList.find((one) => one.id === action)?.label,
+    onStart: () => setProgress({ action, done: 0, total: 0, table: '' }), onEnd: () => setProgress(null) });
   const reason = detail.connection ? '' : 'Reached by no connection yet.';
   const listButton = (action, label) => (
     <Tooltip title={t(reason)} disableInteractive>
       <Stack direction="row" sx={{ alignItems: 'center' }}>
-        <ActionButton icon={<RefreshOutlined />} busyKey={`scan:${id}:${action}`} disabled={Boolean(reason) || isScanning} onClick={() => scan(action)}>{label}</ActionButton>
+        <ActionButton icon={<RefreshOutlined />} busyKey={scanBusyKeyOf(id, action)} disabled={Boolean(reason) || isScanning} onClick={() => scan(action)}>{label}</ActionButton>
         <ScanParamMenu action={actionList.find((one) => one.id === action)} disabled={Boolean(reason) || isScanning} onScan={scan} />
       </Stack>
     </Tooltip>
   );
+  const modeSwitch = (
+    <ToggleButtonGroup exclusive size="small" value={mode} onChange={(event, next) => modeSet(next)} aria-label={t('How the database is shown')}>
+      {[['overview', 'Overview', HubOutlined, 'Everything read from it and done to it, on one canvas'], ['detail', 'Details', ViewAgendaOutlined, 'Its sections: connections, names read, scans, scopes, orders, activity']].map(([value, label, Icon, tip]) => (
+        <ToggleButton key={value} value={value} title={t(tip)} sx={{ px: 1.25, py: 0.375, gap: 0.75, textTransform: 'none', fontSize: 13 }}><Icon sx={{ fontSize: 17 }} />{t(label)}</ToggleButton>
+      ))}
+    </ToggleButtonGroup>
+  );
+  const pageProp = {
+    kind: 'database', path, title: detail.name, isExample: detail.isExample, isWide: true, lead: detail.description,
+    badge: <Chip icon={<ResourceIcon kind="api" size={18} />} label={api?.name ?? detail.api} onClick={() => store.go(`/api/${detail.api}`)} sx={{ pl: 0.5 }} />,
+    action: <>{modeSwitch}<ActionButton icon={<DeleteOutline />} color="error" busyKey="db-remove" onClick={() => store.dialogOpen('database-remove', { id, name: detail.name })}>{t('Remove')}</ActionButton></>,
+  };
+  if (mode === 'overview') {
+    return (
+      <Page {...pageProp} isFill>
+        <DatabaseOverview id={id} detail={detail} actionList={actionList} onMode={modeSet} />
+      </Page>
+    );
+  }
   return (
-    <Page kind="database" path={path} title={detail.name} isExample={detail.isExample} isWide
-      badge={<>
-        <Chip icon={<ResourceIcon kind="api" size={18} />} label={api?.name ?? detail.api} onClick={() => store.go(`/api/${detail.api}`)} sx={{ pl: 0.5 }} />
-      </>}
-      lead={detail.description}
-      action={<ActionButton icon={<DeleteOutline />} color="error" busyKey="db-remove" onClick={() => store.dialogOpen('database-remove', { id, name: detail.name })}>{t('Remove')}</ActionButton>}>
+    <Page {...pageProp}>
       <CardColumns minWidth={320} sx={{ mt: 3.5 }}>
         <Card><CardContent>
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.75, minHeight: 32 }}>
@@ -324,14 +297,10 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
           empty={t('No option set of this type.')} emptySearch={listButton('scan-choice-list', 'Read the option sets again')}
           trailing={listButton('scan-choice-list', 'Read global option sets')} />
       </Section>
-      <Section title={t('Main canvas')} titleAction={<PluginActionMenu resource="database" slot="canvas" context={{ database: id }} label="Download the ER diagram" icon={<FileDownloadOutlined fontSize="small" />} disabled={isScanning} />}
-        lead={t('The canvas this page shows: tables with their columns, the lookups between them, every option set a card of its own.')}>
-        <MainCanvas id={id} detail={detail} onMain={mainSet} />
-      </Section>
-      <Section title={t('Scans and canvases')}
+      <Section title={t('Scans and canvases')} titleAction={<PluginActionMenu resource="database" slot="canvas" context={{ database: id }} label="Download the ER diagram" icon={<FileDownloadOutlined fontSize="small" />} disabled={isScanning} />}
         lead={t('A scan reads from the database and keeps what it read: a list of names, or a canvas of tables, read-only. Run again, it makes a new version and says what changed. A canvas made by hand holds the tables put on it.')}
         action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('canvas-create', { database: id })}>{t('New canvas')}</ActionButton>}>
-        <ProductTable id={id} detail={detail} actionList={actionList} progress={progress} onScan={scan} onMain={mainSet} />
+        <ProductTable id={id} detail={detail} actionList={actionList} progress={progress} onScan={scan} />
       </Section>
       <ScopeSection holder={id} />
       <TableOrderSection id={id} />

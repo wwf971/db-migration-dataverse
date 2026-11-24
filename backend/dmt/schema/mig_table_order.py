@@ -46,9 +46,11 @@ def _edge_list_of(table_list: List[dict], many_to_many_list: List[dict]) -> Tupl
         if target in table_set:
             edge_by.setdefault((source, target), []).append(column)
         else:
-            one = external.setdefault(target, {'logical': target, 'byList': []})
+            one = external.setdefault(target, {'logical': target, 'byList': [], 'columnList': []})
             if source not in one['byList']:
                 one['byList'].append(source)
+            # which columns look it up, so what is written of the order (an Excel) says it column by column
+            one['columnList'].append({'table': source, **column})
     relation_by_intersect = {rel.get('intersect'): rel for rel in many_to_many_list or []}
     for table in table_list:
         for column in table.get('columnList') or []:
@@ -147,7 +149,7 @@ def table_order_compute(schema: dict, logical_list: Optional[Iterable[str]] = No
           groupList: [{ id, index, level, tableList: [logical], isCycle, isSelf, deferList: [{ table, column, columnName, target, isRequired }] }],
           levelList: [{ level, groupList: [id], tableCount }],
           edgeList:  [{ source, target, columnList: [{ logical, name, isRequired }], isSelf, isInGroup, isDeferred }],
-          externalList: [{ logical, byList }],     tables looked up that are not among those ordered
+          externalList: [{ logical, byList, columnList: [{ table, logical, name, isRequired }] }],     tables looked up that are not among those ordered, and the columns looking each up
           count: { table, group, level, cycle, cycleTable, self, edge, deferred, external },
           isOrdered }      no cycle: a plain order of tables (self lookups apart)
 

@@ -142,6 +142,7 @@ TYPE_CHECK = {
     'enum': lambda value, entry: None if value in entry.get('valueList', []) else f'not one of {", ".join(map(str, entry.get("valueList", [])))}',
     'string-list': lambda value, entry: None if isinstance(value, list) and all(isinstance(one, str) for one in value) else 'not a list of texts',
     'number-map': lambda value, entry: None if isinstance(value, dict) and all(isinstance(key, str) and _number(one) and one >= 0 for key, one in value.items()) else 'not a mapping of names to numbers',
+    'string-map': lambda value, entry: None if isinstance(value, dict) and all(isinstance(key, str) and isinstance(one, str) for key, one in value.items()) else 'not a mapping of names to texts',
     'window': _window_check,
 }
 

@@ -66,7 +66,8 @@ export const MigPlanList = observer(function MigPlanList() {
 // the scenes of the actions of a plan: of a plan, or of the plan an execution runs, coloured by
 // the states of its actions (actionById of mig-exec/get)
 export const PlanScenes = observer(function PlanScenes({ plan, actionById, height = 620 }) {
-  const signature = useMemo(() => `${plan.hash}:${Object.entries(actionById || {}).map(([id, info]) => `${id}=${info.status}${(info.count?.failed || 0) + (info.count?.conflict || 0) > 0 ? '!' : ''}`).join(',')}`, [plan.hash, actionById]);
+  // the hash of a plan leaves out its name: a plan renamed is drawn anew all the same
+  const signature = useMemo(() => `${plan.hash}:${plan.name}:${Object.entries(actionById || {}).map(([id, info]) => `${id}=${info.status}${(info.count?.failed || 0) + (info.count?.conflict || 0) > 0 ? '!' : ''}`).join(',')}`, [plan.hash, plan.name, actionById]);
   const provider = useMemo(() => planScenesBuild(plan, { actionById, registry: diagramRegistry, signature }), [signature]); // eslint-disable-line react-hooks/exhaustive-deps
   // the host of the scenes is as high as its place
   return <Box sx={{ height }}><DiagramScenes provider={provider} height={height} /></Box>;

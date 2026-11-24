@@ -481,6 +481,19 @@ export class AppStore {
     this.sideRowChosen = rowKey ?? '';
   }
 
+  // a row of a table of a page marked by the app, never by a click in the table: what was asked to be
+  // shown there from elsewhere (an action of the overview of a database, shown in its details).
+  // { table, key } or null; the page clears it when it is left
+  rowShown = null;
+
+  rowShow(table, key) {
+    this.rowShown = table && key ? { table, key } : null;
+  }
+
+  rowShownOf(table) {
+    return this.rowShown?.table === table ? this.rowShown.key : undefined;
+  }
+
   sideToggle() {
     this.isSideShown = !this.isSideShown;
     if (!this.isNarrow) uiState.set('side.isShown', this.isSideShown);

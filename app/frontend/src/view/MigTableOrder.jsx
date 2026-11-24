@@ -18,12 +18,14 @@ import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import RouteOutlined from '@mui/icons-material/RouteOutlined';
 import { ActionButton, DataTable, Empty, FormDialog, KeyValue, NameCell, Page, PartCard, ResourceLink, RowActions, Section, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { CardColumns } from '../components/CardColumns.jsx';
 import { NameField, nameDefault } from '../components/FormFields.jsx';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
-import { tableOrderProviderBuild } from '../graph/table-order-scenes.js';
+import { tableOrderProviderBuild } from '../graph/mig-table-order-scenes.js';
+import { PluginActionMenu } from '../plugins/index.jsx';
 import { ScopeRefField } from '../scope/ScopeRefField.jsx';
 import { store } from '../store.js';
 import { language, t } from '../i18n.js';
@@ -124,7 +126,7 @@ export const TableOrderDetail = observer(function TableOrderDetail({ database, i
   const order = data?.order;
   const provider = useMemo(() => {
     if (!order) return null;
-    return tableOrderProviderBuild(order.result, { word: t, title: order.name, signature: `${id}:${order.time}:${language.code}`,
+    return tableOrderProviderBuild(order.result, { word: t, title: order.name, signature: JSON.stringify([id, order.time, order.name, language.code]),
       act: { tableOpen: (logical) => store.dialogOpen('table-detail', { database, table: logical }) } });
   }, [order, id, database]);
   if (!data) return <Page kind="table-order" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} />;
@@ -144,7 +146,10 @@ export const TableOrderDetail = observer(function TableOrderDetail({ database, i
       lead={result.isOrdered
         ? t('The tables can be migrated in a plain order: level by level, each table after every table it looks up.')
         : t('Some tables look each other up: within such a cycle no table can come first with every lookup written, so the lookups marked deferred are written in a second pass, once the rows of the whole cycle exist.')}
-      action={<ActionButton icon={<DeleteOutline />} color="error" onClick={() => store.dialogOpen('table-order-remove', { database, id, name: order.name })}>{t('Remove')}</ActionButton>}>
+      action={<>
+        <PluginActionMenu resource="table-order" slot="order" context={{ database, order: id, name: order.name }} label="Download the migration order" icon={<FileDownloadOutlined fontSize="small" />} />
+        <ActionButton icon={<DeleteOutline />} color="error" onClick={() => store.dialogOpen('table-order-remove', { database, id, name: order.name })}>{t('Remove')}</ActionButton>
+      </>}>
       {(order.warningList ?? []).map((text) => <Alert key={text} severity="warning" sx={{ mt: 2 }}>{text}</Alert>)}
       <CardColumns minWidth={340} sx={{ mt: 3.5 }}>
         <PartCard title="Computed from">
@@ -167,7 +172,7 @@ export const TableOrderDetail = observer(function TableOrderDetail({ database, i
       </CardColumns>
       {provider && (
         <Section title={t('The order in scenes')}
-          lead={t('A block per level, in the order they are migrated in: the tables of one level wait for nothing of their own level, so they go in any order, or side by side. The view With lookups draws what each table waits for. A cycle opens its tables with the lookups between them, the deferred ones dashed.')}>
+          lead={t('A block per level, in the order they are migrated in: the tables of one level wait for nothing of their own level, so they go in any order, or side by side. The view With lookups draws what each table waits for; the view Swimlanes stands the levels top to bottom, a line from each table to what it looks up above it, a cycle a group of its own; the view Matrix gives a row and a column to each table, a dot where one looks up another. A cycle opens its tables with the lookups between them, the deferred ones dashed.')}>
           <Box sx={{ height: 560 }}><DiagramScenes provider={provider} height={560} title={order.name} /></Box>
         </Section>
       )}

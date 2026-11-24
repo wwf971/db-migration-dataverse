@@ -25,7 +25,9 @@ export default defineConfig({
       { find: /^.*\/frontend\/UICommon\.js$/, replacement: path.join(here, 'src/diagram/diagram-ui-common.jsx') },
       { find: '@react-doc', replacement: reactDoc },
     ],
-    dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit'],
+    dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit',
+      // the markdown and MDX libraries of react-doc's editing modules, as in vite.config.mjs
+      '@mdx-js/mdx', 'remark', 'remark-gfm', 'remark-math', 'rehype-katex', 'mdast-util-to-hast', 'hast-util-to-jsx-runtime', 'vfile', 'fumadocs-core'],
   },
   build: {
     outDir: 'dist/viewer',

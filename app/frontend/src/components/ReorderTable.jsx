@@ -72,7 +72,9 @@ function insertionOf(rowList, y) {
 }
 
 // columnList and the other props are those of DataTable; an order column is appended.
-// onReorder(next rowList); labelOf(row): how a row is named to assistive technology
+// onReorder(next rowList, { row, from, to }): the row moved, where it was and where it is now (a list
+// kept elsewhere is told where it went: beside next[to - 1], next[to + 1]); labelOf(row): how a row is
+// named to assistive technology
 export function ReorderTable({ rowList, columnList, onReorder, labelOf, disabled = false, orderTitle = 'Order', ...rest }) {
   const boxRef = useRef(null);
   const lineRef = useRef(null);
@@ -126,7 +128,7 @@ export function ReorderTable({ rowList, columnList, onReorder, labelOf, disabled
     if (lineRef.current) lineRef.current.style.display = 'none';
     if (!isDrop) return;
     const to = drag.insert > drag.from ? drag.insert - 1 : drag.insert;
-    if (to !== drag.from) onReorder(listMove(rowList, drag.from, to));
+    if (to !== drag.from) onReorder(listMove(rowList, drag.from, to), { row: rowList[drag.from], from: drag.from, to });
   };
 
   useEffect(() => () => finish(false), []);
@@ -161,7 +163,7 @@ export function ReorderTable({ rowList, columnList, onReorder, labelOf, disabled
     if (!step || disabled) return;
     event.preventDefault();
     const next = listMove(rowList, index, index + step);
-    if (next !== rowList) onReorder(next);
+    if (next !== rowList) onReorder(next, { row: rowList[index], from: index, to: index + step });
   };
 
   const orderColumn = {
@@ -181,9 +183,9 @@ export function ReorderTable({ rowList, columnList, onReorder, labelOf, disabled
             <DragIndicator fontSize="inherit" />
           </IconButton>
           <IconButton size="small" aria-label={t('Move {name} up', { name })} disabled={disabled || index === 0}
-            onClick={() => onReorder(listMove(rowList, index, index - 1))}><ArrowUpward fontSize="inherit" /></IconButton>
+            onClick={() => onReorder(listMove(rowList, index, index - 1), { row, from: index, to: index - 1 })}><ArrowUpward fontSize="inherit" /></IconButton>
           <IconButton size="small" aria-label={t('Move {name} down', { name })} disabled={disabled || index === rowList.length - 1}
-            onClick={() => onReorder(listMove(rowList, index, index + 1))}><ArrowDownward fontSize="inherit" /></IconButton>
+            onClick={() => onReorder(listMove(rowList, index, index + 1), { row, from: index, to: index + 1 })}><ArrowDownward fontSize="inherit" /></IconButton>
         </Stack>
       );
     },

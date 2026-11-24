@@ -34,8 +34,6 @@ import EditOutlined from '@mui/icons-material/EditOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
-import PushPin from '@mui/icons-material/PushPin';
-import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import TableRowsOutlined from '@mui/icons-material/TableRowsOutlined';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
@@ -88,6 +86,14 @@ export function canvasDiagramOf(data) {
   return migrationCanvasSync(data.diagram, model, db, { erColumnCountMax: COLUMN_COUNT_MAX }).diagram;
 }
 
+// what a scan made, as the scenes of the framework (migrationDbProviderBuild): under root, named label
+export function canvasProviderBuild(data, { root = ROOT, label, title, signature } = {}) {
+  const { model, db } = canvasModelOf(data);
+  const name = label ?? t(data.canvas.name);
+  return migrationDbProviderBuild(model, db, { root, label: name, title: title ?? `${name} — ${data.database.name}`, erColumnCountMax: COLUMN_COUNT_MAX,
+    erTableCountMax: TABLE_COUNT_MAX, isChoiceLocalShown: true, signature });
+}
+
 // what covers a canvas while another is read or drawn: the canvas under it takes nothing, the rest of
 // the page goes on
 export function CanvasCover({ text }) {
@@ -118,10 +124,8 @@ export const CanvasLook = observer(function CanvasLook({ data, height, onStore, 
   const isDrawing = Boolean(data) && shown !== data;
   const provider = useMemo(() => {
     if (!shown?.itemList?.length || shown.canvas.origin === 'user') return null;
-    const { model, db } = canvasModelOf(shown);
-    const name = t(shown.canvas.name);
-    return migrationDbProviderBuild(model, db, { root: ROOT, label: name, title: `${name} — ${shown.database.name}`, erColumnCountMax: COLUMN_COUNT_MAX,
-      erTableCountMax: TABLE_COUNT_MAX, isChoiceLocalShown: true, signature: `${shown.canvas.id}:${shown.canvas.time}:${shown.canvas.isSystemColumnShown}:${language.code}` });
+    // what the scenes say by name is in their signature too: a canvas or its database renamed is drawn anew
+    return canvasProviderBuild(shown, { signature: JSON.stringify([shown.canvas.id, shown.canvas.time, shown.canvas.isSystemColumnShown, shown.canvas.name, shown.database.name, language.code]) });
   }, [shown, language.code]); // eslint-disable-line react-hooks/exhaustive-deps
   const source = useMemo(() => (shown?.canvas.origin === 'user' && shown.itemList.length ? JSON.stringify(canvasDiagramOf(shown)) : ''), [shown]);
   const look = provider ? <DiagramScenes provider={provider} onStore={onStore} height={height} />
@@ -296,7 +300,6 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
             {canvas.time ? t('{origin} · read {time}', { origin: t(originLabel(canvas)), time: timeShort(canvas.time) }) : t(originLabel(canvas))}
           </Typography>
         </Box>
-        {canvas.isMain && <Tooltip title={t('The main canvas: the one the page of its database shows')} disableInteractive><PushPin sx={{ fontSize: 17, color: 'primary.main' }} /></Tooltip>}
         <Chip icon={<ResourceIcon kind="database" size={18} />} label={database.name} onClick={() => store.go(`/database/${database.id}`)} sx={{ pl: 0.5 }} />
         <Chip icon={<TableRowsOutlined sx={{ fontSize: 15 }} />} label={data.tableList.length === 0 && canvas.choiceCount ? t('{count} option sets', { count: canvas.choiceCount }) : t('{count} tables', { count: data.tableList.length })} onClick={(event) => setTableAnchor(event.currentTarget)} disabled={data.tableList.length === 0} />
         <Box sx={{ flex: 1 }} />
@@ -362,9 +365,6 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
         )}
       </Menu>
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)} onClick={() => setMenuAnchor(null)}>
-        <MenuItem dense disabled={canvas.isMain} onClick={() => store.run('canvas-main', async () => { await store.call('canvas/main/set', { database: databaseId, id }); await store.refresh(); setData({ ...data, canvas: { ...canvas, isMain: true } }); }, 'It is the canvas the page of its database shows.')}>
-          <ListItemIcon><PushPinOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Make it the main canvas of {name}', { name: database.name })}
-        </MenuItem>
         <MenuItem dense onClick={() => store.run('canvas-duplicate', async () => { const out = await store.call('canvas/duplicate', { database: databaseId, id }); await store.refresh(); store.go(canvasPathOf(databaseId, out.id)); })}>
           <ListItemIcon><ContentCopyOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{isUser ? t('Duplicate') : t('Duplicate as a canvas of my own')}
         </MenuItem>

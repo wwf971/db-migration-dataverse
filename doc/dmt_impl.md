@@ -49,7 +49,7 @@ the workspace folder (dmt_impl_project.md)
 | sql2fetchxml | SQL to FetchXML: a SELECT statement written as the FetchXML query asking for the same rows; T-SQL beyond one query written as a C# program that runs as a batch (tsql2csharp); the queries a person keeps. A tool of the app beside the migration, and an executable of its own | [s2f_impl.md](s2f_impl.md), and its parts `s2f_impl_{part}.md` |
 | build | the executables the app is built into (build targets), how they are packaged, the build command, a build delivered to a test machine | [dmt_impl_build.md](dmt_impl_build.md) |
 | example | a workspace of example data, to see everything work with no Dataverse at hand | [dmt_impl_example.md](dmt_impl_example.md) |
-| plugins | built-in features registered through the layers' own registries (scans, apis, actions, panels, replies), so the core does not know them | [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md) (the option-set Excel export), [dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md) (the ER diagram as one HTML file) |
+| plugins | built-in features registered through the layers' own registries (scans, apis, actions, panels, replies), so the core does not know them | [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md) (the option-set Excel export), [dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md) (the ER diagram as one HTML file), [dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md) (a migration order as Excel); what they share, the file and the Excel workbook: [dmt_impl_export_file.md](dmt_impl_export_file.md) |
 
 How a desktop app built on react-doc is laid out in general (frontend objects as the semantic store, partitions, config objects, run data beside them): react-doc `main/doc_page_impl_desktop.md`; this tool is its first instance.
 
@@ -82,7 +82,7 @@ main/
       local/            the local database (sqlite) and the mock Web API over it
       schema/           the neutral form of a schema and its comparisons, a frontend object read from disk
                         and written to it, the readings of a database (name lists, scans, canvases), a
-                        table as an item the views draw, the migration order of tables (table_order.py)
+                        table as an item the views draw, the migration order of tables (mig_table_order.py)
       scope/            scopes: their items held against a reading (scope_match.py), their groups and how a
                         scope is named (scope_group.py), the scopes of a holder (scope_store.py), a reading
                         narrowed to what is of concern (scope_set.py)

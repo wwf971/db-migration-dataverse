@@ -1,0 +1,93 @@
+<!-- The export utilities: how the tool writes a file for a person to download (an Excel workbook, an HTML page), so every export names, writes, keeps and downloads its file the same way, and every Excel workbook looks the same. Parent documents: dmt_impl_api.md (plugins), dmt_impl_ui.md (plugins of the app). Their users: dmt_impl_plugin_option_set_export_excel.md, dmt_impl_plugin_mig_table_order_excel.md, dmt_impl_plugin_er_diagram_html.md -->
+
+# Export Files and Excel Workbooks
+
+**An export is a file the tool writes for a person to take away**: an Excel list, an HTML diagram. What every export does the same way is written once, in the backend and in the app; an export of its own is then what it reads and what it writes in its file, nothing else.
+
+```text
+backend/dmt/util/export_file.py      the file: its name checked, written into the export folder, downloaded
+backend/dmt/util/excel.py            an Excel workbook: its words and its font by language, its heading rows, its cells, its widths
+backend/dmt/util/excel_drawing.py    pictures drawn in a sheet as shapes of Excel: boxes with words, lines through points
+app/frontend/src/plugins/export-file.jsx   the same rules of a name in the app, the download, the fields of a panel
+app/frontend/src/graph/diagram-picture.js  a diagram the app draws, as a picture of boxes and lines for a file
+```
+
+| export | backend | app | what it writes with |
+| --- | --- | --- | --- |
+| option sets as Excel ([dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md)) | `plugins/option_set_excel.py` | `plugins/option-set-excel.jsx` | `head_write`, `cell_write`, `lines_wrap`, `width_unwrapped`; the export file |
+| a migration order as Excel ([dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md)) | `plugins/mig_table_order_excel.py` | `plugins/mig-table-order-excel.jsx` | `SheetWriter`, `cell_write`, `word_of`; its views as pictures (`drawing_add`); the export file |
+| the ER diagram as HTML ([dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md)) | `plugins/er_diagram_html.py` | `plugins/er-diagram-html.jsx` | the export file (`.html`) |
+
+## The export file
+
+**One export, one file of the export folder of the workspace, kept until removed by hand**, beside a sidecar saying the name a person gave it (and whatever else the export says of itself), so the reply of Activity downloads it again after the app is opened again:
+
+```text
+{project}/export/{folder}/{exportId}{extension}     written whole: to a temporary file, flushed, renamed
+{project}/export/{folder}/{exportId}.json           { fileName, ... }
+```
+
+| backend (`dmt/util/export_file.py`) | |
+| --- | --- |
+| `file_name_check(name, extension, what)` | the name a person chose, its extension added; refused when it has `< > : " / \ \| ? *` or a control character, ends with a dot or a space, is a name Windows keeps (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, with any extension), or is longer than 150 characters with its extension; `None`: the export's default name |
+| `export_write(project, folder, data, extension, meta, exportId?)` | the file (bytes, or a text written as UTF-8) and its sidecar; answers the id |
+| `export_read(project, folder, exportId, extension, nameDefault, missing)` | `{ fileName, mimeType, base64, meta }` of a file written before; an id is lowercase letters and digits only; `missing`: what is said when it is gone |
+
+| app (`plugins/export-file.jsx`) | |
+| --- | --- |
+| `fileNameProblem(name, extension)` | the rules of `file_name_check`, so a name is refused before anything runs: `''` or a text to translate |
+| `fileNameOf(text, fallback)` | the first name of a file, from the name of what it is of |
+| `exportFileDownload(api, exportId)` | the file of a download api, saved by the browser under its name |
+| `ExportFileNameField`, `ExcelLanguageField` | the fields of an export panel: the name, its extension said after it; the language of a workbook |
+
+The bytes of a file never travel in a reply: the reply of an export says its id, and the panel (or the reply, later) asks the download api for it.
+
+## Excel
+
+**Every workbook of the tool is written by openpyxl, as a person reads and filters it** (`dmt/util/excel.py`; no Excel is needed on the machine):
+
+| | |
+| --- | --- |
+| language | `en`, `ja` (`language_check`): the names of the sheets, the headings and the words of the cells; `word_of(labelsJa, language)` answers `word(text, **param)`, the text in that language with its `{name}` filled. The names of tables, columns and options are as they were read |
+| font | by the language of the workbook (`workbook_new(description, language)`, `font_of`): Calibri in English, **Yu Gothic UI in Japanese**; every cell written takes it (`cell_write` reads it off its workbook), and so does a cell left empty (the first font of the workbook, without the scheme of the theme Excel would show instead); the words of its pictures too |
+| heading row | `head_write`: bold white on dark blue (`263A50`), 22pt high, the rows under it frozen |
+| cells | `cell_write`: in the font of the workbook, 11pt, wrapped, top aligned; **a text is always text**, so a name starting with `=` is never a formula |
+| widths | measured as Excel shows a text (`text_width`, `char_size`): a wide (CJK) character as two, `W M w m @ %` as one and a half, a combining mark as none. `lines_wrap` breaks a text into the lines a column shows; `width_unwrapped` makes a column no line of which wraps |
+| a table of rows | `SheetWriter(sheet, headings)`: rows written one after the other, a block of rows (a thing and a row per part of it) with its first cells merged down it, so a filter on another column keeps whole rows; each column as wide as its longest text, at most 60 characters |
+| bands | `BAND_FILL` (light blue, white) for groups of rows told apart; `NOTE_FILL` (amber) for what is to be looked at |
+| file | `workbook_new(description)`: what it was made of in its properties; `workbook_bytes(book)`; `file_name_check(name)`: the name with `.xlsx` |
+
+## Pictures
+
+**A diagram the app draws goes into a sheet as shapes of Excel**, not as an image: boxes with their words and lines through points, grouped as one picture a person moves, resizes and copies, crisp at any zoom, its words searchable. No image library is needed on either side.
+
+```text
+the app     a diagram (src/graph/)  ──diagramPictureOf──▶  { width, height, itemList }   in px, top left at 0, 0
+               where the framework puts each card and each end of a line (diagramGeometryEstimateBuild),
+               a line as its route goes, corners sharp; a text longer than its card ends in an ellipsis
+                    │ sent with the request of the export
+the backend  picture_check ──▶ drawing_add(data, sheet, [{ row, column, picture, name }], font)
+               the workbook openpyxl saved, with a drawing part of its own: a group per picture, anchored
+               at a cell (oneCellAnchor), a box a preset shape (rect, roundRect, ellipse), a line a freeform
+```
+
+| item | what it is |
+| --- | --- |
+| `box` | `x, y, width, height`, `shape`, `radius` (of a roundRect, in px whatever its size), `fill`, `line` (RRGGBB or none), `lineWidth`, `isDashed`, `align`, `paragraphList` (runs: `text`, `size` in px, `isBold`, `color`) |
+| `line` | `pointList` ([[x, y]], two at least), `color`, `width`, `isDashed`, `isArrow` (a small triangle at its end) |
+
+The items are drawn in their order: the backgrounds of the diagram (blocks, lanes, groups), its lines and their labels, its cards. A picture holds 40 000 items at most; its numbers are checked before anything is written. A px is 9525 EMU; a row of the default height 20 px (`PX_PER_ROW`): an export placing pictures one under another gives the rows they cover that height, whatever the font makes the default. The part is written into the zip openpyxl saved: the drawing, its relationship from the sheet (beside the comments of the sheet, when it has some), the element naming it in the sheet, its content type.
+
+The tones of the framework are colors there (`PICTURE_TONE`): a light fill, its border, a strong color of a mark.
+
+## Adding an export
+
+- A plugin of its own ([dmt_impl_api.md](dmt_impl_api.md#plugins)): its apis `{plugin}/export` and `{plugin}/download`, a message action sent to the resource it is of, its panel and its reply registered in the app.
+- Its file through `export_write` / `export_read` into a folder of its own under `export/`; its name checked by `file_name_check` and, in its panel, by `fileNameProblem` (`ExportFileNameField`).
+- An Excel workbook through `dmt/util/excel.py`: made by `workbook_new(description, language)` (its font follows), its words in a `LABELS_JA` of its own read by `word_of`, its rows by `SheetWriter` (or `head_write` and `cell_write` where a sheet is laid out by hand). A style every workbook should take is changed there, not in one export.
+- A diagram the app draws into a sheet: the app makes its picture (`diagramPictureOf`) and sends it with the request; the export checks it (`picture_check`) and draws it (`drawing_add`). A request holding pictures says what its log keeps of them (`param_logged` of its message action: their ids, not their items).
+- Its panel through `ExcelLanguageField` and `exportFileDownload`; every text through `t()`, with its Japanese.
+
+## Tests
+
+`backend/tests/test_option_set_excel.py` (a workbook read back: headings, rows, widths, row heights, a text never a formula; file names), `backend/tests/test_scope.py` (`TableOrderCase`: the workbook of an order, its font in Japanese, its views as groups of shapes, its matrix), `backend/tests/test_er_diagram_html.py` (the export file and its sidecar); `app/frontend/tests/database.test.mjs` (the rules of a name, the first name of a file), `app/frontend/tests/scope.test.mjs` (the views of an order as pictures). A workbook with pictures is opened in Excel once by hand (or through its COM automation on Windows) after the writer changes.

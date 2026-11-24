@@ -5,8 +5,8 @@
 **The export turns one saved version of a canvas made by a scan into one HTML file** a person opens anywhere, with no app, no backend and no network: the ER diagram of the tables the scan read, each table and each option set a card, a click on one going into its scene, the lookups between tables scenes too, the path bar above. It is the same set of scenes the app draws of that canvas (`CanvasLook`, cloud-dev-vis `migrationDbProviderBuild`), written into a page with what it was made of. It is a built-in plugin: `backend/dmt/plugins/er_diagram_html.py` and `app/frontend/src/plugins/er-diagram-html.jsx`, beside the option-set Excel export.
 
 ```text
-the page of a database
-  Main canvas ⤓                         the download menu beside the heading (PluginActionMenu, slot database / canvas)
+the page of a database (its details)
+  Scans and canvases ⤓                  the download menu beside the heading (PluginActionMenu, slot database / canvas)
      └ Export the ER diagram as HTML     the panel: canvas, its version, option sets, file name
           │ store.messageSend('database.er.export', '/database/{id}', param)
           ▼
@@ -32,10 +32,10 @@ the page of a database
 
 | choice | values | default |
 | --- | --- | --- |
-| canvas (`canvas`) | a canvas of the database made by a scan | the main canvas when a scan made it, else the newest made by a scan |
+| canvas (`canvas`) | a canvas of the database made by a scan | the newest made by a scan of tables (the scan of option sets alone holds none) |
 | its version (`canvasVersion`) | a saved version of that canvas | its head |
 | option sets (`isChoiceList`, `choiceItemKey`, `choiceVersion`) | none (the sets the canvas holds), or a saved version of `choice-list` (or of the earlier `option-set-list`) | the head of `choice-list` when there is one, else none |
-| file name (`fileName`) | a Windows file name, by the rules of the Excel export; `.html` added when missing | the panel: `er-{database}-{yyyymmdd-hhmm}`; the api: `er-{database}-{exportId}.html` |
+| file name (`fileName`) | a Windows file name, by the rules of every export ([dmt_impl_export_file.md](dmt_impl_export_file.md#the-export-file)); `.html` added when missing | the panel: `er-{database}-{yyyymmdd-hhmm}`; the api: `er-{database}-{exportId}.html` |
 | language (`language`) | `en`, `ja`: the few words of the page around the diagram | the language of the app |
 
 The panel lists the versions as `time · version`, the head marked; the option-set versions as the Excel panel does, `time · version · parameters`. Its helper texts do not change with the choice, so the panel keeps its height.
@@ -78,7 +78,7 @@ A change of the diagrams of cloud-dev-vis reaches exported files only after the 
 
 | | |
 | --- | --- |
-| `er-diagram-html/input { id }` | `database`, `canvasList` (the canvases made by a scan, the main one first, then the newest: `id`, `name`, `action`, `isMain`, `time`, `tableCount`, `versionList`), `choiceVersionList` (as the Excel export lists them), `canvasDefault`, `choiceDefault` |
+| `er-diagram-html/input { id }` | `database`, `canvasList` (the canvases made by a scan, those holding tables first, the newest first: `id`, `name`, `action`, `time`, `tableCount`, `versionList`), `choiceVersionList` (as the Excel export lists them), `canvasDefault`, `choiceDefault` |
 | `er-diagram-html/export { id, canvas?, canvasVersion?, isChoiceList?, choiceItemKey?, choiceVersion?, fileName?, language? }` | `exportId`, `fileName`, `tableCount`, `choiceCount`, `choiceAsideCount`, `source` |
 | `er-diagram-html/download { exportId }` | `fileName`, `mimeType`, `base64`, `source` of a file exported before |
 | action `database.er.export` | the same parameters, sent to `/database/{id}`; its reply is the component `er-diagram-html` with the result, never the file ([dmt_impl_message.md](dmt_impl_message.md)) |

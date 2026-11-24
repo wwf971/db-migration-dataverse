@@ -53,8 +53,11 @@ export const JA_CHECK = {
   'No parameter yet: give the plan the database to read from and the database to look into (the same one may be both).': 'パラメーターはまだありません。読み取るデータベースと、探す先のデータベースを指定してください（同じデータベースでも構いません）。',
   'The tables its actions read from at the left, those they look into at the right, a line per action. A click on a line opens the pair, a line per column rule; a column that is not compared ends on the card Not compared; a column opens its steps.':
     'アクションが読み取るテーブルを左、探す先のテーブルを右に置き、アクションごとに線を引きます。線をクリックするとその組が開き、列の比較ルールごとの線が表示されます。比較しない列は「比較しない」カードに繋がり、列を開くとそのステップが表示されます。',
-  'One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. A row opens it. They run in batches, cut when a table is about to be checked.':
-    'テーブルの組ごとに 1 つ：移行元のどの行を検証するか、移行先の行をどう特定するか、各列をどう一致と判定するか。行をクリックすると開きます。テーブルを検証する直前にバッチへ分割し、バッチ単位で実行します。',
+  'One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. A row opens it; its round mark chooses it, to be removed from here. They run in batches, cut when a table is about to be checked.':
+    'テーブルの組ごとに 1 つ：移行元のどの行を検証するか、移行先の行をどう特定するか、各列をどう一致と判定するか。行をクリックすると開きます。行の丸印で選ぶと、ここから削除できます。テーブルを検証する直前にバッチへ分割し、バッチ単位で実行します。',
+  'Remove {name} from the plan…': '{name} を計画から削除…',
+  'Choose an action by its round mark first': '先に丸印でアクションを選んでください',
+  'Choose {name}': '{name} を選択',
   'No action yet: add the database parameters first.': 'アクションはまだありません。先にデータベースのパラメーターを追加してください。',
   'No action yet.': 'アクションはまだありません。',
   'Source table → target table': '移行元テーブル → 移行先テーブル',

@@ -2,8 +2,9 @@
 tables, or option sets, by their logical name, their display name, or both; held against the names a
 reading has, each item finds what it names there, or does not.
 
-    item     { logical?, name?, groupList? }   what a scope keeps: one of the two names at least; the
-                                       groups of its scope it belongs to (their ids), when it is in some
+    item     { logical?, name?, groupList?, rank? }   what a scope keeps: one of the two names at least; the
+                                       groups of its scope it belongs to (their ids), when it is in some;
+                                       where it stands in the scope (a rank, dmt/util/rank.py)
     entry    { logical, name, ... }    a thing of a reading under the two names every kind has: a table
                                        its logical and display names, an option set its name and displayName
 
@@ -11,6 +12,11 @@ reading has, each item finds what it names there, or does not.
                                   says a display name too, the entries of that display name
     an item with a display name   is every entry of that display name: several is said (ambiguous)
     an item naming nothing there  is missing: a warning, and the rest goes on
+
+The items of a scope stand in an order of the scope's own, one order for the whole scope (a group shows
+its items in it): each has a rank, so moving one changes its rank alone. A scope kept before items had
+ranks is in the order they were added; they are given ranks in it when the scope is read
+(item_list_ranked), and keep them when it is next written.
 
 Names are compared without case, width or spaces (suggest_name.name_norm). Nothing here knows where
 the entries came from: a name list, an active reading, a frozen side.
@@ -21,6 +27,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from dmt.core.error import invalid
 from dmt.suggest.suggest_name import name_norm
+from dmt.util.rank import rank_is, rank_list_fill
 
 SCOPE_TYPE_LIST = ['table', 'choice']
 STATE_MATCHED = 'matched'
@@ -36,8 +43,8 @@ def scope_type_check(scope_type: Any) -> str:
 
 
 def item_check(item: Any) -> dict:
-    """an item as a scope keeps it: { logical?, name?, groupList? }, one of the two names at least. A
-    text alone is taken as a logical name"""
+    """an item as a scope keeps it: { logical?, name?, groupList?, rank? }, one of the two names at least.
+    A text alone is taken as a logical name; a rank that is none is dropped (the item is given one)"""
     if isinstance(item, str):
         item = {'logical': item}
     if not isinstance(item, dict):
@@ -49,7 +56,20 @@ def item_check(item: Any) -> dict:
     if not isinstance(group_list, list) or any(not isinstance(one, str) for one in group_list):
         raise invalid('the groups of an item are a list of the ids of groups of its scope')
     group_list = list(dict.fromkeys(one for one in group_list if one))
-    return {**({'logical': logical} if logical else {}), **({'name': name} if name else {}), **({'groupList': group_list} if group_list else {})}
+    rank = item.get('rank')
+    return {**({'logical': logical} if logical else {}), **({'name': name} if name else {}), **({'groupList': group_list} if group_list else {}),
+            **({'rank': rank} if rank_is(rank) else {})}
+
+
+def item_list_ranked(item_list: Iterable[dict]) -> List[dict]:
+    """the items of a scope in its order, each with its rank: by rank when every item has one; else
+    (a scope kept before items had ranks, items just added) in the order they are listed, those without
+    a rank, or out of that order, given one between their neighbours"""
+    items = list(item_list)
+    if items and all(rank_is(one.get('rank')) for one in items):
+        items.sort(key=lambda one: one['rank'])
+    rank_list = rank_list_fill(one.get('rank') for one in items)
+    return [one if one.get('rank') == rank else {**one, 'rank': rank} for one, rank in zip(items, rank_list)]
 
 
 def item_key(item: dict) -> tuple:
@@ -73,7 +93,8 @@ def item_list_check(item_list: Any) -> List[dict]:
         # the same logical name said again with a display name: the display name is kept; said again
         # with groups: it is in the groups of both
         group_list = list(dict.fromkeys([*(before.get('groupList') or []), *(checked.get('groupList') or [])]))
-        out[key] = {**before, **checked, **({'groupList': group_list} if group_list else {})}
+        # where it stands is where it was said first
+        out[key] = {**before, **checked, **({'groupList': group_list} if group_list else {}), **({'rank': before['rank']} if before.get('rank') else {})}
     return list(out.values())
 
 

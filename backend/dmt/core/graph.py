@@ -29,7 +29,7 @@ from dmt.mig.mig_exec import exec_list
 from dmt.mig.mig_plan import plan_list
 from dmt.mig.mig_schema import schema_list
 from dmt.schema.database_object import KIND_TABLE_LIST, DatabaseObject
-from dmt.schema.table_order import TableOrderStore
+from dmt.schema.mig_table_order import TableOrderStore
 
 COLLECTION_LIST = [('api', 'API systems'), ('connection', 'Connections'), ('pool', 'Connection pools'), ('database', 'Databases'),
                    ('mig-schema', 'Migration schemas'), ('mig-plan', 'Migration plans'), ('mig-exec', 'Migration executions'), ('diagram', 'Diagrams')]
@@ -108,9 +108,9 @@ def base_graph(project, root: str = '/') -> tuple:
         for canvas in canvas_list:
             # a canvas of option sets alone says how many it holds
             count_text = _count(canvas.get('choiceCount') or 0, 'option set') if not canvas.get('tableCount') and canvas.get('choiceCount') else _count(canvas.get('tableCount') or 0, 'table')
-            text = ' · '.join(part for part in ('scan' if canvas.get('origin') == 'action' else '', count_text, 'main' if canvas.get('isMain') else '') if part)
+            text = ' · '.join(part for part in ('scan' if canvas.get('origin') == 'action' else '', count_text) if part)
             node(f'/database/{one["id"]}/canvas/{canvas["id"]}', 'canvas', canvas.get('name') or canvas['id'], text, **example_mark(one),
-                 origin=canvas.get('origin'), isMain=bool(canvas.get('isMain')))
+                 origin=canvas.get('origin'))
         # its scopes (sets of tables, sets of option sets) and the migration orders computed for it
         for scope in scope_node_list(project, one['id']):
             node(scope['path'], 'scope', scope['label'], scope['text'], **example_mark(one), scopeType=scope['scopeType'])

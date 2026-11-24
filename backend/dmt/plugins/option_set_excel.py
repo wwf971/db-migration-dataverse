@@ -1,23 +1,20 @@
-"""Option-set Excel workflow: one saved scan version in, a reusable .xlsx file out."""
+"""Option-set Excel workflow: one saved scan version in, a reusable .xlsx file out. The workbook is written
+by the Excel utilities of the tool (dmt/util/excel.py), the file by its export files (dmt/util/export_file.py)."""
 from __future__ import annotations
 
-import base64
-import io
-import json
-import os
-import re
-import unicodedata
 from typing import List, Optional
 
 from dmt.api.registry import api
-from dmt.core.error import invalid, not_found
+from dmt.core.error import invalid
 from dmt.core.message import message_action
 from dmt.schema.database_object import (DatabaseObject, KIND_CHOICE_LIST, NAME_LIST_FORMAT, choice_scan_param_of_note,
                                         register_list_kind)
-from dmt.util.fileio import text_write_atomic, yaml_read
-from dmt.util.ids import id_new
+from dmt.util.excel import EXTENSION, cell_write, file_name_check, head_write, language_check, lines_wrap, width_unwrapped, workbook_new
+from dmt.util.excel import workbook_bytes as book_bytes
+from dmt.util.export_file import export_read, export_write
 
 SCAN = 'scan-choice-list'
+FOLDER = ('export', 'option-set-excel')
 # complete scans of earlier versions of the tool were a data item of their own; still read
 KIND_EARLIER = 'option-set-list'
 KIND_LIST = (KIND_CHOICE_LIST, KIND_EARLIER)
@@ -30,34 +27,12 @@ USAGE_COLUMNS = ('usageTable', 'usageColumn')
 COLUMNS_DEFAULT = ['displayName', 'name', 'type', 'values']
 # columns holding one item a line: a set taller than a row continues them on the next rows; the others repeat
 LIST_COLUMNS = {'values', *USAGE_COLUMNS}
-# Excel's widest column
-WIDTH_MAX = 255
 LABELS_JA = {'Logical name': '\u8ad6\u7406\u540d', 'Type': '\u7a2e\u985e', 'Display name': '\u8868\u793a\u540d',
              'Used in: table': '\u4f7f\u7528\u7b87\u6240\uff1a\u30c6\u30fc\u30d6\u30eb', 'Used in: column': '\u4f7f\u7528\u7b87\u6240\uff1a\u5217',
              'Values and labels': '\u6574\u6570\u5024\u3068\u30e9\u30d9\u30eb', 'Global': '\u30b0\u30ed\u30fc\u30d0\u30eb',
              'Local': '\u30ed\u30fc\u30ab\u30eb', 'Option sets': '\u9078\u629e\u80a2\u30bb\u30c3\u30c8'}
 LCID = {'en': '1033', 'ja': '1041'}
 MAX_LINES = 25  # Excel's row-height limit is 409 points; 25 * 16 + 4 fits.
-FILE_NAME_MAX = 150
-FILE_NAME_FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-FILE_NAME_RESERVED = {'CON', 'PRN', 'AUX', 'NUL', *(f'{port}{n}' for port in ('COM', 'LPT') for n in range(1, 10))}
-
-
-def file_name_check(name) -> Optional[str]:
-    """the download name a person chose, with .xlsx; None keeps the default"""
-    if name is None:
-        return None
-    if not isinstance(name, str) or not name.strip():
-        raise invalid('Excel file name must be nonempty text')
-    name = name.strip()
-    if not name.lower().endswith('.xlsx'):
-        name += '.xlsx'
-    stem = name[:-len('.xlsx')]
-    if (FILE_NAME_FORBIDDEN.search(name) or not stem or stem.rstrip(' .') != stem
-            or stem.split('.')[0].strip().upper() in FILE_NAME_RESERVED or len(name) > FILE_NAME_MAX):
-        raise invalid(f'Excel file name cannot contain < > : " / \\ | ? * or control characters, end with a dot or space, '
-                      f'be a reserved Windows name, or exceed {FILE_NAME_MAX} characters')
-    return name
 
 
 def _file_name_default(export_id: str) -> str:
@@ -65,8 +40,7 @@ def _file_name_default(export_id: str) -> str:
 
 
 def _parameters(language: str, columns: Optional[List[str]], kinds: Optional[List[str]], refresh: bool):
-    if not isinstance(language, str) or language not in LCID:
-        raise invalid('Excel language must be en or ja')
+    language_check(language)
     columns = list(COLUMNS_DEFAULT) if columns is None else columns
     kinds = ['global', 'local'] if kinds is None else kinds
     for name, selected, allowed in (('columns', columns, COLUMNS), ('kinds', kinds, ('global', 'local'))):
@@ -76,31 +50,6 @@ def _parameters(language: str, columns: Optional[List[str]], kinds: Optional[Lis
     if not isinstance(refresh, bool):
         raise invalid('Excel refresh must be a boolean')
     return columns, kinds
-
-
-def _char_size(char: str) -> float:
-    return 0 if unicodedata.combining(char) else 2 if unicodedata.east_asian_width(char) in 'WFA' else 1.5 if char in 'WMwm@%' else 1
-
-
-def _lines(text: str, width: int) -> List[str]:
-    """Insert explicit wraps, allowing room for proportional Latin and wide CJK characters."""
-    lines = []
-    for paragraph in text.replace('\r\n', '\n').replace('\r', '\n').expandtabs(4).split('\n'):
-        line, used = '', 0.0
-        for char in paragraph:
-            size = _char_size(char)
-            if used + size > width - 3 and line:
-                lines.append(line)
-                line, used = '', 0.0
-            line += char
-            used += size
-        lines.append(line)
-    return lines
-
-
-def _width_unwrapped(lines: List[str], least: int) -> int:
-    """a column wide enough that no line of it wraps (up to Excel's widest)"""
-    return min(WIDTH_MAX, max([least] + [int(sum(_char_size(char) for char in line)) + 4 for line in lines]))
 
 
 def is_boolean_choice(choice: dict) -> bool:
@@ -120,8 +69,6 @@ def _is_kept(choice: dict, kinds: List[str], exclude_boolean: bool) -> bool:
 
 def workbook_bytes(choices: List[dict], language: str = 'en', columns: Optional[List[str]] = None,
                    kinds: Optional[List[str]] = None, provenance: str = '', exclude_boolean: bool = False):
-    from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
     columns, kinds = _parameters(language, columns, kinds, False)
@@ -129,11 +76,9 @@ def workbook_bytes(choices: List[dict], language: str = 'en', columns: Optional[
         raise invalid('Excel excludeBoolean must be a boolean')
     translate = lambda text: LABELS_JA.get(text, text) if language == 'ja' else text
     localized = lambda one, key: str((one.get(key + 'ByLanguage') or {}).get(LCID[language]) or one.get(key) or '')
-    book = Workbook()
-    book.properties.description = provenance
+    book = workbook_new(provenance, language)
     sheet = book.active
     sheet.title = translate('Option sets')
-    sheet.freeze_panes = 'A2'
     named = lambda display, logical: f'{display}({logical})' if display else logical
     rows = []
     for choice in sorted(choices, key=lambda one: (not one.get('isGlobal'), one['name'].casefold(), one['name'])):
@@ -155,16 +100,12 @@ def workbook_bytes(choices: List[dict], language: str = 'en', columns: Optional[
     width = {key: COLUMNS[key][1] for key in columns}
     for key in USAGE_COLUMNS:
         if key in width:
-            width[key] = _width_unwrapped([line for values in rows for line in values[key].split('\n')], COLUMNS[key][1])
+            width[key] = width_unwrapped([line for values in rows for line in values[key].split('\n')], COLUMNS[key][1])
     for index, key in enumerate(columns, 1):
         sheet.column_dimensions[get_column_letter(index)].width = width[key]
-        cell = sheet.cell(1, index, translate(COLUMNS[key][0]))
-        cell.font = Font(name='Calibri', size=11, bold=True, color='FFFFFF')
-        cell.fill = PatternFill('solid', fgColor='263A50')
-        cell.alignment = Alignment(vertical='center')
-    sheet.row_dimensions[1].height = 22
+    head_write(sheet, [translate(COLUMNS[key][0]) for key in columns])
     for values in rows:
-        wrapped = {key: _lines(values[key], width[key]) for key in columns}
+        wrapped = {key: lines_wrap(values[key], width[key]) for key in columns}
         line_count = max(len(lines) for lines in wrapped.values())
         for offset in range(0, line_count, MAX_LINES):
             row = sheet.max_row + 1
@@ -175,15 +116,10 @@ def workbook_bytes(choices: List[dict], language: str = 'en', columns: Optional[
                 part = lines if is_repeated else lines[offset:offset + MAX_LINES]
                 height = max(height, len(part))
                 text = values[key] if line_count <= MAX_LINES or is_repeated else '\n'.join(part)
-                cell = sheet.cell(row, index, text)
-                cell.data_type = 's'  # Metadata is text, never an Excel formula.
-                cell.font = Font(name='Calibri', size=11)
-                cell.alignment = Alignment(wrap_text=True, vertical='top')
+                cell_write(sheet, row, index, text)
             sheet.row_dimensions[row].height = height * 16 + 4
     sheet.auto_filter.ref = sheet.dimensions
-    stream = io.BytesIO()
-    book.save(stream)
-    return stream.getvalue(), len(rows), sheet.max_row - 1
+    return book_bytes(book), len(rows), sheet.max_row - 1
 
 
 def snapshot_read(known: DatabaseObject, version: Optional[str] = None, item_key: str = KIND_CHOICE_LIST):
@@ -263,22 +199,8 @@ def export_run(project, database_id: str, version: Optional[str] = None, languag
     data, count, rows = workbook_bytes(snapshot['itemList'], language, columns, kinds,
                                        f'database={database_id}; item={item_key}; version={version}; read={snapshot["time"]}',
                                        exclude_boolean)
-    export_id = id_new()
-    folder = project.path('export', 'option-set-excel')
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, export_id + '.xlsx')
+    export_id = export_write(project, FOLDER, data, EXTENSION, {'fileName': file_name or ''})
     file_name = file_name or _file_name_default(export_id)
-    text_write_atomic(os.path.join(folder, export_id + '.json'), json.dumps({'fileName': file_name}, ensure_ascii=False))
-    temporary = path + '.tmp'
-    try:
-        with open(temporary, 'xb') as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.remove(temporary)
     return {'exportId': export_id, 'fileName': file_name, 'optionSetCount': count, 'rowCount': rows,
             'scan': next(({'scope': one['scope'], 'columns': one['columns']} for one in version_list_of(known)
                           if one['itemKey'] == item_key and one['versionId'] == version), None),
@@ -301,17 +223,8 @@ def api_export(ctx, id: str, version: Optional[str] = None, language: str = 'en'
 
 @api('option-set-excel/download', 'download a previously generated Excel file as base64')
 def api_download(ctx, exportId: str):
-    if not isinstance(exportId, str) or not re.fullmatch(r'[a-z0-9]+', exportId):
-        raise invalid('Invalid Excel export id')
-    path = ctx.project.path('export', 'option-set-excel', exportId + '.xlsx')
-    if not os.path.isfile(path):
-        raise not_found('The Excel file is no longer present; export the saved scan again')
-    with open(path, 'rb') as stream:
-        data = base64.b64encode(stream.read()).decode('ascii')
-    # exports from before file names could be chosen have no sidecar
-    meta = yaml_read(ctx.project.path('export', 'option-set-excel', exportId + '.json'), {}) or {}
-    return {'fileName': meta.get('fileName') or _file_name_default(exportId), 'base64': data,
-            'mimeType': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
+    file = export_read(ctx.project, FOLDER, exportId, EXTENSION, _file_name_default(exportId), 'The Excel file is no longer present; export the saved scan again')
+    return {key: file[key] for key in ('fileName', 'base64', 'mimeType')}
 
 
 @message_action('database.option-sets.export', 'Export: option sets as Excel', 'database')

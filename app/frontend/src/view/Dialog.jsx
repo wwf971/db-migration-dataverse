@@ -33,7 +33,7 @@ import { migPlanDialogs } from './MigPlan.jsx';
 import { migSchemaDialogs } from './MigSchema.jsx';
 import { checkDialogs } from './Check.jsx';
 import { scopeDialogs } from '../scope/ScopeDialog.jsx';
-import { tableOrderDialogs } from './TableOrder.jsx';
+import { tableOrderDialogs } from './MigTableOrder.jsx';
 
 // does it, reads everything again, closes, and goes to what was made (dialog-act.js)
 

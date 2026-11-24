@@ -119,7 +119,7 @@ export const MigSchemaDetail = observer(function MigSchemaDetail({ id }) {
   useEffect(() => { load(); }, [load, store.refreshCount]);
   const provider = useMemo(() => {
     if (!data || data.error) return null;
-    const signature = `${id}:${JSON.stringify(data.versionByKey)}:${language.code}`;
+    const signature = JSON.stringify([id, data.versionByKey, data.name, data.source?.name, data.target?.name, language.code]);
     return migSchemaProviderBuild(data, { word: (key, text) => t(text), labels: sceneLabels(), signature });
   }, [data, id]);
   if (!data) return <Page kind="mig-schema" title={store.graph.get(path)?.label ?? id} lead={t('Reading…')} />;

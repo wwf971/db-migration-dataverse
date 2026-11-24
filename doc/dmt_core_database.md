@@ -58,7 +58,9 @@ A **canvas** (`/database/{db}/canvas/{id}`) is tables of a database with their c
   diagram: { nodes, connections } | null, isSystemColumnShown, changeList: [...] }
 ```
 
-A table put on a canvas is read then, with every option set its columns use; reading a canvas again keeps what changed (`changeList`). One canvas is the main one of its database: the one its page shows. `canvas/duplicate` copies any canvas into one of a person.
+A table put on a canvas is read then, with every option set its columns use; reading a canvas again keeps what changed (`changeList`). `canvas/duplicate` copies any canvas into one of a person.
+
+**A canvas is read at any of its versions and narrowed by scopes of its database** (`canvas/get { version?, tableScope?, choiceScope? }`): its head unless a version is named, the tables (or option sets) a scope keeps of it alone ([dmt_core_scope.md](dmt_core_scope.md#of-concern)), the option sets drawn then being those the tables kept use. It says which version it read (`reading`) and, narrowed, what the scope kept of it (`concern`) and what it met (`problemList`: a scope that keeps nothing draws nothing, and says why). This is how a scan result is looked at in [the overview of its database](dmt_impl_ui.md#the-overview-of-a-database).
 
 ## The migration order of tables
 
@@ -89,11 +91,13 @@ level 1: new_area      level 2: new_building      level 3: new_floor, new_site
             externalList, count, isOrdered } }
 ```
 
-The order itself is a pure function of a schema in the neutral form (`table_order_compute`, `backend/dmt/schema/table_order.py`: the strongly connected components by Tarjan's algorithm, without recursion, so thousands of tables are no trouble). A plain order of tables (`isOrdered`) is the lucky case of no cycle. The page of a result draws it in scenes: a block per level, a cycle with the lookups between its tables, the deferred ones dashed ([dmt_impl_ui.md](dmt_impl_ui.md#the-migration-order)).
+`externalList` names, for each table looked up from outside, the tables looking it up (`byList`) and their columns (`columnList`; an order computed before keeps `byList` alone).
+
+The order itself is a pure function of a schema in the neutral form (`table_order_compute`, `backend/dmt/schema/mig_table_order.py`: the strongly connected components by Tarjan's algorithm, without recursion, so thousands of tables are no trouble). A plain order of tables (`isOrdered`) is the lucky case of no cycle. The page of a result draws it in scenes: a block per level, a cycle with the lookups between its tables, the deferred ones dashed, the levels as swimlanes, or a matrix of which table looks up which; and writes it as an Excel workbook, both names of every table and column, those views drawn in a sheet of it ([dmt_impl_ui.md](dmt_impl_ui.md#the-migration-order), [dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md)).
 
 ## Scopes
 
-**A database holds scopes**: sets of its tables and sets of its option sets, saying what is of concern, each with groups inside it ([dmt_core_scope.md](dmt_core_scope.md)). A scope is held against what was read of the database (the names listed, the active reading) and keeps what its items find there. A check plan given the database takes its tables and option sets of concern from one, and the migration order above is computed for one.
+**A database holds scopes**: sets of its tables and sets of its option sets, saying what is of concern, each with groups inside it ([dmt_core_scope.md](dmt_core_scope.md)). A scope is held against what was read of the database (the names listed, the active reading) and keeps what its items find there. A check plan given the database takes its tables and option sets of concern from one, the migration order above is computed for one, and a scan result is looked at narrowed to one ([Canvases](#canvases)).
 
 ## The ER diagram, as a file
 
@@ -101,4 +105,4 @@ The order itself is a pure function of a schema in the neutral form (`table_orde
 
 ## The apis
 
-`database/list`, `database/get`, `database/create`, `database/update`, `database/remove`, `database/bind`, `database/connection/add | remove`; of its readings: `database/table/list { id }`, `database/table/get { id, table, isLive? }`, `database/choice/list`, `database/choice/get`, `database/action/list | run | progress`, `database/item/get`, `database/item/version/list`, `database/item/head/set`, `database/item/version/remove`, `canvas/list | get | create | update | table/add | table/remove | save | refresh | duplicate | main/set | remove`; of its migration orders: `database/order/list | run { id, canvas?, version?, scope?, name? } | get { id, order } | remove`; of its scopes: `scope/*` with the database as holder ([dmt_core_scope.md](dmt_core_scope.md#the-apis)). Implementation: `backend/dmt/core/resource.py` (the record), `backend/dmt/schema/database_object.py` (the readings), `backend/dmt/schema/table_order.py` (the migration order), `backend/dmt/scope/` (the scopes).
+`database/list`, `database/get`, `database/create`, `database/update`, `database/remove`, `database/bind`, `database/connection/add | remove`; of its readings: `database/table/list { id }`, `database/table/get { id, table, isLive? }`, `database/choice/list`, `database/choice/get`, `database/action/list | run | progress`, `database/item/get`, `database/item/version/list`, `database/item/head/set`, `database/item/version/remove`, `canvas/list | get { database, id, version?, tableScope?, choiceScope? } | create | update | table/add | table/remove | save | refresh | duplicate | remove`; of its migration orders: `database/order/list | run { id, canvas?, version?, scope?, name? } | get { id, order } | remove`; of its scopes: `scope/*` with the database as holder ([dmt_core_scope.md](dmt_core_scope.md#the-apis)). Implementation: `backend/dmt/core/resource.py` (the record), `backend/dmt/schema/database_object.py` (the readings), `backend/dmt/schema/mig_table_order.py` (the migration order), `backend/dmt/scope/` (the scopes).

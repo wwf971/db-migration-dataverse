@@ -71,7 +71,7 @@ export function ResourceIcon({ kind, status, size = 26 }) {
 //   - a form grows when something is added to it and never shrinks while it is open: a field that
 //     goes, or a line that empties, leaves its room
 //   - the width is the one of its size (width: xs, sm, md, lg), whatever it holds
-export const FormDialog = observer(function FormDialog({ title, lead, children, actionLabel, actionIcon, busyKey, isDisabled, onAction, onClose, width = 'sm', actionColor, isDetail = false, headerActions, isCloseDisabled = false }) {
+export const FormDialog = observer(function FormDialog({ title, titleAction, lead, children, actionLabel, actionIcon, busyKey, isDisabled, onAction, onClose, width = 'sm', actionColor, isDetail = false, headerActions, isCloseDisabled = false }) {
   const titleId = useId();
   // the largest height the form had: it never gets smaller while it is open. Watched from the moment
   // its paper is there (the dialog mounts it in a portal, after this component)
@@ -97,7 +97,15 @@ export const FormDialog = observer(function FormDialog({ title, lead, children, 
       sx={{ '& .MuiDialog-container': { alignItems: 'flex-start' } }}
       slotProps={{ paper: { ref: paperRef, sx: { mt: `${DIALOG_TOP}px`, mb: `${DIALOG_TOP}px`, maxHeight: `calc(100% - ${DIALOG_TOP * 2}px)`, ...(isDetail ? { height: DETAIL_HEIGHT } : {}) } } }}>
       <DialogTitle id={`${titleId}-header`} component="div" sx={{ pb: lead ? 0.5 : 2, display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap' }}>
-        <Typography id={titleId} component="h2" variant="h6" sx={{ flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' }}>{title}</Typography>
+        {titleAction
+          // what is done to the thing the title names (rename it, remove it) stands right after its name
+          ? (
+            <Box sx={{ flex: '1 1 160px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <Typography id={titleId} component="h2" variant="h6" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{title}</Typography>
+              <Stack direction="row" spacing={0.25} sx={{ flex: 'none', alignItems: 'center' }}>{titleAction}</Stack>
+            </Box>
+          )
+          : <Typography id={titleId} component="h2" variant="h6" sx={{ flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' }}>{title}</Typography>}
         {isDetail && (
           <Stack direction="row" spacing={1} sx={{ ml: 'auto', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', rowGap: 1 }}>
             {headerActions}
@@ -171,10 +179,11 @@ export function StatusChip({ status, label, color }) {
 // a page: what it is in a title and a sentence, then what it holds. kind: the icon of its resource
 // before the title. Where it stands among the others is the path bar's to say, not the page's
 // path: the path of the resource the page is about; one a person names gets a button renaming it
-// isExample: the resource was made by the example
-export const Page = observer(function Page({ kind, status, title, badge, lead, action, children, isWide = false, path, isExample = false }) {
+// isExample: the resource was made by the example. isFill: what it holds fills the height of the page
+// under its head (a canvas), the head standing where it stands on any page
+export const Page = observer(function Page({ kind, status, title, badge, lead, action, children, isWide = false, path, isExample = false, isFill = false }) {
   return (
-    <Box sx={{ maxWidth: isWide ? 1480 : 1120, mx: 'auto', px: 4.5, pt: 3.5, pb: 8 }}>
+    <Box sx={{ maxWidth: isWide ? 1480 : 1120, mx: 'auto', px: 4.5, pt: 3.5, pb: isFill ? 3 : 8, ...(isFill ? { height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' } : {}) }}>
       <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <Box sx={{ minWidth: 0 }}>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
@@ -188,7 +197,7 @@ export const Page = observer(function Page({ kind, status, title, badge, lead, a
         </Box>
         {action && <Stack direction="row" spacing={1} sx={{ flexShrink: 0, pt: 0.5 }}>{action}</Stack>}
       </Stack>
-      {children}
+      {isFill ? <Box sx={{ flex: 1, minHeight: 420, display: 'flex', flexDirection: 'column', mt: 3 }}>{children}</Box> : children}
     </Box>
   );
 });

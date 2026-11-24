@@ -4,15 +4,14 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
-import InputAdornment from '@mui/material/InputAdornment';
 import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import { ActionButton, FormDialog, SelectField, timeShort } from '../components/index.jsx';
 import { ReorderTable } from '../components/ReorderTable.jsx';
 import { language, t } from '../i18n.js';
 import { store } from '../store.js';
+import { ExcelLanguageField, ExportFileNameField, exportFileDownload, fileNameProblem } from './export-file.jsx';
 
 const TITLE = 'Export: option sets as Excel';
 const SCAN = 'scan-choice-list';
@@ -27,42 +26,13 @@ export function scanLabel({ scope, columns }) {
 }
 // checkboxes of a group, close together
 const CHECK_SX = { py: 0.5 };
-// the same rules as file_name_check of the backend, so a name is refused before anything runs
-const FILE_NAME_MAX = 150;
-const FILE_NAME_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
-
-// extension: what the name ends with, added when it does not (the ER diagram export says .html)
-export function fileNameProblem(name, extension = '.xlsx') {
-  const text = name.trim();
-  if (!text) return 'Enter a file name.';
-  const full = text.toLowerCase().endsWith(extension) ? text : `${text}${extension}`;
-  const stem = full.slice(0, -extension.length);
-  // eslint-disable-next-line no-control-regex
-  if (/[<>:"/\\|?*\u0000-\u001f]/.test(full)) return 'A file name cannot contain < > : " / \\ | ? * or control characters.';
-  if (!stem || stem.replace(/[ .]+$/, '') !== stem) return 'A file name cannot end with a dot or space.';
-  if (FILE_NAME_RESERVED.test(stem.split('.')[0].trim())) return 'This name is reserved by Windows.';
-  if (full.length > FILE_NAME_MAX) return extension === '.xlsx' ? 'A file name can have at most 150 characters, including .xlsx.' : 'A file name can have at most 150 characters, including its extension.';
-  return '';
-}
-
 function fileNameDefault(database) {
   const now = new Date();
   const pad = (value) => String(value).padStart(2, '0');
   return `option-sets-${database}-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
 }
 
-async function downloadExcel(exportId) {
-  const file = await store.call('option-set-excel/download', { exportId });
-  const bytes = Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: file.mimeType }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = file.fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
+const downloadExcel = (exportId) => exportFileDownload('option-set-excel/download', exportId);
 
 const ExcelResult = observer(function ExcelResult({ data }) {
   return (
@@ -151,8 +121,7 @@ const ExcelDialog = observer(function ExcelDialog({ database, onClose }) {
         <Box><FormControlLabel label={t('Scan again first and export the new version (may take several minutes)')}
           control={<Checkbox checked={refresh} disabled={busy || !input.canScan} onChange={(event) => setRefresh(event.target.checked)} />} /></Box>
         {refresh && <Typography variant="caption" color="text.secondary" sx={{ mt: '-8px !important' }}>{t('The scan reads what this export needs: {scan}.', { scan: t(scanLabel(scanNow)) })}</Typography>}
-        <SelectField label={t('Excel language')} value={locale} onChange={setLocale} disabled={busy}
-          optionList={[{ value: 'en', label: 'English' }, { value: 'ja', label: '\u65e5\u672c\u8a9e' }]}
+        <ExcelLanguageField value={locale} onChange={setLocale} disabled={busy}
           helperText={t('Labels use the selected language when saved in the scan; otherwise the original label is kept.')} />
         <Box component="fieldset" sx={{ border: 0, m: 0, p: 0, minWidth: 0 }}>
           <Typography component="legend" variant="subtitle2" sx={{ p: 0, mb: 0.25 }}>{t('Option sets to include')}</Typography>
@@ -178,9 +147,7 @@ const ExcelDialog = observer(function ExcelDialog({ database, onClose }) {
           ]} />
         <Typography variant="caption" color="text.secondary">{t('Global sets come first, then local sets. Cells wrap to fit; long sets continue on additional rows to respect Excel’s row-height limit.')}
           {' '}{t('“Used in” needs a version scanned with table columns.')}</Typography>
-        <TextField label={t('File name')} value={fileName} disabled={busy} onChange={(event) => setFileName(event.target.value)}
-          error={Boolean(fileNameError)} helperText={fileNameError ? t(fileNameError) : t('The name of the downloaded file.')}
-          slotProps={{ input: { endAdornment: /\.xlsx$/i.test(fileName.trim()) ? undefined : <InputAdornment position="end">.xlsx</InputAdornment> } }} />
+        <ExportFileNameField value={fileName} onChange={setFileName} disabled={busy} />
       </>}
     </FormDialog>
   );

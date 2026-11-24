@@ -35,7 +35,7 @@ import { MessagePanel } from './view/Message.jsx';
 import { PoolDetail, PoolList } from './view/Pool.jsx';
 import { Side } from './view/Side.jsx';
 import { ScopeDetail } from './scope/ScopeDetail.jsx';
-import { TableOrderDetail } from './view/TableOrder.jsx';
+import { TableOrderDetail } from './view/MigTableOrder.jsx';
 import { Sql2FetchXmlView } from './view/Sql2FetchXml.jsx';
 import { CsharpWindow } from './view/Tsql2CsharpWindow.jsx';
 import { language, t } from './i18n.js';

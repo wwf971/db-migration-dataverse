@@ -56,7 +56,9 @@ export default defineConfig({
       { find: /^.*\/frontend\/UICommon\.js$/, replacement: path.join(here, 'src/diagram/diagram-ui-common.jsx') },
       { find: '@react-doc', replacement: reactDoc },
     ],
-    dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit', '@codemirror/state', '@codemirror/view', '@codemirror/language', '@lezer/common', '@lezer/highlight'],
+    dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit', '@codemirror/state', '@codemirror/view', '@codemirror/language', '@lezer/common', '@lezer/highlight',
+      // the markdown and MDX libraries of react-doc's editing modules, which the create panel of a diagram reaches (EditSourceSurface, CardCompEntry)
+      '@mdx-js/mdx', 'remark', 'remark-gfm', 'remark-math', 'rehype-katex', 'mdast-util-to-hast', 'hast-util-to-jsx-runtime', 'vfile', 'fumadocs-core'],
   },
   // the repository too: the renderer reads the declaration of the remembered shape from the backend (src/ui-state.js)
   server: { port: 45310, strictPort: true, host: 'localhost', fs: { allow: [path.join(here, '..', '..'), reactDoc] } },

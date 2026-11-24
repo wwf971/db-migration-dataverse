@@ -101,3 +101,18 @@ export function t(text, param) {
   if (/[A-Za-z]{2}/.test(text)) missing.add(text);
   return fill(text, param);
 }
+
+// t of a language other than the one shown: what a file made in a language a person chose says (an
+// export in Japanese from an app shown in English)
+export function tOf(code) {
+  return (text, param) => {
+    if (typeof text !== 'string' || text === '') return text;
+    const found = DICTIONARY[code]?.[text];
+    if (found !== undefined) return fill(found, param);
+    for (const [pattern, template] of PATTERN_LIST[code] ?? []) {
+      const match = text.match(pattern);
+      if (match) return template.replace(/\$(\d)/g, (whole, index) => tOf(code)(match[Number(index)]));
+    }
+    return fill(text, param);
+  };
+}

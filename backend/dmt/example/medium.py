@@ -622,7 +622,7 @@ def medium_scope_create(project: Project, database_id: str, b) -> None:
     """A table scope of the source database with two groups (a table may be in both: the unit a lease is
     of), the option sets its tables use derived from it, and the migration order of every table read
     and of the scope: what a real database of thousands of tables is narrowed with"""
-    from dmt.schema.table_order import TableOrderStore
+    from dmt.schema.mig_table_order import TableOrderStore
     from dmt.scope.scope_store import scope_create, scope_derive, scope_group_create
     name_by = {one['logical']: one['name'] for one in TABLE_LIST}
     scope = scope_create(project, database_id, 'table', b.name('lease business'), description='The places and the leases: what a check or a migration of the lease business is about')

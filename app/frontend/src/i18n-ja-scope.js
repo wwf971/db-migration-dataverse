@@ -1,5 +1,5 @@
 // The Japanese of the scopes (scope/), of the suggestions (suggest/) and of the migration order of
-// tables (view/TableOrder.jsx, graph/table-order-scenes.js), by the English wording: a part of JA
+// tables (view/MigTableOrder.jsx, graph/mig-table-order-scenes.js), by the English wording: a part of JA
 // (i18n-ja.js). JA_SCOPE_PATTERN_LIST: the texts the backend words with a number or a name in them.
 //   scope スコープ · group グループ · item 項目 · of concern 対象 · held against 照合先
 //   found 見つかった · not found 見つからない · derive 導出 · import 取り込み
@@ -62,9 +62,10 @@ export const JA_SCOPE = {
   '{count} items': '{count} 項目',
   'Read of the database': '読み取り済み',
   'Nothing uses it yet. A check plan takes its tables or option sets of concern from a scope; a migration order is computed for one.': 'まだ利用されていません。検証計画は対象のテーブル・選択肢セットをスコープから取り、移行順序はスコープに対して計算できます。',
-  'What the scope names, and what each finds in {database} as it was read. A name that finds nothing is kept: it may be there once the database is read again. A group is a subset of the items with a name: an item may be in several, and what names the scope may name its groups ({example}).':
-    'スコープが指定するものと、読み取った {database} で各項目が見つけるもの。見つからない名前も残ります（データベースを読み取り直すと見つかるかもしれません）。グループは名前付きの項目の部分集合です。1 つの項目は複数のグループに属せます。スコープを指定する側はグループも指定できます（{example}）。',
-  'What the scope names.': 'スコープが指定するもの。',
+  'What the scope names, and what each finds in {database} as it was read. A name that finds nothing is kept: it may be there once the database is read again. A group is a subset of the items with a name: an item may be in several, and what names the scope may name its groups ({example}). The items stand in an order of the scope, one for all its groups: drag a row by its handle, or move it with its arrows.':
+    'スコープが指定するものと、読み取った {database} で各項目が見つけるもの。見つからない名前も残ります（データベースを読み取り直すと見つかるかもしれません）。グループは名前付きの項目の部分集合です。1 つの項目は複数のグループに属せます。スコープを指定する側はグループも指定できます（{example}）。項目にはスコープ全体で 1 つの順序があり、どのグループでも同じ順序です。行をハンドルでドラッグするか、矢印で移動します。',
+  'What the scope names, in an order of its own: drag a row by its handle, or move it with its arrows.': 'スコープが指定するもの（スコープ独自の順序）。行をハンドルでドラッグするか、矢印で移動します。',
+  'Order': '順序',
   'Group 1': 'グループ 1',
   'A new group, made at once: rename it then': 'グループをすぐに作成します。名前はあとで変更できます',
   'Rename or describe the group…': 'グループの名前・説明を変更…',
@@ -222,7 +223,7 @@ export const JA_SCOPE = {
   // ---------- the migration order of tables
   'In which order the tables can be migrated: a table after every table its columns look up. Computed from what was read, of every table or of those of a table scope; the tables looking each other up are found as cycles, with the lookups to write in a second pass.':
     'テーブルを移行できる順序：テーブルは、その列がルックアップするすべてのテーブルのあとに来ます。読み取り結果から計算します（すべてのテーブル、またはテーブルスコープのテーブル）。互いにルックアップするテーブルは循環として検出し、2 回目に書き込むルックアップを示します。',
-  'Plan the order…': '順序を計画…',
+  'Plan the order…': '移行順序を計画…',
   'No migration order planned yet.': '移行順序はまだ計画されていません。',
   'Computed from': '計算元',
   'the active reading': '有効な読み取り結果',
@@ -232,8 +233,8 @@ export const JA_SCOPE = {
   '{count} cycles': '循環 {count} 件',
   Planned: '計画日時',
   'Plan the migration order of the tables': 'テーブルの移行順序を計画',
-  'Plan the order': '順序を計画',
-  'The order could not be planned.': '順序を計画できませんでした。',
+  'Plan the order': '移行順序を計画',
+  'The order could not be planned.': '移行順序を計画できませんでした。',
   'Nothing is read from the database: the order is told from the lookups of the tables as they were read. A table comes after every table it looks up; tables looking each other up are a cycle, written together with some lookups deferred.':
     'データベースからは何も読み取りません。読み取り済みのテーブルのルックアップから順序を導きます。テーブルは、ルックアップするすべてのテーブルのあとに来ます。互いにルックアップするテーブルは循環で、一部のルックアップを後回しにしてまとめて書き込みます。',
   'the active reading: every table as read last': '有効な読み取り結果：各テーブルの最新の読み取り',
@@ -255,8 +256,8 @@ export const JA_SCOPE = {
   'Lookups deferred': '後回しのルックアップ',
   'Tables looked up from outside': '対象外のルックアップ先テーブル',
   'The order in scenes': '順序の図',
-  'A block per level, in the order they are migrated in: the tables of one level wait for nothing of their own level, so they go in any order, or side by side. The view With lookups draws what each table waits for. A cycle opens its tables with the lookups between them, the deferred ones dashed.':
-    'レベルごとに 1 ブロック、移行する順に並びます。同じレベルのテーブルは互いを待たないので、どの順でも、並行でも移行できます。「ルックアップつき」ビューは各テーブルが待つものを描きます。循環を開くと、そのテーブルと相互のルックアップ（後回しのものは破線）を表示します。',
+  'A block per level, in the order they are migrated in: the tables of one level wait for nothing of their own level, so they go in any order, or side by side. The view With lookups draws what each table waits for; the view Swimlanes stands the levels top to bottom, a line from each table to what it looks up above it, a cycle a group of its own; the view Matrix gives a row and a column to each table, a dot where one looks up another. A cycle opens its tables with the lookups between them, the deferred ones dashed.':
+    'レベルごとに 1 ブロック、移行する順に並びます。同じレベルのテーブルは互いを待たないので、どの順でも、並行でも移行できます。「ルックアップつき」ビューは各テーブルが待つものを描きます。「スイムレーン」ビューはレベルを上から下に並べ、各テーブルから上のレベルのルックアップ先へ線を引き、循環は 1 つのグループにまとめます。「行列」ビューはテーブルごとに 1 行・1 列を取り、参照するところに点を打ちます。循環を開くと、そのテーブルと相互のルックアップ（後回しのものは破線）を表示します。',
   'Tables that reach each other along lookups. Each is written in the order given, without the lookups deferred; those are written once every row of the cycle exists. A lookup that may be empty is deferred rather than one that must be filled.':
     'ルックアップをたどると互いに到達するテーブル。後回しのルックアップを除いて示した順に書き込み、循環のすべての行ができてから後回し分を書き込みます。必須のルックアップよりも、空にできるルックアップを優先して後回しにします。',
   'Tables, in the order written': 'テーブル（書き込み順）',
@@ -281,11 +282,32 @@ export const JA_SCOPE = {
   'Level {number}': 'レベル {number}',
   'nothing to wait for': '待つものなし',
   '{column}: deferred': '{column}：後回し',
+  '{column}: itself': '{column}：自己参照',
   'Cycle: {list}': '循環：{list}',
   'A block per level, in the order they are migrated in, row after row': 'レベルごとに 1 ブロック、移行する順に行を折り返して並べます',
   'With lookups': 'ルックアップつき',
   'The levels left to right, a line from each table looked up to the table looking it up': 'レベルを左から右に並べ、ルックアップ先のテーブルからルックアップ元のテーブルへ線を引きます',
   'a cycle': '循環',
+  'Swimlanes': 'スイムレーン',
+  'A lane per level, top to bottom: a line from each table to each table it looks up in an earlier level; a cycle a group, its lookups under its tables':
+    'レベルごとに 1 レーンを上から下に並べ、各テーブルから前のレベルのルックアップ先へ線を引きます。循環は 1 つのグループにまとめ、その中のルックアップはテーブルの下に描きます',
+  'A lane per level, top to bottom; the lines between levels are too many to be read, and left out': 'レベルごとに 1 レーンを上から下に並べます。レベル間の線は多すぎて読めないため省きます',
+  // the Excel of an order (plugins/mig-table-order-excel.jsx)
+  'Export: migration order as Excel': 'エクスポート：移行順序を Excel に',
+  'Download the migration order': '移行順序をダウンロード',
+  'Export as Excel…': 'Excel にエクスポート…',
+  'Its tables level by level, a row per lookup, its cycles': 'レベルごとのテーブル、ルックアップごとの行、循環',
+  'The migration order on a page of its own': '移行順序を専用のページで開く',
+  '{tables} tables · {levels} levels · {cycles} cycles · {rows} Excel rows': '{tables} テーブル · {levels} レベル · 循環 {cycles} 件 · Excel {rows} 行',
+  '{name} · planned {time}': '{name} · {time} に計画',
+  'The tables in the order they are migrated in, level by level, a row per lookup: the column, the table it looks up, where that table stands and whether the lookup is deferred; then the cycles and the tables looked up from outside. Tables and columns by both their names. A sheet Visualization draws the views of the order as shapes of Excel, and its lookups as a matrix.':
+    '移行する順にレベルごとのテーブルを、ルックアップごとに 1 行で書き出します：列、そのルックアップ先のテーブル、ルックアップ先の位置、後回しかどうか。続けて循環と、対象外のルックアップ先テーブル。テーブルと列は表示名と論理名の両方で示します。「可視化」シートには順序のビューを Excel の図形で、ルックアップを行列で描きます。',
+  'The words of the sheets; the names of tables and columns are as they were read.': 'シートの見出しなどの言語です。テーブルと列の名前は読み取ったとおりです。',
+  'Matrix': '行列',
+  'Matrix of the lookups': 'ルックアップの行列',
+  'deferred': '後回し',
+  'A row and a column per table, in the order they are migrated in: a dot where the row looks the column up (red: deferred); thick lines divide the levels, a cycle is a cross':
+    'テーブルごとに 1 行・1 列（移行する順）。行のテーブルが列のテーブルを参照するところに点（赤：後回し）。太線でレベルを区切り、循環は十字で示します',
 
   // ---------- the settings
   'Columns left out when columns are matched': '列の対応付けで除外する列',
@@ -307,4 +329,10 @@ export const JA_SCOPE_PATTERN_LIST = [
   [/^tables of concern of (.+)$/, '$1：対象のテーブル'],
   [/^option sets of concern of (.+)$/, '$1：対象の選択肢セット'],
   [/^(\d+) \((\d+) tables\)$/, '$1 件（$2 テーブル）'],
+  // what a scope met where it narrows a reading (dmt/scope/scope_set.py: reading_scoped)
+  [/^the scope (.+) is empty: nothing is of concern$/, 'スコープ $1 は空です：対象になるものはありません'],
+  [/^none of the tables of the scope (.+) was read: nothing is of concern$/, 'スコープ $1 のテーブルはどれも読み取られていません：対象になるものはありません'],
+  [/^none of the option sets of the scope (.+) was read: nothing is of concern$/, 'スコープ $1 の選択肢セットはどれも読み取られていません：対象になるものはありません'],
+  [/^its tables of concern: (.+)$/, '対象のテーブル：$1'],
+  [/^its option sets of concern: (.+)$/, '対象の選択肢セット：$1'],
 ];

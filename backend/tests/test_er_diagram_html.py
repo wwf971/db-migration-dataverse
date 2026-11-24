@@ -64,7 +64,7 @@ class TestErDiagramHtml(unittest.TestCase):
         with open(self.project.path('export', 'er-diagram', export_id + '.html'), encoding='utf-8') as f:
             return f.read()
 
-    def test_the_head_of_the_main_canvas_with_the_head_of_the_option_set_list(self):
+    def test_the_head_of_the_newest_table_scan_with_the_head_of_the_option_set_list(self):
         scanned = self.choice_scan()
         offline = patch.object(DatabaseObject, '_driver', side_effect=AssertionError('an export reads nothing from the database'))
         with offline:

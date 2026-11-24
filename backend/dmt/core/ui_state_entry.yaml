@@ -7,7 +7,7 @@
 #
 # A new entry is a line here, its type one of those dmt/core/ui_state.py checks:
 #   boolean, number (min?, max?), ratio (0 to 1), enum (valueList), string-list, number-map
-#   (names to numbers), window ({ x, y, width, height, isMaximized })
+#   (names to numbers), string-map (names to texts), window ({ x, y, width, height, isMaximized })
 # A key with {id} stands for several entries, one per id of its idList: an id not listed is stale.
 # Rename or remove an entry here when the ui it remembers changes: what the old one left becomes stale.
 entryList:
@@ -44,6 +44,16 @@ entryList:
     type: boolean
     default: true
     description: the lines of what uses what drawn in both views of the overview (the box Lines of its controls)
+
+  - key: database.mode
+    type: enum
+    valueList: [overview, detail]
+    default: overview
+    description: how the page of a database is shown - its overview (a canvas of everything read from it and done to it, in scenes) or its details (its sections)
+  - key: database.readingChosen
+    type: string-map
+    default: null
+    description: what a scan result of a database is shown as in its overview - {database}/{canvas}/version a version of it (none - its head), {database}/{canvas}/scope a scope of the database narrowing it ({scope id}, or {scope id}/{group id})
 
   - key: table.width.{id}
     type: number-map

@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 // What the pages of the scopes compute (scope/scope-data.js), what the pages show of a suggestion
 // (suggest/suggest-data.js), the names a tick list shows (components/name-match.js), the block
 // board standing its blocks in given columns and in a grid (graph/block-board.js), and the scenes of
-// a migration order of tables (graph/table-order-scenes.js)
+// a migration order of tables (graph/mig-table-order-scenes.js)
 let server, scope, suggest, tick, board, order, resource, ja;
 before(async () => {
   globalThis.document = { documentElement: { lang: 'en' } };
@@ -14,7 +14,7 @@ before(async () => {
   suggest = await server.ssrLoadModule('/src/suggest/suggest-data.js');
   tick = await server.ssrLoadModule('/src/components/name-match.js');
   board = await server.ssrLoadModule('/src/graph/block-board.js');
-  order = await server.ssrLoadModule('/src/graph/table-order-scenes.js');
+  order = await server.ssrLoadModule('/src/graph/mig-table-order-scenes.js');
   resource = await server.ssrLoadModule('/src/resource.js');
   ja = await server.ssrLoadModule('/src/i18n-ja.js');
 });
@@ -181,7 +181,7 @@ test('the scenes of a migration order: its levels as blocks, a cycle with its lo
   const provider = order.tableOrderProviderBuild(ORDER, { title: 'Everything', signature: 'x', act: { tableOpen: (logical) => { opened = logical; } } });
   assert.equal(provider.root, '/order');
   const root = provider.sceneGet('/order');
-  assert.deepEqual(root.viewList.map((view) => view.id), ['level', 'lookup']);
+  assert.deepEqual(root.viewList.map((view) => view.id), ['level', 'lookup', 'lane', 'matrix']);
   const level = root.viewList[0].diagram;
   const dataOf = (diagram, id) => diagram.nodes.find((node) => node.id === id);
   // a block per level, headed by its level; a cycle a row of its own with its tables one step in
@@ -225,7 +225,119 @@ test('the scenes of a migration order: its levels as blocks, a cycle with its lo
     groupList: [{ id: 'g0', level: 0, tableList: ['root'], deferList: [] }, ...Array.from({ length: count }, (_, index) => ({ id: `g${index + 1}`, level: 1, tableList: [`t${index}`], deferList: [] }))],
     levelList: [{ level: 0, groupList: ['g0'], tableCount: 1 }, { level: 1, groupList: [], tableCount: count }],
     edgeList: Array.from({ length: count }, (_, index) => ({ source: `t${index}`, target: 'root', columnList: [{ logical: 'up' }], isSelf: false })) };
-  assert.deepEqual(order.tableOrderProviderBuild(many, {}).sceneGet('/order').viewList.map((view) => view.id), ['level']);
+  assert.deepEqual(order.tableOrderProviderBuild(many, {}).sceneGet('/order').viewList.map((view) => view.id), ['level', 'lane']);
+  // the lanes stand them all the same, without the lines between levels, which would not be read
+  assert.equal(order.tableOrderProviderBuild(many, {}).sceneGet('/order').viewList[1].diagram.connections.length, 0);
+  // a picture of the levels, for a file, shows every table of a level: nothing in it opens the rest
+  const text = (picture) => picture.itemList.flatMap((item) => (item.paragraphList ?? []).flat().map((run) => run.text)).join('\n');
+  assert.match(text(order.tableOrderPictureListBuild(many)[0].picture), new RegExp(`\\bt${count - 1}\\b`));
+});
+
+test('the matrix of an order: a row and a column per table in order, a dot where one looks up another, a cycle a cross', () => {
+  const node = order.tableOrderMatrixBuild(ORDER).nodes[0];
+  assert.equal(node.renderer.type, 'card-matrix');
+  const { rowList, columnList, cellList } = node.data;
+  assert.deepEqual(rowList.map((row) => row.id), ['new_a', 'new_x', 'new_y', 'new_b']);
+  assert.deepEqual(columnList.map((column) => column.id), rowList.map((row) => row.id));
+  // a thick line before the first table of a level; a cycle a band of its rows and of its columns
+  assert.deepEqual(rowList.map((row) => Boolean(row.isGroupStart)), [false, false, false, true]);
+  assert.deepEqual([rowList[1].band, columnList[2].band, rowList[0].band], [{ id: 'g2', tone: 'amber' }, { id: 'g2', tone: 'amber' }, undefined]);
+  // a lookup under the diagonal but within a cycle; a deferred one red; its columns in its title
+  const cellOf = (row, column) => cellList.find((cell) => cell.row === row && cell.column === column);
+  const place = Object.fromEntries(rowList.map((row, index) => [row.id, index]));
+  assert.ok(cellList.filter((cell) => !['new_x', 'new_y'].includes(cell.row) || !['new_x', 'new_y'].includes(cell.column)).every((cell) => place[cell.row] >= place[cell.column]));
+  assert.equal(cellOf('new_x', 'new_y').tone, 'red');
+  assert.equal(cellOf('new_y', 'new_x').tone, undefined);
+  assert.equal(cellOf('new_b', 'new_a').title, 'B → A: A (new_a)');
+  // a table looking itself up: on the diagonal, amber with the mark of a loop
+  assert.deepEqual([cellOf('new_a', 'new_a').tone, cellOf('new_a', 'new_a').mark], ['amber', '\u21bb']);
+  assert.equal(node.data.isDiagonalMarked, true);
+});
+
+test('the views of an order as pictures: boxes and lines where the framework draws them', () => {
+  const list = order.tableOrderPictureListBuild(ORDER);
+  assert.deepEqual(list.map((one) => one.id), ['level', 'lookup', 'lane']);
+  for (const { picture } of list) {
+    assert.ok(picture.width > 0 && picture.height > 0);
+    for (const item of picture.itemList) {
+      const pointList = item.type === 'line' ? item.pointList : [[item.x, item.y], [item.x + item.width, item.y + item.height]];
+      assert.ok(pointList.every(([x, y]) => x >= -1 && y >= -1 && x <= picture.width + 1 && y <= picture.height + 1), `${item.type} inside`);
+    }
+  }
+  const lineOf = (picture) => picture.itemList.filter((item) => item.type === 'line');
+  // with lookups: the two lines between levels, no arrows; the lanes: the two lookups up, the two of the cycle and the loop of a table looking itself up
+  assert.deepEqual(lineOf(list[1].picture).map((line) => line.isArrow), [false, false]);
+  assert.equal(lineOf(list[2].picture).length, 5);
+  assert.ok(lineOf(list[2].picture).every((line) => line.isArrow && line.pointList.length >= 2));
+  assert.equal(lineOf(list[2].picture).filter((line) => line.isDashed).length, 2);
+  // every table by its name, the cards over the lines, the lines over the lanes
+  const words = list[2].picture.itemList.flatMap((item) => (item.paragraphList ?? []).flat().map((run) => run.text));
+  for (const name of ['A', 'X', 'new_y', 'B', 'Level 1', 'Cycle of 2 tables']) assert.ok(words.includes(name), name);
+  const firstLine = list[2].picture.itemList.findIndex((item) => item.type === 'line');
+  assert.ok(list[2].picture.itemList.slice(0, firstLine).every((item) => item.type === 'box' && item.shape === 'roundRect'));
+});
+
+test('the swimlanes of an order: a lane per level top to bottom, a cycle a group in its lane, lines up to what a table looks up', () => {
+  const lane = order.tableOrderLaneBuild(ORDER);
+  const nodeOf = (id) => lane.nodes.find((node) => node.id === id);
+  // a lane per level, one under another, as wide as the widest; its label at its left, opening the level
+  assert.ok(nodeOf('lane:0').position.y + nodeOf('lane:0').size.height < nodeOf('lane:1').position.y);
+  assert.equal(nodeOf('lane:0').size.width, nodeOf('lane:1').size.width);
+  assert.equal(nodeOf('lane-head:1').link, '/order/level-2');
+  assert.equal(nodeOf('lane-head:0').data.text, '3 tables · nothing to wait for');
+  // the tables of a level in its lane, as small labels with both names; a cycle a group around its tables
+  const box = (node) => ({ left: node.position.x, top: node.position.y, right: node.position.x + node.size.width, bottom: node.position.y + node.size.height });
+  const inside = (inner, outer) => inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
+  assert.ok(inside(box(nodeOf('table:new_a')), box(nodeOf('lane:0'))) && inside(box(nodeOf('table:new_b')), box(nodeOf('lane:1'))));
+  assert.ok(inside(box(nodeOf('table:new_x')), box(nodeOf('cycle:g2'))) && inside(box(nodeOf('table:new_y')), box(nodeOf('cycle:g2'))));
+  assert.ok(!inside(box(nodeOf('table:new_a')), box(nodeOf('cycle:g2'))));
+  assert.deepEqual([nodeOf('table:new_x').data.title, nodeOf('table:new_x').data.statList], ['X', ['new_x']]);
+  assert.equal(nodeOf('cycle-head:g2').link, '/order/cycle-g2');
+  // the lanes behind the cycles, the cycles behind the tables
+  const index = (id) => lane.nodes.findIndex((node) => node.id === id);
+  assert.ok(index('lane:1') < index('cycle:g2') && index('cycle:g2') < index('table:new_x'));
+  // a line from a table to what it looks up above; the lookups within a cycle under it, the deferred one dashed; none for a table looking itself up
+  const lineOf = (id) => lane.connections.find((line) => line.id === id);
+  assert.deepEqual([lineOf('lookup:new_b>new_a').source, lineOf('lookup:new_b>new_a').target], [{ nodeId: 'table:new_b', handleId: 'up' }, { nodeId: 'table:new_a', handleId: 'down' }]);
+  assert.ok(lineOf('loop:new_x>new_y').style.strokeDasharray);
+  assert.equal(lineOf('loop:new_x>new_y').source.handleId, 'loop-out');
+  // a table looking itself up: a loop under its label, out of it and back into it, dashed; its label in the look of a cycle
+  const self = lineOf('self:new_a');
+  assert.deepEqual([self.source, self.target], [{ nodeId: 'table:new_a', handleId: 'loop-out' }, { nodeId: 'table:new_a', handleId: 'loop-in' }]);
+  assert.ok(self.style.strokeDasharray && self.route?.anchorList?.length);
+  assert.deepEqual([nodeOf('table:new_a').data.icon, nodeOf('table:new_a').data.tone], ['refresh', 'amber']);
+  assert.ok(!order.tableOrderLaneBuild(ORDER, { isLineShown: false }).connections.some((line) => line.id.startsWith('lookup:')));
+  // every line routed between the labels: followed from its top to the bottom of what it looks up, it crosses no other table
+  const cardList = lane.nodes.filter((node) => node.id.startsWith('table:') || node.id.startsWith('cycle-head:') || node.id.startsWith('lane-head:'));
+  for (const line of lane.connections.filter((one) => one.id.startsWith('lookup:'))) {
+    assert.ok(line.route?.anchorList?.length, `${line.id} is routed`);
+    const [source, target] = [nodeOf(line.source.nodeId), nodeOf(line.target.nodeId)];
+    const end = { x: target.position.x + target.size.width / 2, y: target.position.y + target.size.height };
+    const pointList = [{ x: source.position.x + source.size.width / 2, y: source.position.y }, ...line.route.anchorList.map((anchor) => ({ x: end.x + anchor.x, y: end.y + anchor.y })), end];
+    // never left of the labels of the lanes
+    const labelRight = nodeOf('lane-head:0').position.x + nodeOf('lane-head:0').size.width;
+    assert.ok(pointList.every((point) => point.x >= labelRight), `${line.id} runs left of the labels`);
+    for (let index = 1; index < pointList.length; index += 1) {
+      const [a, b] = [pointList[index - 1], pointList[index]];
+      for (const card of cardList.filter((one) => one !== source && one !== target)) {
+        const crossed = Math.max(a.x, b.x) > card.position.x + 1 && Math.min(a.x, b.x) < card.position.x + card.size.width - 1
+          && Math.max(a.y, b.y) > card.position.y + 1 && Math.min(a.y, b.y) < card.position.y + card.size.height - 1;
+        assert.ok(!crossed, `${line.id} crosses ${card.id}`);
+      }
+    }
+  }
+});
+
+test('the swimlanes stand the tables in slots: a cycle its head and its tables, a cycle of many rows a row of its own', () => {
+  const place = (groupList) => order.laneSlotPlace(groupList).placeList.map((one) => [one.group.id, one.row, one.slot]);
+  const table = (id) => ({ id, tableList: [id] });
+  const cycle = (id, count) => ({ id, isCycle: true, tableList: Array.from({ length: count }, (_, index) => `${id}${index}`) });
+  // a row is LANE_ROW_MAX slots; a cycle of two its head and two slots, beside the tables while it fits
+  assert.equal(order.LANE_ROW_MAX, 6);
+  assert.deepEqual(place([table('a'), table('b'), cycle('c', 2), table('d'), table('e')]), [['a', 0, 0], ['b', 0, 1], ['c', 0, 2], ['d', 0, 5], ['e', 1, 0]]);
+  // a cycle of six: two rows of its own, the table after it on the next row
+  assert.deepEqual(place([table('a'), cycle('c', 6), table('d')]), [['a', 0, 0], ['c', 1, 0], ['d', 3, 0]]);
+  assert.equal(order.laneSlotPlace([table('a'), cycle('c', 6), table('d')]).rowCount, 4);
 });
 
 // ---------- the words
@@ -238,13 +350,14 @@ test('every word of the scopes, the suggestions and the migration order has its 
     // what the backend words: why a pair is likely, what uses a scope, the setting of the columns left out
     'the same logical name', 'the same logical name but for its prefix', 'the same display name', 'display names alike', 'logical names alike', 'lookups to the same table',
     'derived from it', 'Columns left out when columns are matched', 'Plan the migration order of the tables', 'Computed from', 'Lookups deferred', 'Tables looking themselves up',
-    'Level {number}', 'Cycle of {count} tables', '{count} of {total} tables', 'every table read ({count})', 'A group has a name.', 'A name holds none of : { } ,',
+    'Level {number}', 'Cycle of {count} tables', '{count} of {total} tables', 'Swimlanes', 'Matrix', 'Matrix of the lookups', 'deferred', 'Export: migration order as Excel', 'Download the migration order', 'Export as Excel…', 'every table read ({count})', 'A group has a name.', 'A name holds none of : { } ,',
   ];
   const missing = [...new Set(wordList)].filter((text) => !(text in ja.JA));
   assert.deepEqual(missing, []);
   // and the texts the backend words with a number in them
   const patternList = ja.JA_PATTERN_LIST.map(([pattern]) => pattern);
-  for (const text of ['36 tables in 10 levels, 2 cycles', '3 tables in 1 level', '36 tables · 2 cycles', '19 option sets', '86% of the columns in common', 'types differ: String, DateTime', 'tables of concern of source']) {
+  for (const text of ['36 tables in 10 levels, 2 cycles', '3 tables in 1 level', '36 tables · 2 cycles', '19 option sets', '86% of the columns in common', 'types differ: String, DateTime', 'tables of concern of source',
+    'the scope Members:Core is empty: nothing is of concern', 'none of the option sets of the scope Status sets was read: nothing is of concern', 'its tables of concern: Members has no scope s9 (any more)']) {
     assert.ok(patternList.some((pattern) => pattern.test(text)), text);
   }
 });

@@ -2,8 +2,9 @@ import { ActionMenu } from '../components/index.jsx';
 import { store } from '../store.js';
 import { optionSetExcel } from './option-set-excel.jsx';
 import { erDiagramHtml } from './er-diagram-html.jsx';
+import { migTableOrderExcel } from './mig-table-order-excel.jsx';
 
-export const pluginList = [optionSetExcel, erDiagramHtml];
+export const pluginList = [optionSetExcel, erDiagramHtml, migTableOrderExcel];
 export const pluginDialogs = Object.assign({}, ...pluginList.map((plugin) => plugin.dialogs));
 export const pluginMessageComponents = Object.assign({}, ...pluginList.map((plugin) => plugin.messageComponents));
 

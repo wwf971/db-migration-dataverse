@@ -26,6 +26,7 @@ import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import EastOutlined from '@mui/icons-material/EastOutlined';
 import EditNoteOutlined from '@mui/icons-material/EditNoteOutlined';
+import EditOutlined from '@mui/icons-material/EditOutlined';
 import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
 import KeyOutlined from '@mui/icons-material/KeyOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
@@ -494,33 +495,63 @@ function ActionBasics({ plan, detail, onIdentify, onFilter }) {
   );
 }
 
-// the settings of an action: its name, its batch size, whether it runs, its note
-function ActionSettings({ plan, detail, onSave, onRemove }) {
+// the settings of an action: its batch size, whether it runs, its note. Its name is changed and it is
+// removed from the line of its title (ActionTitleAction)
+function ActionSettings({ plan, detail, onSave }) {
   const { action } = detail;
-  const start = () => ({ name: action.name ?? '', batchSize: action.batchSize ?? '', isDisabled: Boolean(action.isDisabled), note: action.note ?? '' });
+  const start = () => ({ batchSize: action.batchSize ?? '', isDisabled: Boolean(action.isDisabled), note: action.note ?? '' });
   const [form, setForm] = useState(start);
-  const [isRemoving, setIsRemoving] = useState(false);
   const isCompare = action.kind === 'row-compare';
   const isDirty = JSON.stringify(form) !== JSON.stringify(start());
-  const save = () => onSave({ ...action, name: form.name.trim(), batchSize: form.batchSize === '' ? undefined : Number(form.batchSize), isDisabled: form.isDisabled || undefined, note: form.note || undefined });
+  const save = () => onSave({ ...action, batchSize: form.batchSize === '' ? undefined : Number(form.batchSize), isDisabled: form.isDisabled || undefined, note: form.note || undefined });
   return (
-    <Stack spacing={1.25} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5, flex: 'none' }}>
-      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1.25 }}>
-        <TextField size="small" label={t('Name')} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder={detail.resolved?.name ?? `${action.source.table} → ${action.target.table}`}
-          slotProps={{ inputLabel: { shrink: true } }} sx={{ flex: '1 1 260px' }} />
-        {isCompare && <TextField size="small" type="number" label={t('Rows per batch')} value={form.batchSize} onChange={(event) => setForm({ ...form, batchSize: event.target.value })} placeholder={String(plan.option?.batchSize ?? '')}
-          slotProps={{ inputLabel: { shrink: true } }} sx={{ flex: '0 1 150px' }} />}
-        <FormControlLabel control={<Switch size="small" checked={form.isDisabled} onChange={(event) => setForm({ ...form, isDisabled: event.target.checked })} />}
-          label={<Typography sx={{ fontSize: 13.5 }}>{t('Switched off: left out when the plan runs')}</Typography>} />
-      </Stack>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <TextField size="small" label={t('Note')} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} sx={{ flex: 1 }} />
-        {isRemoving
-          ? <ActionButton color="error" variant="outlined" busyKey="check-plan-action-remove" onClick={onRemove}>Remove it from the plan</ActionButton>
-          : <Button color="error" startIcon={<DeleteOutline />} onClick={() => setIsRemoving(true)}>{t('Remove…')}</Button>}
-        <ActionButton variant="contained" busyKey="check-plan-action-set" disabled={!isDirty} onClick={save}>Save the settings</ActionButton>
-      </Stack>
+    <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1.25, border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5, pt: 2, flex: 'none' }}>
+      {isCompare && <TextField size="small" type="number" label={t('Rows per batch')} value={form.batchSize} onChange={(event) => setForm({ ...form, batchSize: event.target.value })} placeholder={String(plan.option?.batchSize ?? '')}
+        slotProps={{ inputLabel: { shrink: true } }} sx={{ flex: '0 1 150px' }} />}
+      <TextField size="small" label={t('Note')} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder={t('What is worth knowing of this action')}
+        slotProps={{ inputLabel: { shrink: true } }} sx={{ flex: '1 1 260px' }} />
+      <FormControlLabel sx={{ mr: 0 }} control={<Switch size="small" checked={form.isDisabled} onChange={(event) => setForm({ ...form, isDisabled: event.target.checked })} />}
+        label={<Typography sx={{ fontSize: 13.5 }}>{t('Switched off: left out when the plan runs')}</Typography>} />
+      <ActionButton variant="contained" busyKey="check-plan-action-set" disabled={!isDirty} onClick={save} sx={{ ml: 'auto' }}>Save the settings</ActionButton>
     </Stack>
+  );
+}
+
+// beside the title of an action: renaming it (its name is its own, else its two tables) and removing it
+function ActionTitleAction({ action, nameDefault, onRename, onRemove }) {
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
+  const [name, setName] = useState('');
+  const rename = () => { onRename(name.trim()); setIsRenaming(false); };
+  return (
+    <>
+      <Tooltip title={t('Rename')} disableInteractive>
+        <IconButton size="small" aria-label={t('Rename')} onClick={() => { setName(action.name ?? ''); setIsRenaming(true); }} sx={{ color: 'text.disabled', borderRadius: 1.5, p: 0.5, '&:hover': { color: 'text.primary' } }}>
+          <EditOutlined sx={{ fontSize: 17 }} />
+        </IconButton>
+      </Tooltip>
+      <Tooltip title={t('Remove…')} disableInteractive>
+        <IconButton size="small" aria-label={t('Remove…')} onClick={() => setIsRemoving(true)} sx={{ color: 'text.disabled', borderRadius: 1.5, p: 0.5, '&:hover': { color: 'error.main' } }}>
+          <DeleteOutline sx={{ fontSize: 18 }} />
+        </IconButton>
+      </Tooltip>
+      {isRenaming && (
+        <FormDialog title={t('Rename the action')} actionLabel={t('Rename')} busyKey="check-plan-action-set" onAction={rename} onClose={() => setIsRenaming(false)}
+          lead={t('Left empty, the action is named by its two tables: {name}', { name: nameDefault })}>
+          <TextField autoFocus label={t('Name')} value={name} placeholder={nameDefault} onChange={(event) => setName(event.target.value)} slotProps={{ inputLabel: { shrink: true } }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+              // the key ends here: it would press the button the focus goes back to, and open the form again
+              event.preventDefault();
+              rename();
+            }} />
+        </FormDialog>
+      )}
+      {isRemoving && (
+        <FormDialog title={t('Remove the action {name}?', { name: action.name || nameDefault })} actionLabel={t('Remove it from the plan')} actionColor="error" busyKey="check-plan-action-remove"
+          lead={t('Only the action goes: its tables, the rules of other actions and the executions made before are left as they are.')} onAction={onRemove} onClose={() => setIsRemoving(false)} />
+      )}
+    </>
   );
 }
 
@@ -587,16 +618,18 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
       </>
     );
   }
+  const nameDefault = action ? (action.name ? `${detail?.table?.source?.name || action.source.table} → ${detail?.table?.target?.name || action.target.table}` : title) : '';
   return (
     <DetailDialog title={title} width="lg" onClose={onClose}
+      titleAction={action && <ActionTitleAction action={action} nameDefault={nameDefault} onRename={(name) => save({ ...action, name: name || undefined })}
+        onRemove={() => act('check-plan-action-remove', () => store.call('check/plan/action/remove', { id, action: actionId }), { success: 'Removed.' })} />}
       headerActions={detail?.isRunnable && <ActionButton icon={<ScienceOutlined />} busyKey="check-plan-action-try" onClick={tryRun} title={t('Run it now on its first {count} rows: nothing is kept', { count: TRIAL_ROW_MAX })}>Try it</ActionButton>}>
       {detail?.error && <Alert severity="error">{detail.error}</Alert>}
       {detail && !detail.error && plan && !plan.error && (
         <>
           {/* its four basic things, alike: its two tables, how a row finds its row, which rows are checked */}
           <ActionBasics plan={plan} detail={detail} onIdentify={() => setIsIdentify(true)} onFilter={setFilterKey} />
-          <ActionSettings key={JSON.stringify([action.name, action.batchSize, action.isDisabled, action.note])} plan={plan} detail={detail} onSave={(next) => save(next)}
-            onRemove={() => act('check-plan-action-remove', () => store.call('check/plan/action/remove', { id, action: actionId }), { success: 'Removed.' })} />
+          <ActionSettings key={JSON.stringify([action.batchSize, action.isDisabled, action.note])} plan={plan} detail={detail} onSave={(next) => save(next)} />
           {detail.problemList.length > 0 && (
             <Box sx={{ flex: 'none', maxHeight: 104, overflowY: 'auto' }}>
               {detail.problemList.map((one, index) => <Alert key={index} severity={one.level === 'error' ? 'error' : one.level === 'warning' ? 'warning' : 'info'} sx={{ py: 0, mb: 0.5, '& .MuiAlert-message': { fontSize: 12.5 } }}>{one.where.includes(' · ') ? `${one.where.split(' · ').slice(1).join(' · ')}: ` : ''}{one.message}</Alert>)}
@@ -781,7 +814,7 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
         <EtlPipelineDiagram source={columnSide(sourceColumn, rule.source)} target={columnSide(targetColumn, rule.target)} stepList={rule.compare === 'pipeline' ? rule.stepList ?? [] : []}
           targetStepList={rule.compare === 'pipeline' && isTargetStepShown ? rule.targetStepList ?? [] : []} isJudged isAbandoned={rule.compare === 'ignore'} abandonLabel="Not compared" judgeLabel="the same?" />
       )}
-      <TextField label={t('Note')} value={rule.note ?? ''} onChange={(event) => setRule({ ...rule, note: event.target.value }, true)} />
+      <TextField label={t('Note')} value={rule.note ?? ''} onChange={(event) => setRule({ ...rule, note: event.target.value }, true)} slotProps={{ inputLabel: { shrink: true } }} placeholder={t('What is worth knowing of this rule')} />
     </>
   );
 }
@@ -909,7 +942,16 @@ function CheckPlanRemove({ id, name, onClose }) {
   );
 }
 
+// an action chosen in the list of the plan, removed without opening it (the same question its own dialog asks)
+function CheckPlanActionRemove({ id, action, name, onClose }) {
+  return (
+    <FormDialog title={t('Remove the action {name}?', { name })} actionLabel={t('Remove it from the plan')} actionColor="error" busyKey="check-plan-action-remove" onClose={onClose}
+      lead={t('Only the action goes: its tables, the rules of other actions and the executions made before are left as they are.')}
+      onAction={() => act('check-plan-action-remove', () => store.call('check/plan/action/remove', { id, action }), { success: 'Removed.' })} />
+  );
+}
+
 export const checkPlanDialogs = {
   'check-plan-from-schema': CheckPlanFromSchema, 'check-plan-param': CheckPlanParam, 'check-plan-action-add': CheckPlanActionAdd, 'check-plan-action': CheckPlanAction,
-  'check-plan-choice': CheckPlanChoice, 'check-plan-option': CheckPlanOption, 'check-plan-remove': CheckPlanRemove,
+  'check-plan-action-remove': CheckPlanActionRemove, 'check-plan-choice': CheckPlanChoice, 'check-plan-option': CheckPlanOption, 'check-plan-remove': CheckPlanRemove,
 };

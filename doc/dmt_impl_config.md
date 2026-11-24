@@ -102,9 +102,10 @@ What the file may hold is declared once, in `backend/dmt/core/ui_state_entry.yam
 | `boolean` | `true`, `false` | `side.isShown` |
 | `number` | a number within `min` and `max` | `side.width`, `s2f.problemHeight` |
 | `ratio` | a part of the whole, between 0 and 1 | `s2f.textRatio` |
-| `enum` | one of `valueList` | `overview.view`, `s2f.translateMode` |
+| `enum` | one of `valueList` | `overview.view`, `database.mode`, `s2f.translateMode` |
 | `string-list` | texts | `side.foldedList` |
 | `number-map` | names to numbers | `table.width.{id}` |
+| `string-map` | names to texts | `database.readingChosen` (the version and the scope a scan result is shown with, by `{database}/{canvas}/…`) |
 
 A key with `{id}` stands for several entries, one per id of its `idList` (`table.width.{id}`: the tables that keep their column widths, by their `tableId`). A new entry is a line of the declaration; a part of the app that keeps something without one keeps it for that visit alone, and says so in the console.
 

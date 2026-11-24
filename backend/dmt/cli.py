@@ -228,9 +228,6 @@ def build_parser() -> argparse.ArgumentParser:
     one = p.add_parser('refresh', help='a canvas read again from the database: a new version, with what changed')
     one.add_argument('database')
     one.add_argument('id')
-    one = p.add_parser('main', help='the canvas the page of its database shows')
-    one.add_argument('database')
-    one.add_argument('id')
     one = p.add_parser('duplicate')
     one.add_argument('database')
     one.add_argument('id')
@@ -550,8 +547,6 @@ def run_command(cli: Cli) -> int:
         elif command == 'refresh':
             data = cli.call('canvas/refresh', database=a.database, id=a.id)
             cli.out(data, lambda d: print(f'{d["canvas"]["name"]}: {d["canvas"]["tableCount"]} tables read {d["canvas"]["time"]}; changed: {(d["changeList"] or [{}])[0].get("count", 0)}'))
-        elif command == 'main':
-            cli.out(cli.call('canvas/main/set', database=a.database, id=a.id))
         elif command == 'duplicate':
             cli.out(cli.call('canvas/duplicate', database=a.database, id=a.id, name=a.name))
         elif command == 'remove':

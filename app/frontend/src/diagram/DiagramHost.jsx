@@ -201,7 +201,7 @@ export const DiagramScenes = observer(function DiagramScenes({ provider, pathIni
         <DiagramScenesBody provider={provider} pathInitial={pathInitial} height={height} barTrailing={barTrailing} barEnd={barEnd} onStore={storeSet} registry={registry} />
       </DiagramHost>
       {windowPath && (
-        <DiagramScenesWindow provider={provider} pathInitial={windowPath} title={title} registry={registry}
+        <DiagramScenesWindow provider={provider} pathInitial={windowPath} title={title} registry={registry} barTrailing={typeof barTrailing === 'function' ? barTrailing : undefined}
           onClose={(pathLast) => { setWindowPath(''); if (pathLast && store && pathLast !== store.pathCurrent) void store.pathSet(pathLast); }} />
       )}
     </>
@@ -214,14 +214,15 @@ const DiagramScenesBody = observer(function DiagramScenesBody({ provider, pathIn
   const registrySwitch = diagramSwitchRegistryOf(registry);
   const store = useSwitchStore({ provider, registry: registrySwitch, pathInitial, scope, config: {} });
   useEffect(() => { onStore?.(store); }, [onStore, store]);
-  return <SwitchViewport store={store} config={{}} registry={registrySwitch} height={height} isInPopup={false} rootRef={rootRef} barTrailing={barTrailing} barEnd={barEnd} />;
+  // barTrailing given as a function: what the bar holds is of the scene its own viewport shows
+  return <SwitchViewport store={store} config={{}} registry={registrySwitch} height={height} isInPopup={false} rootRef={rootRef} barTrailing={typeof barTrailing === 'function' ? barTrailing(store) : barTrailing} barEnd={barEnd} />;
 });
 
 // The scenes of a viewport as large as the window (doc/dmt_impl_ui.md#the-diagrams): the same provider
 // in a viewport of its own, at the scene the page showed; a line at the top as the header line is (it
 // drags the window and leaves the room of its buttons), saying what the scenes are of, with the
 // button back. Escape closes it too; the page's viewport then shows the scene left here
-const DiagramScenesWindow = observer(function DiagramScenesWindow({ provider, pathInitial, title, onClose, registry }) {
+const DiagramScenesWindow = observer(function DiagramScenesWindow({ provider, pathInitial, title, onClose, registry, barTrailing }) {
   const [store, setStore] = useState(null);
   const close = () => onClose(store?.pathCurrent ?? '');
   return (
@@ -234,7 +235,7 @@ const DiagramScenesWindow = observer(function DiagramScenesWindow({ provider, pa
       </Box>
       <Box sx={{ flex: 1, minHeight: 0, p: 1.5 }}>
         <DiagramHost className="is-fill">
-          <DiagramScenesBody provider={provider} pathInitial={pathInitial} height={800} onStore={setStore} registry={registry}
+          <DiagramScenesBody provider={provider} pathInitial={pathInitial} height={800} onStore={setStore} registry={registry} barTrailing={barTrailing}
             barEnd={<BarButton title={t('Back into the page (Escape)')} onClick={close}><CloseFullscreenOutlined sx={{ fontSize: 16 }} /></BarButton>} />
         </DiagramHost>
       </Box>

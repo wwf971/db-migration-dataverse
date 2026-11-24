@@ -14,6 +14,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
+import Radio from '@mui/material/Radio';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
@@ -193,9 +194,10 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   // the viewport of the scenes, and the scene to go to once the plan is read again (a command that made it)
   const [switchStore, setSwitchStore] = useState(null);
   const pathWanted = useRef('');
-  // what the list of its actions is searched by
+  // what the list of its actions is searched by, and the action chosen in it (removed from the list)
   const [actionText, setActionText] = useState('');
-  useEffect(() => { setActionText(''); }, [id]);
+  const [actionChosenId, setActionChosenId] = useState('');
+  useEffect(() => { setActionText(''); setActionChosenId(''); }, [id]);
   // what the commands of the scenes do: the store stays here
   const act = useMemo(() => ({
     dialogOpen: (dialog, param) => store.dialogOpen(dialog, param),
@@ -224,7 +226,11 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   }), [id, load]);
   const provider = useMemo(() => {
     if (!data || data.error) return null;
-    const signature = `${id}:${JSON.stringify(data.versionByKey)}:${JSON.stringify(data.paramList.map((one) => [one.reading?.hash, one.concern?.tableCount, one.concern?.choiceCount]))}:${JSON.stringify(data.actionList.map((one) => one.id))}:${language.code}`;
+    // what the scenes say by name or state is in it too: the plan, a parameter, an action, a mapping or an
+    // execution renamed (resource/rename writes no version) is drawn anew
+    const nameList = [data.name, (data.paramList ?? []).map((one) => [one.id, one.name, one.throughName, one.isMissing]), data.actionList.map((one) => [one.resolved?.name, one.name, one.isDisabled]),
+      (data.choiceMapList ?? []).map((one) => one.name), (data.execList ?? []).map((one) => [one.id, one.name, one.state])];
+    const signature = `${id}:${JSON.stringify(data.versionByKey)}:${JSON.stringify(data.paramList.map((one) => [one.reading?.hash, one.concern?.tableCount, one.concern?.choiceCount]))}:${JSON.stringify(data.actionList.map((one) => one.id))}:${JSON.stringify(nameList)}:${language.code}`;
     return checkPlanProviderBuild(data, { word: t, act, signature });
   }, [data, id, act]);
   useEffect(() => {
@@ -242,6 +248,10 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   const actionOpen = (row) => store.dialogOpen('check-plan-action', { id, action: row.id });
   // the actions found by the words typed: a name, a table of either side
   const actionShownList = actionListFind(data.actionList, actionText, t);
+  // the action chosen, while it is there and shown
+  const actionChosen = actionShownList.find((one) => one.id === actionChosenId) ?? null;
+  const actionNameOf = (row) => row.resolved?.name || row.name || `${row.resolved?.source?.table?.name || row.source.table} → ${row.resolved?.target?.table?.name || row.target.table}`;
+  const actionRemove = () => store.dialogOpen('check-plan-action-remove', { id, action: actionChosen.id, name: actionNameOf(actionChosen) });
   return (
     <Page kind="check-plan" path={path} title={data.name} isExample={data.isExample} isWide
       badge={problemCount.error ? <StatusChip status="error" label={t('{count} errors', { count: problemCount.error })} />
@@ -264,19 +274,26 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
           </CardColumns>
         )}
       </Section>
-      <Section title={t('Actions')} lead={t('One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. A row opens it. They run in batches, cut when a table is about to be checked.')}
+      <Section title={t('Actions')} lead={t('One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. A row opens it; its round mark chooses it, to be removed from here. They run in batches, cut when a table is about to be checked.')}
         action={<ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>}>
         {/* found by a name or a table of either side: the order they run in is kept */}
         {data.actionList.length > 0 && (
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1 }}>
             <SearchField value={actionText} onChange={setActionText} placeholder={t('Find an action: a name, a table')} sx={{ width: 340, flex: 'none' }} />
             <Typography variant="caption" color="text.secondary" noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{t('{count} of {total}', { count: actionShownList.length, total: data.actionList.length })}</Typography>
+            <Box sx={{ flex: 1 }} />
+            <ActionButton icon={<DeleteOutline />} disabled={!actionChosen} onClick={actionRemove}
+              title={actionChosen ? t('Remove {name} from the plan…', { name: actionNameOf(actionChosen) }) : t('Choose an action by its round mark first')}>Remove…</ActionButton>
           </Stack>
         )}
         <Box sx={{ maxHeight: 520, overflowY: 'auto' }}>
-          <DataTable tableId="check-plan-action" rowList={actionShownList} rowKey={(row) => row.id} onRowClick={actionOpen}
+          <DataTable tableId="check-plan-action" rowList={actionShownList} rowKey={(row) => row.id} onRowClick={actionOpen} chosenKey={actionChosen?.id ?? ''}
             empty={paramDatabaseCount === 0 ? 'No action yet: add the database parameters first.' : data.actionList.length === 0 ? 'No action yet.' : 'No action by these words.'}
             columnList={[
+              // chosen by its mark, opened by the rest of its row
+              { key: 'choose', title: '', isNoWrap: true, render: (row) => (
+                <Radio size="small" checked={actionChosen?.id === row.id} onClick={(event) => { event.stopPropagation(); setActionChosenId(actionChosen?.id === row.id ? '' : row.id); }}
+                  slotProps={{ input: { 'aria-label': t('Choose {name}', { name: actionNameOf(row) }) } }} sx={{ p: 0.25, my: -0.5 }} />) },
               { key: 'table', title: 'Source table → target table', render: (row) => (
                 <TwoLine main={`${row.resolved?.source?.table?.name || row.source.table} → ${row.resolved?.target?.table?.name || row.target.table}`}
                   sub={`${row.source.param}.${row.source.table} → ${row.target.param}.${row.target.table}`} />) },

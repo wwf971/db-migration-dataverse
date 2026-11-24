@@ -66,7 +66,7 @@ def _database_view(project, database: dict) -> dict:
     known = DatabaseObject(project, database['id'])
     canvas_list = known.canvas_summary_list()
     return {**database, 'tableList': known.name_list_summary(KIND_TABLE_LIST), 'choiceList': known.name_list_summary(KIND_CHOICE_LIST),
-            'canvasList': canvas_list, 'canvasMain': known.canvas_main_id(),
+            'canvasList': canvas_list,
             'timeRead': max([one['time'] for one in canvas_list if one.get('time')] or [None], key=lambda one: one or '')}
 
 

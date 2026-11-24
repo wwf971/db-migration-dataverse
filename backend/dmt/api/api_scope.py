@@ -18,7 +18,7 @@ from dmt.api.registry import api
 from dmt.core.error import invalid, not_found
 from dmt.scope import scope_store
 from dmt.schema.snapshot_format import SchemaIndex
-from dmt.schema.table_order import TableOrderStore
+from dmt.schema.mig_table_order import TableOrderStore
 from dmt.suggest import MATCH_SCORE_MIN, PAIR_SCORE_MIN, SUGGEST_LIST, column_match, column_rank, table_pair, table_rank
 
 
@@ -57,6 +57,12 @@ def api_scope_item_add(ctx, holder: str, id: str, itemList: List[Any], groupList
 @api('scope/item/remove', 'items taken out of a scope, named as it keeps them')
 def api_scope_item_remove(ctx, holder: str, id: str, itemList: List[Any]):
     return {'scope': scope_store.scope_item_remove(ctx.project, holder, id, itemList)}
+
+
+@api('scope/item/move', 'an item of a scope put in another place of its order: right before another (before), right after one (after), or last with neither; '
+     'its rank changes, nothing else. The order is the scope\'s, one for all its groups')
+def api_scope_item_move(ctx, holder: str, id: str, item: Any, before: Any = None, after: Any = None):
+    return {'scope': scope_store.scope_item_move(ctx.project, holder, id, item, before, after)}
 
 
 @api('scope/missing/remove', 'the items of a scope that find nothing in the database it is held against, taken out')

@@ -6,16 +6,15 @@
 import { useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
-import InputAdornment from '@mui/material/InputAdornment';
 import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import { ActionButton, FormDialog, SelectField, timeShort } from '../components/index.jsx';
 import { language, t } from '../i18n.js';
 import { store } from '../store.js';
-import { fileNameProblem, scanLabel } from './option-set-excel.jsx';
+import { ExportFileNameField, exportFileDownload, fileNameProblem } from './export-file.jsx';
+import { scanLabel } from './option-set-excel.jsx';
 
 const TITLE = 'Export: ER diagram as HTML';
 const EXTENSION = '.html';
@@ -29,18 +28,7 @@ function fileNameDefault(database) {
   return `er-${database}-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
 }
 
-async function downloadHtml(exportId) {
-  const file = await store.call('er-diagram-html/download', { exportId });
-  const bytes = Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: file.mimeType }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = file.fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
+const downloadHtml = (exportId) => exportFileDownload('er-diagram-html/download', exportId);
 
 const versionLabel = (one) => t(one.isHead ? '{time} · {version} · head' : '{time} · {version}', { time: timeShort(one.time), version: one.versionId });
 
@@ -122,16 +110,14 @@ const ErDialog = observer(function ErDialog({ database, onClose }) {
         {!canvasList.length && <Alert severity="info">{t('No canvas made by a scan yet. Run “Scan: every table” (or another scan of tables) from the page of the database.')}</Alert>}
         <SelectField label={t('Canvas made by a scan')} value={canvasId} disabled={busy || !canvasList.length}
           onChange={(id) => canvasChoose(canvasList.find((one) => one.id === id))}
-          optionList={canvasList.map((one) => ({ value: one.id, label: t(one.isMain ? '{name} · {count} tables · main' : '{name} · {count} tables', { name: t(one.name), count: one.tableCount }) }))} />
+          optionList={canvasList.map((one) => ({ value: one.id, label: t('{name} · {count} tables', { name: t(one.name), count: one.tableCount }) }))} />
         <SelectField label={t('Version of the canvas')} value={canvasVersion} disabled={busy || !canvas} onChange={setCanvasVersion}
           optionList={(canvas?.versionList ?? []).map((one) => ({ value: one.versionId, label: versionLabel(one) }))} />
         <SelectField label={t('Option sets')} value={choiceKey} disabled={busy} onChange={setChoiceKey}
           helperText={t('A set of the list takes the place of the set of the same name on the canvas; global sets no column uses are scenes of their own, in the menu of the path bar.')}
           optionList={[{ value: CHOICE_NONE, label: t('None: those the canvas holds') },
             ...input.choiceVersionList.map((one) => ({ value: choiceKeyOf(one), label: t(one.isHead ? '{time} · {version} · {scan} · head' : '{time} · {version} · {scan}', { time: timeShort(one.time), version: one.versionId, scan: t(scanLabel(one)) }) }))]} />
-        <TextField label={t('File name')} value={fileName} disabled={busy} onChange={(event) => setFileName(event.target.value)}
-          error={Boolean(fileNameError)} helperText={fileNameError ? t(fileNameError) : t('The name of the downloaded file.')}
-          slotProps={{ input: { endAdornment: fileName.trim().toLowerCase().endsWith(EXTENSION) ? undefined : <InputAdornment position="end">{EXTENSION}</InputAdornment> } }} />
+        <ExportFileNameField value={fileName} onChange={setFileName} disabled={busy} extension={EXTENSION} />
       </>}
     </FormDialog>
   );

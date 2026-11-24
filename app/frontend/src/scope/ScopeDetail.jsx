@@ -37,8 +37,9 @@ import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import PlaylistRemoveOutlined from '@mui/icons-material/PlaylistRemoveOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
-import { ActionButton, ActionMenu, COMPACT_FIELD_SX, DataTable, Empty, KeyValue, Page, PartCard, ResourceLink, Section, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
+import { ActionButton, ActionMenu, COMPACT_FIELD_SX, Empty, KeyValue, Page, PartCard, ResourceLink, Section, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { CardColumns } from '../components/CardColumns.jsx';
+import { ReorderTable } from '../components/ReorderTable.jsx';
 import { Highlight, wordListOf } from '../components/NameTag.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
@@ -132,6 +133,16 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
   const run = (key, api, more = {}, success) => store.run(key, async () => { const out = await store.call(api, { holder, id, ...more }); await load(); store.refresh().catch(() => {}); return out; }, success);
   const itemOf = (row) => ({ logical: row.logical, name: row.name });
   const itemRemove = (row) => run('scope-item-remove', 'scope/item/remove', { itemList: [itemOf(row)] });
+  // an item moved among those shown is moved in the order of the scope, right beside the one it now stands
+  // next to: the same place whichever group, search or state shows it. Shown moved at once, then read again
+  const itemMove = (next, { row, to }) => {
+    const beside = to + 1 < next.length ? { before: itemOf(next[to + 1]) } : { after: itemOf(next[to - 1]) };
+    const besideRow = next[to + 1] ?? next[to - 1];
+    const rest = scope.itemList.filter((one, index) => index !== row.index);
+    const at = rest.indexOf(scope.itemList[besideRow.index]) + (beside.before ? 0 : 1);
+    setData({ ...data, scope: { ...scope, itemList: [...rest.slice(0, at), scope.itemList[row.index], ...rest.slice(at)] } });
+    run('scope-item-move', 'scope/item/move', { item: itemOf(row), ...beside });
+  };
   const groupToggle = (row, group, isIn) => run('scope-group-item', 'scope/group/item/set', { group: group.id, itemList: [itemOf(row)], isIn });
   const groupNew = async (itemList) => {
     const out = await run('scope-group-create', 'scope/group/create', itemList ? { itemList } : {});
@@ -214,8 +225,8 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
         </PartCard>
       </CardColumns>
       <Section title={t('Items')}
-        lead={against ? t('What the scope names, and what each finds in {database} as it was read. A name that finds nothing is kept: it may be there once the database is read again. A group is a subset of the items with a name: an item may be in several, and what names the scope may name its groups ({example}).', { database: against.name, example: scopeRefText(scope.name, groupList.length ? groupList.slice(0, 2).map((one) => one.name) : [t('Group 1')]) })
-          : t('What the scope names.')}>
+        lead={against ? t('What the scope names, and what each finds in {database} as it was read. A name that finds nothing is kept: it may be there once the database is read again. A group is a subset of the items with a name: an item may be in several, and what names the scope may name its groups ({example}). The items stand in an order of the scope, one for all its groups: drag a row by its handle, or move it with its arrows.', { database: against.name, example: scopeRefText(scope.name, groupList.length ? groupList.slice(0, 2).map((one) => one.name) : [t('Group 1')]) })
+          : t('What the scope names, in an order of its own: drag a row by its handle, or move it with its arrows.')}>
         {/* the groups: one chosen narrows the items to its own; its name and its removal stand beside it */}
         <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 1.25, minHeight: 30 }}>
           <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>{t('Groups')}</Typography>
@@ -251,8 +262,10 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
                 itemList={groupList.filter((group) => group.id !== groupShown).map((group) => ({ id: group.id, label: group.name }))} onChoose={(item) => groupPut(groupList.find((one) => one.id === item.id), true)} />
             </Stack>
             <Box sx={{ height: 520, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
-              <DataTable tableId="scope-item" rowList={rowList.slice(0, ROW_SHOWN_MAX)} rowKey={(row) => row.index} empty="Nothing by these words."
+              <ReorderTable tableId="scope-item" rowList={rowList.slice(0, ROW_SHOWN_MAX)} rowKey={(row) => `${row.logical ?? ''}:${row.name ?? ''}`} empty="Nothing by these words."
+                onReorder={itemMove} disabled={Boolean(store.busy['scope-item-move'])} labelOf={(row) => row.name || row.logical} orderTitle="Order"
                 columnList={[
+                  { key: 'place', title: '#', isNum: true, render: (row) => row.index + 1 },
                   { key: 'item', title: 'As written', render: (row) => <TwoLine main={<Highlight text={row.name || row.logical} wordList={wordList} />} sub={row.name && row.logical ? <Highlight text={row.logical} wordList={wordList} /> : t(row.logical ? 'a logical name' : 'a display name')} /> },
                   { key: 'state', title: 'State', isNoWrap: true, render: (row) => (row.state ? <StatusChip label={SCOPE_STATE_LABEL[row.state]} color={SCOPE_STATE_COLOR[row.state]} /> : '') },
                   { key: 'found', title: 'Finds', render: (row) => (row.matchList ? <FoundCell row={row} entryBy={data.entryByLogical ?? {}} type={type} /> : '') },

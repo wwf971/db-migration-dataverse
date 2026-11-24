@@ -289,18 +289,9 @@ class DatabaseObject:
     def canvas_summary_list(self) -> List[dict]:
         """the canvases as a list shows them, without reading what they hold"""
         by_id = self.metadata.get('canvasById') or {}
-        main = self.canvas_main_id()
         # an example because its database lies in the partition example
-        out = [{'id': canvas_id, 'database': self.id, 'isMain': canvas_id == main, **summary, 'isExample': self.is_example} for canvas_id, summary in by_id.items()]
+        out = [{'id': canvas_id, 'database': self.id, **summary, 'isExample': self.is_example} for canvas_id, summary in by_id.items()]
         return sorted(out, key=lambda one: (one.get('origin') != 'action', one.get('timeCreated') or ''))
-
-    def canvas_main_id(self) -> Optional[str]:
-        """the canvas the page of the database shows: the one chosen, else the first there is"""
-        by_id = self.metadata.get('canvasById') or {}
-        main = self.metadata.get('canvasMain')
-        if main in by_id:
-            return main
-        return next(iter(by_id), None)
 
     def canvas_doc(self, canvas_id: str) -> dict:
         doc = self.obj.data_of(self._k(_canvas_key(canvas_id))) if self.obj else None
@@ -436,11 +427,7 @@ class DatabaseObject:
         self._written(writer)
         by_id = dict(self.metadata.get('canvasById') or {})
         by_id.pop(canvas_id, None)
-        self._meta_set(writer, {'canvasById': by_id, **({'canvasMain': None} if self.metadata.get('canvasMain') == canvas_id else {})})
-
-    def canvas_main_set(self, canvas_id: str) -> None:
-        self.canvas_doc(canvas_id)
-        self._meta_set(self.writer(), {'canvasMain': canvas_id})
+        self._meta_set(writer, {'canvasById': by_id})
 
     def canvas_duplicate(self, canvas_id: str, name: str = '') -> dict:
         """a copy a person may change: of a canvas of their own, or of what a scan made"""
@@ -555,14 +542,14 @@ class DatabaseObject:
                 found = canvas_by_action.get(action['id'])
                 if found:
                     product = {'kind': KIND_CANVAS, 'id': found['id'], 'name': found['name'], 'time': found.get('time'), 'count': found.get('tableCount'),
-                               'versionCount': found.get('versionCount'), 'isMain': found.get('isMain')}
+                               'versionCount': found.get('versionCount')}
             else:
                 summary = self.name_list_summary(action['product'])
                 if summary['time']:
                     product = {'kind': action['product'], 'name': action['label'], **summary}
             # a scan into a list may make a canvas too (the option sets): opened from its row
             found = canvas_by_action.get(action['id']) if action['product'] != KIND_CANVAS else None
-            canvas = {'id': found['id'], 'name': found['name'], 'time': found.get('time'), 'isMain': found.get('isMain'), 'versionCount': found.get('versionCount')} if found else None
+            canvas = {'id': found['id'], 'name': found['name'], 'time': found.get('time'), 'versionCount': found.get('versionCount')} if found else None
             out.append({**action, 'productKind': action['product'], 'product': product, **({'canvas': canvas} if canvas else {})})
         return out
 
@@ -755,13 +742,34 @@ class DatabaseObject:
                 'timeRead': time_read, 'isLive': live}
 
     # ---------- what a canvas draws
-    def canvas_view(self, canvas_id: str, schema_table_set: Optional[set] = None) -> dict:
+    def canvas_view(self, canvas_id: str, schema_table_set: Optional[set] = None, version: Optional[str] = None,
+                    table_scope: Optional[dict] = None, choice_scope: Optional[dict] = None) -> dict:
         """a canvas with what it draws: { canvas, database, itemList, tableList, externalList, diagram,
-        changeList, versionList }. itemList: its tables and the option sets their columns use (every
-        one: local and global, state and status too) as items { key, kind, path, data } of the shape of
-        the migration schema, so the views of cloud-dev-vis draw a canvas with the code drawing the
-        schema; externalList: the tables looked up from the canvas and not on it"""
-        doc = self.canvas_doc(canvas_id)
+        changeList, versionList, reading, concern?, problemList }. itemList: its tables and the option
+        sets their columns use (every one: local and global, state and status too) as items { key, kind,
+        path, data } of the shape of the migration schema, so the views of cloud-dev-vis draw a canvas
+        with the code drawing the schema; externalList: the tables looked up from the canvas and not on it.
+
+        version: one of its versions (its head without one); reading says which was read. table_scope,
+        choice_scope: scopes of the database ({ scope, groupList? }, held by the database unless a
+        holder is said) narrowing what is drawn to what is of concern (dmt_core_scope.md#of-concern);
+        a table scope alone draws the option sets of the tables it keeps, not every one a scan read"""
+        version_list = self.obj.version_list_of(self._k(_canvas_key(canvas_id))) if self.obj else []
+        if version and not any(one['versionId'] == version for one in version_list):
+            raise not_found(f'the canvas {canvas_id} has no version {version}')
+        doc = self.item_data_of(_canvas_key(canvas_id), version) if version else self.canvas_doc(canvas_id)
+        head = next((one for one in version_list if one.get('isHead')), None)
+        shown = next((one for one in version_list if one['versionId'] == version), None) if version else head
+        concern, problem_list = None, []
+        if table_scope or choice_scope:
+            from dmt.scope.scope_set import reading_scoped, scope_ref_check
+            table_ref = scope_ref_check(table_scope, 'table')
+            choice_ref = scope_ref_check(choice_scope, 'choice')
+            held = lambda ref: ({**ref, 'holder': ref.get('holder') or self.id} if ref and ref.get('scope') else ref)  # noqa: E731
+            scoped = reading_scoped(self.project, {'schema': doc.get('schema') or _schema_empty(), 'tableTime': doc.get('tableTime') or {}}, held(table_ref), held(choice_ref))
+            doc = {**doc, 'schema': scoped['schema'], 'tableTime': scoped['tableTime']}
+            concern, problem_list = scoped['concern'], scoped['problemList']
+        is_choice_all = doc.get('action') in CHOICE_ALL_ACTION_SET and (not table_scope or bool(choice_scope))
         db = self.id
         index = SchemaIndex(doc.get('schema') or {})
         name_by = self.table_name_by_logical()
@@ -782,17 +790,20 @@ class DatabaseObject:
                     external.setdefault(column['lookupTable'], {'logical': column['lookupTable'], 'name': column.get('lookupTableName') or column['lookupTable'],
                                                                 'isInDatabase': column['lookupTable'] in name_by if name_by else True})
         # a whole scan, or a scan of option sets, holds option sets no column of its tables uses: they are drawn too
-        if doc.get('action') in CHOICE_ALL_ACTION_SET:
+        if is_choice_all:
             for choice in index.choice_by_name.values():
                 choice_needed.setdefault(f'canvas.{db}.choice.{choice["name"]}', choice)
         for key, choice in choice_needed.items():
             item_list.append({'key': key, 'kind': 'schema-choice', 'name': choice.get('displayName') or choice['name'], 'path': f'/canvas/schema/{db}/choice/{choice["name"]}',
                               'data': choice_item_build(choice, db)})
         meta = {key: doc.get(key) for key in ('id', 'name', 'description', 'origin', 'action', 'time', 'timeCreated', 'source', 'isSystemColumnShown')}
-        meta.update({'isExample': self.is_example, 'database': self.id, 'isMain': self.canvas_main_id() == canvas_id, 'tableCount': len(present), 'choiceCount': len(choice_needed)})
+        meta.update({'isExample': self.is_example, 'database': self.id, 'tableCount': len(present), 'choiceCount': len(choice_needed)})
+        reading = {'versionId': (shown or {}).get('versionId'), 'isHead': not version or bool((shown or {}).get('isHead')), 'time': doc.get('time'),
+                   'versionTime': (shown or {}).get('time'), 'note': (shown or {}).get('note') or ''}
         return {'canvas': meta, 'database': self.database, 'itemList': item_list, 'tableList': table_list,
                 'externalList': sorted(external.values(), key=lambda one: one['logical']), 'diagram': doc.get('diagram'),
-                'changeList': doc.get('changeList') or [], 'versionList': self.obj.version_list_of(self._k(_canvas_key(canvas_id)))}
+                'changeList': doc.get('changeList') or [], 'versionList': version_list, 'reading': reading,
+                **({'concern': concern} if concern else {}), 'problemList': problem_list}
 
 
 def canvas_list_all(project: Project) -> List[dict]:

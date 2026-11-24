@@ -20,9 +20,9 @@ def _schema_table_set(project, database: dict) -> set:
         return set()
 
 
-def _full(ctx, known: DatabaseObject, canvas_id: str) -> dict:
+def _full(ctx, known: DatabaseObject, canvas_id: str, version: Optional[str] = None, table_scope: Optional[dict] = None, choice_scope: Optional[dict] = None) -> dict:
     table_set = _schema_table_set(ctx.project, known.database)
-    return {**known.canvas_view(canvas_id, table_set), 'isSchemaBound': bool(table_set)}
+    return {**known.canvas_view(canvas_id, table_set, version, table_scope, choice_scope), 'isSchemaBound': bool(table_set)}
 
 
 # ---------- the names of the tables and the option sets
@@ -115,9 +115,9 @@ def api_canvas_list(ctx, database: Optional[str] = None):
     return {'canvasList': DatabaseObject(ctx.project, database).canvas_summary_list() if database else canvas_list_all(ctx.project)}
 
 
-@api('canvas/get', 'a canvas with what it draws: its tables and option sets as items, the tables they look up outside it, how it is drawn, its changes and versions')
-def api_canvas_get(ctx, database: str, id: str):
-    return _full(ctx, DatabaseObject(ctx.project, database), id)
+@api('canvas/get', 'a canvas with what it draws: its tables and option sets as items, the tables they look up outside it, how it is drawn, its changes and versions; version: one of its versions (its head without one); tableScope, choiceScope: scopes of the database { scope, groupList? } narrowing what is drawn to what is of concern')
+def api_canvas_get(ctx, database: str, id: str, version: Optional[str] = None, tableScope: Optional[dict] = None, choiceScope: Optional[dict] = None):
+    return _full(ctx, DatabaseObject(ctx.project, database), id, version, tableScope, choiceScope)
 
 
 @api('canvas/create', 'a canvas of a person on a database, empty or with tables read now')
@@ -167,13 +167,6 @@ def api_canvas_duplicate(ctx, database: str, id: str, name: str = ''):
     known = DatabaseObject(ctx.project, database)
     doc = known.canvas_duplicate(id, name)
     return {'id': doc['id'], 'database': known.id, 'name': doc['name'], 'isExample': known.is_example}
-
-
-@api('canvas/main/set', 'the canvas the page of its database shows')
-def api_canvas_main_set(ctx, database: str, id: str):
-    known = DatabaseObject(ctx.project, database)
-    known.canvas_main_set(id)
-    return {'canvasList': known.canvas_summary_list()}
 
 
 @api('canvas/remove', 'a canvas removed')

@@ -16,7 +16,6 @@ app/frontend/dist/viewer/): the scenes cloud-dev-vis draws of a canvas made by a
 """
 from __future__ import annotations
 
-import base64
 import json
 import os
 import re
@@ -25,11 +24,12 @@ from typing import List, Optional
 from dmt.api.registry import api
 from dmt.core.error import invalid, not_found
 from dmt.core.message import message_action
-from dmt.plugins.option_set_excel import (FILE_NAME_FORBIDDEN, FILE_NAME_MAX, FILE_NAME_RESERVED, KIND_LIST, snapshot_read,
-                                          version_list_of)
+from dmt.plugins.option_set_excel import KIND_LIST, snapshot_read, version_list_of
 from dmt.schema.database_object import KIND_CHOICE_LIST, SCAN_ACTION_BY_ID, DatabaseObject
 from dmt.schema.snapshot_format import CHOICE_TYPE_SET, SchemaIndex
-from dmt.util.fileio import text_read, text_write_atomic
+from dmt.util.export_file import export_read, export_write
+from dmt.util.export_file import file_name_check as _file_name_check
+from dmt.util.fileio import text_read
 from dmt.util.ids import id_new, time_now
 
 DATA_KIND = 'database-er'
@@ -59,20 +59,8 @@ def viewer_read() -> tuple:
 
 
 def file_name_check(name) -> Optional[str]:
-    """the download name a person chose, with .html (the rules of the Excel export); None keeps the default"""
-    if name is None:
-        return None
-    if not isinstance(name, str) or not name.strip():
-        raise invalid('the file name must be nonempty text')
-    name = name.strip()
-    if not name.lower().endswith('.html'):
-        name += '.html'
-    stem = name[:-len('.html')]
-    if (FILE_NAME_FORBIDDEN.search(name) or not stem or stem.rstrip(' .') != stem
-            or stem.split('.')[0].strip().upper() in FILE_NAME_RESERVED or len(name) > FILE_NAME_MAX):
-        raise invalid(f'a file name cannot contain < > : " / \\ | ? * or control characters, end with a dot or space, '
-                      f'be a reserved Windows name, or exceed {FILE_NAME_MAX} characters')
-    return name
+    """the download name a person chose, with .html (the rules of every export); None keeps the default"""
+    return _file_name_check(name, '.html', 'a file name')
 
 
 def _canvas_key(canvas_id: str) -> str:
@@ -80,9 +68,9 @@ def _canvas_key(canvas_id: str) -> str:
 
 
 def canvas_list_of(known: DatabaseObject) -> List[dict]:
-    """the canvases made by a scan, the main one first, then the newest: [{ id, name, action, actionLabel,
-    isMain, time, versionList: [{ versionId, time, note, isHead }] }]. A canvas of a person is no reading
-    of the database as a whole, and is not offered"""
+    """the canvases made by a scan, those holding tables first, the newest first: [{ id, name, action,
+    actionLabel, time, versionList: [{ versionId, time, note, isHead }] }]. A canvas of a person is no
+    reading of the database as a whole, and is not offered"""
     out = []
     for one in known.canvas_summary_list():
         if one.get('origin') != 'action':
@@ -90,11 +78,12 @@ def canvas_list_of(known: DatabaseObject) -> List[dict]:
         versions = known.item_version_list(_canvas_key(one['id']))
         out.append({'id': one['id'], 'name': one.get('name') or one['id'], 'action': one.get('action'),
                     'actionLabel': (SCAN_ACTION_BY_ID.get(one.get('action')) or {}).get('label') or one.get('action') or '',
-                    'isMain': bool(one.get('isMain')), 'time': one.get('time'), 'tableCount': one.get('tableCount') or 0,
+                    'time': one.get('time'), 'tableCount': one.get('tableCount') or 0,
                     'versionList': sorted(({'versionId': v['versionId'], 'time': v.get('time'), 'note': v.get('note') or '', 'isHead': bool(v.get('isHead'))}
                                            for v in versions), key=lambda v: v['time'] or '', reverse=True)})
     out.sort(key=lambda one: one['time'] or '', reverse=True)
-    out.sort(key=lambda one: not one['isMain'])
+    # an ER diagram is of tables: the scan of option sets alone is offered last
+    out.sort(key=lambda one: not one['tableCount'])
     return out
 
 
@@ -245,20 +234,11 @@ def export_run(project, database_id: str, canvas: Optional[str] = None, canvasVe
                        'isSystemColumnShown': bool(doc.get('isSystemColumnShown'))},
             'itemList': built['itemList'], 'choiceAsideList': built['choiceAsideList'], 'source': source}
     js, css = viewer_read()
-    folder = project.path(*FOLDER)
-    os.makedirs(folder, exist_ok=True)
     file_name = file_name or f'er-{re.sub(r"[^A-Za-z0-9_-]+", "-", known.id)}-{export_id}.html'
     result = {'exportId': export_id, 'fileName': file_name, 'tableCount': built['tableCount'], 'choiceCount': built['choiceCount'],
               'choiceAsideCount': len(built['choiceAsideList']), 'source': source}
-    text_write_atomic(os.path.join(folder, export_id + '.html'), html_build(data, js, css))
-    text_write_atomic(os.path.join(folder, export_id + '.json'), json.dumps(result, ensure_ascii=False, indent=1))
+    export_write(project, FOLDER, html_build(data, js, css), '.html', result, export_id)
     return result
-
-
-def _export_id_check(export_id) -> str:
-    if not isinstance(export_id, str) or not re.fullmatch(r'[a-z0-9]+', export_id):
-        raise invalid('invalid export id')
-    return export_id
 
 
 @api('er-diagram-html/input', 'the canvases made by a scan with their versions and the saved option-set versions an ER diagram can be made of; reads nothing from the database')
@@ -274,18 +254,8 @@ def api_export(ctx, id: str, canvas: Optional[str] = None, canvasVersion: Option
 
 @api('er-diagram-html/download', 'an ER diagram made before, as base64, with its file name and its source')
 def api_download(ctx, exportId: str):
-    folder = ctx.project.path(*FOLDER)
-    path = os.path.join(folder, _export_id_check(exportId) + '.html')
-    if not os.path.isfile(path):
-        raise not_found('the HTML file is no longer there: export the ER diagram again')
-    meta = {}
-    try:
-        meta = json.loads(text_read(os.path.join(folder, exportId + '.json')))
-    except Exception:
-        pass
-    with open(path, 'rb') as stream:
-        data = base64.b64encode(stream.read()).decode('ascii')
-    return {'fileName': meta.get('fileName') or f'er-{exportId}.html', 'base64': data, 'mimeType': 'text/html', 'source': meta.get('source')}
+    file = export_read(ctx.project, FOLDER, exportId, '.html', f'er-{exportId}.html', 'the HTML file is no longer there: export the ER diagram again')
+    return {'fileName': file['fileName'], 'base64': file['base64'], 'mimeType': file['mimeType'], 'source': file['meta'].get('source')}
 
 
 @message_action('database.er.export', 'Export: ER diagram as HTML', 'database')

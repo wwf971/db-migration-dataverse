@@ -77,7 +77,7 @@ The columns are put in order in a `ReorderTable` ([Pieces](dmt_impl_ui.md#pieces
 | type | *Global* / *Local* (グローバル / ローカル) |
 | values and labels | one option a line, `{value}: {label}` |
 | used in | two columns, one use a line in both: `{table name}({table})` and `{column name}({column})` |
-| cells | Calibri 11, text, wrapped, top aligned; widths 34 / 34 / 14 / 70 characters, and the *Used in* columns as wide as their longest line (at least 30, at most Excel's 255) |
+| cells | 11pt in the font of the language (Calibri; Yu Gothic UI in Japanese), text, wrapped, top aligned; widths 34 / 34 / 14 / 70 characters, and the *Used in* columns as wide as their longest line (at least 30, at most Excel's 255) |
 | row height | the most lines in a cell of the row × 16 + 4 points, counted as Excel would wrap them: a wide (CJK) character as two, `W M w m @ %` as one and a half |
 | a set taller than 25 lines | continues on the next rows, 25 lines each (Excel stops a row at 409 points): the lists (values, the two *Used in* columns, which stay line for line) go on where they stopped, the other cells are repeated; nothing is truncated |
 
@@ -100,11 +100,12 @@ The exports of a workspace stay in `{project}/export/option-set-excel/` until re
 | --- | --- |
 | `backend/dmt/plugins/__init__.py` | the plugins of the backend, loaded by the registry after the apis |
 | `backend/dmt/plugins/option_set_excel.py` | the reading of the earlier complete scans (`register_list_kind`), the versions with their parameters (`version_list_of`), the parameters and their checks, `is_boolean_choice`, the workbook (`workbook_bytes`), `export_run`, the apis, the action |
+| `backend/dmt/util/excel.py`, `backend/dmt/util/export_file.py`, `app/frontend/src/plugins/export-file.jsx` | what every export shares: the heading row, the cells, how wide a text is and where it wraps; the file name and its rules, the file written and downloaded; the fields of the panel ([dmt_impl_export_file.md](dmt_impl_export_file.md)) |
 | `backend/dmt/schema/database_object.py` | the option-set scan and its parameters (`choice_scan_param`, `choice_scan_tag`, `paramChoiceList` of the action), and the scans' exact versions |
 | `backend/dmt/driver/webapi.py` | `choice_all_list`: the complete scan from Dataverse, with `isBoolean` and `usageList` |
 | `backend/dmt/driver/base.py` | `choice_all_list` of the other drivers, `usageList` from the schema |
 | `app/frontend/src/plugins/index.jsx` | the plugins of the app: their actions (`PluginActionMenu`), dialogs and reply components |
-| `app/frontend/src/plugins/option-set-excel.jsx` | the panel (`ExcelDialog`), the reply (`ExcelResult`), `fileNameProblem` |
+| `app/frontend/src/plugins/option-set-excel.jsx` | the panel (`ExcelDialog`), the reply (`ExcelResult`) |
 | `app/frontend/src/components/ReorderTable.jsx`, `components/index.jsx` (`ActionMenu`, `Section.titleAction`) | the pieces the panel and the menu are made of |
 | `react-doc-package/db-migration-tool/type.yaml` | the kind `option-set-list` of the database type, kept for the versions saved by earlier tools |
 | `backend/tests/test_option_set_excel.py`, `app/frontend/tests/database.test.mjs` | its tests |
@@ -114,7 +115,7 @@ openpyxl (`backend/requirements.txt`) writes the workbook; no Excel is needed on
 ## Changing it
 
 - A new parameter is checked in `export_run` before the scan, so a wrong one never costs a connection; give it a default that keeps what the api did before, and let the panel choose its own default.
-- A new column is a line of `COLUMNS` (its heading and width), its value in `workbook_bytes`, and its Japanese heading in `LABELS_JA`; a column holding a list, one item a line, is in `LIST_COLUMNS` too.
+- A new column is a line of `COLUMNS` (its heading and width), its value in `workbook_bytes`, and its Japanese heading in `LABELS_JA`; a column holding a list, one item a line, is in `LIST_COLUMNS` too. How a heading or a cell looks, how a width is measured, is the Excel utilities' (`dmt/util/excel.py`), shared by every workbook: changed there, not here.
 - What the export needs from a scan is a parameter of the option-set scan, said in the tag of each version; a version without a tag must still export, by a rule said here. The default scan stays one request, and the reads of tables into canvases stay as they are.
 - Another export is another action in the slot `database` / `option-sets` of a plugin, with its own dialog and reply component; it appears in the menu by itself.
 - Every text of the panel through `t()`, with its Japanese in `i18n-ja.js` in the same change. Run `tests.test_option_set_excel` and the frontend tests; open the panel against a project of example data (never a real database) and drag a column with the panel short enough to scroll.

@@ -6,9 +6,10 @@ their holder:
                                     groupList?, from?, derive?, timeCreated }
 
     holder    a resource that may hold scopes (HOLDER_BY_KIND): a database, a check plan
-    itemList  [{ logical?, name?, groupList? }]: what the scope names, by logical name, display name,
-              or both (scope_match.py); held against a reading, each finds what it names, or is said
-              missing
+    itemList  [{ logical?, name?, groupList?, rank? }]: what the scope names, by logical name, display
+              name, or both (scope_match.py), in the order of the scope (rank: one order for the whole
+              scope, given on demand to items kept before they had one); held against a reading, each
+              finds what it names, or is said missing
     groupList [{ id, name, description? }]: its groups, subsets of its items with a name
               (scope_group.py); an item says the groups it is in, so it leaves them when it goes
     from      { holder, scope }: the scope of another holder it was imported from (a copy: it follows
@@ -29,9 +30,11 @@ from dmt.core.error import DmtError, conflict, invalid, not_found
 from dmt.core.resource import folder_describe
 from dmt.scope.scope_group import (GROUP_MAX, group_count_by, group_find, group_id_list_resolve, group_list_of, group_name_check, scope_item_list_of, scope_ref_text,
                                    scope_ref_text_parse)
-from dmt.scope.scope_match import SCOPE_TYPE_LIST, EntryIndex, entry_of, item_key, item_list_check, item_of_entry, scope_match, scope_type_check
+from dmt.scope.scope_match import (SCOPE_TYPE_LIST, EntryIndex, entry_of, item_check, item_key, item_list_check, item_list_ranked, item_of_entry, scope_match,
+                                   scope_type_check)
 from dmt.suggest import choice_kind_check, choice_list_of_tables
 from dmt.util.ids import id_new, name_default, time_now
+from dmt.util.rank import rank_between
 
 KIND_SCOPE = 'scope'
 SCOPE_FORMAT = 'dmt.scope/1'
@@ -129,8 +132,11 @@ class ScopeStore:
         return [one['key'][len(prefix):] for one in self.workspace.records(KIND_SCOPE) if one['key'].startswith(prefix)]
 
     def find(self, scope_id: str) -> Optional[dict]:
+        """a scope, its items in its order with their ranks (given on demand to those kept without)"""
         data = self.workspace.data(key_scope(self.holder['id'], str(scope_id or '')))
-        return {'id': scope_id, **data} if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return None
+        return {'id': scope_id, **data, 'itemList': item_list_ranked(data.get('itemList') or [])}
 
     def get(self, scope_id: str, scope_type: Optional[str] = None) -> dict:
         found = self.find(scope_id)
@@ -171,9 +177,9 @@ class ScopeStore:
         body = {key: value for key, value in data.items() if key != 'id' and value is not None}
         # an item is only in groups its scope has: a group gone, or one of another scope, is dropped
         known = {one['id'] for one in group_list_of(body)}
-        body['itemList'] = [({**{key: value for key, value in item.items() if key != 'groupList'},
-                              **({'groupList': kept} if kept else {})}) for item in body.get('itemList') or []
-                            for kept in [[one for one in item.get('groupList') or [] if one in known]]]
+        body['itemList'] = item_list_ranked(({**{key: value for key, value in item.items() if key != 'groupList'},
+                                              **({'groupList': kept} if kept else {})}) for item in body.get('itemList') or []
+                                            for kept in [[one for one in item.get('groupList') or [] if one in known]])
         if not body.get('groupList'):
             body.pop('groupList', None)
         self.workspace.put(KIND_SCOPE, key_scope(self.holder['id'], scope_id), body, partition=self.holder['partition'], name=body.get('name') or scope_id,
@@ -257,7 +263,7 @@ def scope_create(project, holder_id: str, scope_type: str, name: str = '', item_
 
 
 def scope_update(project, holder_id: str, scope_id: str, patch: dict) -> dict:
-    """its name, its description, its items (replaced whole)"""
+    """its name, its description, its items (replaced whole, in the order given)"""
     store = ScopeStore(project, holder_id)
     scope = dict(store.get(scope_id))
     for key in ('name', 'description'):
@@ -266,7 +272,8 @@ def scope_update(project, holder_id: str, scope_id: str, patch: dict) -> dict:
     if not str(scope.get('name') or '').strip():
         raise invalid('a scope has a name')
     if patch.get('itemList') is not None:
-        scope['itemList'] = item_list_check(patch['itemList'])
+        # the order is the one given: ranks said with the items would sort them back
+        scope['itemList'] = [{key: value for key, value in one.items() if key != 'rank'} for one in item_list_check(patch['itemList'])]
     store.write(scope_id, scope)
     return store.describe(store.get(scope_id), is_detailed=True)
 
@@ -295,6 +302,38 @@ def scope_item_remove(project, holder_id: str, scope_id: str, item_list: List[An
     scope['itemList'] = kept
     store.write(scope_id, scope, 'items removed')
     return {**store.describe(store.get(scope_id), is_detailed=True), 'removedCount': removed}
+
+
+def scope_item_move(project, holder_id: str, scope_id: str, item: Any, before: Any = None, after: Any = None) -> dict:
+    """an item put in another place of the scope's order: right before one (before), right after one
+    (after), or last. Its rank changes, nothing else: the order is the scope's, whichever group is shown"""
+    store = ScopeStore(project, holder_id)
+    scope = dict(store.get(scope_id))
+    item_list = scope.get('itemList') or []
+    key_list = [item_key(one) for one in item_list]
+
+    def index_of(said, what):
+        key = item_key(item_check(said))
+        if key not in key_list:
+            raise not_found(f'the scope {scope.get("name") or scope_id} has no item {said.get("logical") or said.get("name") if isinstance(said, dict) else said} ({what})')
+        return key_list.index(key)
+
+    if before is not None and after is not None:
+        raise invalid('an item is moved before one item, or after one, not both')
+    moved = item_list[index_of(item, 'to move')]
+    others = [one for one in item_list if one is not moved]
+    near = before if before is not None else after
+    if near is not None:
+        index = index_of(near, 'to move it beside')
+        if item_list[index] is moved:
+            raise invalid('an item is moved beside another item, not beside itself')
+        at = others.index(item_list[index]) + (1 if after is not None else 0)
+    else:
+        at = len(others)
+    rank = rank_between(others[at - 1]['rank'] if at > 0 else '', others[at]['rank'] if at < len(others) else '')
+    scope['itemList'] = [*others[:at], {**moved, 'rank': rank}, *others[at:]]
+    store.write(scope_id, scope, 'item moved')
+    return {**store.describe(store.get(scope_id), is_detailed=True), 'moved': {'item': item_key(moved), 'rank': rank, 'index': at}}
 
 
 def scope_missing_remove(project, holder_id: str, scope_id: str, database: str = '') -> dict:

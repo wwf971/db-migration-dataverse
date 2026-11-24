@@ -28,7 +28,7 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
         from dmt.scope.scope_store import scope_update
         scope_update(project, part[1], part[3], {'name': name})
     elif len(part) == 4 and kind == 'database' and part[2] == 'order':
-        from dmt.schema.table_order import TableOrderStore
+        from dmt.schema.mig_table_order import TableOrderStore
         TableOrderStore(project, part[1]).rename(part[3], name)
     elif len(part) == 5 and kind == 'check' and part[1] == 'plan' and part[3] == 'scope':
         from dmt.scope.scope_store import scope_update

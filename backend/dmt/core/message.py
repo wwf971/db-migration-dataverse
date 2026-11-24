@@ -46,21 +46,24 @@ _lock = threading.Lock()
 
 
 class MessageAction:
-    def __init__(self, kind: str, title: str, fn: Callable, target_kind: str):
+    def __init__(self, kind: str, title: str, fn: Callable, target_kind: str, param_logged: Optional[Callable] = None):
         self.kind = kind
         self.title = title
         self.fn = fn
         self.target_kind = target_kind
+        self.param_logged = param_logged
 
 
 ACTION_BY_KIND: Dict[str, MessageAction] = {}
 
 
-def message_action(kind: str, title: str, target_kind: str = ''):
+def message_action(kind: str, title: str, target_kind: str = '', param_logged: Optional[Callable] = None):
     """registers fn(project, target, param) -> { status?, title?, content } as what a request of this
-    kind does. target_kind: the kind of resource it is sent to (the first segment of its path)"""
+    kind does. target_kind: the kind of resource it is sent to (the first segment of its path);
+    param_logged(param) -> param: what the log keeps of what a request was sent, when that is large (the
+    pictures of an export said by their count, not kept); the action itself is given all of it"""
     def wrap(fn):
-        ACTION_BY_KIND[kind] = MessageAction(kind, title, fn, target_kind)
+        ACTION_BY_KIND[kind] = MessageAction(kind, title, fn, target_kind, param_logged)
         return fn
     return wrap
 
@@ -134,7 +137,8 @@ def message_send(project: Project, kind: str, target: str, param: Optional[dict]
     if action.target_kind and target.split('/')[1:2] != [action.target_kind]:
         raise invalid(f'{kind} is sent to a {action.target_kind} (/{action.target_kind}/…), not to {target}')
     store = MessageStore(project)
-    request = store.append({'role': 'request', 'kind': kind, 'target': target, 'title': action.title, 'param': param or {}})
+    logged = action.param_logged(param or {}) if action.param_logged else param or {}
+    request = store.append({'role': 'request', 'kind': kind, 'target': target, 'title': action.title, 'param': logged})
     start = time.monotonic()
     try:
         answer = action.fn(project, target, param or {}) or {}
@@ -257,7 +261,7 @@ def _database_order(project: Project, target: str, param: dict) -> dict:
     """the migration order of the tables of a database (doc/dmt_core_database.md#the-migration-order-of-tables):
     param { canvas?, version?, scope?, name? }. Computed from what was read (a scan result, or the active
     reading), of every table or of those of a table scope; nothing is read from the database"""
-    from dmt.schema.table_order import TableOrderStore, table_order_path
+    from dmt.schema.mig_table_order import TableOrderStore, table_order_path
     database_id = target.split('/')[2]
     one = TableOrderStore(project, database_id).run(str(param.get('canvas') or ''), str(param.get('version') or ''), param.get('scope'), str(param.get('name') or ''))
     count = one['result']['count']
