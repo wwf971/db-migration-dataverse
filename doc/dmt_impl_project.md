@@ -57,7 +57,9 @@ A **project** is the folder of one workspace of migrations; the app calls it the
 /connection, /connection/{id}       a kind of many has a collection, which holds its resources
 /pool, /pool/{id}                   the pools: their kind stands under the connections (its parent)
 /database, /database/{id}
-/database/{id}/canvas/{id}          a database holds its canvases
+/database/{id}/canvas/{id}          a database holds its canvases,
+/database/{id}/scope/{id}           its scopes (dmt_core_scope.md),
+/database/{id}/order/{id}           and the migration orders computed for it
 /mig-schema, /mig-schema/{id}       the migration schemas
 /mig-plan, /mig-plan/{id}           the migration plans
 /mig-exec, /mig-exec/{id}           the migration executions

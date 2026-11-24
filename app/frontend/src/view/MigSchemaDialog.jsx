@@ -25,8 +25,9 @@ import AutoFixHighOutlined from '@mui/icons-material/AutoFixHighOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import EastOutlined from '@mui/icons-material/EastOutlined';
-import { ActionButton, COMPACT_FIELD_SX, DataTable, DetailDialog, FormDialog, SelectField, TwoLine, timeShort } from '../components/index.jsx';
-import { CheckList, NameField, nameDefault } from '../components/FormFields.jsx';
+import { ActionButton, DataTable, DetailDialog, FormDialog, SelectField, TwoLine, timeShort } from '../components/index.jsx';
+import { NameField, nameDefault } from '../components/FormFields.jsx';
+import { NameTickList } from '../components/NameTickList.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { act } from './dialog-act.js';
@@ -109,22 +110,12 @@ function ReadingPicker({ reading, value, onChange }) {
 }
 
 // tables ticked from a long list, found by words: those of the source of a schema
+// tables ticked under a search: the general tick list, given the tables
 function TableTickList({ tableList, valueList, onChange, empty }) {
-  const [search, setSearch] = useState('');
-  const wordList = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = tableList.filter((one) => wordList.every((word) => `${one.name} ${one.logical}`.toLowerCase().includes(word)));
-  return (
-    <Stack spacing={1}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <TextField size="small" label={t('Find a table')} value={search} onChange={(event) => setSearch(event.target.value)} sx={{ flex: 1, ...COMPACT_FIELD_SX }} />
-        <Button size="small" onClick={() => onChange([...new Set([...valueList, ...shown.map((one) => one.logical)])])}>{t('Tick those shown')}</Button>
-        <Button size="small" onClick={() => onChange(valueList.filter((one) => !shown.some((table) => table.logical === one)))}>{t('Untick those shown')}</Button>
-      </Stack>
-      <CheckList optionList={shown.map((one) => ({ value: one.logical, label: one.name || one.logical, note: [one.logical, one.isCustom ? t('custom') : t('system'), one.isIntersect ? t('N:N') : '', t('{count} columns', { count: one.columnCount })].filter(Boolean).join(' · ') }))}
-        valueList={valueList} onChange={onChange} empty={empty} />
-      <Typography variant="caption" color="text.secondary">{t('{count} of {total} tables ticked', { count: valueList.length, total: tableList.length })}</Typography>
-    </Stack>
-  );
+  const itemList = useMemo(() => tableList.map((one) => ({ id: one.logical, name: one.name || one.logical, sub: one.logical,
+    note: [one.isCustom ? t('custom') : t('system'), one.isIntersect ? t('N:N') : '', t('{count} columns', { count: one.columnCount })].filter(Boolean).join(' · ') })), [tableList]);
+  return <NameTickList itemList={itemList} valueList={valueList} onChange={onChange} height={260} placeholder="Find a table" empty={empty}
+    countText={(count, total) => t('{count} of {total} tables ticked', { count, total })} />;
 }
 
 // ---------- a new schema

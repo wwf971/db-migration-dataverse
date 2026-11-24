@@ -13,6 +13,7 @@ the workspace folder (dmt_impl_project.md)
                             partitions example and real (dmt_core.md#where-it-is-kept)
                               database, connection, pool          (dmt_core_database.md, dmt_core_connection.md)
                               readings: table-list, choice-list, canvas, a version per reading
+                              scope (of a database, of a check plan), table-order        (dmt_core_scope.md, dmt_core_database.md)
                               mig-schema + frozen readings + table and option set maps   (dmt_core_mig_schema.md)
                               mig-plan: operator nodes, actions, groups                  (dmt_core_mig_plan.md)
                               mig-exec: the plan version it runs, the accounts bound     (dmt_core_mig_exec.md)
@@ -31,7 +32,7 @@ the workspace folder (dmt_impl_project.md)
 
 | Layer | What it does | Document |
 | --- | --- | --- |
-| core model | the resources and how they relate: databases and their readings, connections and pools, migration schemas, plans, executions, diagrams, the config | [dmt_core.md](dmt_core.md) and `dmt_core_{resource}.md` |
+| core model | the resources and how they relate: databases and their readings, scopes (what is of concern), connections and pools, migration schemas, plans, executions, diagrams, the config | [dmt_core.md](dmt_core.md) and `dmt_core_{resource}.md` |
 | configuration | machine settings (`config.yaml`) and the remembered shape of the app (`ui-state.json`), in the data folder; the semantic config is a resource of the core | [dmt_impl_config.md](dmt_impl_config.md) |
 | project | the workspace folder, found by `dmt-project.yaml`; the workspace object; its resources as a graph, each with a path, each renamed by it; the layout before, adopted; the data folder of a machine | [dmt_impl_project.md](dmt_impl_project.md) |
 | connection | API systems (built in), databases, connections (method, url, authentication, options), secrets, pools; the drivers; a local database and a mock Web API to rehearse with | [dmt_impl_connection.md](dmt_impl_connection.md) |
@@ -40,6 +41,7 @@ the workspace folder (dmt_impl_project.md)
 | execution | the engine running a graph of steps with a journal: pause, stop, crash, resume, per-run steps; the actions of a plan as its steps | [dmt_impl_execution.md](dmt_impl_execution.md) |
 | ETL operators | what is common to carrying values and to comparing them: the operators of a value and pipelines of them, values compared as their type means it, row filters; declared once for the backend and the app; the step editor, the filter editor, a pipeline drawn | [dmt_impl_etl_ops.md](dmt_impl_etl_ops.md) |
 | data check | whether the rows of a source table are in a target table, and the same: check actions as functions answering a receipt, check plans on the databases they are given, executions in batches on the same engine, reports. A tool of the app beside the migration, and an executable of its own | [chk_impl.md](chk_impl.md), and its parts `chk_impl_{part}.md` |
+| suggestions | what the tool tells from the names and types of tables and columns, proposed and never decided: the table of a target a source table corresponds to, the columns of two tables matched, the option sets some tables use | [dmt_impl_suggest.md](dmt_impl_suggest.md) |
 | message | what was asked of the tool and what it answered, as one log: a request sent to a resource, its reply under it | [dmt_impl_message.md](dmt_impl_message.md) |
 | api | every capability is a named api; transports carry the calls (in-process, http, stdio) | [dmt_impl_api.md](dmt_impl_api.md) |
 | cli | the command line over the apis | [dmt_impl_cli.md](dmt_impl_cli.md) |
@@ -80,7 +82,11 @@ main/
       local/            the local database (sqlite) and the mock Web API over it
       schema/           the neutral form of a schema and its comparisons, a frontend object read from disk
                         and written to it, the readings of a database (name lists, scans, canvases), a
-                        table as an item the views draw
+                        table as an item the views draw, the migration order of tables (table_order.py)
+      scope/            scopes: their items held against a reading (scope_match.py), their groups and how a
+                        scope is named (scope_group.py), the scopes of a holder (scope_store.py), a reading
+                        narrowed to what is of concern (scope_set.py)
+      suggest/          suggestions: names compared, tables and columns matched, the option sets of tables
       docpage/          react-doc: init, dev server, the asset api
       sql2fetchxml/     SQL to FetchXML: the statement read, translated, T-SQL written as a C# program, the queries kept
       etl/              the ETL operators: declared (etl_op.yaml), applied (etl_op.py), values compared

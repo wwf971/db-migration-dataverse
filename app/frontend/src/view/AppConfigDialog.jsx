@@ -16,8 +16,10 @@
 // the workspace (example/list, data/folder/list) and changed through their apis.
 import { useCallback, useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
+import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -60,6 +62,20 @@ const SECTION_LAYER = { id: 'layers', label: 'Layers', what: 'The values come fr
 const toolSectionOf = (tool) => ({ id: tool.id, label: tool.label, what: 'The settings of this tool alone.', toolId: tool.id });
 
 // a number typed is sent when it is left or Enter is pressed, and only when it is one
+// a list of texts changed where it stands: each a tag, added by typing it then Enter, taken away by its
+// cross. The default comes back by taking the value out of its layer (the cross of the column From)
+function StringListCell({ value, label, onCommit }) {
+  return (
+    <Autocomplete multiple freeSolo size="small" options={[]} value={Array.isArray(value) ? value : []} sx={{ width: 300, whiteSpace: 'normal' }}
+      onChange={(event, next) => onCommit([...new Set(next.map((one) => String(one).trim()).filter(Boolean))])}
+      renderValue={(list, getItemProps) => list.map((option, index) => {
+        const { key, ...itemProps } = getItemProps({ index });
+        return <Chip key={key} size="small" label={option} {...itemProps} sx={{ height: 21, fontSize: 12 }} />;
+      })}
+      renderInput={(params) => <TextField {...params} placeholder={t('type, then Enter')} slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': label } }} />} />
+  );
+}
+
 function NumberCell({ value, declare, disabled, onCommit }) {
   const [text, setText] = useState(String(value ?? ''));
   useEffect(() => { setText(String(value ?? '')); }, [value]);
@@ -142,7 +158,9 @@ const KeyTable = observer(function KeyTable({ groupId, layer, onLayerFirst }) {
             : row.declare.type === 'enum'
               ? <SelectField isCompact label={t(row.declare.label || row.key)} value={row.value} onChange={(value) => set(row.key, value)} sx={{ minWidth: 120 }}
                 optionList={(row.declare.valueList ?? []).map((one) => ({ value: one, label: String(one) }))} />
-              : <Typography variant="body2">{JSON.stringify(row.value)}</Typography>) },
+              : row.declare.type === 'string-list'
+                ? <StringListCell value={row.value} label={t(row.declare.label || row.key)} onCommit={(value) => set(row.key, value)} />
+                : <Typography variant="body2">{JSON.stringify(row.value)}</Typography>) },
         { key: 'source', title: 'From', isNoWrap: true, render: (row) => (
           <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
             <Typography variant="caption" color={row.source.isDefault ? 'text.secondary' : 'text.primary'}>{sourceText(row.source)}</Typography>

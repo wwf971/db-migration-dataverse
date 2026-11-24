@@ -7,14 +7,21 @@ databases the plan is given. Items of the workspace object, in one partition:
                                            schema keeps its maps as, between option sets of two database
                                            parameters
 
+    {id}.scope.{scope}    scope            a scope of the plan's own (dmt/scope): tables, or option sets
+
     parameter   { id, type: database, database, connection? | pool? }    a database instance, and what it
-                                                                          is reached through when the plan runs
+                  tableScope?, choiceScope?                               is reached through when the plan runs;
+                                                                          the scopes saying which of its tables
+                                                                          and option sets are of concern
                 { id, type: mig-schema, schema }                          a migration schema, whose table
                                                                           maps and option set maps the
                                                                           actions may take their rules from
 
-A plan reads nothing from a database: the tables and option sets it names are those of the active
-reading of each database parameter (DatabaseObject.reading_active). What an action takes from a
+A plan reads nothing from a database: the tables and option sets it names are those **of concern** of
+each database parameter, the active reading of its database (DatabaseObject.reading_active) narrowed
+by the scopes the parameter names (dmt/scope/scope_set.py; none: everything read), computed each time
+the plan is resolved. Everything of the plan works on them: what an action may name, what a form
+offers, what is suggested. What an action takes from a
 parameter it names by reference (from: table-map), and what it defines itself is inline; resolving
 a plan (PlanResolver) follows every reference and compiles every action into its spec, with the
 problems met: what an execution freezes, and what the pages draw.
@@ -34,10 +41,14 @@ from dmt.core.error import conflict, invalid, not_found
 from dmt.core.isolation import folder_for, references_of
 from dmt.core.resource import ConnectionStore, DatabaseStore, PoolStore, folder_describe
 from dmt.core.workspace_object import folder_is_example
+from dmt.scope.scope_group import group_id_list_resolve
+from dmt.scope.scope_set import reading_scoped, scope_ref_check
+from dmt.scope.scope_store import ScopeStore
 from dmt.etl import filter_check, filter_column_list, filter_is_empty, filter_text
 from dmt.mig.mig_schema import KIND_CHOICE_MAP, KIND_SCHEMA, ON_MISSING_LIST, MigSchema, choice_map_build, map_id_of
 from dmt.schema.database_object import DatabaseObject
 from dmt.schema.snapshot_format import LOOKUP_TYPE_SET, SchemaIndex
+from dmt.suggest import EXCLUDE_DEFAULT
 from dmt.util.fileio import hash_data
 from dmt.util.ids import id_new, name_default, time_now
 
@@ -49,6 +60,8 @@ PARAM_ID_REGEX = re.compile(r'^[a-z][a-z0-9-]{0,31}$')
 OPTION_DEFAULT = {'batchSize': 1000, 'pageSize': 500, 'maxConcurrency': 4, 'sampleMax': 100, 'retryMax': 3}
 OPTION_LIMIT = {'batchSize': (1, 100000), 'pageSize': (1, 5000), 'maxConcurrency': (1, 64), 'sampleMax': (0, 5000), 'retryMax': (1, 10)}
 RULE_FROM_LIST = ['inline', 'table-map']
+SCOPE_KEY_BY_TYPE = {'table': 'tableScope', 'choice': 'choiceScope'}
+CONFIG_COLUMN_EXCLUDE = 'check.columnMatchExcludeList'
 
 
 def key_action(pid: str, aid: str) -> str:
@@ -85,6 +98,23 @@ def option_resolve(project, option: Optional[dict] = None) -> dict:
     return out
 
 
+def column_exclude_list(project, said: Optional[List[str]] = None) -> List[str]:
+    """the columns left out when the columns of two tables are matched: what is said, else the config
+    of the workspace (check.columnMatchExcludeList), else the default"""
+    if said is not None:
+        if not isinstance(said, list) or any(not isinstance(one, str) for one in said):
+            raise invalid('the columns left out are a list of logical or display names')
+        return [one.strip() for one in said if one.strip()]
+    try:
+        from dmt.core.app_config import AppConfig
+        value = AppConfig(project).get()['value'].get(CONFIG_COLUMN_EXCLUDE)
+        if isinstance(value, list):
+            return [str(one) for one in value]
+    except Exception:
+        pass
+    return list(EXCLUDE_DEFAULT)
+
+
 # ---------- resolving: every reference followed, every action compiled
 
 class PlanResolver:
@@ -99,6 +129,7 @@ class PlanResolver:
         self.option = option or dict(OPTION_DEFAULT)
         self.problem_list: List[dict] = []
         self._reading: Dict[str, Optional[dict]] = {}
+        self._reading_all: Dict[str, Optional[dict]] = {}
         self._schema: Dict[str, Optional[MigSchema]] = {}
         self.table_used: Dict[str, Dict[str, dict]] = {}
 
@@ -110,17 +141,32 @@ class PlanResolver:
         return sum(1 for one in self.problem_list if one['level'] == 'error')
 
     # ----- parameters
-    def reading(self, param_id: str) -> Optional[dict]:
-        """the active reading of a database parameter: { schema, tableFrom, choiceFrom, meta, index }; None when it is none"""
-        if param_id not in self._reading:
+    def reading_all(self, param_id: str) -> Optional[dict]:
+        """everything read of the database of a parameter, its active reading: { schema, tableFrom,
+        choiceFrom, meta }; None when it is none"""
+        if param_id not in self._reading_all:
             param = self.param_by_id.get(param_id) or {}
             found = None
             if param.get('type') == 'database':
                 try:
                     found = DatabaseObject(self.project, str(param.get('database') or '')).reading_active()
-                    found['index'] = SchemaIndex(found['schema'])
                 except Exception:
                     found = None
+            self._reading_all[param_id] = found
+        return self._reading_all[param_id]
+
+    def reading(self, param_id: str) -> Optional[dict]:
+        """What is of concern of a database parameter (doc/chk_impl.md#of-concern): its active reading
+        narrowed by the scopes the parameter names: { schema, tableFrom, choiceFrom, meta, index,
+        concern, problemList }; None when nothing was read. Every table and option set the plan names,
+        offers or suggests is taken from here"""
+        if param_id not in self._reading:
+            param = self.param_by_id.get(param_id) or {}
+            read = self.reading_all(param_id)
+            found = None
+            if read is not None:
+                found = reading_scoped(self.project, read, param.get('tableScope'), param.get('choiceScope'))
+                found['index'] = SchemaIndex(found['schema'])
             self._reading[param_id] = found
         return self._reading[param_id]
 
@@ -175,8 +221,12 @@ class PlanResolver:
                 reading = self.reading(param['id'])
                 meta = (reading or {}).get('meta') or {}
                 one['reading'] = {key: meta.get(key) for key in ('time', 'tableCount', 'choiceCount', 'canvasCount', 'hash')}
-                if not meta.get('tableCount'):
+                # what is of concern of it: everything read, or what its scopes keep of it
+                one['concern'] = (reading or {}).get('concern') or {'tableCount': 0, 'tableTotal': 0, 'choiceCount': 0, 'choiceTotal': 0}
+                if not ((self.reading_all(param['id']) or {}).get('meta') or {}).get('tableCount'):
                     self.problem('error', where, f'nothing was read of the tables of {one["name"]}: run a scan of tables on it first')
+                for said in (reading or {}).get('problemList') or []:
+                    self.problem(said['level'], where, said['message'])
             elif param.get('type') == 'mig-schema':
                 schema = self.schema(param['id'])
                 if not schema:
@@ -199,9 +249,15 @@ class PlanResolver:
             self.problem('error', where, f'the {side} table names a database parameter of the plan, not {(ref or {}).get("param") or "nothing"}')
             return None
         reading = self.reading(param['id'])
-        table = reading['index'].table(str((ref or {}).get('table') or '')) if reading else None
+        logical = str((ref or {}).get('table') or '')
+        table = reading['index'].table(logical) if reading else None
         if not table:
-            self.problem('error', where, f'the active reading of the parameter {param["id"]} has no table {(ref or {}).get("table") or ""}' + ('' if reading else ' (nothing was read of it)'))
+            read = self.reading_all(param['id'])
+            scope = ((reading or {}).get('concern') or {}).get('tableScope') or {}
+            if read and any(one['logical'] == logical for one in read['schema']['tableList']):
+                self.problem('error', where, f'the table {logical} is not among the tables of concern of the parameter {param["id"]}: its scope {scope.get("text") or scope.get("name") or scope.get("scope") or ""} leaves it out')
+            else:
+                self.problem('error', where, f'the active reading of the parameter {param["id"]} has no table {logical}' + ('' if reading else ' (nothing was read of it)'))
             return None
         self.table_used.setdefault(param['id'], {})[table['logical']] = table
         database = DatabaseStore(self.project).folder.find(str(param.get('database') or '')) or {}
@@ -461,6 +517,9 @@ class CheckPlan:
             out['actionList'].append({'id': aid, **action, 'isRunnable': bool(spec) and not action.get('isDisabled'), 'resolved': _spec_summary(spec) if spec else None,
                                       'problemList': resolver.problem_list[before:]})
         out['choiceMapList'] = [{'key': key, **one} for key, one in self.choice_map_list()]
+        # the scopes of the plan's own, for whoever chooses one (those of its databases are the databases')
+        store = ScopeStore(self.project, self.id)
+        out['scopeList'] = [store.describe(scope) for scope in store.list()]
         _choice_map_check(self, resolver)
         out['problemList'] = resolver.problem_list
         out['isRunnable'] = resolver.error_count == 0 and any(one['isRunnable'] for one in out['actionList'])
@@ -534,7 +593,7 @@ def plan_get(project, pid: str) -> dict:
 
 # ----- parameters
 
-def _param_check(project, param: dict, taken: List[str]) -> dict:
+def _param_check(project, param: dict, taken: List[str], plan_id: str = '') -> dict:
     kind = param.get('type')
     if kind not in PARAM_TYPE_LIST:
         raise invalid(f'a parameter of a check plan is one of {PARAM_TYPE_LIST}')
@@ -554,6 +613,20 @@ def _param_check(project, param: dict, taken: List[str]) -> dict:
                 if database['id'] not in (found.get('databaseList') or []):
                     raise invalid(f'the connection {found["name"]} does not reach the database {database.get("name") or database["id"]}')
                 out['connection'] = connection
+        # the scopes saying which of its tables and option sets are of concern: a scope of the database
+        # itself, or one of the plan's own; the option sets may be derived from the tables of concern
+        for scope_type, key in SCOPE_KEY_BY_TYPE.items():
+            ref = scope_ref_check(param.get(key), scope_type)
+            if ref and ref.get('scope'):
+                holder = ref.get('holder') or database['id']
+                if holder not in (database['id'], plan_id):
+                    raise invalid(f'the {key} of a parameter is a scope of its database or of the plan itself')
+                scope = ScopeStore(project, holder).get(ref['scope'], scope_type)
+                # the groups of it named (doc/dmt_core_scope.md#groups): kept by their ids; none: the whole scope
+                group_list = group_id_list_resolve(scope, ref.get('groupList'))
+                ref = {'holder': holder, 'scope': ref['scope'], **({'groupList': group_list} if group_list else {})}
+            if ref:
+                out[key] = ref
         word = 'source' if 'source' not in taken else 'target' if 'target' not in taken else 'database'
     else:
         record = project.workspace.record(str(param.get('schema') or ''))
@@ -627,7 +700,7 @@ def plan_param_set(project, pid: str, param: dict) -> dict:
     plan = CheckPlan(project, pid)
     current = plan.param_list
     existing = next((one for one in current if one['id'] == param.get('id')), None)
-    checked = _param_check(project, param, [one['id'] for one in current if one is not existing])
+    checked = _param_check(project, param, [one['id'] for one in current if one is not existing], pid)
     if existing and existing['type'] != checked['type']:
         raise invalid(f'the parameter {existing["id"]} is a {existing["type"]}: a parameter keeps its type')
     plan.data['paramList'] = [checked if one is existing else one for one in current] if existing else [*current, checked]
@@ -659,8 +732,15 @@ def plan_action_add(project, pid: str, add: dict) -> dict:
 
         { from: table-map, param, tableList }      one per table map of a migration schema parameter: its
                                                    rules and how rows are found are taken from the map
-        { source: { param, table }, target: { param, table }, kind? }   one for a pair of tables: its rules
-                                                   proposed from the names of the columns, written in it
+        { source: { param, table }, target: { param, table }, kind?, isColumnMatched?, columnExcludeList? }
+        { pairList: [{ source, target }], kind?, isColumnMatched?, columnExcludeList? }
+                                                   one for a pair of tables (or one per pair): its rules
+                                                   written in it. With isColumnMatched (the default) the
+                                                   columns of the two tables are matched and each pair
+                                                   compared the way its types call for (rule_list_propose),
+                                                   but the columns left out (columnExcludeList; not said:
+                                                   the config check.columnMatchExcludeList). Without it
+                                                   no column is compared yet: every rule is a person's
         { action }                                 one, written whole
     """
     plan = CheckPlan(project, pid)
@@ -689,15 +769,22 @@ def plan_action_add(project, pid: str, add: dict) -> dict:
     elif add.get('action'):
         made.append((id_new(), action_check(add['action'])))
     else:
-        action = action_check({'kind': add.get('kind') or 'row-compare', 'source': add.get('source'), 'target': add.get('target')})
-        if action['kind'] == 'row-compare':
-            resolver = plan.resolver()
-            source, target = resolver.table_side(action['source'], 'source', 'action'), resolver.table_side(action['target'], 'target', 'action')
-            if not source or not target:
-                raise invalid(resolver.problem_list[-1]['message'])
-            action['column'] = {'from': 'inline', 'columnList': rule_list_propose(resolver.reading(source['param'])['index'].table(source['table']['logical']),
-                                                                                  resolver.reading(target['param'])['index'].table(target['table']['logical']))}
-        made.append((id_new(), action))
+        pair_list = add.get('pairList') if add.get('pairList') is not None else [{'source': add.get('source'), 'target': add.get('target')}]
+        if not isinstance(pair_list, list) or not pair_list:
+            raise invalid('actions of pairs of tables name their pairs: pairList: [{ source: { param, table }, target: { param, table } }]')
+        is_matched = add.get('isColumnMatched', True) is not False
+        exclude_list = column_exclude_list(project, add.get('columnExcludeList')) if is_matched else []
+        resolver = plan.resolver()
+        for pair in pair_list:
+            action = action_check({'kind': add.get('kind') or 'row-compare', 'source': (pair or {}).get('source'), 'target': (pair or {}).get('target')})
+            if action['kind'] == 'row-compare':
+                source, target = resolver.table_side(action['source'], 'source', 'action'), resolver.table_side(action['target'], 'target', 'action')
+                if not source or not target:
+                    raise invalid(resolver.problem_list[-1]['message'])
+                rule_list = rule_list_propose(resolver.reading(source['param'])['index'].table(source['table']['logical']),
+                                              resolver.reading(target['param'])['index'].table(target['table']['logical']), exclude_list) if is_matched else []
+                action['column'] = {'from': 'inline', 'columnList': rule_list}
+            made.append((id_new(), action))
     for aid, action in made:
         plan.action_write(aid, action, 'made')
     plan.data['actionIdList'] = [aid for aid, _ in plan.action_list() if aid not in {one for one, _ in made}] + [aid for aid, _ in made]
@@ -776,15 +863,18 @@ def plan_action_remove(project, pid: str, aid: str) -> dict:
 # ----- what a form chooses from
 
 def plan_table_list(project, pid: str, param: str) -> dict:
-    """the tables of the active reading of a database parameter"""
+    """the tables and option sets of concern of a database parameter: what a form of the plan offers.
+    Each table says whether an action of the plan reads it already (as its source, or as its target)"""
     plan = CheckPlan(project, pid)
     reading = plan.resolver().reading(param)
     if not reading:
         raise invalid(f'the plan has no database parameter {param}, or nothing was read of its database')
-    return {'time': reading['meta'].get('time'),
+    used = {side: {(action.get(side) or {}).get('table') for _, action in plan.action_list() if (action.get(side) or {}).get('param') == param} for side in ('source', 'target')}
+    return {'time': reading['meta'].get('time'), 'concern': reading.get('concern'),
             'tableList': [{'logical': table['logical'], 'name': table.get('name') or table['logical'], 'isCustom': bool(table.get('isCustom')), 'isIntersect': bool(table.get('isIntersect')),
-                           'columnCount': len(table.get('columnList') or []), 'timeRead': (reading['tableFrom'].get(table['logical']) or {}).get('timeRead')} for table in reading['schema']['tableList']],
-            'choiceList': [{'name': choice['name'], 'displayName': choice.get('displayName') or '', 'isGlobal': choice.get('isGlobal') is not False, 'optionCount': len(choice.get('optionList') or [])}
+                           'columnCount': len(table.get('columnList') or []), 'timeRead': (reading['tableFrom'].get(table['logical']) or {}).get('timeRead'),
+                           'isSource': table['logical'] in used['source'], 'isTarget': table['logical'] in used['target']} for table in reading['schema']['tableList']],
+            'choiceList': [{'name': choice['name'], 'displayName': choice.get('displayName') or '', 'isGlobal': bool(choice.get('isGlobal')), 'optionCount': len(choice.get('optionList') or [])}
                            for choice in reading['schema']['choiceList']]}
 
 

@@ -250,3 +250,28 @@ def _database_scan(project: Project, target: str, param: dict) -> dict:
     if out.get('canvas'):
         content.append({'type': 'component', 'name': 'resource-link', 'data': {'path': f'/database/{database_id}/canvas/{out["canvas"]["id"]}'}})
     return {'title': f'{out["count"]} listed', 'content': content}
+
+
+@message_action('database.order', 'Plan the migration order of the tables', 'database')
+def _database_order(project: Project, target: str, param: dict) -> dict:
+    """the migration order of the tables of a database (doc/dmt_core_database.md#the-migration-order-of-tables):
+    param { canvas?, version?, scope?, name? }. Computed from what was read (a scan result, or the active
+    reading), of every table or of those of a table scope; nothing is read from the database"""
+    from dmt.schema.table_order import TableOrderStore, table_order_path
+    database_id = target.split('/')[2]
+    one = TableOrderStore(project, database_id).run(str(param.get('canvas') or ''), str(param.get('version') or ''), param.get('scope'), str(param.get('name') or ''))
+    count = one['result']['count']
+    source = one['from']
+    item_list = [{'label': 'Computed from', 'value': source.get('name') if source.get('kind') == 'canvas' else 'the active reading'},
+                 {'label': 'Scope', 'value': (one.get('scope') or {}).get('text') or (one.get('scope') or {}).get('name') or 'every table read'},
+                 {'label': 'Tables', 'value': count['table']}, {'label': 'Levels', 'value': count['level']},
+                 {'label': 'Cycles', 'value': f'{count["cycle"]} ({count["cycleTable"]} tables)' if count['cycle'] else 'none'},
+                 {'label': 'Tables looking themselves up', 'value': count['self']}, {'label': 'Lookups deferred', 'value': count['deferred']}]
+    content = [{'type': 'fields', 'itemList': item_list}]
+    for text in one.get('warningList') or []:
+        content.append({'type': 'text', 'text': text, 'tone': 'warning'})
+    content.append({'type': 'component', 'name': 'resource-link', 'data': {'path': table_order_path(database_id, one['id'])}})
+    def said(number: int, word: str) -> str:
+        return f'{number} {word}' + ('' if number == 1 else 's')
+    title = f'{said(count["table"], "table")} in {said(count["level"], "level")}' + (f', {said(count["cycle"], "cycle")}' if count['cycle'] else '')
+    return {'status': 'ok', 'title': title, 'content': content}

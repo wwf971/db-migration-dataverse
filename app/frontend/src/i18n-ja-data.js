@@ -38,7 +38,7 @@ export const JA_DATA = {
   Medium: '中規模',
   '{type} {number}': '{type} {number}',
   'Seven tables and about a hundred rows: users found by their sign-in name, an N:N relationship, records meant to fail or to meet what the target has. A schema, a plan, an execution, a check plan run, diagrams.': '7 テーブル・約 100 行：サインイン名で照合するユーザー、N:N リレーションシップ、失敗するように作ったレコードや移行先にすでにあるレコード。移行スキーマ、計画、実行、実行済みの検証計画、図つき。',
-  'Thirty-six tables and several thousand rows of a facility and lease business: hierarchies, a cycle between two tables, chains of lookups, four N:N relationships, tables renamed, option sets mapped, masters found by code, tables left behind. A schema, a plan, an execution, a check plan run.': '施設・賃貸業務の 36 テーブル・数千行：階層、2 テーブル間の循環参照、検索の連鎖、4 つの N:N リレーションシップ、名前の変わったテーブル、選択肢セットの対応付け、コードで照合するマスター、移行しないテーブル。移行スキーマ、計画、実行、実行済みの検証計画つき。',
+  'Thirty-six tables and several thousand rows of a facility and lease business: hierarchies, a cycle between two tables, chains of lookups, four N:N relationships, tables renamed, option sets mapped, masters found by code, tables left behind. A schema, a plan, an execution, a check plan run; a scope of the lease business with its groups, the migration order of the tables.': '施設・賃貸業務の 36 テーブル・数千行：階層、2 テーブル間の循環参照、検索の連鎖、4 つの N:N リレーションシップ、名前の変わったテーブル、選択肢セットの対応付け、コードで照合するマスター、移行しないテーブル。移行スキーマ、計画、実行、実行済みの検証計画、グループ分けした賃貸業務のスコープ、テーブルの移行順序つき。',
   'there, hidden': 'あり・非表示',
   'there, shown': 'あり・表示中',
   '{count} resources, made {time}': 'リソース {count} 件、{time} に作成',

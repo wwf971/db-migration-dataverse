@@ -27,8 +27,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from dmt.core.error import invalid
 from dmt.etl import OP_DESCRIPTIVE, step_check, step_list_is_abandoned, step_list_text, step_type_class_after, step_type_problem, type_class_of
-from dmt.mig.mig_schema import ON_MISSING_LIST, SYSTEM_COLUMN_REASON, type_compatible
-from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET
+from dmt.mig.mig_schema import ON_MISSING_LIST
+from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SYSTEM_COLUMN_REASON, type_compatible
+from dmt.suggest import EXCLUDE_DEFAULT, column_match
 
 COMPARE_LIST = ['same', 'pipeline', 'lookup', 'choice', 'ignore']
 IDENTIFY_BY_LIST = ['guid', 'key']
@@ -118,29 +119,53 @@ def identify_check(identify: Any) -> dict:
 
 # ---------- rules proposed from the names, and taken from a table map
 
-def rule_list_propose(source_table: dict, target_table: dict) -> List[dict]:
-    """what can be told from the names: a column of the same name and a type that fits is compared (a
-    lookup by its id, an option set by its value), a column the platform writes itself is not, nor one
-    the target has no column for"""
+# the columns the platform writes itself, beyond those a person leaves out (suggest EXCLUDE_DEFAULT:
+# who made and changed a row, and when): never compared, with why
+COLUMN_PLATFORM_REASON = {logical: reason for logical, reason in SYSTEM_COLUMN_REASON.items() if logical not in EXCLUDE_DEFAULT}
+REASON_EXCLUDED = 'left out when the columns were matched'
+
+
+def rule_list_propose(source_table: dict, target_table: dict, exclude_list: Optional[List[str]] = None) -> List[dict]:
+    """The rules of a pair of tables proposed from their columns (doc/chk_impl_action.md#rules-proposed):
+    the columns of the two tables are matched by their names and types (dmt/suggest column_match: the
+    same logical name, the same but for its prefix, the same display name, names alike), and each
+    pair compared the way its types call for: a lookup by its id, an option set by its value, anything
+    else as the same value. Not compared, with why: a column left out (exclude_list: logical or display
+    names; None: the default, who made and changed a row and when), a column the platform writes
+    itself, a column no column of the target was matched to"""
+    found = column_match(source_table, target_table, exclude_list)
+    pair_by = {pair['source']: pair for pair in found['pairList']}
+    excluded = set(found['excludeList'])
     target_by = {column['logical']: column for column in target_table.get('columnList') or []}
     out = []
     for column in source_table.get('columnList') or []:
         logical = column['logical']
         if logical == source_table.get('primaryId'):
             continue
-        target = target_by.get(logical)
-        if logical in SYSTEM_COLUMN_REASON:
-            out.append({'source': logical, **({'target': logical} if target else {}), 'compare': 'ignore', 'reason': SYSTEM_COLUMN_REASON[logical]})
+        pair = pair_by.get(logical)
+        target = target_by.get(pair['target']) if pair else None
+        if logical in excluded:
+            out.append({'source': logical, **({'target': logical} if logical in target_by else {}), 'compare': 'ignore', 'reason': REASON_EXCLUDED})
+        elif logical in COLUMN_PLATFORM_REASON:
+            out.append({'source': logical, **({'target': logical} if logical in target_by else {}), 'compare': 'ignore', 'reason': COLUMN_PLATFORM_REASON[logical]})
         elif not target:
-            out.append({'source': logical, 'compare': 'ignore', 'reason': 'the target has no column of this name'})
-        elif not type_compatible(column.get('type'), target.get('type')):
-            out.append({'source': logical, 'target': logical, 'compare': 'ignore', 'reason': f'{column.get("type")} against {target.get("type")}: choose how they are compared'})
-        elif target.get('type') in LOOKUP_TYPE_SET:
-            out.append({'source': logical, 'target': logical, 'compare': 'lookup', 'lookup': {'by': 'id'}})
-        elif column.get('type') in CHOICE_TYPE_SET and column.get('choice') and target.get('choice'):
-            out.append({'source': logical, 'target': logical, 'compare': 'choice', 'choice': {'by': 'value'}})
+            # a column of the same name whose type cannot carry its values is said so: a person chooses how
+            same = target_by.get(logical)
+            if same and not type_compatible(column.get('type'), same.get('type')):
+                out.append({'source': logical, 'target': logical, 'compare': 'ignore', 'reason': f'{column.get("type")} against {same.get("type")}: choose how they are compared'})
+            else:
+                out.append({'source': logical, 'compare': 'ignore', 'reason': 'no column of the target was matched to it'})
         else:
-            out.append({'source': logical, 'target': logical, 'compare': 'same'})
+            # a pair found by more than the same logical name says how it was found
+            note = {} if target['logical'] == logical else {'note': f'matched to {target["logical"]}: {", ".join(pair["reasonList"])}'}
+            if not type_compatible(column.get('type'), target.get('type')):
+                out.append({'source': logical, 'target': target['logical'], 'compare': 'ignore', 'reason': f'{column.get("type")} against {target.get("type")}: choose how they are compared'})
+            elif target.get('type') in LOOKUP_TYPE_SET:
+                out.append({'source': logical, 'target': target['logical'], 'compare': 'lookup', 'lookup': {'by': 'id'}, **note})
+            elif column.get('type') in CHOICE_TYPE_SET and column.get('choice') and target.get('choice'):
+                out.append({'source': logical, 'target': target['logical'], 'compare': 'choice', 'choice': {'by': 'value'}, **note})
+            else:
+                out.append({'source': logical, 'target': target['logical'], 'compare': 'same', **note})
     return out
 
 

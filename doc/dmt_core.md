@@ -1,4 +1,4 @@
-<!-- The core semantic model of db-migration-tool: its resources, how they relate, where they are kept. Kept small: each resource has a document of its own, dmt_core_{resource}.md. Parent document: dmt_impl.md -->
+<!-- The core semantic model of db-migration-tool: its resources (connections, databases, scopes, migration schemas, plans, executions, diagrams, check plans, the config), how they relate, where they are kept. Kept small: each resource has a document of its own, dmt_core_{resource}.md. Parent document: dmt_impl.md -->
 
 # The Core Model
 
@@ -9,6 +9,8 @@ connection ─┐ reach, as an account            config        what the app is 
 pool ───────┘                                  diagram       explains any resource (optional)
      │
 database ───── readings: table list, option sets, canvases (a version per reading)
+     │         scopes: sets of its tables, of its option sets (what is of concern)
+     │         migration orders of its tables, computed from a reading
      │  source, target: said by a schema, never by the database
      ▼
 mig-schema ─── frozen readings of both sides + table maps (columns) + option set maps
@@ -20,6 +22,7 @@ mig-plan ───── operator nodes + actions (dependencies, groups)
 mig-exec ───── runs bound to accounts; per action: a log, per record: an outcome
 
 database ×2 (+ mig-schema) ──▶ check-plan ──▶ check-exec ──▶ check-report     the data check, beside the migration
+                                (+ scopes: its tables and option sets of concern)
 ```
 
 Each resource is a kind of data item of the type `db-migration.workspace` (`react-doc-package/db-migration-tool/type.yaml`; react-doc: `main/doc_page_impl_type.md#kinds-of-data-items`): a connection's shape is a schema there, the one the backend checks; what a read leaves behind (table and choice names, canvases, a frozen reading) is internal to the tool, registered nowhere.
@@ -28,6 +31,8 @@ Each resource is a kind of data item of the type `db-migration.workspace` (`reac
 | --- | --- | --- | --- |
 | connection, pool | `/connection/{id}`, `/pool/{id}` | how a database is reached and as whom; several accounts worked side by side | [dmt_core_connection.md](dmt_core_connection.md) |
 | database | `/database/{id}` | a database instance, and what was read from it | [dmt_core_database.md](dmt_core_database.md) |
+| scope | `/database/{id}/scope/{id}`, `/check/plan/{id}/scope/{id}` | a set of tables, or of option sets, kept under a database or a check plan: what is of concern, with groups inside it | [dmt_core_scope.md](dmt_core_scope.md) |
+| migration order | `/database/{id}/order/{id}` | the order the tables of a database can be migrated in, told from their lookups: levels, cycles | [dmt_core_database.md](dmt_core_database.md#the-migration-order-of-tables) |
 | migration schema | `/mig-schema/{id}` | what should happen between a source and a target database, on frozen readings of both | [dmt_core_mig_schema.md](dmt_core_mig_schema.md) |
 | migration plan | `/mig-plan/{id}` | how it happens: operator nodes and actions with dependencies | [dmt_core_mig_plan.md](dmt_core_mig_plan.md) |
 | migration execution | `/mig-exec/{id}` | a plan run: state, accounts bound per run, action logs, record outcomes | [dmt_core_mig_exec.md](dmt_core_mig_exec.md) |
@@ -80,6 +85,7 @@ The rule, its implementation and the types of example: [dmt_impl_example.md](dmt
 ## Principles
 
 - **Example data is managed, never mixed.** An example instance is a data folder the tool makes and takes away whole, isolated from your data and from every other instance ([above](#example-data-is-isolated)); nothing a person makes from scratch is written into it, and removing it leaves the other data folders as they are.
+- **Work on what is of concern.** A real database holds thousands of tables: a scope says which are of concern, and what would work on the whole database works on what a scope keeps of it ([dmt_core_scope.md](dmt_core_scope.md)); the tool proposes what names and types tell, and a person decides ([dmt_impl_suggest.md](dmt_impl_suggest.md)).
 - **Freeze what is built on.** What a later resource is built from is copied into it with where it came from (object, item key, version): a schema freezes the readings it maps, an execution the version of the plan it runs, a check execution its check plan resolved. A newer reading or plan changes nothing until a person takes it.
 - **Roles belong to the relation.** A database is neither source nor target; a schema makes one its source and one its target (the same database may be both).
 - **Reading is an action**, never a side effect of looking; so is everything else done to a resource: a request sent to it, its result the reply ([dmt_impl_message.md](dmt_impl_message.md)).

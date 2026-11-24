@@ -9,6 +9,7 @@ project (dmt/core/graph.py; doc/chk_impl.md#as-resources):
     /check/exec                     the check executions
     /check/exec/{id}                an execution
     /check/exec/{id}/report         its report, once it is complete
+    /check/plan/{id}/scope/{scope}  a scope of a plan's own (dmt/scope)
 
     plan      -> a database           {param}        the id of the parameter the database is (source, target)
     plan      -> a connection, pool   through        what the database of a parameter is reached through
@@ -21,7 +22,7 @@ from typing import List
 
 from dmt.check.check_exec import STATE_COMPLETE, STATE_ONGOING, STATE_PAUSED, exec_list
 from dmt.check.check_plan import ROOT_PATH, plan_list
-from dmt.core.graph import _count, base_graph, example_mark
+from dmt.core.graph import _count, base_graph, example_mark, scope_node_list
 from dmt.core.project import Project
 
 PLAN_PATH = f'{ROOT_PATH}/plan'
@@ -58,6 +59,10 @@ def check_graph(project: Project) -> dict:
                     edge_list.append({'source': path, 'target': f'/connection/{param["connection"]}', 'label': 'through'})
             elif param.get('type') == 'mig-schema':
                 edge_list.append({'source': path, 'target': f'/mig-schema/{param.get("schema")}', 'label': 'rules from'})
+        # the scopes of the plan's own: what it holds, as a database holds its own
+        if not one.get('problem'):
+            for scope in scope_node_list(project, one['id']):
+                node_list.append({'path': scope['path'], 'parent': path, 'kind': 'scope', 'label': scope['label'], 'text': scope['text'], 'scopeType': scope['scopeType'], **example_mark(one)})
     executions = exec_list(project)
     node_list.append({'path': EXEC_PATH, 'parent': ROOT_PATH, 'kind': 'check-exec', 'label': 'Check executions', 'text': _count(len(executions), 'execution'), 'isCollection': True})
     for one in executions:

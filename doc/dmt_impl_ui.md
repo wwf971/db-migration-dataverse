@@ -21,7 +21,8 @@ The app is a client of the http transport ([Transports](dmt_impl_api.md#transpor
 - small badges saying what a thing is besides its state (*not critical* on a warning) → `TagList`, with a registry of the tags ([Tags](#tags))
 - code written or read (SQL, XML, C#) → `CodeEditor`
 - the steps of a value (a pipeline of operators) edited, a row filter edited, a pipeline drawn → `EtlStepEditor`, `EtlFilterEditor`, `EtlPipelineDiagram` of `src/etl/` ([dmt_impl_etl_ops.md](dmt_impl_etl_ops.md#in-the-app))
-- many names as tags under a search → `NameTagSearch`, `Highlight`
+- many names as tags under a search → `NameTagSearch`, `Highlight`; many names of which some are ticked, under a search and filters → `NameTickList`
+- the scopes of a resource, a field naming a scope and its groups → `ScopeSection`, `ScopeRefField` of `src/scope/` ([dmt_core_scope.md](dmt_core_scope.md#in-the-app)); pairs of tables suggested, how likely one is, the columns left out → `TablePairList`, `SuggestScore`, `ColumnExcludeField` of `src/suggest/` ([dmt_impl_suggest.md](dmt_impl_suggest.md#in-the-app))
 - a time shown → `timeShort`
 - the settings, a section of them opened from elsewhere → `store.dialogOpen('app-config', { section })` ([The settings](#the-settings))
 - the result of a button → a message (`store.messageSend`, drawn by `MessageContent`), never an alert ([The messages](#the-messages)); an action of a button → `store.run(key, fn, success)`, whose failure is an error with its details ([Errors](#errors)); an error caught anywhere else → `store.errorNote(error, { action })`, never `noticeSet('error', error.message)`
@@ -68,6 +69,10 @@ main/app/
     src/sql2fetchxml-store.js   the state of the tool SQL to FetchXML: the text written, its translation (a FetchXML query, or a C# program)
     src/etl/            the ETL operators in the app: the step editor, the filter editor, a pipeline drawn
                         (dmt_impl_etl_ops.md#in-the-app)
+    src/scope/          the scopes of a holder: their section, the page of one, its forms, the field naming
+                        one with its groups (dmt_core_scope.md#in-the-app)
+    src/suggest/        what the tool suggests, shown: pairs of tables, how likely, the columns left out
+                        (dmt_impl_suggest.md#in-the-app)
     src/components/     shared UI: dialogs, fields, DataTable, name tags and block maps (#pieces)
     src/diagram/        the card diagram framework of react-doc drawn in the app (#the-diagrams)
     src/graph/          the diagrams of the resources: the overview (graph-diagram.js), the side panel
@@ -75,8 +80,9 @@ main/app/
     src/blockmap/       domain data for block maps: execution tasks and pool connections (#block-maps)
     src/i18n.js, i18n-ja.js   the languages (#languages)
     src/view/           Header, Side, Overview, Message, Api, Pool, Database, Connection, ConnectionTree (the
-                        accounts and the pools of the side panel), Schema, Canvas, AppConfigDialog (the
-                        settings), InstanceCover (one window writes),
+                        accounts and the pools of the side panel), Schema, Canvas, TableOrder (the migration
+                        order of the tables of a database), AppConfigDialog (the settings), InstanceCover
+                        (one window writes),
                         Plan, Execution, Dialog, Sql2FetchXml, Sql2FetchXmlDialog, Check, CheckPlan,
                         CheckPlanDialog, CheckExec, CheckReceipt (chk_impl_ui.md)
   script-build/         run-build.js, the build targets read, electron-builder configs per package (dmt_impl_build.md);
@@ -170,7 +176,7 @@ Its height (40) and its colors are written twice, in `Header.jsx` and in `electr
 
 ## The path system
 
-**Every resource has a path, and the path is the route.** The paths are the backend's (`project/graph`, [The resources as a graph](dmt_impl_project.md#the-resources-as-a-graph)): `/` the overview, `/api/{id}`, `/connection`, `/connection/{id}`, `/pool/{id}`, `/database/{id}`, `/database/{id}/canvas/{id}`, `/mig-schema/{id}`, `/mig-plan/{id}`, `/mig-exec/{id}`, `/diagram/{id}`. A path names a resource or the collection of a kind, and the hash of the page is the path.
+**Every resource has a path, and the path is the route.** The paths are the backend's (`project/graph`, [The resources as a graph](dmt_impl_project.md#the-resources-as-a-graph)): `/` the overview, `/api/{id}`, `/connection`, `/connection/{id}`, `/pool/{id}`, `/database/{id}`, `/database/{id}/canvas/{id}`, `/database/{id}/scope/{id}`, `/database/{id}/order/{id}`, `/mig-schema/{id}`, `/mig-plan/{id}`, `/mig-exec/{id}`, `/diagram/{id}`. A path names a resource or the collection of a kind, and the hash of the page is the path.
 
 The path in the middle of the header line is the bar over the scenes of a diagram (the path bar of the switch layer: `@react-doc/.../card-diagram-flexible-switch.md`), for resources: one button per segment, named by the resource; the chevron before a segment lists what stands beside it, the one after the last what stands below, with their icons and states. The history is the store's (`historyList`, `forwardList`), so back and forward are known to be possible before they are pressed. A canvas, a migration schema, a plan, an execution and a diagram of scenes have a path system of their own inside their page, for their scenes: the header says which resource, the bar of the viewport which scene of it. The paths of another tool stand under its root (`/check/plan/{id}`, `/check/exec/{id}/report`: [As resources](chk_impl.md#as-resources); `/sql2fetchxml/query/{id}`: [As resources](s2f_impl_query.md#as-resources)).
 
@@ -181,6 +187,8 @@ The path in the middle of the header line is the bar over the scenes of a diagra
 | `/api`, `/api/{id}` | the API systems, built in: what each is, whether a driver speaks it, what the tool does through it, the databases and connections of it |
 | `/database/{id}` | [the page of a database](#the-page-of-a-database) |
 | `/database/{id}/canvas/{id}` | [a canvas](#canvases) |
+| `/database/{id}/scope/{id}` | a scope of the database: the page of a scope ([dmt_core_scope.md](dmt_core_scope.md#in-the-app)) |
+| `/database/{id}/order/{id}` | [a migration order](#the-migration-order) of its tables |
 | `/connection/{id}` | where and as whom, the sign-in and the secrets (stored or missing, never shown), the options, the databases reached through it (and a new one made from here, bound to it), each a card with the button of its form; under them the activity of the connection, where a test is a [message](#the-messages). A connection of a Microsoft account is signed in from here (a dialog shows the code and opens Microsoft's page, and goes on when the person is through) and its environment chosen from those the account sees ([Signing in](dmt_impl_connection.md#signing-in-with-a-microsoft-account)) |
 | `/mig-schema/{id}` | its two databases and the readings frozen of each (frozen again on request); the scenes of its maps (the frozen tables of both sides, a line per table map, a pair opening its columns); the table maps as a tight list, a map opening its columns in a dialog where each column's process is chosen; the option set maps; its problems; the diagrams attached ([dmt_core_mig_schema.md](dmt_core_mig_schema.md#in-the-app)) |
 | `/mig-plan/{id}` | the scenes of its actions (groups by their dependencies, a batch group a heatmap; a group its actions; an action its operator nodes); its tables by rank, options, manual actions, problems, versions; derive again, execute ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#in-the-app)) |
@@ -204,6 +212,12 @@ src/diagram/DiagramHost.jsx
                      with the framework's own plain control, and the edit card is its plain form: both
                      stand in where a host gives no control of its own
                      (@react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#card-editing)
+                     What the boundary of a registered component asks of a page is answered too, for a
+                     card holding a component (@react-doc/.../card-diagram-impl.md#a-component-in-a-card):
+                     an event router and a cell store of react-doc, no config, no environment, no
+                     document (docStore stays null: the framework reads it as no page). The components
+                     a card may hold are the app's to give: services.compById and services.compRegistry
+                     (none in this app)
   DiagramStill       a diagram without a canvas (DiagramStatic of the framework): the side panel. As large as what it draws; with isFit, scaled down to its place
   DiagramScenes      many scenes in one viewport with their path bar (SwitchViewport): a canvas made by a
                      scan, the schema, a check plan. The button at the end of its bar opens the same scenes
@@ -214,6 +228,9 @@ src/diagram/DiagramHost.jsx
   DiagramEdit        one diagram in the visual editor of the framework (DiagramVisualEdit, as a block of a
                      doc page has it in its edit mode): a canvas of a person. The bar of the editor (unsaved
                      or not, undo, redo, add, arrange, save, cancel) goes where the page says, its header
+  DiagramScenesDoc   a document of scenes (sceneList, mountList) drawn as a block of a doc page draws it
+  DiagramScenesEdit  the same document in the visual editor of the framework, the tab Scenes docked under
+                     the canvas
   diagramRegistry    the kinds a diagram of the app may draw: the base series, Dataverse, scenes
 src/diagram/diagram.css         the colors of a doc page as variables, its shared classes in their layer,
                                 and under a diagram alone the reset a doc page has from its base styles
@@ -221,6 +238,8 @@ src/diagram/diagram-ui-common.jsx   what those modules import as the page's comm
 ```
 
 The build needs react-doc's checkout (found by the app's configuration: `DMT_REACT_DOC`, then `reactDoc.pathCandidateList` ([where react-doc is](dmt_impl_config.md#where-react-doc-is)); `app/script-build/app-config.js` reads the configuration before any backend runs) and none of its `node_modules`: every library the diagram modules import, including `unist-util-visit` for shared document parsing, is the app's own copy (`resolve.dedupe`). The common-ui alias covers imports from both the package and react-doc's shared components. The stores of the diagrams change their state outside actions, as on a doc page (`configure({ enforceActions: 'never' })`), and read whether the page is dark from a class on the document, which the app sets from the system.
+
+**Shared with another app.** The host and `src/components/` are used as they are by zatelier-drawboard (beside the repository: `@react-doc-db-migration-tool/AGENT.md`). What differs between the two is given, never imported: every piece takes `registry` (this app's by default; a viewport of scenes adds the kinds of scenes to it, `diagramSwitchRegistryOf`), `DiagramHost` takes `services` (what a doc page would answer the framework: `assetStore`, for the items a document of scenes mounts; `compById` and `compRegistry`, the components a card may hold), and so do `DiagramStill`, `DiagramView` and `DiagramEdit`, `DiagramStill` takes `heightMax` beside `isFit` (a picture of a drawing in a box of its own). **Entering an editor moves nothing**: `DiagramView` filling its place (`isFill`) and `DiagramEdit` are drawn at one height and under one source store, so they share the camera remembered under their `viewKey` (the framework keeps a camera under the source store of the page; the host makes one per `compRegistry`, never one per host, or the editor would open fitted); `DiagramScenesDoc` hands its store (`onStore`: where the reader is) and opens where it is told (`at`), `DiagramScenesEdit` opens at `at` and tells where the reader is (`onAt`), the camera with where its canvas stood (`origin`), so what was on the screen stays where it was in both directions. `diagram.css` makes a document of scenes fill its place, read or edited, the panel of the editor docked under the canvas.
 
 **A viewport of scenes opens as large as the window.** The last button of its bar (after find, fit and the bounding box: `barEnd` of `SwitchViewport`) shows the same provider in a viewport of its own filling the window (`DiagramScenesWindow`, a full-screen dialog), at the scene the page showed. Its top line is a header line as the app's is (`view/window-chrome.js`: it drags the window and leaves the room of the window's buttons free), naming what the scenes are of (`title` of `DiagramScenes`), with the button back into the page; Escape does the same, and the page's viewport then shows the scene left in the large one. Every viewport of scenes of the app has it (`isWindowOffered`, on by default); a form a command opens stands over it.
 
@@ -239,7 +258,9 @@ The build needs react-doc's checkout (found by the app's configuration: `DMT_REA
 | **masonry** (no line) | each in the column shortest so far, the whole about twice as wide as high | none |
 | **flow** (lines) | each in the column of the work: one past the blocks it uses; a block no line joins where it is lowest | from the row used, after its words, to the mark of the row using it, in a lane of the gap 40 px clear of the blocks; each gap as wide as its lanes |
 
-It draws the overview by kind of resource ([The overview](#the-overview)) and a check plan ([chk_impl_ui.md](chk_impl_ui.md#the-scenes-of-a-plan)); a new page listing things of several kinds is one more board, not a layout of its own. The view by what hangs together stands its groups in the same columns (whole columns wide), with lines routed inside each group.
+**A board whose order means something says where its blocks stand**: a block given its column (`block.column`) stands there, with lines or without (the levels of a migration order, left to right, a line from each table looked up); `gridColumnCount` stands the blocks in their order row after row, as a text is read, each row as high as its tallest block, so many blocks stay as wide as a window (the same levels without their lines).
+
+It draws the overview by kind of resource ([The overview](#the-overview)), a check plan ([chk_impl_ui.md](chk_impl_ui.md#the-scenes-of-a-plan)) and a migration order ([The migration order](#the-migration-order)); a new page listing things of several kinds is one more board, not a layout of its own. The view by what hangs together stands its groups in the same columns (whole columns wide), with lines routed inside each group.
 
 ### The side panel
 
@@ -288,13 +309,29 @@ Scans and canvases                                               [New canvas]
               a table: every scan with what it made last (run, run again), the canvases made by hand;
               its kind (a scan into a list, a scan into a canvas, a canvas made by hand), how many it
               holds, when it was read, its versions; make it the main one, remove it
-Activity      the scans run, as messages
+Scopes        [Import a scope…] [New option set scope] [New table scope]
+              a table: its scopes (sets of tables, of option sets), their items, groups, what each finds
+Migration order                                                   [Plan the order…]
+              a table: the orders computed for its tables, from what, their levels and cycles
+Activity      the scans run and the orders planned, as messages
 ```
 
 - **Names as tags under a search** (`NameTagSearch`, `components/NameTag.jsx`): the tags wrap into a fixed number of rows and what does not fit is not shown, so many names take little room; typing narrows them and marks the words typed, and the rows follow how many names there are in all, never what is typed, so the page keeps its height. A tag opens the table (its columns, its option sets as cards with their values, when it was read, *Read it again now*, and putting it on a canvas of a person, new or existing) or the option set (its values and labels, the columns using it), each in a dialog. A table never read is read from the database when its tag is opened, and kept nowhere until it is put on a canvas.
 - **The table of scans and canvases does not move while a scan runs** ([Columns that keep their width](#columns-that-keep-their-width)): *Read* is as wide as a time whether a row was never read, was read, or is being read (its progress fills the cell: the count padded to the digits of the total, the table read ending in an ellipsis), *Count* as wide as four digits, and the kind of a scan is what it makes, said before it runs (the option-set scan makes a list and a canvas: `productAlso` of its declaration in `SCAN_ACTION_LIST`). Its buttons each stand in a place of their own (`RowActions`): remove, make it the main canvas, its versions, then the run of the scan, last, so every run button stands in one line down the table; a scan with other parameters has a narrow caret after its run button (`ActionMenu` `isNarrow`), and the other rows keep that place empty.
 - **A scan is a request sent to the database** (`database.scan`): only the requested action runs. Its button's busy key includes both database and action (`scan:{database}:{action}`), so a table-name scan never gives the option-set button a spinner, or vice versa. Other scan controls remain disabled until it finishes, matching the backend's one-scan-per-database rule. Only the matching scan row shows available progress, and its reply stays under *Activity*. Custom-canvas rows keep their saved read time, including while progress has been cleared and the resource refresh is still finishing.
 - **The API system is said, not chosen here**: it was chosen when the database was made.
+- **Its scopes** are the general section of the scopes of a holder (`ScopeSection`, [dmt_core_scope.md](dmt_core_scope.md#in-the-app)): made at once and opened, a row opening its page.
+
+### The migration order
+
+**The order the tables of a database can be migrated in** ([dmt_core_database.md](dmt_core_database.md#the-migration-order-of-tables)) is planned from the section *Migration order* of its page (`view/TableOrder.jsx`): *Plan the order…* asks what it is computed from (the active reading, or a scan result) and for which tables (every table read, or a table scope with its groups: `ScopeRefField`), sends the request `database.order`, and opens the result. Each result is a row of the section and a page of its own:
+
+| part | what it shows |
+| --- | --- |
+| the head | how many tables, levels and cycles; whether the tables go in a plain order |
+| the cards | what it was computed from (the reading, the scope as it is named), and what it found, in figures |
+| **The order in scenes** | a viewport of scenes (`graph/table-order-scenes.js`, `tableOrderProviderBuild`): **a block per level** ([The block board](#the-block-board)), its rows the tables of the level, **a cycle a row of its own with its tables one step in**. Two views: *Levels*, the blocks row after row in the order they are migrated in; *With lookups*, the levels left to right, a line from each table looked up to the table looking it up (offered while the lookups are few enough to be read). A level past the rows a block shows opens whole; **a cycle opens its tables as cards one under another in the order they are written: at their left a line per lookup written with its row (down, from the table looked up to the table looking it up), at their right, dashed and said so, a line per lookup deferred (up: it waits for a table written later)**; a table opens what was read of it. Every segment of a path is a scene (`/order/level-3`, `/order/cycle-g4`) |
+| **Cycles**, **Tables in order**, **Tables looking themselves up**, **Looked up from outside** | tight tables: each cycle with the order of its tables and the lookups deferred; every table with its place, its level, how many tables it looks up and is looked up by; the tables taken to be there already |
 
 ## Canvases
 
@@ -561,6 +598,7 @@ The registries are the domain's: the problems of a conversion have `PROBLEM_TAG`
 | `TagList` | the tags of a thing as small badges, drawn from a registry by their ids ([Tags](#tags)) |
 | `CodeEditor` | a text of code written or read, its words colored by what they are (SQL, XML), in the colors of the theme, light and dark: `value` and `onChange` like a field; `problemList` underlined where each stands; `selection` to go to a place; `onSave` for Ctrl/⌘+S. It is CodeMirror 6 (`components/CodeEditor.jsx`) |
 | `MessageThread`, `MessageContent` | what was asked and what came of it ([The messages](#the-messages)) |
+| `NameTickList` | many names of which some are ticked (`components/NameTickList.jsx`; `itemList: [{ id, name, sub?, note?, badge?, isDisabled? }]`, `valueList`, `onChange`): a search of both names with the words typed marked, kinds to show alone (`filterList`), *Tick those shown* and *Untick those shown* acting on what the search and the filter leave, one height whatever is typed, and past 300 rows the rest said, not drawn. What its search computes is `components/name-match.js`, read without a browser. The tables of a new schema, the tables added to a scope |
 | `NameTagSearch`, `Highlight` | many names as tags under a search, in a fixed number of rows; optional generic badge and filter slots. The search, a compact filter (as wide as its words), the count and the actions share one row, wrapping only when narrow. Option sets show explicit global/local badges and a type selector ([The page of a database](#the-page-of-a-database)) |
 | `DiagramStill`, `DiagramScenes`, `DiagramView`, `DiagramEdit` | a diagram of the card diagram framework ([The diagrams](#the-diagrams)); a still one given a `frame` (its top left corner, fixed) does not move when a card of it grows (the mark of the one shown) |
 | `InstanceCover` | the cover of a window that does not write the data folder while another one does: half transparent over the whole window, a click making this one the one that writes ([Several windows on one data folder](dmt_impl_config.md#several-windows-on-one-data-folder)) |

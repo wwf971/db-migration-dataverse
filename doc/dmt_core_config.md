@@ -46,6 +46,7 @@ Declared once, in `backend/dmt/core/app_config_declare.yaml` (key, type, default
 | `migPlan.maxConcurrency` | number (1–64) | `8` | the actions run at once when nothing binds accounts |
 | `check.batchSize` | number (1–100000) | `1000` | the rows of a batch when a check cuts a table into batches, as it is about to check it; a plan and an action may say another ([chk_impl.md](chk_impl.md#batches)) |
 | `check.maxConcurrency` | number (1–64) | `4` | the batches of a check execution going at once; a plan may say another |
+| `check.columnMatchExcludeList` | string-list | `[createdby, createdon, modifiedby, modifiedon]` | the columns never proposed for comparison when the columns of a pair of tables are matched, by logical or display name ([dmt_impl_suggest.md](dmt_impl_suggest.md#columns)); the value taken out of a layer gives the default back |
 
 ## The apis
 

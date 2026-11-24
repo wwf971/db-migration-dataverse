@@ -29,11 +29,12 @@ from dmt.mig.mig_exec import exec_list
 from dmt.mig.mig_plan import plan_list
 from dmt.mig.mig_schema import schema_list
 from dmt.schema.database_object import KIND_TABLE_LIST, DatabaseObject
+from dmt.schema.table_order import TableOrderStore
 
 COLLECTION_LIST = [('api', 'API systems'), ('connection', 'Connections'), ('pool', 'Connection pools'), ('database', 'Databases'),
                    ('mig-schema', 'Migration schemas'), ('mig-plan', 'Migration plans'), ('mig-exec', 'Migration executions'), ('diagram', 'Diagrams')]
-# what a resource holds one level down: /database/{id}/canvas/{id}
-HELD_KIND_LIST = ['canvas']
+# what a resource holds one level down: /database/{id}/canvas/{id}, /database/{id}/scope/{id}, /database/{id}/order/{id}
+HELD_KIND_LIST = ['canvas', 'scope', 'table-order']
 # what a held diagram is, in words (the format of its data: dmt_core_diagram.md)
 FORMAT_TEXT = {'card-diagram': 'a diagram', 'card-diagram-switch': 'scenes', 'card-diagram-animation': 'an animation', 'migration-scenes': 'migration scenes'}
 EXEC_STATUS = {('before', ''): 'created', ('ongoing', ''): 'running', ('ongoing', 'waiting'): 'waiting', ('exited', 'finished'): 'completed',
@@ -110,7 +111,27 @@ def base_graph(project, root: str = '/') -> tuple:
             text = ' · '.join(part for part in ('scan' if canvas.get('origin') == 'action' else '', count_text, 'main' if canvas.get('isMain') else '') if part)
             node(f'/database/{one["id"]}/canvas/{canvas["id"]}', 'canvas', canvas.get('name') or canvas['id'], text, **example_mark(one),
                  origin=canvas.get('origin'), isMain=bool(canvas.get('isMain')))
+        # its scopes (sets of tables, sets of option sets) and the migration orders computed for it
+        for scope in scope_node_list(project, one['id']):
+            node(scope['path'], 'scope', scope['label'], scope['text'], **example_mark(one), scopeType=scope['scopeType'])
+        for order in TableOrderStore(project, one['id']).list():
+            count = order.get('count') or {}
+            text = ' · '.join(part for part in (_count(count.get('table') or 0, 'table'), _count(count.get('cycle') or 0, 'cycle') if count.get('cycle') else '') if part)
+            node(order['path'], 'table-order', order.get('name') or order['id'], text, **example_mark(one), status='warning' if count.get('cycle') else '')
     return node_list, edge_list
+
+
+def scope_node_list(project, holder_id: str) -> List[dict]:
+    """the scopes of a holder as nodes of a graph: [{ path, label, text, scopeType }]"""
+    from dmt.scope.scope_store import TYPE_WORD, ScopeStore, scope_path
+    store = ScopeStore(project, holder_id)
+    out = []
+    for scope in store.list():
+        count = len(scope.get('itemList') or [])
+        word = TYPE_WORD.get(scope.get('type'), 'items')
+        out.append({'path': scope_path(store.holder, scope['id']), 'label': scope.get('name') or scope['id'], 'scopeType': scope.get('type'),
+                    'text': f'{count} {word[:-1] if count == 1 else word}'})
+    return out
 
 
 def project_graph(project) -> dict:

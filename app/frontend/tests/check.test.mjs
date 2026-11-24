@@ -342,6 +342,11 @@ test('an action is its two tables: each column of the source says how it is comp
   assert.deepEqual(abandonView.diagram.nodes.filter((one) => one.renderer.type === 'operator-abandon').map((one) => one.id), ['abandon:web', 'abandon']);
   const toAbandon = abandonView.diagram.connections.find((one) => one.source.handleId === 'c-web');
   assert.deepEqual([toAbandon.target.nodeId, toAbandon.label.text, Boolean(toAbandon.style.strokeDasharray)], ['abandon:web', 'gone', true]);
+  // the labels of the lines of the columns stand in one band beside the source: as far along each line, one under another
+  for (const view of scene.viewList) {
+    const distanceList = view.diagram.connections.filter((one) => one.source.nodeId === 'source').map((one) => one.label.distance);
+    assert.ok(distanceList.length > 1 && distanceList.every((one) => typeof one === 'number' && one === distanceList[0]), JSON.stringify(distanceList));
+  }
   assert.notEqual(abandonView.edit, scene.edit);
   assert.equal(abandonView.edit.source, abandonView.diagram);
   // every row has its handle, so a line can be drawn from any column; a column of the source has one rule
@@ -518,9 +523,13 @@ test('an action is edited where it is drawn: a cell and its line follow each oth
   assert.ok(!act.log.some((one) => one[1] === 'check/plan/action/inline'));
 });
 
-test('in the view of what is not compared a line to 廃棄 is a column not compared; a rule set in the card of a line is read back as set; a line let go searches the target', () => {
+test('in the view of what is not compared a line to 廃棄 is a column not compared; a rule set in the card of a line is read back as set; a line let go searches the target', async () => {
   const ruleCardList = [];
-  const provider = scenes.checkPlanProviderBuild(plan, { act: { ...actBuild(), ruleCard: (param) => { ruleCardList.push(param); return 'the card'; } } });
+  const actFake = actBuild();
+  // the columns of the target the column let go most likely corresponds to, as the backend suggests them
+  const callPlain = actFake.call;
+  actFake.call = async (name, param) => (name === 'suggest/column/rank' ? { candidateList: [{ logical: 'origin', score: 0.82 }, { logical: 'town', score: 0.2 }] } : callPlain(name, param));
+  const provider = scenes.checkPlanProviderBuild(plan, { act: { ...actFake, ruleCard: (param) => { ruleCardList.push(param); return 'the card'; } } });
   const scene = provider.sceneGet('/plan/actions/a1');
   const view = scene.viewList.find((one) => one.id === 'abandon');
   const node = (draft, id) => draft.nodes.find((one) => one.id === id);
@@ -574,7 +583,13 @@ test('in the view of what is not compared a line to 廃棄 is a column not compa
   assert.equal(pick.isHidden, true);
   const state = pick.start({ param: { column: 'web' } });
   assert.equal(state.queryInitial, plan.tableByParam.source.m.columnList.find((one) => one.logical === 'web').name);
-  assert.deepEqual(state.search('').entryList.map((one) => one.id), plan.tableByParam.target[plan.actionList[0].target.table].columnList.map((one) => one.logical));
+  const targetColumnList = plan.tableByParam.target[plan.actionList[0].target.table].columnList;
+  assert.deepEqual((await state.search('')).entryList.map((one) => one.id), targetColumnList.map((one) => one.logical));
+  // while the name typed first stands, the likeliest column comes first, saying how likely, whatever its name holds
+  const first = (await state.search(state.queryInitial)).entryList;
+  assert.equal(first[0].id, 'origin');
+  assert.match(first[0].description, /likely: 82%/);
+  assert.ok(first.slice(1).every((one) => !/likely/.test(one.description)));
   const made = [];
   const storeFake = (connections) => ({ connections, connectionCreate: (source, target) => { made.push(['create', source, target]); return 'line'; }, connectionEndpointSet: (id, role, end) => { made.push(['move', id, role, end]); return true; } });
   state.choose({ id: 'origin' }, { editor: { change: (work) => work(), store: storeFake([]) } });

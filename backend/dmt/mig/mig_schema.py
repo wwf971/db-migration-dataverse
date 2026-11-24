@@ -19,7 +19,7 @@ from dmt.core.isolation import folder_for_keys
 from dmt.core.resource import DatabaseStore, folder_describe
 from dmt.schema.database_object import KIND_CANVAS, KIND_CHOICE_LIST, DatabaseObject
 from dmt.schema.schema_check import schema_diff, schema_diff_count
-from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SCHEMA_FORMAT, SchemaIndex
+from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SCHEMA_FORMAT, SYSTEM_COLUMN_REASON, SchemaIndex, type_compatible
 from dmt.etl import step_check
 from dmt.util.ids import id_new, name_default, slug_from, time_now
 
@@ -33,21 +33,6 @@ PROCESS_LIST = ['copy', 'choice', 'const', 'skip', 'undecided']
 MATCH_LIST = ['guid', 'key', 'pair']
 WRITE_BY_MATCH = {'guid': 'create', 'key': 'none', 'pair': 'associate'}
 ON_MISSING_LIST = ['fail', 'null', 'keep']
-
-# the columns the platform writes itself: proposed as skip, with why
-SYSTEM_COLUMN_REASON = {
-    'createdby': 'written by the platform: the user creating the record (restored after the migration if needed)',
-    'modifiedby': 'written by the platform', 'modifiedon': 'written by the platform', 'versionnumber': 'written by the platform',
-    'createdonbehalfby': 'written by the platform', 'modifiedonbehalfby': 'written by the platform',
-    'timezoneruleversionnumber': 'written by the platform', 'utcconversiontimezonecode': 'written by the platform',
-    'overriddencreatedon': 'the plan writes createdon into it', 'importsequencenumber': 'a number of an import of the source',
-    'owningbusinessunit': 'follows the owner', 'owninguser': 'follows the owner', 'owningteam': 'follows the owner',
-}
-# types that may carry each other's values, beyond the same type
-TYPE_COMPATIBLE = {('String', 'Memo'), ('Memo', 'String'), ('Integer', 'BigInt'), ('Integer', 'Decimal'), ('Integer', 'Double'),
-                   ('Decimal', 'Double'), ('Double', 'Decimal'), ('Picklist', 'State'), ('Picklist', 'Status'),
-                   ('Lookup', 'Owner'), ('Lookup', 'Customer'), ('Owner', 'Lookup'), ('Customer', 'Lookup')}
-
 
 def key_schema(sid: str) -> str:
     return sid
@@ -67,12 +52,6 @@ def key_choice(sid: str, map_id: str) -> str:
 
 def _path(sid: str, *part: str) -> str:
     return '/'.join([f'/mig-schema/{sid}', *part])
-
-
-def type_compatible(source_type: Optional[str], target_type: Optional[str]) -> bool:
-    if not source_type or not target_type:
-        return True
-    return source_type == target_type or (source_type, target_type) in TYPE_COMPATIBLE
 
 
 # ---------- the readings a side is frozen from

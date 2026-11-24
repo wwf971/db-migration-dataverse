@@ -48,6 +48,29 @@ TYPE_BY_LABEL.update({'text': 'String', 'choice': 'Picklist', 'lookup': 'Lookup'
 
 LOOKUP_TYPE_SET = {'Lookup', 'Customer', 'Owner'}
 CHOICE_TYPE_SET = {'Picklist', 'State', 'Status', 'MultiSelectPicklist'}
+# the columns the platform writes itself, with why: a migration does not write them (proposed as skip),
+# a check does not compare them, and a lookup among them orders nothing between tables
+SYSTEM_COLUMN_REASON = {
+    'createdby': 'written by the platform: the user creating the record (restored after the migration if needed)',
+    'modifiedby': 'written by the platform', 'modifiedon': 'written by the platform', 'versionnumber': 'written by the platform',
+    'createdonbehalfby': 'written by the platform', 'modifiedonbehalfby': 'written by the platform',
+    'timezoneruleversionnumber': 'written by the platform', 'utcconversiontimezonecode': 'written by the platform',
+    'overriddencreatedon': 'the plan writes createdon into it', 'importsequencenumber': 'a number of an import of the source',
+    'owningbusinessunit': 'follows the owner', 'owninguser': 'follows the owner', 'owningteam': 'follows the owner',
+}
+
+# types that may carry each other's values, beyond the same type
+TYPE_COMPATIBLE = {('String', 'Memo'), ('Memo', 'String'), ('Integer', 'BigInt'), ('Integer', 'Decimal'), ('Integer', 'Double'),
+                   ('Decimal', 'Double'), ('Double', 'Decimal'), ('Picklist', 'State'), ('Picklist', 'Status'),
+                   ('Lookup', 'Owner'), ('Lookup', 'Customer'), ('Owner', 'Lookup'), ('Customer', 'Lookup')}
+
+
+def type_compatible(source_type: Optional[str], target_type: Optional[str]) -> bool:
+    """whether a value of the source type may be written into, or held against, the target type; a
+    type that is not known fits"""
+    if not source_type or not target_type:
+        return True
+    return source_type == target_type or (source_type, target_type) in TYPE_COMPATIBLE
 
 
 def type_of_label(label: str) -> str:

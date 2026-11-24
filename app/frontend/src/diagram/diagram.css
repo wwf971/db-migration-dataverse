@@ -66,6 +66,18 @@
 .dmt-diagram.is-canvas > .doc-vis-edit { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .dmt-diagram.is-canvas .doc-er-diagram { flex: 1 1 0; min-height: 0; height: auto; margin: 0; display: flex; flex-direction: column; }
 .dmt-diagram.is-canvas .doc-er-diagram-viewport { flex: 1 1 0; min-height: 0; height: auto; border: 1px solid var(--color-fd-border); border-radius: 10px; overflow: hidden; }
+/* a document of scenes filling its place, read (DiagramScenesDoc) or in the visual editor
+   (DiagramScenesEdit): the surface a block of a doc page draws it in passes the height on, without the
+   margins of a block */
+.dmt-diagram:is(.is-scenes-doc, .is-scenes-edit) > .doc-switch-shell { flex: 1 1 0; min-height: 0; margin: 0; display: flex; flex-direction: column; }
+.dmt-diagram:is(.is-scenes-doc, .is-scenes-edit) > .doc-switch-shell > .doc-block-popup-inline,
+.dmt-diagram:is(.is-scenes-doc, .is-scenes-edit) > .doc-switch-shell > .doc-block-popup-inline > .doc-block-popup-content { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.dmt-diagram.is-scenes-doc .doc-block-popup-content > .doc-switch { flex: 1 1 0; min-height: 0; height: auto; margin: 0; }
+.dmt-diagram.is-scenes-edit .doc-switch-scene-edit { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.dmt-diagram.is-scenes-edit .doc-switch-scene-edit > .doc-vis-edit { flex: 1 1 0; min-height: 240px; display: flex; flex-direction: column; }
+/* the panel of the editor (the tab Scenes) floats under a block of a doc page; a page of the app that
+   is the editor has no room under it: the panel stands at its bottom, the canvas takes the rest */
+.dmt-diagram.is-scenes-edit .doc-switch-scene-edit > .doc-vis-panel { position: relative; top: auto; left: auto; right: auto; flex: none; margin-top: 6px; box-shadow: none; }
 /* the bar of the editor, in the header of the page around it instead of floating over a block */
 .dmt-edit-bar .doc-edit-panel { position: static; box-shadow: none; border: 0; background: none; padding: 0; margin: 0; }
 .dmt-edit-bar .doc-edit-panel-row { flex-wrap: nowrap; }

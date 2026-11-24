@@ -11,7 +11,7 @@ typeList:
   # own yet (the built-in overview lists its items); the app of the tool is where it is drawn.
   - id: db-migration.workspace
     label: データベース移行ワークスペース
-    description: 移行ツールのリソース。データベース・接続・プール・読み取り結果・移行スキーマ・移行計画・移行実行・図・検証計画・検証実行
+    description: 移行ツールのリソース。データベース・接続・プール・読み取り結果・スコープ・移行順序・移行スキーマ・移行計画・移行実行・図・検証計画・検証実行
     icon: database
     partitionList:
       - { id: example, label: 例, description: 例が作ったリソース。git に含める }
@@ -44,6 +44,50 @@ typeList:
       - { id: choice-list, label: 選択肢の一覧, content: { form: data, langList: [json] }, pathPrefix: /database/, isIncomingRefused: true, isInternal: true }
       - { id: option-set-list, label: すべての選択肢の一覧（以前のスキャン）, content: { form: data, langList: [json] }, pathPrefix: /database/, isIncomingRefused: true, isInternal: true }
       - { id: canvas, label: キャンバス, content: { form: data, langList: [json] }, pathPrefix: /database/, isIncomingRefused: true, isInternal: true }
+      # A scope (doc/dmt_core_scope.md): a set of tables, or a set of option sets, each named by its
+      # logical name, its display name, or both. Held by a database ({db}.scope.{id}) or by a check plan
+      # ({plan}.scope.{id}), so its paths start with either
+      - id: scope
+        label: スコープ
+        content:
+          form: data
+          langList: [yaml]
+          schema:
+            type: object
+            required: [type, name, itemList]
+            properties:
+              format: { const: dmt.scope/1 }
+              type: { enum: [table, choice] }
+              name: { type: string }
+              description: { type: string }
+              itemList:
+                type: array
+                items: { type: object, properties: { logical: { type: string }, name: { type: string }, groupList: { type: array, items: { type: string } } } }
+              # its groups: subsets of its items with a name; an item says the groups it is in
+              groupList:
+                type: array
+                items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string }, description: { type: string } } }
+              from: { type: object, required: [holder, scope], properties: { holder: { type: string }, scope: { type: string } } }
+              derive: { type: object, required: [scope, kind], properties: { scope: { type: string }, kind: { enum: [both, local, global] }, database: { type: string } } }
+        isIncomingRefused: true
+      # The migration order of the tables of a database (doc/dmt_core_database.md#the-migration-order-of-tables):
+      # computed from a reading and, when said, a table scope; the groups of tables that look each other up
+      - id: table-order
+        label: テーブルの移行順序
+        content:
+          form: data
+          langList: [json]
+          schema:
+            type: object
+            required: [format, name, from, result]
+            properties:
+              format: { const: dmt.table-order/1 }
+              name: { type: string }
+              from: { type: object }
+              scope: { type: [object, "null"] }
+              result: { type: object, required: [tableList, groupList, levelList, edgeList] }
+        pathPrefix: /database/
+        isIncomingRefused: true
       - { id: mig-schema, label: 移行スキーマ, content: { form: data, langList: [yaml] }, pathPrefix: /mig-schema/, isIncomingRefused: true }
       - { id: mig-schema-frozen, label: 固定した読み取り結果, content: { form: data, langList: [json] }, pathPrefix: /mig-schema/, isIncomingRefused: true, isInternal: true }
       - { id: mig-table-map, label: テーブル対応, content: { form: data, langList: [yaml] }, pathPrefix: /mig-schema/, isIncomingRefused: true }
@@ -100,8 +144,21 @@ typeList:
                     connection: { type: string }
                     pool: { type: string }
                     schema: { type: string }
+                    # the scopes saying which of its tables and option sets are of concern (kind scope)
+                    tableScope: { $ref: "#/$defs/scopeRef" }
+                    choiceScope: { $ref: "#/$defs/scopeRef" }
               option: { type: object }
               actionIdList: { type: array, items: { type: string } }
+            $defs:
+              scopeRef:
+                type: object
+                properties:
+                  holder: { type: string }
+                  scope: { type: string }
+                  # the groups of the scope named, by their ids: none, the whole scope
+                  groupList: { type: array, items: { type: string } }
+                  from: { enum: [tables] }
+                  kind: { enum: [both, local, global] }
         pathPrefix: /check/plan/
         isIncomingRefused: true
       - id: check-action

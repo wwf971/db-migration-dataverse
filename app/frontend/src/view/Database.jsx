@@ -2,7 +2,8 @@
 // The page of one says what it is (its API system, its connections, the migration schemas it is the
 // source or the target of: a role of the schema, not of the database) and what was
 // read from it: the names of its tables and its option sets as tags under a search, its main
-// canvas, and its scans and canvases as a table. Nothing is read from the database by opening the
+// canvas, and its scans and canvases as a table; then its scopes (scope/ScopeSection.jsx) and the
+// migration orders computed for it (TableOrder.jsx). Nothing is read from the database by opening the
 // page: reading is an action, and everything read says when it was.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CardColumns } from '../components/CardColumns.jsx';
@@ -37,6 +38,8 @@ import { CanvasCover, CanvasLook, canvasPathOf } from './Canvas.jsx';
 import { DiagramAttachedSection } from './Diagram.jsx';
 import { MessageSection } from './Message.jsx';
 import { NameTagSearch } from '../components/NameTag.jsx';
+import { ScopeSection } from '../scope/ScopeSection.jsx';
+import { TableOrderSection } from './TableOrder.jsx';
 
 const Never = () => <Typography component="span" variant="inherit" color="text.secondary">{t('never')}</Typography>;
 
@@ -330,6 +333,8 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
         action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('canvas-create', { database: id })}>{t('New canvas')}</ActionButton>}>
         <ProductTable id={id} detail={detail} actionList={actionList} progress={progress} onScan={scan} onMain={mainSet} />
       </Section>
+      <ScopeSection holder={id} />
+      <TableOrderSection id={id} />
       <DiagramAttachedSection path={path} />
       <MessageSection target={path} />
     </Page>

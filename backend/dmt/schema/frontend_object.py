@@ -162,7 +162,8 @@ class FrontendObject:
         meta = yaml_read(os.path.join(folder, 'item.yaml'), {}) or {}
         head = meta.get('versionIdHead')
         out = [{'versionId': one.get('versionId'), 'time': one.get('time'), 'note': one.get('note') or '', 'size': one.get('size'),
-                'hash': one.get('hash'), 'isHead': one.get('versionId') == head} for one in meta.get('versionList') or []]
+                'hash': one.get('hash'), 'isHead': one.get('versionId') == head, 'isLocked': bool(one.get('isLocked')),
+                'versionIdPrevList': list(one.get('versionIdPrevList') or [])} for one in meta.get('versionList') or []]
         return list(reversed(out))
 
     def asset_head(self, item_id: str) -> dict:

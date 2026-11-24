@@ -26,6 +26,7 @@
 // Pure: no store, no api (tests/check.test.mjs).
 import { diagramArrangeApply } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrange.js';
 import { diagramArrangerLanesAcross } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrangeLayers.js';
+import { labelBandWidthOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramLabelPlace.js';
 import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/power-platform-node-registry.js';
 import { SWITCH_TITLE_EDIT_ID } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram-switch/SwitchData.js';
 import { stepListIsAbandoned, stepListText } from '../etl/etl-op.js';
@@ -165,11 +166,18 @@ export function wayDefaultOf(sourceType, targetType) {
 
 // the lines routed between the cards they join, each in a lane of its own. What stands over the
 // tables (the label of the settings, the title) is left out: it would be read as a column
+// The labels of the lines leaving a card stand in **a band beside it**, one under another, so they read
+// as one more column of its rows (labelBand of the lane router: no lane enters it, each label a
+// distance along its line, the band as wide as its widest label). The width of the band of the lines
+// leaving the cards isOf(nodeId) says, for a caller sizing the gap
+export const labelBandOf = (connections, isOf) => labelBandWidthOf((connections ?? []).filter((line) => isOf(line.source?.nodeId)).map((line) => line.label?.text));
+
 export function sceneRouteApply(diagram) {
   const connections = diagram.connections ?? [];
   if (connections.length === 0) return diagram;
   const routedIdSet = new Set([SETTINGS_ID, SWITCH_TITLE_EDIT_ID]);
-  const routed = diagramArrangeApply({ defaults: diagram.defaults ?? SCENE_DEFAULTS, nodes: diagram.nodes.filter((node) => !routedIdSet.has(node.id)), connections }, diagramArrangerLanesAcross, { registry: powerPlatformNodeRegistry, laneMargin: LANE_MARGIN }).diagram;
+  const routed = diagramArrangeApply({ defaults: diagram.defaults ?? SCENE_DEFAULTS, nodes: diagram.nodes.filter((node) => !routedIdSet.has(node.id)), connections }, diagramArrangerLanesAcross,
+    { registry: powerPlatformNodeRegistry, laneMargin: LANE_MARGIN, labelBand: true }).diagram;
   return { ...diagram, connections: routed.connections };
 }
 
@@ -244,7 +252,8 @@ export function actionLinesDecorate(diagram, { word = (text) => text, plan = {} 
       text = word('constant');
     } else return line;
     // where the arranger put it stays (it moves a label off a card or another label only)
-    const label = { text, position: line.label?.position ?? LINE_LABEL_POSITION };
+    // where the router put it stays: its distance in the band beside the source, else its part of the line
+    const label = { ...line.label, text, position: line.label?.position ?? LINE_LABEL_POSITION };
     if (JSON.stringify(line.style) === JSON.stringify(style) && line.label?.text === label.text && line.label?.position === label.position) return line;
     isChanged = true;
     return { ...line, style, label };

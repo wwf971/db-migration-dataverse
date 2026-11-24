@@ -39,7 +39,7 @@
 // a search of the columns of the target there, prefilled with the name of the column it comes from
 import { diagramArrangeApply } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrange.js';
 import { diagramArrangerLanesAcross } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrangeLayers.js';
-import { labelSizeEstimate } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramLabelPlace.js';
+import { diagramLaneWidthOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrangeRouter.js';
 import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/power-platform-node-registry.js';
 import { yamlParse } from '@react-doc/main/frontend/src/lib/yaml.js';
 import { ArrowDown, ArrowUp, Check, Database, EyeOff, Filter, ListChecks, Pencil, Play, Plus, Settings, Table2, Trash2, Undo2, Workflow } from '@react-doc/main/frontend/UICommon.js';
@@ -49,7 +49,7 @@ import { typeLabelOf } from './mig-schema-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 import {
   ABANDON_HANDLE, ABANDON_ID, abandonIdOf, abandonNodeOf, abandonStackOf, PAIR_COLOR, SCENE_DEFAULTS, SETTINGS_ID, SOURCE_ID, TARGET_ID, WAY_IGNORE, WAY_KEPT, WAY_LIST, WAY_NONE,
-  actionDraftRead, actionDraftReact, actionDraftRuleSignature, actionLinesDecorate, columnHandleOf, compareShortOf, draftFieldIsEditable, lineColumnOf, lineStyleOf,
+  actionDraftRead, actionDraftReact, actionDraftRuleSignature, actionLinesDecorate, columnHandleOf, compareShortOf, draftFieldIsEditable, labelBandOf, lineColumnOf, lineStyleOf,
   mappingDraftRead, mappingDraftReact, optionHandleOf, ruleWayOf, sceneRouteApply, wayIsCompared, wayListOf, wayToneOf,
 } from './check-plan-scene-edit.js';
 
@@ -68,10 +68,10 @@ const TABLE_GAP = 380;
 // the table of an action that says how each column is compared: a column wider
 const SOURCE_WIDTH = 560;
 const ACTION_GAP = 300;
-// the gap between the tables of an action holds the labels of its lines, two beside each other where
-// lines run close: as wide as two of the longest, within these
-const ACTION_GAP_MAX = 640;
-const ACTION_GAP_ROOM = 120;
+// the gap between the tables of an action holds the bands of the labels of its lines (labelBandOf: beside
+// the source; beside the target, those of its constants) and the lanes between them: as wide as they need,
+// within these
+const ACTION_GAP_MAX = 900;
 // under the label of the settings
 const TABLE_TOP = 60;
 // a row whose words take two lines: what stands under a table keeps clear of it
@@ -121,7 +121,7 @@ function boardBuild(plan, { word }) {
   const blockList = [
     { id: 'param', tone: 'blue', rowMax: Infinity, head: head('database', word('Parameters'), word('{count} given to the plan', { count: paramList.length }), 'database', 'blue'),
       rowList: paramList.map((param) => ({ id: `param:${param.id}`,
-        data: { title: param.name || param.id, text: param.type === 'database' ? `${param.id} · ${param.throughName ?? ''}` : `${param.id} · ${word('migration schema')}`,
+        data: { title: param.name || param.id, text: param.type === 'database' ? [param.id, param.throughName ?? '', param.concern?.tableScope ? word('{count} of {total} tables', { count: param.concern.tableCount, total: param.concern.tableTotal }) : ''].filter(Boolean).join(' · ') : `${param.id} · ${word('migration schema')}`,
           icon: KIND[param.type === 'database' ? 'database' : 'mig-schema']?.icon, tone: KIND[param.type === 'database' ? 'database' : 'mig-schema']?.tone, statusTone: param.isMissing ? 'red' : undefined } })),
       ghostList: [{ id: 'ghost:param', title: word('Add a database parameter'), link: 'command:param-database' }] },
     { id: 'action', tone: 'teal', rowMax: Infinity, head: head('check-plan', word('Actions'), word('{count}, run in this order', { count: actionList.length }), 'list-checks', 'teal', ACTIONS),
@@ -296,8 +296,9 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
   // every line says how its column is compared, in its color: as every draft of it does (actionLinesDecorate)
   const decorated = actionLinesDecorate({ nodes, connections }, { word, plan }).connections;
   // what stands right of the gap moves right as far as the labels need
-  const labelWidth = Math.max(0, ...decorated.map((line) => (line.label?.text ? labelSizeEstimate(line.label.text).width : 0)));
-  const shift = Math.min(ACTION_GAP_MAX, Math.max(ACTION_GAP, 2 * labelWidth + ACTION_GAP_ROOM)) - ACTION_GAP;
+  // the band of the labels beside the source, that of the constants beside the target (their lines leave it leftwards), the lanes between
+  const bandWidth = labelBandOf(decorated, (id) => id === SOURCE_ID) + labelBandOf(decorated, (id) => String(id).startsWith('const:'));
+  const shift = Math.min(ACTION_GAP_MAX, Math.max(ACTION_GAP, bandWidth + diagramLaneWidthOf(decorated.length, LANE_MARGIN))) - ACTION_GAP;
   const nodeShifted = (node) => (shift && node.id !== SOURCE_ID && node.id !== SETTINGS_ID ? { ...node, position: { ...node.position, x: node.position.x + shift },
     ...(node.data?.stack ? { data: { ...node.data, stack: { ...node.data.stack, x: node.data.stack.x + shift } } } : {}) } : node);
   return sceneRouteApply({ defaults: DEFAULTS, nodes: nodes.map((node) => ({ ...nodeShifted(node), isPositionLocked: true })), connections: decorated });
@@ -448,11 +449,28 @@ function commandAnswerGet(plan, { word, act }, path, target) {
     if (!tableCache.has(param)) tableCache.set(param, act.call('check/plan/table/list', { id, param }).catch(() => ({ tableList: [], choiceList: [] })));
     return tableCache.get(param);
   };
-  const tableSearch = (preferred = '') => async (text) => {
-    const answerList = await Promise.all(databaseParamList.map(async (param) => ({ param, answer: await tableListOf(param.id) })));
-    const entryList = answerList.flatMap(({ param, answer }) => (answer.tableList ?? []).map((table) => ({ id: `${param.id}\t${table.logical}`, label: table.name || table.logical, description: `${param.id} · ${table.logical}`, icon: Table2, param: param.id, table: table.logical })))
-      .filter(matchOf(text)).sort((a, b) => Number(b.table === preferred) - Number(a.table === preferred));
-    return { entryList: entryList.slice(0, 80), note: entryList.length > 80 ? word('{count} more: type to narrow', { count: entryList.length - 80 }) : undefined };
+  // the tables of concern of the database parameters. sourceEntry: the table read from, when the table
+  // looked into is searched: the tables it most likely corresponds to stand first, each saying how
+  // likely it is (suggest/table/match: the names, the columns in common)
+  const tableSearch = (sourceEntry = null) => {
+    const likelyCache = new Map();
+    const likelyOf = (param) => {
+      if (!sourceEntry) return Promise.resolve([]);
+      if (!likelyCache.has(param)) {
+        likelyCache.set(param, act.call('suggest/table/match', { source: { plan: id, param: sourceEntry.param }, table: sourceEntry.table, target: { plan: id, param }, limit: 6 })
+          .then((out) => out.candidateList ?? []).catch(() => []));
+      }
+      return likelyCache.get(param);
+    };
+    return async (text) => {
+      const answerList = await Promise.all(databaseParamList.map(async (param) => ({ param, answer: await tableListOf(param.id), likelyList: await likelyOf(param.id) })));
+      const entryList = answerList.flatMap(({ param, answer, likelyList }) => (answer.tableList ?? []).map((table) => {
+        const likely = likelyList.find((one) => one.logical === table.logical);
+        return { id: `${param.id}\t${table.logical}`, label: table.name || table.logical, icon: Table2, param: param.id, table: table.logical, score: likely?.score ?? 0,
+          description: [param.id, table.logical, likely ? word('likely: {percent}%', { percent: Math.round(likely.score * 100) }) : ''].filter(Boolean).join(' · ') };
+      })).filter(matchOf(text)).sort((a, b) => b.score - a.score);
+      return { entryList: entryList.slice(0, 80), note: entryList.length > 80 ? word('{count} more: type to narrow', { count: entryList.length - 80 }) : undefined };
+    };
   };
   const choiceSearch = async (text) => {
     const answerList = await Promise.all(databaseParamList.map(async (param) => ({ param, answer: await tableListOf(param.id) })));
@@ -484,7 +502,7 @@ function commandAnswerGet(plan, { word, act }, path, target) {
     start: () => ({
       id: 'source', label: word('Read from'), placeholder: word('A table of a database parameter'), search: tableSearch(),
       choose: (sourceEntry) => ({
-        id: 'target', label: word('Looked for in'), placeholder: word('A table of a database parameter'), search: tableSearch(sourceEntry.table),
+        id: 'target', label: word('Looked for in'), placeholder: word('A table of a database parameter'), search: tableSearch(sourceEntry),
         choose: (targetEntry) => ({
           id: 'kind', label: word('What it checks'), placeholder: '',
           search: () => ({ entryList: [{ id: 'row-compare', label: word('Row comparison'), description: word('Every row has its row in the target, the same column by column'), icon: Table2 }, { id: 'row-count', label: word('Row count'), description: word('As many rows on both sides'), icon: ListChecks }] }),
@@ -696,6 +714,8 @@ function commandAnswerGet(plan, { word, act }, path, target) {
 // the columns a search finds: every word in the name or the logical name, those equal to what is typed
 // first, then those starting with it, then the others in their order
 const COLUMN_PICK = 'column-pick';
+// a column of the target is said likely from this likeliness up (suggest/suggest-data.js)
+const COLUMN_LIKELY_MIN = 0.5;
 export function columnSearch(columnList, text) {
   const query = String(text ?? '').trim().toLowerCase();
   const wordList = query.split(/\s+/).filter(Boolean);
@@ -721,11 +741,28 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
       const target = plan.tableByParam?.[action.target.param]?.[action.target.table];
       const from = (source?.columnList ?? []).find((column) => column.logical === param?.column);
       if (!target || !from) return null;
+      const queryInitial = from.name || from.logical;
+      // the columns of the target this column most likely corresponds to (suggest/column/rank), asked once per panel
+      let rankAsked = null;
+      const rankOf = () => {
+        rankAsked ??= (act?.call ? act.call('suggest/column/rank', { source: { plan: plan.id, param: action.source.param }, sourceTable: action.source.table, column: from.logical,
+          target: { plan: plan.id, param: action.target.param }, targetTable: action.target.table, limit: 6 }).then((out) => out?.candidateList ?? []).catch(() => []) : Promise.resolve([]));
+        return rankAsked;
+      };
       return {
         id: COLUMN_PICK, label: word('Held against a column of {table}', { table: target.name || target.logical }), placeholder: word('A name or a logical name'),
-        queryInitial: from.name || from.logical,
-        search: (text) => ({ entryList: columnSearch(target.columnList ?? [], text).map((column) => ({ id: column.logical, label: column.name || column.logical, description: `${column.logical} · ${word(typeLabelOf(column.type))}` })),
-          note: text.trim() ? '' : word('Every column of {table}: type a name or a logical name', { table: target.name || target.logical }) }),
+        queryInitial,
+        search: async (text) => {
+          const columnBy = new Map((target.columnList ?? []).map((column) => [column.logical, column]));
+          const likelyList = (await rankOf()).filter((one) => one.score >= COLUMN_LIKELY_MIN && columnBy.has(one.logical));
+          const scoreBy = new Map(likelyList.map((one) => [one.logical, one.score]));
+          // while the name typed first stands, the likeliest columns come first, whether they hold those words or not
+          const firstList = text.trim() === queryInitial.trim() ? likelyList.map((one) => columnBy.get(one.logical)) : [];
+          const columnList = [...firstList, ...columnSearch(target.columnList ?? [], text).filter((column) => !firstList.includes(column))];
+          return { entryList: columnList.map((column) => ({ id: column.logical, label: column.name || column.logical,
+            description: [column.logical, word(typeLabelOf(column.type)), scoreBy.has(column.logical) ? word('likely: {percent}%', { percent: Math.round(scoreBy.get(column.logical) * 100) }) : ''].filter(Boolean).join(' · ') })),
+          note: text.trim() ? '' : word('Every column of {table}: type a name or a logical name', { table: target.name || target.logical }) };
+        },
         choose: (entry, { editor }) => {
           const end = { nodeId: TARGET_ID, handleId: columnHandleOf(entry.id) };
           // the line of the column, when it has one already (a column has one line): moved to the column chosen

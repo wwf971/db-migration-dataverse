@@ -93,6 +93,14 @@ class IsolationCase(unittest.TestCase):
                                                                 {'id': 'b', 'type': 'database', 'database': m1['database']['target']}])
         self.refused('check/plan/param/set', id=s1['checkPlan'], param={'id': 'other', 'type': 'mig-schema', 'schema': s2['schema']})
         self.refused('check/plan/param/set', id=s1['checkPlan'], param={'id': 'mine', 'type': 'database', 'database': 'mine-db'})
+        # a scope of an example database imported into a plan of yours (it would say where it came from), a parameter
+        # of a plan of one instance taking its tables of concern from a scope of another
+        scope = self.call('scope/create', holder=s1['database']['source'], type='table', itemList=['new_area'])['scope']
+        mine_plan = self.call('check/plan/create', name='mine too', paramList=[{'id': 'a', 'type': 'database', 'database': 'mine-db'}])
+        self.refused('scope/import', holder=mine_plan['id'], source={'holder': s1['database']['source'], 'scope': scope['id']})
+        out = api_call('check/plan/param/set', {'id': s2['checkPlan'], 'param': {'id': 'source', 'type': 'database', 'database': s2['database']['source'],
+                                                                                 'tableScope': {'holder': s1['database']['source'], 'scope': scope['id']}}}, ApiContext(self.root))
+        self.assertNotEqual(out['code'], 0)
         # an execution bound to accounts of another instance
         pool_other = s2['pool']
         out = api_call('mig-exec/bind', {'id': s1['exec'], 'binding': {'target': {'pool': pool_other}}}, ApiContext(self.root))
@@ -108,6 +116,11 @@ class IsolationCase(unittest.TestCase):
         self.assertEqual((diagram['partition'], diagram['example']['instance']), ('example/small-1', 'small-1'))
         plan = self.call('check/plan/create', name='later', schema=s1['schema'])
         self.assertEqual(plan['partition'], 'example/small-1')
+        # a scope of an example database, of an example plan, and a migration order of the database: of the instance
+        for holder in (s1['database']['source'], plan['id']):
+            self.assertEqual(self.call('scope/create', holder=holder, type='table', itemList=['new_area'])['scope']['partition'], 'example/small-1')
+        order = self.call('database/order/run', id=s1['database']['source'])['order']
+        self.assertEqual(self.project.workspace.folder_of(f'{s1["database"]["source"]}.table-order.{order["id"]}'), 'example/small-1')
         # a connection reading the files of an instance is made in it
         connection = self.call('connection/create', name='peek', method='local', url='./example/small-1/local-db/source')
         self.assertEqual(connection['partition'], 'example/small-1')

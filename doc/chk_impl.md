@@ -1,4 +1,4 @@
-<!-- Data check (chk): whether the rows of a source table are in a target table, and the same. Check actions as functions, the check plan (a series of actions on the databases it is given), the check execution (a plan frozen and run in batches), the check report, the tool of the app. The root of the documents chk_impl_{part}.md. Parent document: dmt_impl.md -->
+<!-- Data check (chk): whether the rows of a source table are in a target table, and the same. Check actions as functions, the check plan (a series of actions on the databases it is given, the tables and option sets of concern of each through scopes, actions added for pairs of tables), the check execution (a plan frozen and run in batches), the check report, the tool of the app. The root of the documents chk_impl_{part}.md. Parent document: dmt_impl.md -->
 
 # Data check: Design
 
@@ -47,7 +47,9 @@ check-report ── the receipt of every action: counts, batches, the columns th
 # {id}: kind check-plan
 name: Legacy against Cloud
 paramList:
-  - { id: source, type: database, database: ho93…, connection: ho93… }   # or pool: …; neither: the connection the database is bound to
+  - { id: source, type: database, database: ho93…, connection: ho93…,    # or pool: …; neither: the connection the database is bound to
+      tableScope: { holder: ho93…, scope: ho9a…, groupList: [ho9b…] },   # optional: which of its tables are of concern
+      choiceScope: { from: tables, kind: both } }                         # optional: which of its option sets
   - { id: target, type: database, database: ho94… }
   - { id: schema, type: mig-schema, schema: ho95… }                       # optional
 option: { batchSize: 1000, pageSize: 500, maxConcurrency: 4, sampleMax: 100, retryMax: 3 }
@@ -60,12 +62,41 @@ actionIdList: [a1, a2]          # the order of its actions: {id}.action.{action}
 
 | parameter | what it gives |
 | --- | --- |
-| `database` | a database instance: the tables and option sets an action may name, and **what it is reached through when the plan runs**: a connection, or a pool (its accounts worked side by side); none said: the connection the database is bound to |
+| `database` | a database instance: the tables and option sets an action may name ([those of concern](#of-concern)), and **what it is reached through when the plan runs**: a connection, or a pool (its accounts worked side by side); none said: the connection the database is bound to |
 | `mig-schema` | a migration schema: its table maps (how rows are matched, how every column is processed) and its option set mappings, for the actions to take by reference |
 
-- **The tables and option sets of a database parameter are those of its active reading**: every table as it was read last (the head of each canvas, joined) and the option sets as scanned last (`DatabaseObject.reading_active()`, [The active reading](dmt_core_database.md#the-active-reading)). A plan reads nothing itself; to check against the database as it is now, it is read again on its page. The source table and the target table of an action must be found there, else that is an error of the plan.
+- **The tables and option sets of a database parameter come from its active reading**: every table as it was read last (the head of each canvas, joined) and the option sets as scanned last (`DatabaseObject.reading_active()`, [The active reading](dmt_core_database.md#the-active-reading)), narrowed to what is [of concern](#of-concern). A plan reads nothing itself; to check against the database as it is now, it is read again on its page. The source table and the target table of an action must be found there, else that is an error of the plan.
 - A plan made **from a migration schema** (`check/plan/create { schema }`) gets its two databases and the schema as parameters `source`, `target`, `schema`, and an action per table map, each taking its rules by reference.
 - A parameter something of the plan uses is not removed.
+
+### Of concern
+
+**A plan always works on the tables and the option sets of concern of each side**, never on everything a database holds: a production database has thousands of tables, and a check is about some of them. They are computed each time the plan is resolved, from what was read and the scopes the parameter names ([dmt_core_scope.md](dmt_core_scope.md#of-concern)):
+
+```text
+active reading of the database (1 200 tables, 3 000 option sets)
+      │  tableScope:  a table scope, the whole of it or groups of it      none: every table read
+      │  choiceScope: an option set scope; or those the columns of the    none: every option set read
+      ▼               tables of concern use (local, global, both)
+of concern (11 tables, 9 option sets) ──▶ what an action may name · what a form offers · what is suggested
+```
+
+- **A scope a parameter names is one of its database, or one of the plan's own** (`{plan}.scope.{id}`: made in the plan, or imported from the database). The two sides have each their tables and option sets of concern; when both are one database, or call their tables the same, they name the same scope, and each keeps what it finds of it.
+- An item of a scope that finds nothing in the reading is a **warning** of the parameter, and the rest goes on; a scope that is gone, empty, or finds nothing at all is an **error**: the plan does not run on nothing by mistake. An action naming a table that is read but out of concern is an error saying which scope leaves it out.
+- What is of concern is said with the parameter (`concern`: how many of how many, the scope as it is named, `Facility:{Masters,Ledgers}`), and frozen with the plan by an execution.
+- **Actions are made for what is of concern**: every source table with the target table it most likely corresponds to, their columns matched ([Actions added](#actions-added)).
+
+### Actions added
+
+`check/plan/action/add` makes actions one of three ways:
+
+| given | makes |
+| --- | --- |
+| `{ from: table-map, param, tableList }` | one per table map of a migration schema parameter: its rules and how rows are found taken from the map, by reference |
+| `{ pairList: [{ source, target }], kind?, isColumnMatched?, columnExcludeList? }`, or one `{ source, target }` | one per pair of tables, its rules written in it. With `isColumnMatched` (the default) **the columns of the two tables are matched** and each pair compared the way its types call for ([Rules proposed](chk_impl_action.md#rules-proposed)), but the columns left out (`columnExcludeList`; not said: the config `check.columnMatchExcludeList`). Without it no column is compared yet |
+| `{ action }` | one, written whole |
+
+The pairs come from a person, or from the suggestion pairing the tables of concern of two parameters (`suggest/table/pair`, [dmt_impl_suggest.md](dmt_impl_suggest.md#tables)).
 
 ### Reference or inline
 
@@ -149,13 +180,14 @@ The batches are part of what an action and a plan answer: each batch with its ra
 | `check-plan` | `{id}` | `/check/plan/{id}` |
 | `check-action` | `{plan}.action.{action}` | (a part of its plan) |
 | `mig-choice-map` | `{plan}.choice.{key}` | (a part of its plan) |
+| `scope` | `{plan}.scope.{id}` | `/check/plan/{id}/scope/{scope}` |
 | `check-exec` | `{id}` | `/check/exec/{id}` |
 | `check-plan-frozen` (internal) | `{exec}.frozen` | |
 | `check-report` | `{exec}.report` | `/check/exec/{id}/report` |
 
 An execution and what is under it lie in the partition of its plan, a plan made from an example schema in `example`. A plan and an execution are renamed by their path (`dmt/core/resource_rename.py`).
 
-**The graph of the tool** (`check/graph`, `check_graph`) is a graph of its own in the form of `project/graph`, under the root `/check`: the node of the tool, **the base resources** (the API systems, the connections and pools, the databases with their canvases: `base_graph(project, root)` of `dmt/core/graph.py`, the same nodes and paths the migration's graph holds), the plans and the executions with their reports. Edges: a plan to each database parameter (named by the parameter), to what it is reached through, to a schema it takes rules from; an execution to its plan. So the tool stands alone in an executable holding nothing else: a database is made, reached and read there.
+**The graph of the tool** (`check/graph`, `check_graph`) is a graph of its own in the form of `project/graph`, under the root `/check`: the node of the tool, **the base resources** (the API systems, the connections and pools, the databases with their canvases: `base_graph(project, root)` of `dmt/core/graph.py`, the same nodes and paths the migration's graph holds), the plans and the executions with their reports. A plan holds its scopes as a database holds its own. Edges: a plan to each database parameter (named by the parameter), to what it is reached through, to a schema it takes rules from; an execution to its plan. So the tool stands alone in an executable holding nothing else: a database is made, reached and read there.
 
 ## The apis
 
@@ -163,8 +195,9 @@ An execution and what is under it lie in the partition of its plan, a plan made 
 | --- | --- |
 | the operators | `etl/op/list`, `etl/step/apply { stepList, value, row? }` |
 | plans | `check/plan/list`, `/get { id }`, `/create { name?, paramList?, schema? }`, `/update { id, patch }` (name, description, note, option), `/remove` |
-| parameters | `check/plan/param/set { id, param }`, `/param/remove { id, param }`, `check/plan/table/list { id, param }` (the tables and option sets of its active reading), `check/plan/table-map/list { id, param }` (of a schema parameter) |
-| actions | `check/plan/action/add { id, add }` (`{ from: table-map, param, tableList }` one per table map; `{ source, target, kind? }` one for a pair of tables, its rules proposed; `{ action }` one written whole), `/action/get`, `/action/set { id, action, data }`, `/action/inline`, `/action/remove`, `/action/run { id, action, rowMax? }`; `check/action/kind/list`; `check/action/run { spec, rowMax? }` |
+| parameters | `check/plan/param/set { id, param }` (with its scopes), `/param/remove { id, param }`, `check/plan/table/list { id, param }` (the tables and option sets of concern, each table saying whether an action reads it already), `check/plan/table-map/list { id, param }` (of a schema parameter) |
+| scopes, suggestions | `scope/*` with the plan as holder ([dmt_core_scope.md](dmt_core_scope.md#the-apis)); `suggest/*` with `{ plan, param }` as a set of tables ([dmt_impl_suggest.md](dmt_impl_suggest.md#the-apis)) |
+| actions | `check/plan/action/add { id, add }` ([Actions added](#actions-added)), `/action/get`, `/action/set { id, action, data }`, `/action/inline`, `/action/remove`, `/action/run { id, action, rowMax? }`; `check/action/kind/list`; `check/action/run { spec, rowMax? }` |
 | option set mappings | `check/plan/choice/get { id, param, choice }`, `/choice/propose`, `/choice/set`, `/choice/import { param, key, name }` (a mapping of a migration schema parameter copied into the plan under a name of its own, an alias; it keeps `from: { param, key }`), `/choice/remove` |
 | executions | `check/exec/list`, `/get`, `/create { plan, name? }`, `/update`, `/run { id, isDetached? }`, `/pause`, `/frozen`, `/receipt { id, action }`, `/outcome/list`, `/report`, `/export { id, format }`, `/remove` |
 | the graph | `check/graph` |
@@ -184,4 +217,4 @@ dmt check-exec export <execution id> --format yaml
 
 ## Tests
 
-`backend/tests/test_check.py`: a plan made from a schema takes its rules from the table maps; what cannot be resolved is a problem of the plan; the active reading follows the head a person chose; the example before and after its migration (what is missing before is the same after, but the row changed on purpose); batches cut when the table is about to be checked, of exact sizes; a run that failed goes on without a batch done twice; the report as an item under its execution and as a file; a filter; rows found by a key (missing, ambiguous, an empty key); every way a column is judged the same; an action run as a function; the name of what a lookup refers to read through the mock Web API; what the tool writes against the kinds its package declares. The example makes a plan and runs it ([dmt_impl_example.md](dmt_impl_example.md)).
+`backend/tests/test_scope.py`: what is of concern of a plan through scopes and their groups, actions added for the pairs suggested with their columns matched, the columns left out. `backend/tests/test_check.py`: a plan made from a schema takes its rules from the table maps; what cannot be resolved is a problem of the plan; the active reading follows the head a person chose; the example before and after its migration (what is missing before is the same after, but the row changed on purpose); batches cut when the table is about to be checked, of exact sizes; a run that failed goes on without a batch done twice; the report as an item under its execution and as a file; a filter; rows found by a key (missing, ambiguous, an empty key); every way a column is judged the same; an action run as a function; the name of what a lookup refers to read through the mock Web API; what the tool writes against the kinds its package declares. The example makes a plan and runs it ([dmt_impl_example.md](dmt_impl_example.md)).

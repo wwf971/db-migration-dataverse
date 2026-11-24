@@ -32,6 +32,8 @@ import { migExecDialogs } from './MigExec.jsx';
 import { migPlanDialogs } from './MigPlan.jsx';
 import { migSchemaDialogs } from './MigSchema.jsx';
 import { checkDialogs } from './Check.jsx';
+import { scopeDialogs } from '../scope/ScopeDialog.jsx';
+import { tableOrderDialogs } from './TableOrder.jsx';
 
 // does it, reads everything again, closes, and goes to what was made (dialog-act.js)
 
@@ -649,7 +651,7 @@ const DIALOG_BY_ID = {
   'canvas-create': CanvasCreate, 'canvas-remove': CanvasRemove, 'canvas-change': CanvasChange, 'item-version': ItemDetail, 'table-detail': TableDetail, 'choice-detail': ChoiceDetail,
   'pool-create': PoolCreate, 'pool-edit': PoolEdit, 'pool-account-add': PoolAccountAdd,
   'app-config': AppConfigDialog,
-  ...migSchemaDialogs, ...migPlanDialogs, ...migExecDialogs, ...diagramDialogs, ...checkDialogs,
+  ...migSchemaDialogs, ...migPlanDialogs, ...migExecDialogs, ...diagramDialogs, ...checkDialogs, ...scopeDialogs, ...tableOrderDialogs,
 };
 
 export const DialogHost = observer(function DialogHost() {

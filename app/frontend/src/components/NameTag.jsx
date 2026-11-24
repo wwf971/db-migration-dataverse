@@ -11,20 +11,15 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import { t } from '../i18n.js';
+import { nameMatch, wordListOf } from './name-match.js';
 
 const TAG_HEIGHT = 28;
 const TAG_GAP = 6;
 // more tags than a few rows can show are never drawn
 const TAG_DRAWN_MAX = 160;
 
-export const wordListOf = (text) => String(text || '').toLowerCase().split(/\s+/).filter(Boolean);
-
-// every word typed found in the name or in what stands under it
-export function nameMatch(item, wordList) {
-  if (wordList.length === 0) return true;
-  const hay = `${item.name || ''} ${item.sub || ''}`.toLowerCase();
-  return wordList.every((word) => hay.includes(word));
-}
+// what the search computes is a module of its own (name-match.js): read without a browser
+export { nameMatch, wordListOf };
 
 // a text with the words typed marked
 export function Highlight({ text, wordList }) {

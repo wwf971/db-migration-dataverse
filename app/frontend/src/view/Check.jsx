@@ -6,6 +6,7 @@
 //   /check/plan                the check plans           /check/plan/{id}          one plan
 //   /check/exec                the check executions      /check/exec/{id}          one execution
 //   /check/exec/{id}/report    the report of an execution
+//   /check/plan/{id}/scope/{scope}   a scope of a plan's own (scope/ScopeDetail.jsx)
 import { observer } from 'mobx-react-lite';
 import { pathSegmentList } from '../resource.js';
 import { store } from '../store.js';
@@ -13,11 +14,14 @@ import { CheckExecDetail, CheckExecList, CheckReportDetail, checkExecDialogs } f
 import { CheckPlanDetail, CheckPlanList } from './CheckPlan.jsx';
 import { checkPlanDialogs } from './CheckPlanDialog.jsx';
 import { Overview } from './Overview.jsx';
+import { ScopeDetail } from '../scope/ScopeDetail.jsx';
 
 export const checkDialogs = { ...checkPlanDialogs, ...checkExecDialogs };
 
 export const CheckView = observer(function CheckView() {
-  const [, kind, id, sub] = pathSegmentList(store.path);
+  const [, kind, id, sub, subId] = pathSegmentList(store.path);
+  // a scope of a plan's own
+  if (kind === 'plan' && id && sub === 'scope' && subId) return <ScopeDetail holder={id} id={subId} />;
   if (kind === 'plan') return id ? <CheckPlanDetail id={id} /> : <CheckPlanList />;
   if (kind === 'exec' && id && sub === 'report') return <CheckReportDetail id={id} />;
   if (kind === 'exec') return id ? <CheckExecDetail id={id} /> : <CheckExecList />;

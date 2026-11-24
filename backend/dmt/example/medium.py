@@ -610,6 +610,34 @@ def medium_check_create(project: Project, schema_id: str, name_of) -> dict:
 
 # ---------- an instance
 
+# what is of concern of Legacy, as a person would sort it: the places from a region down to a unit, and a
+# lease with what follows it (doc/dmt_core_scope.md)
+SCOPE_GROUP_LIST = [
+    ('Places', 'From a region down to a unit: where everything else stands', ['new_region', 'new_area', 'new_site', 'new_building', 'new_floor', 'new_unit']),
+    ('Leases', 'A lease and what follows it: its lines, invoices, payments, documents', ['new_unit', 'new_lease', 'new_leaseline', 'new_invoice', 'new_payment', 'new_document']),
+]
+
+
+def medium_scope_create(project: Project, database_id: str, b) -> None:
+    """A table scope of the source database with two groups (a table may be in both: the unit a lease is
+    of), the option sets its tables use derived from it, and the migration order of every table read
+    and of the scope: what a real database of thousands of tables is narrowed with"""
+    from dmt.schema.table_order import TableOrderStore
+    from dmt.scope.scope_store import scope_create, scope_derive, scope_group_create
+    name_by = {one['logical']: one['name'] for one in TABLE_LIST}
+    scope = scope_create(project, database_id, 'table', b.name('lease business'), description='The places and the leases: what a check or a migration of the lease business is about')
+    for name, description, logical_list in SCOPE_GROUP_LIST:
+        scope_group_create(project, database_id, scope['id'], name, description, [{'logical': logical, 'name': name_by[logical]} for logical in logical_list])
+    derived = scope_derive(project, database_id, scope['id'], 'both', name=b.name('lease business: option sets'))
+    orders = TableOrderStore(project, database_id)
+    whole = orders.run(name=b.name('order of every table'))
+    orders.run(scope={'scope': scope['id']}, name=b.name('order of the lease business'))
+    b.out.update({'scope': scope['id'], 'tableOrder': whole['id']})
+    count = whole['result']['count']
+    b.step('scope', f'{scope["id"]}: {sum(len(one[2]) for one in SCOPE_GROUP_LIST) - 1} tables of concern in {len(SCOPE_GROUP_LIST)} groups, {derived["itemCount"]} option sets derived; '
+                    f'the migration order of {count["table"]} tables: {count["level"]} levels, {count["cycle"]} cycle')
+
+
 def build(b) -> None:
     """an instance of the medium example (b: dmt/example/build.py ExampleBuild)"""
     from dmt.mig.mig_exec import exec_create
@@ -644,6 +672,7 @@ def build(b) -> None:
         b.step('scan', f'{label[side]}: {scanned["count"]} tables read, option sets with their columns')
     DatabaseObject(project, database['source']).canvas_create(b.name('leases'), 'A lease and what follows it: its lines, invoices, payments, documents.',
                                                               ['new_lease', 'new_leaseline', 'new_invoice', 'new_payment', 'new_document'])
+    medium_scope_create(project, database['source'], b)
     source_table = [one['logical'] for one in TABLE_LIST] + [one[0] for one in INTERSECT_LIST]
     schema = schema_create(project, database['source'], database['target'], b.name('migration'),
                            'Legacy into Cloud: places, accounts and contacts, leases and what follows them, maintenance; users, teams and masters found by key',

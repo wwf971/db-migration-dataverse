@@ -11,6 +11,9 @@ export const KIND = {
   pool: { icon: 'layers', tone: 'amber', one: 'Connection pool', many: 'Connection pools', what: 'Several connections to one database, worked through side by side.' },
   database: { icon: 'database', tone: 'blue', one: 'Database', many: 'Databases', what: 'What is migrated from and to.' },
   canvas: { icon: 'network', tone: 'teal', one: 'Canvas', what: 'Tables of a database as they were read, looked at together.' },
+  // what a database or a check plan holds beside its readings (doc/dmt_core_scope.md, dmt_core_database.md#the-migration-order-of-tables)
+  scope: { icon: 'filter', tone: 'blue', one: 'Scope', many: 'Scopes', what: 'A set of tables, or a set of option sets: what is of concern, named by logical name, display name, or both.' },
+  'table-order': { icon: 'waypoints', tone: 'violet', one: 'Migration order', many: 'Migration orders', what: 'The order the tables of a database can be migrated in, told from their lookups.' },
   // the migration (doc/dmt_core.md): a schema between two databases, a plan derived from it, its executions
   'mig-schema': { icon: 'book', tone: 'violet', one: 'Migration schema', many: 'Migration schemas', what: 'What should happen between a source and a target database, on frozen readings of both.' },
   'mig-plan': { icon: 'list-checks', tone: 'slate', one: 'Migration plan', many: 'Migration plans', what: 'How it happens: operator nodes and actions with dependencies.' },
@@ -47,12 +50,15 @@ export const pathNormalize = (path) => `/${String(path || '').split('/').filter(
 export const pathSegmentList = (path) => pathNormalize(path).split('/').filter(Boolean);
 
 // the kinds a person names: an API system is built in, the plan of an execution frozen
+// what a database holds under a path of its own: /database/{id}/{held}/{id}
+export const DATABASE_HELD_LIST = ['canvas', 'scope', 'order'];
 export const pathIsRenamable = (path) => {
-  const [kind, id, sub, subId] = pathSegmentList(path);
+  const [kind, id, sub, subId, held, heldId] = pathSegmentList(path);
   if (kind === 'sql2fetchxml') return (id === 'query' || id === 'group' || id === 'tsql') && Boolean(sub) && !subId;
-  if (kind === 'check') return (id === 'plan' || id === 'exec') && Boolean(sub) && !subId;
+  // a plan, an execution, and a scope of a plan (/check/plan/{id}/scope/{id})
+  if (kind === 'check') return (id === 'plan' || id === 'exec') && Boolean(sub) && (!subId || (id === 'plan' && subId === 'scope' && Boolean(held) && !heldId));
   if (!id || kind === 'api') return false;
-  return !sub || (sub === 'canvas' && Boolean(subId));
+  return !sub || (DATABASE_HELD_LIST.includes(sub) && Boolean(subId));
 };
 
 // what a path names: { kind, id, sub, subId }: /database/{id}/canvas/{subId}, /mig-schema/{id}/table/{subId}

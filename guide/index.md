@@ -107,6 +107,19 @@ sceneList:
         statList: ['what was read, a version each time']
       handles:
       - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
+      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: scope
+      renderer: {type: card-brief}
+      position: {x: 360, y: 470}
+      size: {width: 230, height: auto}
+      link: /overview/database
+      data:
+        title: Scopes
+        icon: filter
+        tone: blue
+        statList: ['the tables and option sets of concern']
+      handles:
+      - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
     - id: diagram
       renderer: {type: card-brief}
       position: {x: 720, y: 330}
@@ -159,6 +172,10 @@ sceneList:
       source: {nodeId: database, handleId: bottom}
       target: {nodeId: reading, handleId: top}
       label: {text: read into}
+    - id: scope-reading
+      source: {nodeId: scope, handleId: top}
+      target: {nodeId: reading, handleId: bottom}
+      label: {text: narrows}
     - id: schema-database
       source: {nodeId: schema, handleId: left}
       target: {nodeId: database, handleId: right}
@@ -322,8 +339,9 @@ sceneList:
       data: {title: Database, text: 'A database instance, speaking one API system for good. It is neither source nor target: a migration schema says which, and one database may be the source of one schema and the target of another.', tone: blue}
       handles:
       - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
-      - {id: right1, direction: out, anchor: {side: right, offset: 0.3}, isMarkerHidden: true}
-      - {id: right2, direction: out, anchor: {side: right, offset: 0.7}, isMarkerHidden: true}
+      - {id: right1, direction: out, anchor: {side: right, offset: 0.2}, isMarkerHidden: true}
+      - {id: right2, direction: out, anchor: {side: right, offset: 0.5}, isMarkerHidden: true}
+      - {id: right3, direction: out, anchor: {side: right, offset: 0.8}, isMarkerHidden: true}
       - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
     - id: reading
       renderer: {type: card-note}
@@ -348,9 +366,24 @@ sceneList:
       data: {title: ER diagram, text: 'One version of a scan of tables and one of the option sets, drawn as one HTML file: the tables and their lookups, a click into a table or an option set, offline. It says which versions it was made from.', tone: teal}
       handles:
       - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+    - id: scope
+      renderer: {type: card-note}
+      position: {x: 640, y: 350}
+      size: {width: 230, height: auto}
+      data: {title: Scopes, text: 'A real database holds thousands of tables. A scope is a set of its tables, or of its option sets, named by logical name, display name, or both: what is of concern. Groups sort its items, and are named alone or together (Facility:{Masters,Ledgers}).', tone: blue}
+      handles:
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: order
+      renderer: {type: card-note}
+      position: {x: 960, y: 350}
+      size: {width: 230, height: auto}
+      data: {title: Migration order, text: 'In which order its tables can be migrated, told from their lookups as they were read: level after level, the tables looking each other up as cycles with the lookups to write in a second pass. For every table, or for those of a scope.', tone: violet}
+      handles:
+      - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
     - id: schema
       renderer: {type: card-note}
-      position: {x: 320, y: 250}
+      position: {x: 320, y: 290}
       size: {width: 230, height: auto}
       link: /overview/schema
       data: {title: Migration schemas, text: 'They make it their source, or their target, and freeze what was read of it.', tone: violet}
@@ -358,7 +391,7 @@ sceneList:
       - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
     - id: back
       renderer: {type: scene-link}
-      position: {x: 0, y: 380}
+      position: {x: 0, y: 420}
       link: /overview
       data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
     connections:
@@ -378,6 +411,14 @@ sceneList:
       source: {nodeId: reading, handleId: right}
       target: {nodeId: er, handleId: left}
       label: {text: drawn as}
+    - id: database-scope
+      source: {nodeId: database, handleId: right3}
+      target: {nodeId: scope, handleId: left}
+      label: {text: narrowed by}
+    - id: scope-order
+      source: {nodeId: scope, handleId: right}
+      target: {nodeId: order, handleId: left}
+      label: {text: ordered for}
     - id: schema-database
       source: {nodeId: schema, handleId: top}
       target: {nodeId: database, handleId: bottom}
@@ -872,13 +913,14 @@ sceneList:
 | 1 | **Connection** | Say how a database is reached and as whom. For Dataverse online: a Microsoft account, by user and password or by signing in on Microsoft's page. |
 | 2 | **Database** | Register a database instance, choosing the API system the tool speaks to it (kept for good), and read from it what is needed: the names of its tables, its option sets, its tables with their columns (a scan). It is neither source nor target: that is said by a migration schema. |
 | 3 | **Canvas** | Look at tables of a database together; download its ER diagram as one HTML file. |
-| 4 | **Migration schema** | Make it from two databases (the same one may be both): it freezes what was read of them. Then decide what the names could not tell: the target table of each source table, how each column is processed (copied, through an option set map, a constant, or left out: 移管対象外), how each option set maps. |
-| 5 | **Migration plan** | Derive it from a schema: checks, batches of records by ranges of ids, checks after; add manual actions; read its problems before anything runs. |
-| 6 | **Connection pool** | When one account is too slow: many accounts, worked side by side. |
-| 7 | **Migration execution** | Run a plan, bound to accounts; pause it, bind other accounts, run it again; read its conflicts and what failed, record by record. |
-| 8 | **Diagram** | Attach an explanation to any resource, drawn in the app or imported from a doc page. |
+| 4 | **Scope** | Say which tables and option sets of a database are of concern, sorted into groups when wanted; plan the order its tables are migrated in, from their lookups. |
+| 5 | **Migration schema** | Make it from two databases (the same one may be both): it freezes what was read of them. Then decide what the names could not tell: the target table of each source table, how each column is processed (copied, through an option set map, a constant, or left out: 移管対象外), how each option set maps. |
+| 6 | **Migration plan** | Derive it from a schema: checks, batches of records by ranges of ids, checks after; add manual actions; read its problems before anything runs. |
+| 7 | **Connection pool** | When one account is too slow: many accounts, worked side by side. |
+| 8 | **Migration execution** | Run a plan, bound to accounts; pause it, bind other accounts, run it again; read its conflicts and what failed, record by record. |
+| 9 | **Diagram** | Attach an explanation to any resource, drawn in the app or imported from a doc page. |
 
-To try all of it without a Dataverse: the menu **⋯** of the app, *Example data…*, and *Add* beside a type of example. **Small** adds a few dozen rows of made-up data: two databases read, a migration schema of them, a plan with a manual action, an execution of it bound to a pool of four accounts, a check plan with an execution already run and its report, diagrams held and imported. **Medium** adds thirty-six tables and some seven thousand rows, with what a real database has: hierarchies, a cycle between two tables, N:N relationships, tables renamed, masters found by code. A type can be added as many times as wanted; each time is an example of its own (*Small 1*, *Small 2*), its resources named after it (*S1 Legacy*). Everything of an example is marked as an example and kept apart, in a data folder the app manages: **an example relates only to itself**, so nothing of your data, nor of another example, can use its resources (the app offers only what may be chosen), and *Example data…* makes one again as it was (*Reset…*) or takes it away (*Remove…*) whatever was changed in it, leaving your data and the other examples as they are. The button *Example data* at the top right of a landing page hides every example (or shows them again) in every tool, side panel included.
+To try all of it without a Dataverse: the menu **⋯** of the app, *Example data…*, and *Add* beside a type of example. **Small** adds a few dozen rows of made-up data: two databases read, a migration schema of them, a plan with a manual action, an execution of it bound to a pool of four accounts, a check plan with an execution already run and its report, diagrams held and imported. **Medium** adds thirty-six tables and some seven thousand rows, with what a real database has: hierarchies, a cycle between two tables, N:N relationships, tables renamed, masters found by code; and, on its source database, a scope of the lease business sorted into two groups, with the order its tables are migrated in. A type can be added as many times as wanted; each time is an example of its own (*Small 1*, *Small 2*), its resources named after it (*S1 Legacy*). Everything of an example is marked as an example and kept apart, in a data folder the app manages: **an example relates only to itself**, so nothing of your data, nor of another example, can use its resources (the app offers only what may be chosen), and *Example data…* makes one again as it was (*Reset…*) or takes it away (*Remove…*) whatever was changed in it, leaving your data and the other examples as they are. The button *Example data* at the top right of a landing page hides every example (or shows them again) in every tool, side panel included.
 
 ## Another tool: Data check
 
@@ -913,15 +955,23 @@ sceneList:
       data: {title: Migration schema (optional), text: 'Given to a plan, its table maps say how rows were matched and how every column was written: an action takes them as its rules, by reference.', tone: violet}
       handles:
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
+    - id: scope
+      renderer: {type: card-note}
+      position: {x: 0, y: 510}
+      size: {width: 240, height: auto}
+      data: {title: Scopes (optional), text: 'Which tables and option sets of each side are of concern: a scope of the database or of the plan, the whole of it or groups of it. Everything the plan offers, names and suggests is then of concern alone.', tone: blue}
+      handles:
+      - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: plan
       renderer: {type: card-note}
-      position: {x: 400, y: 150}
+      position: {x: 400, y: 190}
       size: {width: 270, height: auto}
       data: {title: Check plan, text: 'A series of check actions, each about one source table and one target table: which rows are checked, how a row finds its row (the same id, or a key), how each column is judged the same.', tone: teal}
       handles:
-      - {id: in1, direction: in, anchor: {side: left, offset: 0.2}, isMarkerHidden: true}
-      - {id: in2, direction: in, anchor: {side: left, offset: 0.5}, isMarkerHidden: true}
-      - {id: in3, direction: in, anchor: {side: left, offset: 0.8}, isMarkerHidden: true}
+      - {id: in1, direction: in, anchor: {side: left, offset: 0.14}, isMarkerHidden: true}
+      - {id: in2, direction: in, anchor: {side: left, offset: 0.38}, isMarkerHidden: true}
+      - {id: in3, direction: in, anchor: {side: left, offset: 0.62}, isMarkerHidden: true}
+      - {id: in4, direction: in, anchor: {side: left, offset: 0.86}, isMarkerHidden: true}
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: execution
       renderer: {type: card-note}
@@ -951,6 +1001,10 @@ sceneList:
       source: {nodeId: schema, handleId: right}
       target: {nodeId: plan, handleId: in3}
       label: {text: rules from}
+    - id: scope-plan
+      source: {nodeId: scope, handleId: right}
+      target: {nodeId: plan, handleId: in4}
+      label: {text: of concern}
     - id: plan-execution
       source: {nodeId: plan, handleId: right}
       target: {nodeId: execution, handleId: left}
@@ -964,7 +1018,8 @@ sceneList:
 | | What you do there |
 | --- | --- |
 | **Make a plan** | *New check plan* makes one at once; *From a migration schema…* makes one with the two databases of the schema, the schema itself, and an action for every table it migrates. On its page, **Parameters** says which databases it works on and through what each is reached. The tables are those read of each database last: read it again on its page to check against what it holds now. |
-| **Add actions** | *Add actions…*: the table maps of a migration schema given to the plan, or any pair of tables (the rules are then proposed from the names of the columns). The diagram **Check mapping** draws every action as a line from its source table to its target table; a line opens its columns. |
+| **Say what is of concern** | A database of thousands of tables is narrowed first: on the page of the database (or of the plan), **Scopes** makes a set of tables or of option sets (*Add tables…* ticks them under a search, or names are pasted), sorted into **groups** when wanted. *Change…* of a parameter then chooses its tables and option sets of concern: a scope, the whole of it or some of its groups (*Facility:{Masters,Ledgers}*). From then on the plan offers, names and suggests those alone. |
+| **Add actions** | *Add actions…*: the table maps of a migration schema given to the plan; or **the tables of concern, paired**: every source table with the target table it most likely corresponds to (by their names, also without the prefix of their publisher, and their columns), each pair ticked or changed, with how likely it is; or one pair of tables. The columns of each pair are matched and compared the way their types call for, but the columns left out (作成者, 作成日, 更新者, 更新日 unless you say otherwise). The diagram **Check mapping** draws every action as a line from its source table to its target table; a line opens its columns. |
 | **Say which rows** | In an action, *Filter…*: a condition on a column (`state is 0`), or conditions joined by *All of*, *Any of*, *None of*, nested as deep as needed. |
 | **Say how a row is found** | *The same id* (the default), or *Found by key*: the columns whose values name the row. A row with no row of that key is **missing**; several rows of one key are **ambiguous**, an abnormality of the target. |
 | **Say when a column is the same** | A row of the table of rules opens it. *The same value*; *Through steps* (the source value is first trimmed, made half-width, cut to digits …: the same operators a migration schema writes a column through, with a value to try and the steps drawn); *Lookup* (the same record by its id, or by its name when the ids differ on purpose); *Option set* (the same value, the same label, or through an option set map); *Not compared* (廃棄). |

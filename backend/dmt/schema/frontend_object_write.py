@@ -169,10 +169,31 @@ def _item_version_remove(item_dir: str, version_id: str) -> dict:
     return meta
 
 
+def _item_version_lock_set(item_dir: str, version_id: str, is_locked: bool, note: Optional[str] = None) -> dict:
+    """the lock of one version (the asset layer's versionLockSet): a locked version is not rewritten in
+    place and not removed; a save on a locked head makes a new version. note: its words, set with it"""
+    meta = _item_meta(item_dir)
+    if meta.get('isLocked'):
+        raise invalid('the item is locked')
+    version = next((one for one in meta.get('versionList') or [] if one.get('versionId') == version_id), None)
+    if not version:
+        raise not_found(f'the item has no version {version_id}')
+    if note is not None:
+        version['note'] = str(note)
+    if bool(version.get('isLocked')) != bool(is_locked):
+        version['isLocked'] = bool(is_locked)
+        _event_add(meta, {'eventType': 'lock' if is_locked else 'unlock', 'time': time_stamp(), 'versionId': version_id})
+    yaml_write_atomic(os.path.join(item_dir, 'item.yaml'), meta)
+    return version
+
+
 def _item_write_in_place(item_dir: str, text: str) -> None:
-    """the head of an item rewritten where it is: for the entry alone"""
+    """the head of an item rewritten where it is (the asset layer's save mode inPlace): the entry, and
+    an asset whose head is not locked (ObjectWriter.asset_write). A locked version is never rewritten"""
     meta = _item_meta(item_dir)
     head = meta.get('versionIdHead')
+    if meta.get('isLocked') or any(one.get('versionId') == head and one.get('isLocked') for one in meta.get('versionList') or []):
+        raise invalid('the head version is locked: it is never rewritten in place')
     text_write_atomic(os.path.join(item_dir, f'{head}.{meta.get("fileExt") or "yaml"}'), text)
     for version in meta.get('versionList') or []:
         if version.get('versionId') == head:
@@ -185,16 +206,20 @@ def entry_text(name: str, type_id: str, description: str, metadata: dict) -> str
     return yaml_dump({'name': name, 'type': type_id, 'description': description or '', 'metadata': metadata or {}})
 
 
-def object_create(doc_dir: str, type_id: str, name: str, description: str = '', metadata: Optional[dict] = None) -> FrontendObject:
-    """a new object in the doc page: its folder, its entry, then object.yaml, which makes it exist"""
+def object_create(doc_dir: str, type_id: str, name: str, description: str = '', metadata: Optional[dict] = None,
+                  writer: str = 'db-migration-tool') -> FrontendObject:
+    """a new object in the doc page: its folder, its entry, then object.yaml, which makes it exist.
+    writer: the program writing it, said in object.yaml and the note of the entry (this module is shared:
+    zatelier-drawboard writes its projects with it)"""
     write_guard()
     with _lock:
         object_id, entry_id = id_new(), id_new()
         folder = os.path.join(object_folder_root(doc_dir), folder_name_of(object_id, name, type_id))
         try:
             _item_create(os.path.join(folder, ITEM_FOLDER, entry_id), entry_id, entry_text(name, type_id, description, metadata or {}), 'yaml',
-                         {'ref': f'frontend:{object_id}', 'role': 'entry'}, 'created by db-migration-tool')
-            yaml_write_atomic(os.path.join(folder, 'object.yaml'), {'id': object_id, 'entry': entry_id}, header=OBJECT_HEADER)
+                         {'ref': f'frontend:{object_id}', 'role': 'entry'}, f'created by {writer}')
+            yaml_write_atomic(os.path.join(folder, 'object.yaml'), {'id': object_id, 'entry': entry_id},
+                              header=OBJECT_HEADER.replace('db-migration-tool', writer))
         except Exception:
             shutil.rmtree(folder, ignore_errors=True)
             raise
@@ -288,6 +313,27 @@ class ObjectWriter:
             if not folder:
                 raise not_found(f'the object {self.obj.name} has no asset {key}')
             return _item_version_add(folder, text, note)
+
+    def asset_write(self, key: str, text: str, note: str = '') -> dict:
+        """the asset written as the asset layer saves by default: its head rewritten in place, unless the
+        head is locked, then a new version made from it. Answers { version, isNew }; unchanged text writes nothing"""
+        write_guard()
+        with _lock:
+            folder = self._item_dir_require(key)
+            meta = _item_meta(folder)
+            head = meta.get('versionIdHead')
+            current = next((one for one in meta.get('versionList') or [] if one.get('versionId') == head), None)
+            if current and current.get('hash') == _hash_of(text):
+                return {'version': current, 'isNew': False}
+            if current and not current.get('isLocked'):
+                _item_write_in_place(folder, text)
+                return {'version': next(one for one in _item_meta(folder)['versionList'] if one.get('versionId') == head), 'isNew': False}
+            return {'version': _item_version_add(folder, text, note), 'isNew': True}
+
+    def asset_version_lock_set(self, key: str, version_id: str, is_locked: bool, note: Optional[str] = None) -> dict:
+        write_guard()
+        with _lock:
+            return _item_version_lock_set(self._item_dir_require(key), version_id, is_locked, note)
 
     def _item_dir_require(self, key: str) -> str:
         record = self.obj.record_of(key)

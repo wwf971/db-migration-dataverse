@@ -30,6 +30,8 @@ import { checkPlanProviderBuild } from '../graph/check-plan-scenes.js';
 import { store } from '../store.js';
 import { language, t } from '../i18n.js';
 import { checkExecNew, checkPlanNew } from './check-act.js';
+import { ScopeSection } from '../scope/ScopeSection.jsx';
+import { concernCountText, concernScopeText } from '../scope/scope-data.js';
 import { ruleCardOf } from './CheckRuleCard.jsx';
 import { ACTION_KIND_LABEL, COMPARE_COLOR, COMPARE_LABEL, COMPARE_LIST, RULE_FROM_LABEL, checkExecStateColor, checkExecStateWord, countText, filterShownOf, identifyText } from './check-data.js';
 
@@ -93,8 +95,25 @@ export const CheckPlanList = observer(function CheckPlanList() {
   );
 });
 
-// one parameter of a plan: what it stands for, and for a database what it is reached through and
-// what its active reading holds
+// what is of concern of a database parameter, of one kind: how many of what was read, and the scope
+// saying so as it is written (Members:{Masters,Ledgers}), opening it
+const ConcernLine = observer(function ConcernLine({ concern, type }) {
+  const scope = type === 'table' ? concern?.tableScope : concern?.choiceScope;
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums' }}>{concernCountText(concern, type, t)}</Box>
+      {scope && (
+        <Typography component="div" variant="caption" color={scope.isMissing ? 'error' : 'text.secondary'} noWrap
+          onClick={scope.path ? () => store.go(scope.path) : undefined} sx={scope.path ? { cursor: 'pointer', '&:hover': { color: 'text.primary', textDecoration: 'underline' } } : undefined}>
+          {concernScopeText(scope, t)}
+        </Typography>
+      )}
+    </Box>
+  );
+});
+
+// one parameter of a plan: what it stands for, and for a database what it is reached through, what
+// its active reading holds and what of it is of concern
 const ParamCard = observer(function ParamCard({ plan, param }) {
   const isDatabase = param.type === 'database';
   return (
@@ -110,7 +129,10 @@ const ParamCard = observer(function ParamCard({ plan, param }) {
         <KeyValue item={[
           ['Database', param.isMissing ? param.name : <ParamResource path={`/database/${param.database}`} kind="database" name={param.name} />],
           ['Reached through', param.throughPath ? <Box sx={{ minWidth: 0 }}><ResourceLink path={param.throughPath} />{param.isConnectionDefault && <Typography component="div" variant="caption" color="text.secondary">{t('its first connection')}</Typography>}</Box> : ''],
-          ['Active reading', param.reading?.time ? t('read {time}: {tables} tables, {choices} option sets', { time: timeShort(param.reading.time), tables: param.reading.tableCount ?? 0, choices: param.reading.choiceCount ?? 0 }) : t('nothing read yet')],
+          ['Active reading', param.reading?.time ? t('read {time}: {tables} tables, {choices} option sets', { time: timeShort(param.reading.time), tables: param.concern?.tableTotal ?? param.reading.tableCount ?? 0, choices: param.concern?.choiceTotal ?? param.reading.choiceCount ?? 0 }) : t('nothing read yet')],
+          // what is of concern of it: everything read, or what its scopes keep (doc/chk_impl.md#of-concern)
+          ['Tables of concern', <ConcernLine key="table" concern={param.concern} type="table" />],
+          ['Option sets of concern', <ConcernLine key="choice" concern={param.concern} type="choice" />],
         ]} />
       ) : (
         <KeyValue item={[
@@ -199,7 +221,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   }), [id, load]);
   const provider = useMemo(() => {
     if (!data || data.error) return null;
-    const signature = `${id}:${JSON.stringify(data.versionByKey)}:${JSON.stringify(data.paramList.map((one) => one.reading?.hash))}:${JSON.stringify(data.actionList.map((one) => one.id))}:${language.code}`;
+    const signature = `${id}:${JSON.stringify(data.versionByKey)}:${JSON.stringify(data.paramList.map((one) => [one.reading?.hash, one.concern?.tableCount, one.concern?.choiceCount]))}:${JSON.stringify(data.actionList.map((one) => one.id))}:${language.code}`;
     return checkPlanProviderBuild(data, { word: t, act, signature });
   }, [data, id, act]);
   useEffect(() => {
@@ -229,7 +251,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
           onChoose={(item) => store.dialogOpen(item.id === 'option' ? 'check-plan-option' : 'check-plan-remove', { id, name: data.name })} />
       </>}>
       <Section title={t('Parameters')}
-        lead={t('What the plan is given: the database instances its actions name tables of, each with the connection it is reached through when the plan runs; and, when wanted, migration schemas whose table maps and option set mappings the actions take their rules from. A table and an option set are those of the active reading of their database.')}
+        lead={t('What the plan is given: the database instances its actions name tables of, each with the connection it is reached through when the plan runs; and, when wanted, migration schemas whose table maps and option set mappings the actions take their rules from. A table and an option set are those of concern of their database: its active reading, narrowed by the scopes the parameter names.')}
         action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('check-plan-param', { id })}>Add a parameter…</ActionButton>}>
         {data.paramList.length === 0 ? <Empty>{t('No parameter yet: give the plan the database to read from and the database to look into (the same one may be both).')}</Empty> : (
           <CardColumns minWidth={340}>
@@ -264,6 +286,8 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
             ]} />
         </Box>
       </Section>
+      <ScopeSection holder={id} title="Scopes of the plan"
+        lead={t('Sets of tables and of option sets kept with the plan: a database parameter takes its tables or option sets of concern from one of these, or from a scope of its database (Parameters › Change…). The same scope may serve both sides: each side keeps what it finds of it.')} />
       {provider && (
         <Section title={t('The plan in scenes')}
           lead={t('The plan as a board: its parameters, its actions in the order they run, its option set mappings. An action opens its two tables, each column of the source saying how it is compared, a line to the column it is held against; a mapping, its two option sets. Both are changed where they are drawn: click a cell, a row, a line, the label Settings or the title, draw a line between two rows, then Save. What makes, orders or removes something is under the + of the bar and a right-click.')}>

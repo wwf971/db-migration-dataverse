@@ -1,0 +1,204 @@
+// The forms of the scopes (doc/dmt_core_scope.md#in-the-app), one level under the pages: items added
+// from what was read (a tick list), items added by names typed or pasted, a scope imported from
+// another holder, an option set scope derived from a table scope, a scope removed. Gathered in
+// scopeDialogs, which Dialog.jsx hands to the dialogs of the app; each is given the holder of the
+// scope (the id of the database or of the check plan) and nothing else of where it stands.
+import { useEffect, useMemo, useState } from 'react';
+import { observer } from 'mobx-react-lite';
+import Alert from '@mui/material/Alert';
+import Checkbox from '@mui/material/Checkbox';
+import MenuItem from '@mui/material/MenuItem';
+import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import { DataTable, FormDialog, SelectField, TwoLine } from '../components/index.jsx';
+import { NameTickList } from '../components/NameTickList.jsx';
+import { store } from '../store.js';
+import { t } from '../i18n.js';
+import { act } from '../view/dialog-act.js';
+import { CHOICE_KIND_LABEL, CHOICE_KIND_LIST, SCOPE_COUNT_TEXT, SCOPE_FILTER_LIST, SCOPE_THING_LABEL, groupNameProblem, scopeEntryItemOf, scopeGroupNameList, scopeItemListParse, scopeRefText } from './scope-data.js';
+
+// how the things ticked are written into the scope
+const KEEP_LIST = [['both', 'Logical name, with the display name beside it'], ['logical', 'Logical name alone'], ['name', 'Display name alone']];
+const itemOfEntry = (entry, keep) => (keep === 'logical' ? { logical: entry.logical } : keep === 'name' && entry.name ? { name: entry.name } : { logical: entry.logical, ...(entry.name ? { name: entry.name } : {}) });
+
+// the group of the scope the items added are put into, beside being in the scope: none, or one of its groups
+function useScopeGroupList(holder, id) {
+  const [groupList, setGroupList] = useState([]);
+  useEffect(() => { store.call('scope/get', { holder, id }).then((out) => setGroupList(out.scope.groupList ?? [])).catch(() => setGroupList([])); }, [holder, id]);
+  return groupList;
+}
+
+function GroupIntoField({ groupList, value, onChange }) {
+  if (groupList.length === 0) return null;
+  return <SelectField label={t('Also put into the group')} value={value} onChange={onChange} emptyLabel={t('no group')} optionList={groupList.map((one) => ({ value: one.id, label: one.name }))} />;
+}
+
+// ---------- items added from what was read
+
+function ScopeItemAdd({ holder, id, database = '', type, group: groupGiven = '', onClose }) {
+  const [data, setData] = useState(null);
+  const [valueList, setValueList] = useState([]);
+  const [keep, setKeep] = useState('both');
+  const [group, setGroup] = useState(groupGiven);
+  useEffect(() => {
+    Promise.all([store.call('scope/candidate/list', { holder, type, database }), store.call('scope/get', { holder, id, database })])
+      .then(([candidate, scope]) => setData({ entryList: candidate.entryList, database: candidate.database, groupList: scope.scope.groupList ?? [],
+        // what each item of the scope finds, with the groups it is in
+        groupByLogical: new Map((scope.scope.itemList ?? []).flatMap((item) => (item.matchList ?? []).map((logical) => [logical, item.groupList ?? []]))) }))
+      .catch((error) => setData({ error: error.message, entryList: [], groupList: [], groupByLogical: new Map() }));
+  }, [holder, id, database, type]);
+  // what the scope holds already is said, and not ticked again; into a group, what is in that group already
+  const itemList = useMemo(() => (data?.entryList ?? []).map((entry) => {
+    const item = scopeEntryItemOf(type, entry, t);
+    const held = data.groupByLogical.get(entry.logical);
+    if (!held) return item;
+    if (group && !held.includes(group)) return { ...item, note: t('in the scope: not in this group yet') };
+    return { ...item, isDisabled: true, note: t(group ? 'in this group already' : 'in the scope already') };
+  }), [data, type, group]);
+  const entryBy = useMemo(() => new Map((data?.entryList ?? []).map((entry) => [entry.logical, entry])), [data]);
+  const isTable = type === 'table';
+  return (
+    <FormDialog title={t(isTable ? 'Add tables to the scope' : 'Add option sets to the scope')} width="md" busyKey="scope-item-add" isDisabled={!valueList.length} onClose={onClose}
+      actionLabel={t(isTable ? 'Add {count} tables' : 'Add {count} option sets', { count: valueList.length })}
+      lead={data?.database ? t(isTable
+        ? 'The tables of {database}: every table whose name was listed, and those read with their columns. Tick those of concern.'
+        : 'The option sets read of {database}: those of the option-set scan, and those of the tables read. Tick those of concern.', { database: data.database.name }) : ''}
+      onAction={() => act('scope-item-add', () => store.call('scope/item/add', { holder, id, itemList: valueList.map((logical) => itemOfEntry(entryBy.get(logical), keep)), ...(group ? { groupList: [group] } : {}) }),
+        { success: (out) => t('{count} items added.', { count: out.scope.addedCount }) })}>
+      {data?.error && <Alert severity="error">{data.error}</Alert>}
+      {!data ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : (
+        <NameTickList itemList={itemList} valueList={valueList} onChange={setValueList} height={340} placeholder={isTable ? 'Find a table' : 'Find an option set'} filterList={SCOPE_FILTER_LIST[type]}
+          empty={isTable ? 'No table was listed or read yet: run a scan on the page of the database.' : 'No option set was read yet: run the option-set scan on the page of the database.'}
+          countText={(count, total) => t(isTable ? '{count} of {total} tables ticked' : '{count} of {total} option sets ticked', { count, total })} />
+      )}
+      <Stack direction="row" spacing={1.5}>
+        <SelectField label={t('Written into the scope as')} value={keep} onChange={setKeep} optionList={KEEP_LIST.map(([value, label]) => ({ value, label: t(label) }))} />
+        <GroupIntoField groupList={data?.groupList ?? []} value={group} onChange={(next) => { setGroup(next); setValueList([]); }} />
+      </Stack>
+    </FormDialog>
+  );
+}
+
+// ---------- items added by names typed or pasted
+
+function ScopeItemType({ holder, id, type, group: groupGiven = '', onClose }) {
+  const [text, setText] = useState('');
+  const [group, setGroup] = useState(groupGiven);
+  const groupList = useScopeGroupList(holder, id);
+  const parsed = useMemo(() => scopeItemListParse(text), [text]);
+  const logicalCount = parsed.itemList.filter((one) => one.logical).length;
+  return (
+    <FormDialog title={t('Add items by their names')} width="sm" busyKey="scope-item-add" isDisabled={!parsed.itemList.length} onClose={onClose}
+      actionLabel={t('Add {count} items', { count: parsed.itemList.length })}
+      lead={t('One name per line: a logical name (new_member), a display name (会員情報), or both on one line, set apart by a tab or a comma (a row copied from a sheet). A name need not be read yet: it is found once the database is read.')}
+      onAction={() => act('scope-item-add', () => store.call('scope/item/add', { holder, id, itemList: parsed.itemList, ...(group ? { groupList: [group] } : {}) }), { success: (out) => t('{count} items added.', { count: out.scope.addedCount }) })}>
+      <TextField autoFocus multiline minRows={9} maxRows={16} label={t(SCOPE_THING_LABEL[type] ?? 'Names')} value={text} onChange={(event) => setText(event.target.value)}
+        placeholder={type === 'table' ? 'new_member\nnew_area\tエリア\n会員情報' : 'new_contactmethod\n連絡方法'} slotProps={{ inputLabel: { shrink: true } }} />
+      {/* one line whatever is typed, so the form keeps its height */}
+      <Typography variant="body2" color="text.secondary" sx={{ minHeight: 20 }}>
+        {parsed.itemList.length ? t('{count} items: {logical} by logical name, {name} by display name alone', { count: parsed.itemList.length, logical: logicalCount, name: parsed.itemList.length - logicalCount }) : t('Nothing typed yet.')}
+      </Typography>
+      <GroupIntoField groupList={groupList} value={group} onChange={setGroup} />
+    </FormDialog>
+  );
+}
+
+// ---------- a scope imported from another holder
+
+function ScopeImport({ holder, onClose }) {
+  const [data, setData] = useState(null);
+  const [chosen, setChosen] = useState('');
+  const [name, setName] = useState('');
+  useEffect(() => { store.call('scope/import/candidate/list', { holder }).then(setData).catch((error) => setData({ error: error.message, scopeList: [] })); }, [holder]);
+  const rowList = data?.scopeList ?? [];
+  const one = rowList.find((row) => `${row.holder}:${row.id}` === chosen);
+  return (
+    <FormDialog title={t('Import a scope')} width="md" busyKey="scope-import" isDisabled={!one} actionLabel={t('Import')} onClose={onClose}
+      lead={t('A scope of another resource copied here: of a database into a check plan given that database, of a check plan into its database. A copy: what becomes of the scope it was taken from changes nothing of it.')}
+      onAction={() => act('scope-import', () => store.call('scope/import', { holder, source: { holder: one.holder, scope: one.id }, name: name.trim() }), { go: (out) => out.scope.path })}>
+      {data?.error && <Alert severity="error">{data.error}</Alert>}
+      {!data ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : (
+        <Stack sx={{ maxHeight: 320, overflowY: 'auto' }}>
+          <DataTable rowList={rowList} rowKey={(row) => `${row.holder}:${row.id}`} chosenKey={chosen} onRowClick={(row) => setChosen(`${row.holder}:${row.id}`)}
+            empty="No scope to import: nothing this one has to do with holds a scope yet."
+            columnList={[
+              { key: 'name', title: 'Scope', render: (row) => <TwoLine main={row.name} sub={row.description} /> },
+              { key: 'type', title: 'Of', isNoWrap: true, render: (row) => t(SCOPE_THING_LABEL[row.type] ?? row.type) },
+              { key: 'itemCount', title: 'Items', isNum: true },
+              { key: 'holderName', title: 'Kept under', isNoWrap: true },
+            ]} />
+        </Stack>
+      )}
+      <TextField label={t('Name')} value={name} onChange={(event) => setName(event.target.value)} placeholder={one?.name ?? t('its own name')} slotProps={{ inputLabel: { shrink: true } }} />
+    </FormDialog>
+  );
+}
+
+// ---------- an option set scope derived from a table scope
+
+function ScopeDerive({ holder, id, name, groupList: groupGiven = [], onClose }) {
+  const [kind, setKind] = useState('both');
+  const [database, setDatabase] = useState('');
+  const [groupIdList, setGroupIdList] = useState(groupGiven);
+  const [info, setInfo] = useState(null);
+  useEffect(() => { store.call('scope/get', { holder, id }).then(setInfo).catch((error) => setInfo({ error: error.message })); }, [holder, id]);
+  const databaseList = info?.databaseList ?? [];
+  const against = database || (info?.database?.param ?? info?.database?.id ?? '');
+  return (
+    <FormDialog title={t('Derive an option set scope from {name}', { name: name ?? info?.scope?.name ?? '' })} busyKey="scope-derive" actionLabel={t('Derive')} isDisabled={!info || Boolean(info.error) || !against} onClose={onClose}
+      lead={t('A new option set scope holding the option sets the columns of these tables use, as the database was read. It remembers what it was derived from, and is derived again from its page when the tables change.')}
+      onAction={() => act('scope-derive', () => store.call('scope/derive', { holder, id, kind, database: against, groupList: groupIdList }), { go: (out) => out.scope.path, success: (out) => t(SCOPE_COUNT_TEXT.choice, { count: out.scope.itemCount }) })}>
+      {info?.error && <Alert severity="error">{info.error}</Alert>}
+      <SelectField label={t('Which option sets')} value={kind} onChange={setKind} optionList={CHOICE_KIND_LIST.map((value) => ({ value, label: t(CHOICE_KIND_LABEL[value]) }))} />
+      {(info?.scope?.groupList ?? []).length > 0 && (
+        <TextField select label={t('Of the tables of')} value={groupIdList} onChange={(event) => setGroupIdList(event.target.value)}
+          slotProps={{ inputLabel: { shrink: true }, select: { multiple: true, displayEmpty: true,
+            renderValue: (chosen) => (chosen.length ? scopeRefText(info.scope.name, scopeGroupNameList(info.scope, chosen)) : t('the whole scope')) } }}>
+          {info.scope.groupList.map((group) => <MenuItem key={group.id} value={group.id} sx={{ py: 0.25 }}><Checkbox size="small" checked={groupIdList.includes(group.id)} sx={{ p: 0.5, mr: 0.5 }} />{group.name}</MenuItem>)}
+        </TextField>
+      )}
+      {databaseList.length > 1 && <SelectField label={t('As read of')} value={against} onChange={setDatabase} optionList={databaseList.map((one) => ({ value: one.param ?? one.id, label: one.param ? `${one.param} · ${one.name}` : one.name }))} />}
+      <Typography variant="body2" color="text.secondary">{t('Local: an option set of one column. Global: one that tables share. Only tables read with their columns say which option sets they use.')}</Typography>
+    </FormDialog>
+  );
+}
+
+// ---------- a scope removed
+
+const ScopeRemove = observer(function ScopeRemove({ holder, id, name, back = '', onClose }) {
+  return (
+    <FormDialog title={t('Remove the scope {name}?', { name: name ?? id })} actionLabel={t('Remove')} actionColor="error" busyKey="scope-remove" onClose={onClose}
+      lead={t('Only the scope goes: the tables and option sets it names are left as they are. A scope a check plan takes its tables or option sets of concern from is not removed: choose another there first.')}
+      onAction={() => act('scope-remove', () => store.call('scope/remove', { holder, id }), { go: back && store.path.includes(`/scope/${id}`) ? back : undefined })} />
+  );
+});
+
+// ---------- a group of a scope: its name and what it is for; removing it
+
+function ScopeGroup({ holder, id, group, onClose }) {
+  const groupList = useScopeGroupList(holder, id);
+  const found = groupList.find((one) => one.id === group);
+  const [form, setForm] = useState(null);
+  useEffect(() => { if (found && !form) setForm({ name: found.name, description: found.description ?? '' }); }, [found, form]);
+  const problem = form ? groupNameProblem(form.name, groupList, group) : '';
+  return (
+    <FormDialog title={t('Group {name}', { name: found?.name ?? '' })} busyKey="scope-group" actionLabel={t('Save')} isDisabled={!form || Boolean(problem)} onClose={onClose}
+      lead={t('A group is a subset of the items of its scope, with a name: a way of sorting what is of concern. What names the scope may name the group alone, or several groups together.')}
+      onAction={() => act('scope-group', () => store.call('scope/group/update', { holder, id, group, name: form.name.trim(), description: form.description }), { success: 'Saved.' })}>
+      <TextField autoFocus label={t('Name')} value={form?.name ?? ''} onChange={(event) => setForm({ ...form, name: event.target.value })} error={Boolean(form && problem)}
+        helperText={form && problem ? t(problem) : t('Its own in the scope, without : { } ,')} slotProps={{ inputLabel: { shrink: true } }} />
+      <TextField label={t('What it is for')} value={form?.description ?? ''} onChange={(event) => setForm({ ...form, description: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+    </FormDialog>
+  );
+}
+
+function ScopeGroupRemove({ holder, id, group, name, onClose }) {
+  return (
+    <FormDialog title={t('Remove the group {name}?', { name: name ?? group })} actionLabel={t('Remove')} actionColor="error" busyKey="scope-group-remove" onClose={onClose}
+      lead={t('Only the group goes: its items stay in the scope, and in their other groups. A group something names (the tables of concern of a check plan) is not removed: choose another there first.')}
+      onAction={() => act('scope-group-remove', () => store.call('scope/group/remove', { holder, id, group }))} />
+  );
+}
+
+export const scopeDialogs = { 'scope-group': ScopeGroup, 'scope-group-remove': ScopeGroupRemove, 'scope-item-add': ScopeItemAdd, 'scope-item-type': ScopeItemType, 'scope-import': ScopeImport, 'scope-derive': ScopeDerive, 'scope-remove': ScopeRemove };

@@ -34,6 +34,8 @@ import { InstanceCover } from './view/InstanceCover.jsx';
 import { MessagePanel } from './view/Message.jsx';
 import { PoolDetail, PoolList } from './view/Pool.jsx';
 import { Side } from './view/Side.jsx';
+import { ScopeDetail } from './scope/ScopeDetail.jsx';
+import { TableOrderDetail } from './view/TableOrder.jsx';
 import { Sql2FetchXmlView } from './view/Sql2FetchXml.jsx';
 import { CsharpWindow } from './view/Tsql2CsharpWindow.jsx';
 import { language, t } from './i18n.js';
@@ -55,6 +57,9 @@ const Content = observer(function Content() {
   if (kind === 'check') return <CheckView />;
   if (kind === 'api') return id ? <ApiDetail id={id} /> : <ApiList />;
   if (kind === 'database' && id && sub === 'canvas' && subId) return <CanvasDetail database={id} id={subId} />;
+  // what a database holds beside its canvases: its scopes, the migration orders computed for it
+  if (kind === 'database' && id && sub === 'scope' && subId) return <ScopeDetail holder={id} id={subId} />;
+  if (kind === 'database' && id && sub === 'order' && subId) return <TableOrderDetail database={id} id={subId} />;
   if (kind === 'database') return id ? <DatabaseDetail id={id} /> : <DatabaseList />;
   if (kind === 'connection') return id ? <ConnectionDetail id={id} /> : <ConnectionList />;
   if (kind === 'pool') return id ? <PoolDetail id={id} /> : <PoolList />;

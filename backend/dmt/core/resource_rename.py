@@ -24,6 +24,15 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
     elif len(part) == 4 and kind == 'database' and part[2] == 'canvas':
         from dmt.schema.database_object import DatabaseObject
         DatabaseObject(project, part[1]).canvas_update(part[3], {'name': name})
+    elif len(part) == 4 and kind == 'database' and part[2] == 'scope':
+        from dmt.scope.scope_store import scope_update
+        scope_update(project, part[1], part[3], {'name': name})
+    elif len(part) == 4 and kind == 'database' and part[2] == 'order':
+        from dmt.schema.table_order import TableOrderStore
+        TableOrderStore(project, part[1]).rename(part[3], name)
+    elif len(part) == 5 and kind == 'check' and part[1] == 'plan' and part[3] == 'scope':
+        from dmt.scope.scope_store import scope_update
+        scope_update(project, part[2], part[4], {'name': name})
     elif len(part) == 2 and kind == 'mig-schema':
         from dmt.mig.mig_schema import schema_update
         schema_update(project, part[1], {'name': name})

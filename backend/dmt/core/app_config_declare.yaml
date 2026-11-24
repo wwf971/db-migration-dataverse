@@ -62,3 +62,9 @@ keyList:
     max: 64
     label: Batches of a check at once
     description: the batches a check execution works on at once when its plan does not say
+  - key: check.columnMatchExcludeList
+    group: check
+    type: string-list
+    default: [createdby, createdon, modifiedby, modifiedon]
+    label: Columns left out when columns are matched
+    description: "the columns never proposed for comparison when the columns of a pair of tables are matched, by logical or display name: by default who made and changed a row, and when (作成者, 作成日, 更新者, 更新日). Removing the value of a layer gives the default back"

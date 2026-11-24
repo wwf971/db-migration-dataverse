@@ -44,12 +44,20 @@ import {
 import { CompareChip } from './CheckPlan.jsx';
 import { ReceiptView } from './CheckReceipt.jsx';
 import { act } from './dialog-act.js';
+import { ScopeRefField } from '../scope/ScopeRefField.jsx';
+import { ColumnExcludeField } from '../suggest/ColumnExcludeField.jsx';
+import { SuggestScore } from '../suggest/SuggestScore.jsx';
+import { TablePairList } from '../suggest/TablePairList.jsx';
+import { COLUMN_EXCLUDE_KEY, columnOptionListRanked, pairChosenList, pairValueStart } from '../suggest/suggest-data.js';
+import { useColumnRank } from '../suggest/use-column-rank.js';
 import { OptionPairEditor } from './MigSchemaDialog.jsx';
 import { ON_MISSING_LIST, optionPairPropose } from './mig-schema-data.js';
 
 const LOOKUP_TYPE_SET = new Set(['Lookup', 'Customer', 'Owner']);
 const CHOICE_TYPE_SET = new Set(['Picklist', 'State', 'Status', 'MultiSelectPicklist']);
 const TRIAL_ROW_MAX = 200;
+// a column of the target is taken for a column of the source without being chosen from this likeliness up (backend suggest MATCH_SCORE_MIN)
+const MATCH_SCORE_MIN = 0.7;
 
 function usePlan(id) {
   const [plan, setPlan] = useState(null);
@@ -88,14 +96,35 @@ function throughOptionList(database) {
 }
 const throughOf = (value) => (value.startsWith('pool:') ? { pool: value.slice(5) } : value.startsWith('connection:') ? { connection: value.slice(11) } : {});
 
+// the scopes a database parameter may take what is of concern from: those of the plan itself, and those of its database
+function useScopeHolderList(planId, database) {
+  const [byHolder, setByHolder] = useState({});
+  useEffect(() => {
+    for (const holder of [planId, database].filter(Boolean)) {
+      if (byHolder[holder]) continue;
+      store.call('scope/list', { holder }).then((out) => setByHolder((old) => ({ ...old, [holder]: out }))).catch(() => setByHolder((old) => ({ ...old, [holder]: { scopeList: [], holder: { name: '' } } })));
+    }
+  }, [planId, database]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [
+    ...(database && byHolder[database] ? [{ holder: database, label: byHolder[database].holder?.name ?? t('the database'), scopeList: byHolder[database].scopeList }] : []),
+    ...(byHolder[planId] ? [{ holder: planId, label: t('this plan'), scopeList: byHolder[planId].scopeList }] : []),
+  ];
+}
+
 const CheckPlanParam = observer(function CheckPlanParam({ id, param, onClose }) {
   const isNew = !param;
   const [form, setForm] = useState(() => ({ type: param?.type ?? 'database', database: param?.database ?? '', schema: param?.schema ?? '',
-    through: param?.pool ? `pool:${param.pool}` : param?.connection && !param.isConnectionDefault ? `connection:${param.connection}` : '', paramId: param?.id ?? '' }));
+    through: param?.pool ? `pool:${param.pool}` : param?.connection && !param.isConnectionDefault ? `connection:${param.connection}` : '', paramId: param?.id ?? '',
+    tableScope: param?.tableScope ?? null, choiceScope: param?.choiceScope ?? null }));
   const [isRemoving, setIsRemoving] = useState(false);
   const isDatabase = form.type === 'database';
   const folder = store.folderOf(store.checkPlanList.find((one) => one.id === id));
-  const said = isDatabase ? { type: 'database', database: form.database, ...throughOf(form.through) } : { type: 'mig-schema', schema: form.schema };
+  const holderList = useScopeHolderList(id, isDatabase ? form.database : '');
+  const said = isDatabase ? { type: 'database', database: form.database, ...throughOf(form.through), ...(form.tableScope ? { tableScope: form.tableScope } : {}), ...(form.choiceScope ? { choiceScope: form.choiceScope } : {}) }
+    : { type: 'mig-schema', schema: form.schema };
+  // another database: a scope of the one before is no longer one it may name
+  const databaseSet = (database) => setForm({ ...form, database, through: '',
+    tableScope: form.tableScope?.holder === id ? form.tableScope : null, choiceScope: form.choiceScope?.holder === id || form.choiceScope?.from === 'tables' ? form.choiceScope : null });
   return (
     <FormDialog title={isNew ? t('Add a parameter') : t('Parameter {id}', { id: param.id })} actionLabel={t('Save')} busyKey="check-plan-param" isDisabled={isDatabase ? !form.database : !form.schema} onClose={onClose}
       lead={t('A parameter is something the plan is given and its actions name by its id: a database instance, with the connection it is reached through when the plan runs, or a migration schema whose table maps and option set mappings the actions may take their rules from.')}
@@ -111,9 +140,14 @@ const CheckPlanParam = observer(function CheckPlanParam({ id, param, onClose }) 
       )}
       {isDatabase ? (
         <>
-          <SelectField label={t('Database')} value={form.database} onChange={(database) => setForm({ ...form, database, through: '' })} optionList={databaseOptionList(folder)} emptyLabel={t('choose one')} />
+          <SelectField label={t('Database')} value={form.database} onChange={databaseSet} optionList={databaseOptionList(folder)} emptyLabel={t('choose one')} />
           <SelectField label={t('Reached through, when the plan runs')} value={form.through} onChange={(through) => setForm({ ...form, through })} emptyLabel={t('its first connection')} optionList={throughOptionList(form.database)} disabled={!form.database} />
-          <Typography variant="body2" color="text.secondary">{t('The tables and option sets the actions name are those of the active reading of the database: each table as it was read last. Read it again on the page of the database to check against what it holds now.')}</Typography>
+          {/* what is of concern of it: everything read, or what a scope keeps of it (the whole scope, or groups of it) */}
+          <ScopeRefField label={t('Tables of concern')} type="table" value={form.tableScope} onChange={(tableScope) => setForm({ ...form, tableScope })} holderList={holderList} emptyLabel={t('every table read')} disabled={!form.database}
+            helperText={t('A scope of the database, or of this plan.')} />
+          <ScopeRefField label={t('Option sets of concern')} type="choice" value={form.choiceScope} onChange={(choiceScope) => setForm({ ...form, choiceScope })} holderList={holderList} emptyLabel={t('every option set read')} isDerivedOffered disabled={!form.database}
+            helperText={t('A scope, or those the columns of the tables of concern use.')} />
+          <Typography variant="body2" color="text.secondary">{t('The tables and option sets the actions name are those of concern: the active reading of the database (each table as it was read last), narrowed by these scopes. Read the database again on its page to check against what it holds now.')}</Typography>
         </>
       ) : (
         <SelectField label={t('Migration schema')} value={form.schema} onChange={(schema) => setForm({ ...form, schema })} optionList={schemaOptionList(folder)} emptyLabel={t('choose one')} />
@@ -157,6 +191,34 @@ function TablePick({ label, tableList, value, onChange }) {
   );
 }
 
+// how the columns of the pairs added are compared at first: matched by their names and types (the
+// default), but the columns left out; or nothing compared yet. What is left out is kept for the next
+// time as the config of the workspace (check.columnMatchExcludeList), and given back by its button
+function useColumnOption() {
+  const [option, setOption] = useState({ isMatched: true, excludeList: null, defaultList: [] });
+  useEffect(() => {
+    store.call('suggest/list').then((out) => setOption((old) => ({ ...old, excludeList: old.excludeList ?? out.columnExcludeList, defaultList: out.columnExcludeDefault, savedList: out.columnExcludeList })))
+      .catch(() => setOption((old) => ({ ...old, excludeList: old.excludeList ?? [] })));
+  }, []);
+  return [option, setOption];
+}
+
+function ColumnOptionFields({ option, onChange, columnList }) {
+  return (
+    <Box>
+      <FormControlLabel sx={{ ml: -0.75 }} control={<Checkbox size="small" checked={option.isMatched} onChange={(event) => onChange({ ...option, isMatched: event.target.checked })} />}
+        label={<Typography variant="body2">{t('Match the columns of each pair by their names and types, and compare each pair the way its types call for')}</Typography>} />
+      <Box sx={{ mt: 0.75 }}>
+        <ColumnExcludeField valueList={option.excludeList ?? []} onChange={(excludeList) => onChange({ ...option, excludeList })} defaultList={option.defaultList} columnList={columnList} isDisabled={!option.isMatched || option.excludeList === null}
+          helperText={t('Never proposed for comparison: by logical or display name. Kept for the next time.')} />
+      </Box>
+    </Box>
+  );
+}
+
+// the modes of adding actions: where the pairs of tables come from
+const ADD_MODE_LIST = [['table-map', 'The table maps of a migration schema'], ['concern', 'The tables of concern, paired'], ['pair', 'One pair of tables']];
+
 const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose }) {
   const [plan] = usePlan(id);
   const databaseParamList = (plan?.paramList ?? []).filter((one) => one.type === 'database' && !one.isMissing);
@@ -166,10 +228,16 @@ const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose })
   const [mapInfo, setMapInfo] = useState(null);
   const [tableList, setTableList] = useState([]);
   const [pair, setPair] = useState({ kind: 'row-compare', sourceParam: '', sourceTable: '', targetParam: '', targetTable: '' });
-  // it starts on what the plan can offer: the table maps of its schema when it has one, else a pair of tables
+  const [columnOption, setColumnOption] = useColumnOption();
+  // the tables of concern paired: what was suggested, and what a person keeps of it
+  const [pairInfo, setPairInfo] = useState(null);
+  const [pairValue, setPairValue] = useState({});
+  // the tables a source table most likely corresponds to, for one pair
+  const [candidateList, setCandidateList] = useState([]);
+  // it starts on what the plan can offer: the table maps of its schema when it has one, else its tables of concern paired
   useEffect(() => {
     if (!plan || plan.error || mode) return;
-    setMode(schemaParamList.length ? 'table-map' : 'pair');
+    setMode(schemaParamList.length ? 'table-map' : 'concern');
     setSchemaParam(schemaParamList[0]?.id ?? '');
     setPair((old) => ({ ...old, sourceParam: databaseParamList[0]?.id ?? '', targetParam: (databaseParamList[1] ?? databaseParamList[0])?.id ?? '' }));
   }, [plan]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -184,22 +252,57 @@ const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose })
   const tableBy = useTableOf(id, [pair.sourceParam, pair.targetParam]);
   const sourceTableList = tableBy[pair.sourceParam]?.tableList ?? [];
   const targetTableList = tableBy[pair.targetParam]?.tableList ?? [];
+  const usedSet = useMemo(() => new Set(sourceTableList.filter((one) => one.isSource).map((one) => one.logical)), [sourceTableList]);
+  // every source table of concern with the target table it most likely corresponds to
+  useEffect(() => {
+    if (mode !== 'concern' || !pair.sourceParam || !pair.targetParam) return;
+    setPairInfo(null);
+    let isLive = true;
+    store.call('suggest/table/pair', { source: { plan: id, param: pair.sourceParam }, target: { plan: id, param: pair.targetParam } })
+      .then((out) => { if (isLive) setPairInfo(out); }).catch((error) => { if (isLive) setPairInfo({ error: error.message, pairList: [] }); });
+    return () => { isLive = false; };
+  }, [id, mode, pair.sourceParam, pair.targetParam]);
+  useEffect(() => { if (pairInfo?.pairList) setPairValue(pairValueStart(pairInfo.pairList, usedSet)); }, [pairInfo, usedSet]);
+  // one pair: the source table chosen, its likeliest target tables; the likeliest is taken while none is chosen
+  useEffect(() => {
+    setCandidateList([]);
+    if (mode !== 'pair' || !pair.sourceTable || !pair.targetParam) return;
+    let isLive = true;
+    store.call('suggest/table/match', { source: { plan: id, param: pair.sourceParam }, table: pair.sourceTable, target: { plan: id, param: pair.targetParam }, limit: 4 }).then((out) => {
+      if (!isLive) return;
+      setCandidateList(out.candidateList);
+      const best = out.candidateList[0];
+      if (best && best.score >= 0.6) setPair((old) => (old.targetTable ? old : { ...old, targetTable: best.logical }));
+    }).catch(() => {});
+    return () => { isLive = false; };
+  }, [id, mode, pair.sourceParam, pair.sourceTable, pair.targetParam]);
   const offered = (mapInfo?.tableMapList ?? []).filter((one) => !one.reason);
   const refused = (mapInfo?.tableMapList ?? []).filter((one) => one.reason);
-  const isReady = mode === 'table-map' ? tableList.length > 0 : Boolean(pair.sourceParam && pair.sourceTable && pair.targetParam && pair.targetTable);
+  const chosenList = mode === 'concern' ? pairChosenList(pairInfo?.pairList, pairValue) : [];
+  const isReady = mode === 'table-map' ? tableList.length > 0 : mode === 'concern' ? chosenList.length > 0 : Boolean(pair.sourceParam && pair.sourceTable && pair.targetParam && pair.targetTable);
+  const columnSaid = pair.kind === 'row-compare' ? { isColumnMatched: columnOption.isMatched, ...(columnOption.isMatched && columnOption.excludeList ? { columnExcludeList: columnOption.excludeList } : {}) } : {};
   const add = mode === 'table-map' ? { from: 'table-map', param: schemaParam, tableList }
-    : { kind: pair.kind, source: { param: pair.sourceParam, table: pair.sourceTable }, target: { param: pair.targetParam, table: pair.targetTable } };
+    : mode === 'concern' ? { kind: pair.kind, pairList: chosenList.map((one) => ({ source: { param: pair.sourceParam, table: one.source }, target: { param: pair.targetParam, table: one.target } })), ...columnSaid }
+      : { kind: pair.kind, source: { param: pair.sourceParam, table: pair.sourceTable }, target: { param: pair.targetParam, table: pair.targetTable }, ...columnSaid };
+  const count = mode === 'table-map' ? tableList.length : mode === 'concern' ? chosenList.length : 1;
+  const run = () => act('check-plan-action-add', async () => {
+    // what is left out is kept for the next time, when it was changed here
+    const { excludeList, savedList } = columnOption;
+    if (mode !== 'table-map' && columnOption.isMatched && excludeList && JSON.stringify(excludeList) !== JSON.stringify(savedList ?? [])) await store.configSet(COLUMN_EXCLUDE_KEY, excludeList);
+    return store.call('check/plan/action/add', { id, add });
+  }, { success: (out) => t('{count} actions added.', { count: out.addedList.length }) });
+  const paramOptionList = databaseParamList.map((one) => ({ value: one.id, label: `${one.id} · ${one.name}` }));
+  const concernOf = (param) => tableBy[param]?.concern;
   return (
     <FormDialog title={t('Add actions')} width="md" busyKey="check-plan-action-add" isDisabled={!isReady} onClose={onClose}
-      actionLabel={mode === 'table-map' ? t('Add {count} actions', { count: tableList.length }) : t('Add the action')}
-      lead={t('An action checks one pair of tables. Its rules are taken from a table map of a migration schema given to the plan, or written in it: proposed from the names of the columns, then yours to change.')}
-      onAction={() => act('check-plan-action-add', () => store.call('check/plan/action/add', { id, add }), { success: (out) => t('{count} actions added.', { count: out.addedList.length }) })}>
+      actionLabel={mode === 'pair' ? t('Add the action') : t('Add {count} actions', { count })}
+      lead={t('An action checks one pair of tables. Its rules are taken from a table map of a migration schema given to the plan, or written in it: proposed by matching the columns of the two tables, then yours to change.')}
+      onAction={run}>
       {plan?.error && <Alert severity="error">{plan.error}</Alert>}
       <Box>
-        <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>{t('Where its rules come from')}</Typography>
+        <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>{t('Where the pairs of tables come from')}</Typography>
         <ToggleButtonGroup exclusive size="small" value={mode} onChange={(event, next) => next && setMode(next)}>
-          <ToggleButton value="table-map" disabled={!schemaParamList.length} sx={{ textTransform: 'none', px: 1.5 }}>{t('The table maps of a migration schema')}</ToggleButton>
-          <ToggleButton value="pair" sx={{ textTransform: 'none', px: 1.5 }}>{t('A pair of tables, its own rules')}</ToggleButton>
+          {ADD_MODE_LIST.map(([value, label]) => <ToggleButton key={value} value={value} disabled={value === 'table-map' && !schemaParamList.length} sx={{ textTransform: 'none', px: 1.5 }}>{t(label)}</ToggleButton>)}
         </ToggleButtonGroup>
         {!schemaParamList.length && <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>{t('The plan is given no migration schema: add one as a parameter to take rules from its table maps.')}</Typography>}
       </Box>
@@ -214,24 +317,53 @@ const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose })
           {refused.length > 0 && <Typography variant="caption" color="text.secondary">{t('Not offered')}: {refused.map((one) => `${one.source} (${t(one.reason)})`).join(', ')}</Typography>}
         </>
       )}
-      {mode === 'pair' && (
+      {mode !== 'table-map' && mode !== '' && (
         <>
           <SelectField label={t('What it checks')} value={pair.kind} onChange={(kind) => setPair({ ...pair, kind })} optionList={ACTION_KIND_LIST.map((one) => ({ value: one, label: `${t(ACTION_KIND_LABEL[one])}: ${t(ACTION_KIND_WHAT[one])}` }))} />
-          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-            <SelectField label={t('Read from')} value={pair.sourceParam} onChange={(sourceParam) => setPair({ ...pair, sourceParam, sourceTable: '' })} optionList={databaseParamList.map((one) => ({ value: one.id, label: `${one.id} · ${one.name}` }))} sx={{ width: 230, flex: 'none' }} />
-            <TablePick label={t('Source table')} tableList={sourceTableList} value={pair.sourceTable}
-              onChange={(sourceTable) => setPair({ ...pair, sourceTable, targetTable: pair.targetTable || (targetTableList.some((one) => one.logical === sourceTable) ? sourceTable : '') })} />
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+            <SelectField label={t('Read from')} value={pair.sourceParam} onChange={(sourceParam) => setPair({ ...pair, sourceParam, sourceTable: '', targetTable: '' })} optionList={paramOptionList} sx={{ flex: 1 }}
+              helperText={concernOf(pair.sourceParam) ? t('{count} tables of concern', { count: concernOf(pair.sourceParam).tableCount }) : ' '} />
+            <SelectField label={t('Looked for in')} value={pair.targetParam} onChange={(targetParam) => setPair({ ...pair, targetParam, targetTable: '' })} optionList={paramOptionList} sx={{ flex: 1 }}
+              helperText={concernOf(pair.targetParam) ? t('{count} tables of concern', { count: concernOf(pair.targetParam).tableCount }) : ' '} />
           </Stack>
+        </>
+      )}
+      {mode === 'concern' && (
+        <>
+          {pairInfo?.error && <Alert severity="error">{pairInfo.error}</Alert>}
+          {/* one height while the pairs are read, so the form does not jump when they come */}
+          {!pairInfo ? <Box sx={{ height: 398 }}><Typography variant="body2" color="text.secondary">{t('Pairing the tables of concern…')}</Typography></Box>
+            : <TablePairList pairList={pairInfo.pairList} targetTableList={targetTableList} value={pairValue} onChange={setPairValue} usedSet={usedSet} />}
+        </>
+      )}
+      {mode === 'pair' && (
+        <>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-            <SelectField label={t('Looked for in')} value={pair.targetParam} onChange={(targetParam) => setPair({ ...pair, targetParam, targetTable: '' })} optionList={databaseParamList.map((one) => ({ value: one.id, label: `${one.id} · ${one.name}` }))} sx={{ width: 230, flex: 'none' }} />
+            <TablePick label={t('Source table')} tableList={sourceTableList} value={pair.sourceTable} onChange={(sourceTable) => setPair({ ...pair, sourceTable, targetTable: '' })} />
+            <EastOutlined sx={{ fontSize: 18, color: 'text.disabled', flex: 'none' }} />
             <TablePick label={t('Target table')} tableList={targetTableList} value={pair.targetTable} onChange={(targetTable) => setPair({ ...pair, targetTable })} />
+          </Stack>
+          {/* the likeliest target tables of the source chosen: one line whatever it holds */}
+          <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', minHeight: 26 }}>
+            <Typography variant="caption" color="text.secondary">{candidateList.length ? t('Likely') : pair.sourceTable ? t('No table of the target is likely: choose one.') : t('Choose the source table: its likeliest target tables are proposed.')}</Typography>
+            {candidateList.map((one) => (
+              <Button key={one.logical} size="small" variant={pair.targetTable === one.logical ? 'outlined' : 'text'} color="inherit" onClick={() => setPair({ ...pair, targetTable: one.logical })}
+                sx={{ textTransform: 'none', py: 0, gap: 0.75, fontSize: 12.5 }}>{one.name || one.logical}<SuggestScore score={one.score} reasonList={one.reasonList} /></Button>
+            ))}
           </Stack>
           {[pair.sourceParam, pair.targetParam].map((param) => tableBy[param]?.error).filter(Boolean).map((error) => <Alert key={error} severity="warning">{error}</Alert>)}
         </>
       )}
+      {mode !== 'table-map' && mode !== '' && pair.kind === 'row-compare' && <ColumnOptionFields option={columnOption} onChange={setColumnOption} columnList={COLUMN_EXCLUDE_OFFER_LIST} />}
     </FormDialog>
   );
 });
+
+// the columns every table has, offered while typing what is left out, with the names the platform gives them
+const COLUMN_EXCLUDE_OFFER_LIST = [
+  { logical: 'createdby', name: '作成者' }, { logical: 'createdon', name: '作成日' }, { logical: 'modifiedby', name: '更新者' }, { logical: 'modifiedon', name: '更新日' },
+  { logical: 'ownerid', name: '所有者' }, { logical: 'statecode', name: '状態' }, { logical: 'statuscode', name: 'ステータス' },
+];
 
 // ---------- one action
 
@@ -519,9 +651,12 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
       .then((list) => setSchemaMapList(list.flat()));
   }, [plan.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const isCompared = rule.compare && rule.compare !== 'ignore';
-  // a way of comparing chosen: the target column of the same name when none is named yet, and what the way needs to start from
+  // the columns of the target this column most likely corresponds to: offered first, each saying how likely
+  const rankList = useColumnRank({ plan: plan.id, source: detail.action?.source, column: sourceColumn?.logical, target: detail.action?.target });
+  // a way of comparing chosen: the target column of the same name when none is named yet (else the
+  // likeliest, when one is likely enough), and what the way needs to start from
   const compareSet = (compare) => {
-    const sameName = (targetTable?.columnList ?? []).find((one) => one.logical === rule.source)?.logical;
+    const sameName = (targetTable?.columnList ?? []).find((one) => one.logical === rule.source)?.logical ?? rankList.find((one) => one.score >= MATCH_SCORE_MIN)?.logical;
     const next = { ...rule, compare, target: rule.target || (compare !== 'ignore' ? sameName : undefined) };
     if (compare === 'lookup' && !next.lookup) next.lookup = { by: 'id' };
     if (compare === 'choice' && !next.choice) next.choice = { by: 'value' };
@@ -552,7 +687,7 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
         </Box>
       )}
       {isCompared && isTargetChosen && <SelectField label={t('Column of the target')} value={rule.target ?? ''} onChange={(target) => setRule({ ...rule, target })} emptyLabel={t('choose one')}
-        optionList={(targetTable?.columnList ?? []).map((column) => ({ value: column.logical, label: columnOptionLabel(column) }))} />}
+        optionList={columnOptionListRanked(targetTable?.columnList ?? [], rankList, columnOptionLabel, t)} />}
       {isCompared && targetColumn && <Typography variant="caption" color="text.secondary">{t('Target')}: {columnInfo(targetColumn)}</Typography>}
       {rule.compare === 'same' && <Typography variant="body2" color="text.secondary">{t('The two values are the same as their type means it: nothing and an empty text are one, two times are held as moments, two numbers as numbers, two ids without case.')}</Typography>}
       {rule.compare === 'pipeline' && (

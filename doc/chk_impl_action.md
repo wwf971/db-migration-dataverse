@@ -93,7 +93,19 @@ The primary id is not a rule: it is what a row is found by. A table map of an N:
 
 ### Rules proposed
 
-For a pair of tables of no migration schema, `rule_list_propose` tells what it can from the names: a column of the same name and a fitting type is compared (a lookup by its id, an option set by its value), a column the platform writes itself (`createdon`, `modifiedby`, …) is not, nor one the target has no column for. They are written into the action when it is made, and changed freely.
+For a pair of tables of no migration schema, the rules are proposed by **matching the columns of the two tables** (`rule_list_propose`, on the suggestion `column_match`: [dmt_impl_suggest.md](dmt_impl_suggest.md#columns)): a column finds its column by the same logical name, the same but for the prefix of its publisher, the same display name, or names alike, with a type that fits. Each pair is then compared the way its types call for:
+
+| the source column | rule |
+| --- | --- |
+| matched, a lookup on the target side | `lookup` by its id |
+| matched, an option set on both sides | `choice` by its value |
+| matched, anything else | `same` |
+| matched by more than the same logical name | the same, with a note saying how it was found (*matched to new_preferredcontact: display names alike*) |
+| one of the columns left out (by default who made and changed a row, and when: the config `check.columnMatchExcludeList`) | `ignore`: *left out when the columns were matched* |
+| one the platform writes itself (`versionnumber`, `importsequencenumber`, …) | `ignore`, with why |
+| no column of the target is likely enough; or one of the same name whose type cannot carry its values | `ignore`, with why: a person chooses |
+
+They are written into the action when it is made (unless the columns are not to be matched: then no column is compared yet), and changed freely.
 
 ## What becomes of a row
 
