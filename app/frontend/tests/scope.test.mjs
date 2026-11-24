@@ -94,6 +94,14 @@ test('an entry of a reading is a row of a tick list, narrowed by what it is', ()
   assert.deepEqual(tick.nameTickShownList(itemList, 'new', null).map((one) => one.id), ['new_a', 'new_a_b']);
   assert.deepEqual(tick.nameTickShownList(itemList, '取引', null).map((one) => one.id), ['account']);
   assert.deepEqual(tick.nameTickShownList(itemList, '', filterBy.custom).map((one) => one.id), ['new_a']);
+  // the options of a select searched where it opens: every word typed, in their label (or in searchText when the label is no text)
+  const optionList = [{ value: 'new_name', label: 'new_name · 建物名 · Text' }, { value: 'new_siteid', label: 'new_siteid · 拠点 · Lookup' }, { value: 0, label: { node: true }, searchText: 'Active 有効' }, { value: 'x' }];
+  assert.equal(tick.optionShownList(optionList, '  '), optionList);
+  assert.deepEqual(tick.optionShownList(optionList, 'NEW text').map((one) => one.value), ['new_name']);
+  assert.deepEqual(tick.optionShownList(optionList, '拠点').map((one) => one.value), ['new_siteid']);
+  assert.deepEqual(tick.optionShownList(optionList, '有効').map((one) => one.value), [0]);
+  assert.deepEqual(tick.optionShownList(optionList, 'x').map((one) => one.value), ['new_name', 'x']);
+  assert.ok(tick.SELECT_SEARCH_FROM > 1);
 });
 
 // ---------- suggestions

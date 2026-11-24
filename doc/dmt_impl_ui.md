@@ -8,7 +8,9 @@ The app is a client of the http transport ([Transports](dmt_impl_api.md#transpor
 
 - the page of a resource and its parts → `Page`, `Section`, `PartCard`, `CardColumns` (cards in columns)
 - rows in columns, with resizable column widths → `DataTable`; rows a person puts in order → `ReorderTable`
-- a form to create or edit something → `FormDialog` with `NameField`, `SelectField`, `CheckList`, `FolderField`, `FormStack` ([The forms](#the-forms))
+- a form to create or edit something → `FormDialog` with `NameField`, `SelectField` (**a list of many things is searched where it opens**), `CheckList`, `FolderField`, `FormStack` ([The forms](#the-forms))
+- a list searched by words typed → `SearchField` over it, the words read by `wordListOf` of `name-match.js`
+- the few basic things of something, alike, some of them opening what changes them → `FactTileGrid`, `FactTile`
 - a popup showing details (a table, an option set, a version) → `DetailDialog`
 - naming a resource anywhere (a cell, a card, a sentence) → `ResourceLink`, `ResourceLinkList`, `ResourceIcon`, `NameCell`; renaming it → `RenameButton`
 - a state, label/value pairs, progress, an empty place → `StatusChip`, `KeyValue`, `Bar`, `Empty`; a progress or a count that grows, in a cell of a table, without changing the width of its column → `CellFill`, `countPad`, a column's `widthSample` ([Columns that keep their width](#columns-that-keep-their-width))
@@ -583,7 +585,9 @@ The registries are the domain's: the problems of a conversion have `PROBLEM_TAG`
 | `StatusChip` | a state in a word and a color |
 | `KeyValue` | pairs: a label, a value |
 | `ActionButton` | a button with an icon, busy while its action runs (`busyKey`); `isCompact` is 24px high for in-table actions such as Bind, without changing normal 32px toolbar controls |
-| `SelectField` | a choice of one from a list; with a word for nothing chosen; compact in a row of buttons |
+| `SelectField` | a choice of one from a list (`optionList: [{ value, label, disabled?, searchText? }]`); with a word for nothing chosen; compact in a row of buttons. <a id="a-list-searched-where-it-opens"></a>**A list of many things is searched where it opens**: from 8 options up (`SELECT_SEARCH_FROM`; `isSearchable` says otherwise) **a search field stands at the top of the dropdown**, with the keyboard at once, and stays there while the list scrolls under it. Typing leaves the options holding every word (in their label; in `searchText` when the label is no text: `optionShownList` of `name-match.js`), the words typed marked; Enter takes the first one left, the down arrow goes into the list, Escape empties the field, then closes. So every dropdown of tables, columns or options is searched with no code of its own: a view hands its options to `SelectField`, never to a select of Material UI |
+| `SearchField` | the field a list is searched in: a magnifier, the words typed, a cross taking them away; Escape empties it before it goes on to what it stands in |
+| `FactTileGrid`, `FactTile` | the few basic things of something as tiles alike, beside each other (`components/FactTile.jsx`; `caption`, `icon`, `tone`, `main`, `sub`): the same frame and height, a small word saying what each is, its value on two lines at most (whole under the pointer: `title`), a line under it. With `onClick` the whole tile is a button opening what changes its value, a pencil at its right (`actionLabel`). The four basic things of a check action ([chk_impl_ui.md](chk_impl_ui.md#the-forms)) |
 | `FormDialog`, `NameField`, `CheckList`, `FolderField` | a form over the page and reusable fields (`components/`); create/edit forms keep their footer confirmation and cancellation |
 | `DetailDialog` | tables, option sets, data-item versions and canvas-change popups share a top-right header for close, refresh and applicable actions; no footer controls. The header stays outside the scrolling content, wraps on narrow screens, and retains Escape/backdrop dismissal |
 | `Empty`, `TwoLine`, `Bar` | a place with nothing yet; a value and a word on it; progress |

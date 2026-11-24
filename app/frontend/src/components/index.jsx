@@ -8,7 +8,9 @@ import ButtonBase from '@mui/material/ButtonBase';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
+import InputAdornment from '@mui/material/InputAdornment';
 import LinearProgress from '@mui/material/LinearProgress';
+import ListSubheader from '@mui/material/ListSubheader';
 import MenuItem from '@mui/material/MenuItem';
 import Menu from '@mui/material/Menu';
 import ListItemIcon from '@mui/material/ListItemIcon';
@@ -27,6 +29,7 @@ import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
+import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
@@ -35,6 +38,8 @@ import { KIND, pathIsRenamable, statusToneOf } from '../resource.js';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
+import { SELECT_SEARCH_FROM, optionShownList, wordListOf } from './name-match.js';
+import { Highlight } from './NameTag.jsx';
 
 const TONE_COLOR = { blue: '#2563eb', teal: '#0d9488', green: '#16a34a', amber: '#d97706', red: '#dc2626', violet: '#7c3aed', slate: '#64748b' };
 
@@ -490,23 +495,81 @@ export const ActionMenu = observer(function ActionMenu({ label, icon, itemList, 
 // the height of a small button, for a field standing in a row of buttons
 export const COMPACT_FIELD_SX = { '& .MuiInputBase-root': { fontSize: 13 } };
 
-// a select over a list of { value, label }; isCompact: no floating label, the height of a button (a
-// toolbar), the label shown while nothing is chosen
-export function SelectField({ label, value, onChange, optionList, emptyLabel, isCompact, sx, ...rest }) {
+// the field a list is searched in: a magnifier, the words typed, a cross taking them away
+// (doc/dmt_impl_ui.md#pieces). Escape empties it first, and only then goes on to what it stands in
+export function SearchField({ value, onChange, placeholder, sx, onKeyDown, inputRef, autoFocus }) {
+  return (
+    <TextField value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoFocus={autoFocus} inputRef={inputRef} sx={{ ...COMPACT_FIELD_SX, ...sx }}
+      onKeyDown={(event) => { if (event.key === 'Escape' && value) { event.stopPropagation(); onChange(''); return; } onKeyDown?.(event); }}
+      slotProps={{ htmlInput: { 'aria-label': placeholder },
+        input: { startAdornment: <InputAdornment position="start" sx={{ mr: 0.75 }}><SearchOutlined sx={{ fontSize: 17, color: 'text.secondary' }} /></InputAdornment>,
+          endAdornment: value ? <InputAdornment position="end"><IconButton size="small" edge="end" aria-label={t('Clear')} onClick={() => onChange('')} sx={{ p: 0.25 }}><CloseOutlined sx={{ fontSize: 15 }} /></IconButton></InputAdornment> : null } }} />
+  );
+}
+
+// a select over a list of { value, label, disabled?, searchText? }; isCompact: no floating label, the
+// height of a button (a toolbar), the label shown while nothing is chosen.
+//
+// **A list of many things is searched where it opens** (doc/dmt_impl_ui.md#pieces): from
+// SELECT_SEARCH_FROM options up (or with isSearchable), a field stands at the top of the dropdown,
+// with the keyboard at once: typing leaves the options holding every word (in their label, or in
+// searchText when the label is no text), the words typed marked; Enter takes the first left, the down
+// arrow goes into the list, Escape closes. The field stays while the list scrolls under it.
+export function SelectField({ label, value, onChange, optionList, emptyLabel, isCompact, isSearchable, sx, slotProps, ...rest }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [text, setText] = useState('');
+  const isSearched = isSearchable ?? optionList.length >= SELECT_SEARCH_FROM;
+  const wordList = isSearched ? wordListOf(text) : [];
+  const shownList = isSearched ? optionShownList(optionList, text) : optionList;
+  const shownSet = new Set(shownList);
+  const close = () => { setIsOpen(false); setText(''); };
+  const labelOf = (chosen) => optionList.find((one) => one.value === chosen)?.label ?? chosen;
+  const searchKey = (event) => {
+    if (event.key === 'Enter') {
+      const first = shownList.find((one) => !one.disabled);
+      event.preventDefault();
+      if (first) { onChange(first.value); close(); }
+      return;
+    }
+    // the arrows leave the field for the list, Escape and Tab close as ever; anything else is typed
+    if (!['ArrowDown', 'ArrowUp', 'Escape', 'Tab'].includes(event.key)) event.stopPropagation();
+  };
+  const menuItemList = [
+    ...(isSearched ? [(
+      <ListSubheader key="select-search" sx={{ px: 1, pt: 0.75, pb: 0.75, lineHeight: 'normal', bgcolor: 'background.paper', zIndex: 2 }}>
+        <SearchField autoFocus value={text} onChange={setText} onKeyDown={searchKey} placeholder={t('Find by name')} sx={{ width: '100%' }} />
+      </ListSubheader>
+    )] : []),
+    ...(emptyLabel !== undefined && !isCompact ? [<MenuItem key="select-empty" value="" sx={wordList.length ? { display: 'none' } : undefined}><em>{emptyLabel}</em></MenuItem>] : []),
+    // an option the search leaves out stays in the list unseen: the one chosen is still one of the select's
+    ...optionList.map((one) => (
+      <MenuItem key={one.value} value={one.value} disabled={one.disabled} sx={shownSet.has(one) ? undefined : { display: 'none' }}>
+        {wordList.length && typeof one.label === 'string' ? <span><Highlight text={one.label} wordList={wordList} /></span> : one.label}
+      </MenuItem>
+    )),
+    ...(isSearched && shownList.length === 0 ? [<MenuItem key="select-none" disabled value="select-none" sx={{ fontSize: 13 }}>{t('Nothing by these words.')}</MenuItem>] : []),
+  ];
+  const selectProps = {
+    ...(isSearched ? { open: isOpen, onOpen: () => setIsOpen(true), onClose: close, MenuProps: { autoFocus: false, slotProps: { paper: { sx: { maxHeight: 400 } }, list: { sx: { pt: 0 } } } } } : {}),
+  };
   if (isCompact) {
     return (
       <TextField select value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ ...COMPACT_FIELD_SX, ...sx }}
-        slotProps={{ select: { displayEmpty: true, inputProps: { 'aria-label': label }, renderValue: (chosen) => chosen ? optionList.find((one) => one.value === chosen)?.label ?? chosen : <Typography component="span" variant="inherit" color="text.secondary" sx={{ fontSize: 13 }}>{label}</Typography> } }} {...rest}>
-        {optionList.map((one) => <MenuItem key={one.value} value={one.value} disabled={one.disabled}>{one.label}</MenuItem>)}
+        slotProps={{ ...slotProps, select: { ...selectProps, displayEmpty: true, inputProps: { 'aria-label': label },
+          renderValue: (chosen) => (chosen !== '' && chosen !== undefined && chosen !== null ? labelOf(chosen) : <Typography component="span" variant="inherit" color="text.secondary" sx={{ fontSize: 13 }}>{label}</Typography>), ...slotProps?.select } }} {...rest}>
+        {menuItemList}
       </TextField>
     );
   }
   return (
     // with a word for nothing chosen, that word is shown in the field, not an empty field
     <TextField select label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={sx}
-      slotProps={emptyLabel !== undefined ? { inputLabel: { shrink: true }, select: { displayEmpty: true, renderValue: (chosen) => (chosen === '' ? <Typography component="span" variant="inherit" color="text.secondary">{emptyLabel}</Typography> : optionList.find((one) => one.value === chosen)?.label ?? chosen) } } : undefined} {...rest}>
-      {emptyLabel !== undefined && <MenuItem value=""><em>{emptyLabel}</em></MenuItem>}
-      {optionList.map((one) => <MenuItem key={one.value} value={one.value} disabled={one.disabled}>{one.label}</MenuItem>)}
+      slotProps={{ ...slotProps, ...(emptyLabel !== undefined ? { inputLabel: { shrink: true, ...slotProps?.inputLabel } } : {}),
+        select: { ...selectProps,
+          ...(emptyLabel !== undefined ? { displayEmpty: true, renderValue: (chosen) => (chosen === '' ? <Typography component="span" variant="inherit" color="text.secondary">{emptyLabel}</Typography> : labelOf(chosen)) }
+            : isSearched ? { renderValue: (chosen) => labelOf(chosen) } : {}),
+          ...slotProps?.select } }} {...rest}>
+      {menuItemList}
     </TextField>
   );
 }

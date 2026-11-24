@@ -303,12 +303,14 @@ test('an action is its two tables: each column of the source says how it is comp
   // the title is its name alone (typed where it stands); its place in the order is said by the path
   assert.equal(scene.title, 'Member');
   assert.equal(scene.label, '1. Member');
-  // nothing of the scene is a link: a click on a thing starts its edit there, a right-click gives its commands
-  assert.ok(!diagram.nodes.some((one) => one.link) && !diagram.connections.some((one) => one.link));
+  // a click on a thing starts its edit there, a right-click gives its commands: nothing is a link but the
+  // labels of its two basic things, which are no values of the draft and open their form
+  assert.deepEqual(diagram.nodes.filter((one) => one.link).map((one) => [one.id, one.link]), [['identify', 'command:identify-form'], ['filter', 'command:filter-form']]);
+  assert.ok(!diagram.connections.some((one) => one.link));
   // the settings: a label carrying what the edit card shows beside it, some of it only said
   const settings = node('settings');
   assert.equal(settings.renderer.type, 'card-label');
-  assert.deepEqual(settings.data.propertyList.map((one) => [one.id, Boolean(one.isReadOnly)]), [['name', false], ['checks', true], ['isEnabled', false], ['batchSize', false], ['identifyText', true], ['filterText', true], ['ruleFrom', true], ['note', false]]);
+  assert.deepEqual(settings.data.propertyList.map((one) => [one.id, Boolean(one.isReadOnly)]), [['name', false], ['checks', true], ['isEnabled', false], ['batchSize', false], ['ruleFrom', true], ['note', false]]);
   assert.equal(settings.data.name, 'Member');
   assert.equal(settings.data.isEnabled, true);
   // how each column is compared: a choice in its row, among the ways its kind can take
@@ -324,8 +326,8 @@ test('an action is its two tables: each column of the source says how it is comp
   assert.deepEqual(column('kind').compareValueList, ['', 'ignore', 'same', 'choice-value', 'choice-label', 'map:kind']);
   assert.deepEqual(column('town').compareValueList, ['', 'ignore', 'same', 'kept']);
   assert.equal(node('source').data.fieldExtraList[0].valueLabels['map:kind'], 'via Kind');
-  // a line per column compared, none for one that is not: no card of the columns not compared
-  assert.deepEqual(diagram.connections.map((one) => one.id).sort(), ['rule:kind', 'rule:mas', 'rule:target:origin', 'rule:town']);
+  // a line per column compared, none for one that is not: no card of the columns not compared; and the line of how a row finds its row
+  assert.deepEqual(diagram.connections.map((one) => one.id).sort(), ['identify:0', 'rule:kind', 'rule:mas', 'rule:target:origin', 'rule:town']);
   assert.deepEqual([line('rule:kind').source.handleId, line('rule:kind').target.handleId], ['c-kind', 'c-kind2']);
   // every line says how its column is compared: the words of its way, or of its rule as written
   assert.equal(line('rule:mas').label.text, 'same name');
@@ -333,8 +335,9 @@ test('an action is its two tables: each column of the source says how it is comp
   assert.equal(line('rule:town').label.text, column('town').compareLabels.kept);
   assert.equal(line('rule:target:origin').label.text, 'constant');
   assert.ok(!diagram.nodes.some((one) => one.renderer.type === 'operator-abandon'));
-  // where a line may be drawn from and to is seen when reading too: the squares of the handles
-  assert.ok([...node('source').handles, ...node('target').handles].every((handle) => handle.isMarkerHidden === false));
+  // where a line may be drawn from and to is seen when reading too: the squares of the handles (those of a key are no place to draw from)
+  const columnHandleList = (id) => node(id).handles.filter((handle) => handle.id.startsWith('c-'));
+  assert.ok([...columnHandleList('source'), ...columnHandleList('target')].every((handle) => handle.isMarkerHidden === false));
   // the second view: what is not compared too, a line from each such column to 廃棄, dashed, saying why
   assert.deepEqual(scene.viewList.map((one) => one.id), ['compared', 'abandon']);
   const abandonView = scene.viewList[1];
@@ -344,14 +347,14 @@ test('an action is its two tables: each column of the source says how it is comp
   assert.deepEqual([toAbandon.target.nodeId, toAbandon.label.text, Boolean(toAbandon.style.strokeDasharray)], ['abandon:web', 'gone', true]);
   // the labels of the lines of the columns stand in one band beside the source: as far along each line, one under another
   for (const view of scene.viewList) {
-    const distanceList = view.diagram.connections.filter((one) => one.source.nodeId === 'source').map((one) => one.label.distance);
+    const distanceList = view.diagram.connections.filter((one) => one.source.nodeId === 'source' && one.label).map((one) => one.label.distance);
     assert.ok(distanceList.length > 1 && distanceList.every((one) => typeof one === 'number' && one === distanceList[0]), JSON.stringify(distanceList));
   }
   assert.notEqual(abandonView.edit, scene.edit);
   assert.equal(abandonView.edit.source, abandonView.diagram);
   // every row has its handle, so a line can be drawn from any column; a column of the source has one rule
-  assert.equal(node('source').handles.length, 5);
-  assert.ok(node('source').handles.every((handle) => handle.attachPolicy === 'single' && handle.direction === 'out'));
+  assert.equal(columnHandleList('source').length, 5);
+  assert.ok(columnHandleList('source').every((handle) => handle.attachPolicy === 'single' && handle.direction === 'out'));
   assert.ok(node('target').handles.every((handle) => handle.direction === 'in'));
   // a constant starts from a card of its own, its value its words
   assert.equal(line('rule:target:origin').source.nodeId, 'const:origin');
@@ -364,11 +367,13 @@ test('an action is its two tables: each column of the source says how it is comp
   assert.equal(scene.edit.isTitleEditable, true);
   assert.equal(scenes.compareShortOf({ source: 'a', target: 'a', compare: 'same' }), 'same value');
   assert.equal(scenes.compareShortOf({ source: 'a', target: 'a', compare: 'lookup', lookup: { by: 'id', isNameChecked: true } }), 'same id and name');
-  // an action whose table is gone: its settings, with what is wrong
-  const unresolved = provider.sceneGet('/plan/actions/a3').diagram;
-  assert.deepEqual(unresolved.nodes.map((one) => one.id), ['settings']);
+  // an action whose table is gone: its labels, with what is wrong; nothing of it is a draft
+  const unresolvedScene = provider.sceneGet('/plan/actions/a3');
+  const unresolved = unresolvedScene.diagram;
+  assert.deepEqual(unresolved.nodes.map((one) => one.id), ['settings', 'identify', 'filter']);
   assert.equal(unresolved.nodes[0].data.statusTone, 'red');
   assert.match(unresolved.nodes[0].data.problemText, /no table gone/);
+  assert.equal(unresolvedScene.edit, undefined);
   // a mapping: its two option sets, the source saying what each option is written as, a line per pair
   const choiceScene = provider.sceneGet('/plan/mappings/kind');
   const choice = choiceScene.diagram;
@@ -385,13 +390,13 @@ test('what makes, orders or removes something is a command, scene by scene; a va
   const provider = scenes.checkPlanProviderBuild(plan, { act });
   const idsOf = (answer) => (Array.isArray(answer) ? answer : answer.list).map((one) => one.id);
   const planCommand = provider.commandListGet('/plan', { kind: 'canvas' });
-  assert.deepEqual(idsOf(planCommand), ['action-new', 'action-map', 'param-database', 'param-schema', 'choice-new', 'choice-import', 'option', 'run']);
+  assert.deepEqual(idsOf(planCommand), ['action-new', 'action-map', 'action-find', 'param-database', 'param-schema', 'choice-new', 'choice-import', 'option', 'run']);
   // what cannot be done here is shown greyed out, with why: the plan is given no migration schema
   const disabledOf = (answer) => answer.list.filter((one) => one.isDisabled).map((one) => one.id);
   assert.deepEqual(disabledOf(planCommand), ['action-map', 'choice-import']);
   assert.match(planCommand.list.find((one) => one.id === 'choice-import').reason, /migration schema/);
   // in the actions, what makes actions; in the mappings, what makes a mapping
-  assert.deepEqual(idsOf(provider.commandListGet('/plan/actions', { kind: 'canvas' })), ['action-new', 'action-map']);
+  assert.deepEqual(idsOf(provider.commandListGet('/plan/actions', { kind: 'canvas' })), ['action-find', 'action-new', 'action-map']);
   assert.deepEqual(idsOf(provider.commandListGet('/plan/mappings', { kind: 'canvas' })), ['choice-new', 'choice-import']);
   const first = provider.commandListGet('/plan', { kind: 'node', node: { id: 'action:a1' } });
   assert.equal(first.heading, '1. Member');
@@ -423,7 +428,7 @@ test('what makes, orders or removes something is a command, scene by scene; a va
   // in the scene of an action: what is done with it. Its name, its batch and how a column is compared
   // are values, changed where they are drawn: no command renames, none chooses a way
   const inScene = provider.commandListGet('/plan/actions/a1', { kind: 'canvas' });
-  assert.deepEqual(idsOf(inScene), ['identify', 'filter', 'filter-clear', 'up', 'top', 'down', 'bottom', 'const-new', 'switch', 'remove']);
+  assert.deepEqual(idsOf(inScene), ['identify', 'filter', 'filter-clear', 'up', 'top', 'down', 'bottom', 'const-new', 'switch', 'remove', 'action-find']);
   // a constant for a column of the target: the column, then its value typed
   const constState = inScene.list.find((one) => one.id === 'const-new').start({});
   assert.deepEqual((await constState.search('')).entryList.map((one) => one.id), ['m2id', 'town', 'kind2', 'mas']);
@@ -443,6 +448,133 @@ test('what makes, orders or removes something is a command, scene by scene; a va
   assert.equal(provider.linkOpen('go:/check/exec/e1'), true);
   assert.deepEqual(act.log.at(-1), ['go', '/check/exec/e1']);
   assert.ok(!act.log.some((one) => one[0] === 'dialog'));
+});
+
+test('how the rows of an action are found and which are checked: a label each beside the settings, and the key drawn as lines of their own', () => {
+  const provider = scenes.checkPlanProviderBuild(plan, { act: actBuild() });
+  const sceneOf = (id) => provider.sceneGet(`/plan/actions/${id}`).diagram;
+  const node = (diagram, id) => diagram.nodes.find((one) => one.id === id);
+  const line = (diagram, id) => diagram.connections.find((one) => one.id === id);
+  // found by the same id: a label saying so, and a line from the id of the source to the id of the target
+  const byId = sceneOf('a1');
+  assert.equal(node(byId, 'identify').renderer.type, 'card-label');
+  assert.equal(node(byId, 'identify').data.title, 'Rows found by: the same id');
+  assert.equal(node(byId, 'identify').data.tone, 'amber');
+  assert.equal(node(byId, 'filter').data.title, 'Rows checked: every row');
+  assert.equal(node(byId, 'filter').data.tone, 'slate');
+  // the labels stand one after another over the tables, none over another
+  const labelList = ['settings', 'identify', 'filter'].map((id) => node(byId, id));
+  assert.ok(labelList.every((one) => one.position.y === 0));
+  assert.ok(labelList[0].position.x < labelList[1].position.x && labelList[1].position.x + 150 < labelList[2].position.x);
+  assert.deepEqual([line(byId, 'identify:0').source, line(byId, 'identify:0').target], [{ nodeId: 'source', handleId: 'k-mid' }, { nodeId: 'target', handleId: 'k-m2id' }]);
+  // a look of its own, and its words where its row has no line of a rule beside it
+  assert.deepEqual(line(byId, 'identify:0').style, edit.IDENTIFY_LINE_STYLE);
+  assert.equal(line(byId, 'identify:0').label.text, 'the same id');
+  assert.notDeepEqual(line(byId, 'rule:town').style, edit.IDENTIFY_LINE_STYLE);
+  // the handles of the key are their own: no place to draw from, at the middle of a row without a rule
+  const keyHandle = node(byId, 'source').handles.find((handle) => handle.id === 'k-mid');
+  assert.deepEqual([keyHandle.isMarkerHidden, keyHandle.attachPolicy, keyHandle.anchor.offset], [true, undefined, undefined]);
+  assert.ok(line(byId, 'identify:0').route, 'the line of the key is routed with the others');
+  // nothing of them may change in the draft: no value, and the line is no rule of a column
+  const scene = provider.sceneGet('/plan/actions/a1');
+  assert.equal(scene.edit.fieldIsEditable(node(byId, 'identify'), null, 'valueText'), false);
+  assert.equal(scene.edit.fieldIsEditable(node(byId, 'filter'), null, 'title'), false);
+  assert.equal(edit.lineColumnOf(line(byId, 'identify:0')), null);
+  assert.equal(edit.lineIsIdentify(line(byId, 'identify:0')), true);
+  assert.equal(scene.edit.lineCardGet?.(line(byId, 'identify:0'), {}) ?? null, null);
+  // a key of one column: from that column to the column it is looked for in
+  const byKey = sceneOf('a2');
+  assert.equal(node(byKey, 'identify').data.title, 'Rows found by: key town');
+  assert.deepEqual([line(byKey, 'identify:0').source.handleId, line(byKey, 'identify:0').target.handleId, line(byKey, 'identify:0').label.text], ['k-town', 'k-town', 'by key']);
+  assert.ok(!node(byKey, 'identify:and'));
+  // a key of several columns: each column of the source into AND, and from AND to each column of the target
+  const several = structuredClone(plan);
+  several.actionList[0].resolved.identify = { by: 'key', columnList: [{ source: 'town', target: 'town' }, { source: 'mas', target: 'mas' }, { source: 'gone', target: 'town' }] };
+  several.actionList[0].filter = { column: 'town', op: 'is-not-empty' };
+  several.actionList[0].resolved.filterText = 'town is not empty';
+  const withAnd = scenes.checkPlanProviderBuild(several, { act: actBuild() }).sceneGet('/plan/actions/a1').diagram;
+  assert.equal(node(withAnd, 'identify').data.title, 'Rows found by: key town, mas, gone ＝ town');
+  assert.match(node(withAnd, 'identify').data.valueText, /town ＝ town, mas ＝ mas/);
+  // a condition narrows the rows: its label is colored
+  assert.match(node(withAnd, 'filter').data.title, /^Rows checked: /);
+  assert.equal(node(withAnd, 'filter').data.tone, 'blue');
+  const and = node(withAnd, 'identify:and');
+  assert.deepEqual([and.renderer.type, and.data.title, and.handles.map((handle) => handle.id)], ['card-label', 'AND', ['in', 'out']]);
+  // a column neither table has is not drawn; AND stands under the target table, as a constant does
+  const identifyLineList = withAnd.connections.filter(edit.lineIsIdentify);
+  assert.deepEqual(identifyLineList.map((one) => [one.id, one.source.handleId, one.target.handleId]),
+    [['identify:in:0', 'k-town', 'in'], ['identify:in:1', 'k-mas', 'in'], ['identify:out:0', 'out', 'k-town'], ['identify:out:1', 'out', 'k-mas']]);
+  assert.ok(and.position.x > node(withAnd, 'target').position.x && and.position.y > node(withAnd, 'target').position.y);
+  assert.ok(and.position.y < node(withAnd, 'const:origin').position.y);
+  // a row with a line of a rule keeps the words of that line alone, the handle of its key a little above
+  assert.ok(identifyLineList.every((one) => !one.label));
+  assert.ok(node(withAnd, 'source').handles.find((handle) => handle.id === 'k-town').anchor.offset < 0.5);
+  linesAreDrawable(withAnd);
+  for (const one of identifyLineList) assert.ok(one.route, `${one.id} is routed`);
+  // AND is no constant: the draft reads the rules as it did
+  const read = edit.actionDraftRead(structuredClone(withAnd), several.actionList[0], { plan: several });
+  assert.ok(read.column.columnList.every((rule) => rule.source || rule.target === 'origin'));
+  assert.equal(read.column.columnList.filter((rule) => !rule.source).length, 1);
+  // a row count: which rows are counted, on each side
+  const count = structuredClone(plan);
+  Object.assign(count.actionList[0], { kind: 'row-count', targetFilter: { column: 'town', op: 'is-not-empty' } });
+  const countScene = scenes.checkPlanProviderBuild(count, { act: actBuild() }).sceneGet('/plan/actions/a1').diagram;
+  assert.deepEqual(countScene.nodes.filter((one) => one.renderer.type === 'card-label').map((one) => [one.id, one.link]),
+    [['settings', undefined], ['filter', 'command:filter-form'], ['filter-target', 'command:filter-target-form']]);
+  assert.match(node(countScene, 'filter').data.title, /^Rows of the source counted: every row$/);
+  assert.equal(node(countScene, 'filter-target').data.tone, 'blue');
+  assert.ok(!countScene.connections.some(edit.lineIsIdentify));
+});
+
+test('the labels of an action open their form; a right-click on them changes that thing; an action is found by its name or its tables', async () => {
+  const act = actBuild();
+  const provider = scenes.checkPlanProviderBuild(plan, { act });
+  const idsOf = (answer) => answer.list.map((one) => one.id);
+  // a click on a label (its link) starts the command opening its form, alone
+  const clicked = provider.commandListGet('/plan/actions/a1', { kind: 'canvas', actionId: 'identify-form' });
+  assert.deepEqual(idsOf(clicked), ['identify-form', 'identify-guid', 'identify-key']);
+  assert.equal(clicked.list[0].start({}), undefined);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(act.log.at(-1), ['dialog', 'check-plan-action', { id: 'p1', action: 'a1', isIdentify: true }]);
+  provider.commandListGet('/plan/actions/a1', { kind: 'canvas', actionId: 'filter-form' }).list[0].start({});
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(act.log.at(-1), ['dialog', 'check-plan-action', { id: 'p1', action: 'a1', filterKey: 'filter' }]);
+  // a right-click on the label, on the operator of the key or on a line of the key: how its rows are found
+  const onLabel = provider.commandListGet('/plan/actions/a1', { kind: 'node', node: { id: 'identify' } });
+  assert.equal(onLabel.heading, 'Rows found by');
+  assert.deepEqual(idsOf(onLabel), ['identify-form', 'identify-guid', 'identify-key']);
+  assert.deepEqual(idsOf(provider.commandListGet('/plan/actions/a1', { kind: 'line', connection: { id: 'identify:0' } })), idsOf(onLabel));
+  assert.deepEqual(idsOf(provider.commandListGet('/plan/actions/a1', { kind: 'node', node: { id: 'identify:and' } })), idsOf(onLabel));
+  // found by the same id already: greyed out, with why; found by a key, it is offered
+  assert.deepEqual(onLabel.list.filter((one) => one.isDisabled).map((one) => one.id), ['identify-guid']);
+  assert.deepEqual(provider.commandListGet('/plan/actions/a2', { kind: 'node', node: { id: 'identify' } }).list.filter((one) => one.isDisabled), []);
+  // a key: the pairs of columns compared, ticked
+  const keyState = onLabel.list.find((one) => one.id === 'identify-key').start({});
+  assert.equal(keyState.isMulti, true);
+  const pairList = (await keyState.search('')).entryList;
+  assert.deepEqual(pairList.map((one) => one.id), ['town\ttown', 'kind\tkind2', 'mas\tmas']);
+  keyState.commit(pairList.slice(0, 2));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(act.log.findLast((one) => one[1] === 'check/plan/action/set')[2].data.identify, { from: 'inline', by: 'key', columnList: [{ source: 'town', target: 'town' }, { source: 'kind', target: 'kind2' }] });
+  // which rows are checked: its form, a condition added, every row
+  const onFilter = provider.commandListGet('/plan/actions/a1', { kind: 'node', node: { id: 'filter' } });
+  assert.equal(onFilter.heading, 'Rows checked');
+  assert.deepEqual(idsOf(onFilter), ['filter-form', 'filter', 'filter-clear']);
+  // an action found: every word in its name, its tables (the name read or the logical name), its parameters
+  const find = provider.commandListGet('/plan/actions', { kind: 'canvas' }).list.find((one) => one.id === 'action-find');
+  const findState = find.start({});
+  assert.deepEqual((await findState.search('')).entryList.map((one) => one.label), ['1. Member', '2. Member again', '3. Unresolved']);
+  assert.deepEqual((await findState.search('again')).entryList.map((one) => one.id), ['a2']);
+  assert.deepEqual((await findState.search('gone')).entryList.map((one) => one.id), ['a3']);
+  assert.deepEqual((await findState.search('m2 member')).entryList.map((one) => one.id), ['a1', 'a2']);
+  assert.match((await findState.search('nothing here')).note, /No action/);
+  const went = [];
+  findState.choose({ id: 'a2' }, { editor: { scene: { go: (path) => went.push(path) } } });
+  assert.deepEqual(went, ['/plan/actions/a2']);
+  // the same search leaves the rows of the list Actions of the page
+  assert.deepEqual(data.actionListFind(plan.actionList, 'TARGET  m2').map((one) => one.id), ['a1', 'a2', 'a3']);
+  assert.deepEqual(data.actionListFind(plan.actionList, 'row comparison unresolved').map((one) => one.id), ['a3']);
+  assert.equal(data.actionListFind(plan.actionList, '   '), plan.actionList);
 });
 
 test('an action is edited where it is drawn: a cell and its line follow each other, and the draft is read back as the action', async () => {
@@ -516,6 +648,24 @@ test('an action is edited where it is drawn: a cell and its line follow each oth
   assert.equal(edit.actionDraftRuleSignature(renamed), edit.actionDraftRuleSignature(scene.diagram));
   assert.notEqual(edit.actionDraftRuleSignature(draft), edit.actionDraftRuleSignature(scene.diagram));
   assert.deepEqual(edit.actionDraftRead(renamed, { ...base, column: { from: 'table-map', param: 's', table: 'm' } }, { isRuleUntouched: true }).column, { from: 'table-map', param: 's', table: 'm' });
+  // how a row finds its row is drawn, not changed in the draft: its line taken away or moved comes back
+  const keyLine = (value) => value.connections.find((one) => one.id === 'identify:0');
+  const removed = react(start, (value) => { value.connections = value.connections.filter((one) => one.id !== 'identify:0'); });
+  assert.deepEqual([keyLine(removed).source.handleId, keyLine(removed).target.handleId], ['k-mid', 'k-m2id']);
+  const moved = react(start, (value) => { keyLine(value).target = { nodeId: 'target', handleId: 'c-town' }; });
+  assert.deepEqual(keyLine(moved).target, { nodeId: 'target', handleId: 'k-m2id' });
+  assert.deepEqual(keyLine(moved).style, edit.IDENTIFY_LINE_STYLE);
+  // a line of a rule let go on a handle of the key is meant for that row: it ends at the handle of its column
+  const dropped = react(start, (value) => { value.connections.push({ id: 'drawn-1', source: { nodeId: 'source', handleId: 'c-mid' }, target: { nodeId: 'target', handleId: 'k-m2id' } }); });
+  assert.deepEqual(lineOf(dropped, 'mid').target, { nodeId: 'target', handleId: 'c-m2id' });
+  assert.equal(column(dropped, 'mid').compare, 'same');
+  // one drawn from a handle of the key becomes the line of that column, or goes where the column has its line
+  const fromKey = react(start, (value) => { value.connections.push({ id: 'drawn-2', source: { nodeId: 'source', handleId: 'k-mid' }, target: { nodeId: 'target', handleId: 'c-m2id' } }); });
+  assert.equal(fromKey.connections.filter((one) => one.source.nodeId === 'source' && one.source.handleId === 'c-mid').length, 1);
+  assert.equal(fromKey.connections.filter((one) => !edit.lineIsIdentify(one) && one.source.handleId === 'k-mid').length, 0);
+  // the line of the key is never read as a rule, and changes nothing of what the rules say
+  assert.ok(!edit.actionDraftRead(structuredClone(start), base, { nameDefault: 'Member' }).column.columnList.some((rule) => rule.source === 'mid'));
+  assert.equal(edit.actionDraftRuleSignature(removed), edit.actionDraftRuleSignature(start));
   // Save: the draft written back, then the plan alone read again
   await scene.edit.save(stringify(renamed));
   assert.equal(act.log.findLast((one) => one[1] === 'check/plan/action/set')[2].data.name, 'Renamed');
@@ -676,4 +826,19 @@ test('every word of the check pages and of the operators has its Japanese', () =
   ];
   const missing = [...new Set(wordList)].filter((text) => !(text in ja.JA));
   assert.deepEqual(missing, []);
+  // what the scenes of an action say of its two basic things, and what a right-click on them offers
+  const said = new Set();
+  const word = (text, param) => { said.add(text); return param ? text.replace(/\{(\w+)\}/g, (_, key) => param[key] ?? '') : text; };
+  const variant = structuredClone(plan);
+  variant.actionList[0].resolved.identify = { by: 'key', columnList: [{ source: 'town', target: 'town' }, { source: 'mas', target: 'mas' }] };
+  variant.actionList[0].identify = { from: 'table-map', param: 'schema', table: 'm' };
+  variant.actionList.push({ ...structuredClone(plan.actionList[0]), id: 'a9', kind: 'row-count' });
+  const provider = scenes.checkPlanProviderBuild(variant, { word, act: actBuild() });
+  const before = new Set();
+  for (const id of ['a1', 'a2', 'a9']) {
+    provider.sceneGet(`/plan/actions/${id}`);
+    for (const target of [{ kind: 'node', node: { id: 'identify' } }, { kind: 'node', node: { id: 'filter' } }, { kind: 'node', node: { id: 'filter-target' } }]) provider.commandListGet(`/plan/actions/${id}`, target);
+  }
+  provider.commandListGet('/plan/actions', { kind: 'canvas' }).list.find((one) => one.id === 'action-find').start({}).search('nothing here');
+  assert.deepEqual([...said].filter((text) => !before.has(text) && !(text in ja.JA)), []);
 });

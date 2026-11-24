@@ -120,7 +120,7 @@ function FigureRow({ actionLabel = 'Actions', actionText, actionNote, batchDone,
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(8, minmax(0, 1fr))' }, gap: 1.25, mt: 3 }}>
       <Figure label={actionLabel} value={actionText}><Typography variant="caption" color="text.secondary" noWrap component="div">{actionNote || ' '}</Typography></Figure>
       <Figure label="Batches" value={`${batchDone} / ${batchTotal}`}><Box sx={{ mt: 0.75, display: 'flex' }}><Bar value={batchDone} total={batchTotal} /></Box></Figure>
-      <Figure label="Rows checked" value={count?.checked ?? 0} hint={count?.filtered ? t('{read} read, {filtered} left out by the filter', { read: count.read, filtered: count.filtered }) : undefined} />
+      <Figure label="Checked rows" value={count?.checked ?? 0} hint={count?.filtered ? t('{read} read, {filtered} left out by the filter', { read: count.read, filtered: count.filtered }) : undefined} />
       {OUTCOME_LIST.map((key) => <Figure key={key} label={OUTCOME_SHORT[key]} value={count?.[key] ?? 0} color={count?.[key] ? OUTCOME_COLOR[key] : 'text.disabled'} hint={`${t(OUTCOME_LABEL[key])}: ${t(OUTCOME_WHAT[key])}`} />)}
     </Box>
   );

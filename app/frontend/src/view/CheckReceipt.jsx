@@ -98,7 +98,7 @@ export function ReceiptView({ receipt, outcomeLoad }) {
         ['Check', t(ACTION_KIND_LABEL[receipt.kind] ?? receipt.kind)],
         ['Tables', `${receipt.source?.tableName} (${receipt.source?.databaseName}) → ${receipt.target?.tableName} (${receipt.target?.databaseName})`],
         !isCount && ['Rows found by', identifyText(receipt.identify, t)],
-        ['Rows checked', filterShown(receipt.filter, receipt.filterText)],
+        ['Checked rows', filterShown(receipt.filter, receipt.filterText)],
         isCount && ['Rows of the target counted', filterShown(receipt.targetFilter, receipt.targetFilterText)],
         ['Result', <Box key="result" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           {receipt.state === 'done' ? <StatusChip status={receipt.isClean ? 'done' : 'warning'} label={receipt.isClean ? 'clean' : 'not clean'} /> : <StatusChip status={receipt.state === 'failed' ? 'failed' : 'pending'} label={ACTION_STATE_LABEL[receipt.state] ?? receipt.state} />}

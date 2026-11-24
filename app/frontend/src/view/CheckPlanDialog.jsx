@@ -1,6 +1,7 @@
 // The forms of a check plan (doc/chk_impl_ui.md#the-forms), one level under its page: a plan made from
-// a migration schema, a parameter, actions added, one action (its settings, how its rows are found,
-// its filter, its column rules, a trial of it), a column rule, an option set mapping of the plan, its
+// a migration schema, a parameter, actions added, one action (its four basic things as tiles: its two
+// tables, how its rows are found, which rows are checked, the last two each opening a form of its own;
+// its settings, its column rules, a trial of it), a column rule, an option set mapping of the plan, its
 // options, removing it. Gathered in checkPlanDialogs, which Check.jsx hands to the dialogs of the app.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
@@ -26,8 +27,11 @@ import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import EastOutlined from '@mui/icons-material/EastOutlined';
 import EditNoteOutlined from '@mui/icons-material/EditNoteOutlined';
 import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
+import KeyOutlined from '@mui/icons-material/KeyOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
+import TableChartOutlined from '@mui/icons-material/TableChartOutlined';
 import { ActionButton, DataTable, DetailDialog, FormDialog, SelectField, TwoLine } from '../components/index.jsx';
+import { FactTile, FactTileGrid } from '../components/FactTile.jsx';
 import { CheckList } from '../components/FormFields.jsx';
 import { EtlFilterEditor } from '../etl/EtlFilterEditor.jsx';
 import { EtlPipelineDiagram } from '../etl/EtlPipelineDiagram.jsx';
@@ -439,21 +443,66 @@ const identifyClean = (identify) => (identify.by === 'key'
   ? { from: 'inline', by: 'key', columnList: (identify.columnList ?? []).filter((one) => one.source && one.target).map((one) => ({ source: one.source, target: one.target, ...(one.stepList?.length ? { stepList: one.stepList } : {}) })) }
   : { from: 'inline', by: 'guid' });
 
-// the settings of an action: its name, its batch size, whether it runs, how its rows are found, its note
+// how the rows of an action are found, in a form of its own. Taken from a table map, it starts from
+// what the map says and is written into the action when saved
+function IdentifyDialog({ plan, detail, onSave, onClose }) {
+  const { action } = detail;
+  const isFromMap = action.identify?.from === 'table-map';
+  const said = isFromMap ? detail.resolved?.identify : action.identify;
+  const [value, setValue] = useState(() => ({ by: said?.by ?? 'guid', columnList: (said?.columnList ?? []).map((one) => ({ source: one.source, target: one.target, ...(one.stepList?.length ? { stepList: one.stepList } : {}) })) }));
+  const isKeyOpen = value.by === 'key' && (value.columnList.length === 0 || value.columnList.some((one) => !one.source || !one.target || (one.stepList ?? []).some(stepProblem)));
+  const schemaName = (param) => plan?.paramList?.find((one) => one.id === param)?.name ?? param;
+  return (
+    <FormDialog title={t('Rows found by')} width="md" actionLabel={t('Save')} busyKey="check-plan-action-set" isDisabled={isKeyOpen} onClose={onClose}
+      lead={t('Every row of the source checked is looked for in the target: by its id, the same on both sides after a migration that keeps ids, or by a key, the columns whose values together name one row.')}
+      onAction={() => onSave(identifyClean(value))}>
+      {isFromMap && <Alert severity="info" sx={{ py: 0 }}>{t('Taken from the table map {table} of {schema}. Saved here, it is written in the action, and follows the map no more.', { table: action.identify.table, schema: schemaName(action.identify.param) })}</Alert>}
+      <IdentifyFields value={value} onChange={setValue} sourceTable={detail.table.source} targetTable={detail.table.target} />
+      {/* what keeps it from being saved: one line, there in every state */}
+      <Typography variant="body2" color="warning.main" sx={{ minHeight: 20 }}>{isKeyOpen ? t('Not complete yet: a key names a column of each side for every line of it.') : ''}</Typography>
+    </FormDialog>
+  );
+}
+
+// The four basic things of an action, as tiles alike: the table read from and the table looked
+// into (given when it was made), then **how a row finds its row** and **which rows are checked**,
+// each a button opening its form (a row count: the rows counted on each side)
+function ActionBasics({ plan, detail, onIdentify, onFilter }) {
+  const { action } = detail;
+  const isCompare = action.kind === 'row-compare';
+  const paramName = (param) => plan.paramList.find((one) => one.id === param)?.name ?? param;
+  const tableTile = (side, caption) => {
+    const table = detail.table?.[side];
+    return <FactTile caption={t(caption)} icon={<TableChartOutlined />} main={table?.name || action[side].table} sub={`${paramName(action[side].param)} · ${action[side].table}`} />;
+  };
+  const filterTile = (key, caption) => {
+    const words = action[key] ? filterWords(action[key], t) : '';
+    return <FactTile caption={t(caption)} icon={<FilterAltOutlined />} tone={action[key] ? 'info.main' : 'text.secondary'} main={words || t('every row')} title={words}
+      sub={action[key] ? t('only the rows these conditions keep') : t('no condition')} onClick={() => onFilter(key)} actionLabel={t('Change')} />;
+  };
+  const found = detail.resolved ? identifyText(detail.resolved.identify, t) : '';
+  return (
+    <FactTileGrid columnCount={2}>
+      {tableTile('source', 'Source table')}
+      {tableTile('target', 'Target table')}
+      {isCompare
+        ? <FactTile caption={t('Rows found by')} icon={<KeyOutlined />} tone="warning.main" main={found} title={found} onClick={onIdentify} actionLabel={t('Change')}
+          sub={action.identify?.from === 'table-map' ? t('as the table map {table} finds them', { table: action.identify.table }) : detail.resolved?.identify?.by === 'key' ? t('the row holding the same values') : t('the row with the id of the source row')} />
+        : filterTile('filter', 'Rows of the source counted')}
+      {isCompare ? filterTile('filter', 'Rows checked') : filterTile('targetFilter', 'Rows of the target counted')}
+    </FactTileGrid>
+  );
+}
+
+// the settings of an action: its name, its batch size, whether it runs, its note
 function ActionSettings({ plan, detail, onSave, onRemove }) {
   const { action } = detail;
-  const start = () => ({ name: action.name ?? '', batchSize: action.batchSize ?? '', isDisabled: Boolean(action.isDisabled), note: action.note ?? '',
-    identify: action.identify?.from === 'table-map' ? null : { by: action.identify?.by ?? 'guid', columnList: action.identify?.columnList ?? [] } });
+  const start = () => ({ name: action.name ?? '', batchSize: action.batchSize ?? '', isDisabled: Boolean(action.isDisabled), note: action.note ?? '' });
   const [form, setForm] = useState(start);
   const [isRemoving, setIsRemoving] = useState(false);
   const isCompare = action.kind === 'row-compare';
-  const isIdentifyOwn = isCompare && form.identify !== null;
-  const isKeyOpen = isIdentifyOwn && form.identify.by === 'key' && (form.identify.columnList.length === 0 || form.identify.columnList.some((one) => !one.source || !one.target || (one.stepList ?? []).some(stepProblem)));
-  const clean = (one) => JSON.stringify({ ...one, identify: one.identify ? identifyClean(one.identify) : null });
-  const isDirty = clean(form) !== clean(start());
-  const save = () => onSave({ ...action, name: form.name.trim(), batchSize: form.batchSize === '' ? undefined : Number(form.batchSize), isDisabled: form.isDisabled || undefined, note: form.note || undefined,
-    ...(isIdentifyOwn ? { identify: identifyClean(form.identify) } : {}) });
-  const schemaName = (param) => plan.paramList.find((one) => one.id === param)?.name ?? param;
+  const isDirty = JSON.stringify(form) !== JSON.stringify(start());
+  const save = () => onSave({ ...action, name: form.name.trim(), batchSize: form.batchSize === '' ? undefined : Number(form.batchSize), isDisabled: form.isDisabled || undefined, note: form.note || undefined });
   return (
     <Stack spacing={1.25} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5, flex: 'none' }}>
       <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1.25 }}>
@@ -464,36 +513,29 @@ function ActionSettings({ plan, detail, onSave, onRemove }) {
         <FormControlLabel control={<Switch size="small" checked={form.isDisabled} onChange={(event) => setForm({ ...form, isDisabled: event.target.checked })} />}
           label={<Typography sx={{ fontSize: 13.5 }}>{t('Switched off: left out when the plan runs')}</Typography>} />
       </Stack>
-      {isCompare && (isIdentifyOwn
-        ? <IdentifyFields value={form.identify} onChange={(identify) => setForm({ ...form, identify })} sourceTable={detail.table.source} targetTable={detail.table.target} />
-        : (
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
-            <Typography variant="body2" sx={{ flex: '1 1 320px' }}>
-              <Typography component="span" variant="inherit" color="text.secondary">{t('Rows found as the table map {table} of {schema} finds them', { table: action.identify.table, schema: schemaName(action.identify.param) })}: </Typography>
-              {detail.resolved ? identifyText(detail.resolved.identify, t) : ''}
-            </Typography>
-          </Stack>
-        ))}
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <TextField size="small" label={t('Note')} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} sx={{ flex: 1 }} />
         {isRemoving
           ? <ActionButton color="error" variant="outlined" busyKey="check-plan-action-remove" onClick={onRemove}>Remove it from the plan</ActionButton>
           : <Button color="error" startIcon={<DeleteOutline />} onClick={() => setIsRemoving(true)}>{t('Remove…')}</Button>}
-        <ActionButton variant="contained" busyKey="check-plan-action-set" disabled={!isDirty || isKeyOpen} onClick={save}>Save the settings</ActionButton>
+        <ActionButton variant="contained" busyKey="check-plan-action-set" disabled={!isDirty} onClick={save}>Save the settings</ActionButton>
       </Stack>
     </Stack>
   );
 }
 
 // opened from the scenes of the plan at one thing of the action (graph/check-plan-scenes.js): ruleKey (a
-// column rule: the source column, or target:{column} of a constant), filterKey, isConstNew (a constant
+// column rule: the source column, or target:{column} of a constant), filterKey (which rows are checked:
+// filter, or targetFilter of a row count), isIdentify (how its rows are found), isConstNew (a constant
 // column made), isTrial (run at once on its first rows). That form alone is shown, closing with it;
 // a rule taken from a table map cannot be changed there, so the form of the action is shown instead
-const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId, ruleKey = '', filterKey: filterKeyInitial = '', isConstNew = false, isTrial = false, onClose }) {
+const FILTER_LEAD = 'Conditions on the columns of the table, joined by groups: all of, any of, none of, nested as needed. With no condition, every row. The tool judges them on the rows it reads, so they mean the same whatever the database is reached through.';
+const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId, ruleKey = '', filterKey: filterKeyInitial = '', isIdentify: isIdentifyInitial = false, isConstNew = false, isTrial = false, onClose }) {
   const [plan] = usePlan(id);
   const [detail, setDetail] = useState(null);
   const [editing, setEditing] = useState(null);
   const [filterKey, setFilterKey] = useState(filterKeyInitial);
+  const [isIdentify, setIsIdentify] = useState(isIdentifyInitial);
   const [trial, setTrial] = useState(null);
   const load = useCallback(() => store.call('check/plan/action/get', { id, action: actionId }).then(setDetail).catch((error) => setDetail({ error: error.message })), [id, actionId]);
   useEffect(() => { load(); }, [load]);
@@ -520,8 +562,9 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
   const schemaName = (param) => plan?.paramList.find((one) => one.id === param)?.name ?? param;
   const title = detail?.resolved?.name || action?.name || (action ? `${action.source.table} → ${action.target.table}` : t('Reading…'));
   const filterSide = filterKey === 'targetFilter' ? 'target' : 'source';
+  const filterTitle = t(filterKey === 'targetFilter' ? 'Rows of the target counted' : isCompare ? 'Rows of the source checked' : 'Rows of the source counted');
   // opened at one thing: found once the action is read
-  const [isSole, setIsSole] = useState(Boolean(filterKeyInitial));
+  const [isSole, setIsSole] = useState(Boolean(filterKeyInitial) || isIdentifyInitial);
   useEffect(() => {
     if (!detail || detail.error || !isCompare) return;
     if (ruleKey && isRuleOwn) {
@@ -538,9 +581,9 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
       <>
         {editing && <RuleEditor plan={plan} detail={detail} row={editing} onSave={(rule) => { const list = [...(action.column?.columnList ?? [])]; if (editing.index === null) list.push(rule); else list[editing.index] = rule; save({ ...action, column: { from: 'inline', columnList: list } }, onClose); }}
           onRemove={editing.index === null ? null : () => save({ ...action, column: { from: 'inline', columnList: (action.column?.columnList ?? []).filter((_, at) => at !== editing.index) } }, onClose)} onClose={onClose} />}
-        {filterKey && <FilterDialog title={t(filterKey === 'filter' ? 'Rows of the source checked' : 'Rows of the target counted')} value={action[filterKey]} table={detail.table[filterSide]} choiceList={detail.choice[filterSide]}
-          lead={t('Conditions on the columns of the table, joined by groups: all of, any of, none of, nested as needed. With no condition, every row. The tool judges them on the rows it reads, so they mean the same whatever the database is reached through.')}
+        {filterKey && <FilterDialog title={filterTitle} value={action[filterKey]} table={detail.table[filterSide]} choiceList={detail.choice[filterSide]} lead={t(FILTER_LEAD)}
           onSave={(node) => save({ ...action, [filterKey]: node ?? undefined }, onClose)} onClose={onClose} />}
+        {isIdentify && isCompare && <IdentifyDialog plan={plan} detail={detail} onSave={(identify) => save({ ...action, identify }, onClose)} onClose={onClose} />}
       </>
     );
   }
@@ -550,19 +593,10 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
       {detail?.error && <Alert severity="error">{detail.error}</Alert>}
       {detail && !detail.error && plan && !plan.error && (
         <>
-          <ActionSettings key={JSON.stringify([action.name, action.batchSize, action.isDisabled, action.note, action.identify])} plan={plan} detail={detail} onSave={(next) => save(next)}
+          {/* its four basic things, alike: its two tables, how a row finds its row, which rows are checked */}
+          <ActionBasics plan={plan} detail={detail} onIdentify={() => setIsIdentify(true)} onFilter={setFilterKey} />
+          <ActionSettings key={JSON.stringify([action.name, action.batchSize, action.isDisabled, action.note])} plan={plan} detail={detail} onSave={(next) => save(next)}
             onRemove={() => act('check-plan-action-remove', () => store.call('check/plan/action/remove', { id, action: actionId }), { success: 'Removed.' })} />
-          {/* which rows are checked: a line saying it, and the form of the filter behind its button */}
-          {(isCompare ? ['filter'] : ['filter', 'targetFilter']).map((key) => (
-            <Stack key={key} direction="row" spacing={1} sx={{ alignItems: 'center', flex: 'none', minHeight: 32 }}>
-              <FilterAltOutlined sx={{ fontSize: 18, color: 'text.secondary', flex: 'none' }} />
-              <Typography variant="body2" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                <Typography component="span" variant="inherit" color="text.secondary">{t(key === 'filter' ? 'Rows of the source checked' : 'Rows of the target counted')}: </Typography>
-                {action[key] ? filterWords(action[key], t) : t('every row')}
-              </Typography>
-              <Button size="small" onClick={() => setFilterKey(key)} sx={{ flex: 'none' }}>{t('Filter…')}</Button>
-            </Stack>
-          ))}
           {detail.problemList.length > 0 && (
             <Box sx={{ flex: 'none', maxHeight: 104, overflowY: 'auto' }}>
               {detail.problemList.map((one, index) => <Alert key={index} severity={one.level === 'error' ? 'error' : one.level === 'warning' ? 'warning' : 'info'} sx={{ py: 0, mb: 0.5, '& .MuiAlert-message': { fontSize: 12.5 } }}>{one.where.includes(' · ') ? `${one.where.split(' · ').slice(1).join(' · ')}: ` : ''}{one.message}</Alert>)}
@@ -594,9 +628,9 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
         </>
       )}
       {editing && <RuleEditor plan={plan} detail={detail} row={editing} onSave={(rule) => ruleSave(editing, rule)} onRemove={editing.index === null ? null : () => ruleRemove(editing)} onClose={() => setEditing(null)} />}
-      {filterKey && <FilterDialog title={t(filterKey === 'filter' ? 'Rows of the source checked' : 'Rows of the target counted')} value={action[filterKey]} table={detail.table[filterSide]} choiceList={detail.choice[filterSide]}
-        lead={t('Conditions on the columns of the table, joined by groups: all of, any of, none of, nested as needed. With no condition, every row. The tool judges them on the rows it reads, so they mean the same whatever the database is reached through.')}
+      {filterKey && <FilterDialog title={filterTitle} value={action[filterKey]} table={detail.table[filterSide]} choiceList={detail.choice[filterSide]} lead={t(FILTER_LEAD)}
         onSave={(node) => save({ ...action, [filterKey]: node ?? undefined }, () => setFilterKey(''))} onClose={() => setFilterKey('')} />}
+      {isIdentify && isCompare && <IdentifyDialog plan={plan} detail={detail} onSave={(identify) => save({ ...action, identify }, () => setIsIdentify(false))} onClose={() => setIsIdentify(false)} />}
       {trial && (
         <DetailDialog title={t('Trial: {name}', { name: title })} width="lg" onClose={() => setTrial(null)}>
           <Alert severity="info" sx={{ py: 0, flex: 'none' }}>{t('The action run now on its first {count} rows, as the function it is: nothing of it is kept. An execution checks every row, in batches.', { count: TRIAL_ROW_MAX })}</Alert>

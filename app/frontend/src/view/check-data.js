@@ -3,6 +3,7 @@
 // key in words, the state of an execution, its batches as blocks. Pure: the views (CheckPlan.jsx,
 // CheckExec.jsx, CheckPlanDialog.jsx) and the tests use it alike.
 import { ETL_OP_BY, filterText, stepListIsAbandoned, stepListText } from '../etl/etl-op.js';
+import { wordListOf } from '../components/name-match.js';
 
 export const CHECK_ROOT = '/check';
 export const ACTION_KIND_LIST = ['row-compare', 'row-count'];
@@ -74,6 +75,22 @@ export function ruleText(rule, word = (text) => text, choiceMapName = () => '') 
   if (choice.by === 'label') return word('The same label');
   if (choice.by === 'map') return `${word('Through an option set mapping')}${choice.name || choiceMapName(choice.map) ? `: ${choice.name || choiceMapName(choice.map)}` : ''}`;
   return word('The same option value');
+}
+
+// ---------- an action found among many (the list Actions of a plan, Find an action… of its scenes)
+
+// what an action is found by: its name, its two tables by the name people read and by their logical
+// name, the parameters they are of, what it checks
+export function actionSearchText(action, word = (text) => text) {
+  const side = (key) => [action.resolved?.[key]?.table?.name, action[key]?.table, action[key]?.param];
+  return [action.resolved?.name, action.name, ...side('source'), ...side('target'), word(ACTION_KIND_LABEL[action.kind] ?? action.kind ?? '')].filter(Boolean).join(' ').toLowerCase();
+}
+
+// the actions holding every word typed, in the order they run (every action when nothing is typed)
+export function actionListFind(actionList, text, word = (one) => one) {
+  const wordList = wordListOf(text);
+  if (wordList.length === 0) return actionList ?? [];
+  return (actionList ?? []).filter((action) => { const hay = actionSearchText(action, word); return wordList.every((one) => hay.includes(one)); });
 }
 
 // how a row of the source finds its row of the target, in words

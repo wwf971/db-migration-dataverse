@@ -24,7 +24,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
-import { COMPACT_FIELD_SX } from '../components/index.jsx';
+import { COMPACT_FIELD_SX, SelectField } from '../components/index.jsx';
 import { t } from '../i18n.js';
 import { ETL_FILTER_OP_BY, ETL_FILTER_OP_LIST, ETL_LOGIC_LABEL, ETL_LOGIC_OP_LIST, filterIsGroup, filterValueOf, opIsFit, typeClassOf } from './etl-op.js';
 
@@ -123,9 +123,9 @@ function FilterValue({ node, declared, typeClass, optionList, onChange }) {
   }
   if (optionList.length) {
     return (
-      <TextField select size="small" value={node.value ?? ''} onChange={(event) => onChange(event.target.value)} sx={sx} slotProps={{ htmlInput: { 'aria-label': t('Option') } }}>
-        {optionList.map((one) => <MenuItem key={String(one.value)} value={one.value} dense sx={{ fontSize: 13 }}>{one.value} · {one.label}</MenuItem>)}
-      </TextField>
+      // the options of an option set: searched where the list opens, once they are many
+      <SelectField isCompact label={t('Option')} value={node.value ?? ''} onChange={onChange} sx={{ ...sx, flex: '1 1 180px' }}
+        optionList={optionList.map((one) => ({ value: one.value, label: `${one.value} · ${one.label ?? ''}` }))} />
     );
   }
   if (typeClass === 'boolean') {

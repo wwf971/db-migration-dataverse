@@ -7,10 +7,14 @@
 //                            tables of both sides, a line per action
 //   /plan/actions            the actions in the order they run, one under another, an arrow from each
 //                            to the next
-//   /plan/actions/{id}       one action: the label of its settings, its two tables, the source saying
-//                            in each row how its column is compared (the field Compared as), a line
-//                            from a column compared to the column of the target it is held against,
-//                            in the color of the way; a constant a card of its own joined to its column
+//   /plan/actions/{id}       one action: the label of its settings and, beside it, a label for each
+//                            of its two basic things after its tables (how a row finds its row, which
+//                            rows are checked); its two tables, the source saying in each row how its
+//                            column is compared (the field Compared as), a line from a column compared
+//                            to the column of the target it is held against, in the color of the way;
+//                            a constant a card of its own joined to its column; **how a row finds its
+//                            row as lines in a look of their own**: from the id of the source to the id
+//                            of the target, or from each column of a key, through AND when it has several
 //   /plan/mappings           the option set mappings of the plan
 //   /plan/mappings/{key}     one of them: the label of its settings, its two option sets, the source
 //                            saying in each row what its option is written as, a line per pair
@@ -42,14 +46,16 @@ import { diagramArrangerLanesAcross } from '@react-doc/package/cloud-dev-vis/com
 import { diagramLaneWidthOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrangeRouter.js';
 import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/power-platform-node-registry.js';
 import { yamlParse } from '@react-doc/main/frontend/src/lib/yaml.js';
-import { ArrowDown, ArrowUp, Check, Database, EyeOff, Filter, ListChecks, Pencil, Play, Plus, Settings, Table2, Trash2, Undo2, Workflow } from '@react-doc/main/frontend/UICommon.js';
+import { ArrowDown, ArrowUp, Check, Database, EyeOff, Filter, Key, ListChecks, Pencil, Play, Plus, Search, Settings, Table2, Trash2, Undo2, Workflow } from '@react-doc/main/frontend/UICommon.js';
 import { ETL_FILTER_OP_LIST, filterEditEnd, filterValueOf, stepListText, typeClassOf } from '../etl/etl-op.js';
 import { KIND } from '../resource.js';
+import { actionListFind, filterShownOf, identifyText } from '../view/check-data.js';
 import { typeLabelOf } from './mig-schema-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 import {
-  ABANDON_HANDLE, ABANDON_ID, abandonIdOf, abandonNodeOf, abandonStackOf, PAIR_COLOR, SCENE_DEFAULTS, SETTINGS_ID, SOURCE_ID, TARGET_ID, WAY_IGNORE, WAY_KEPT, WAY_LIST, WAY_NONE,
-  actionDraftRead, actionDraftReact, actionDraftRuleSignature, actionLinesDecorate, columnHandleOf, compareShortOf, draftFieldIsEditable, labelBandOf, lineColumnOf, lineStyleOf,
+  ABANDON_HANDLE, ABANDON_ID, abandonIdOf, abandonNodeOf, abandonStackOf, FILTER_ID, FILTER_TARGET_ID, IDENTIFY_AND_ID, IDENTIFY_ID, IDENTIFY_LINE_STYLE, LABEL_ID_LIST, LINE_LABEL_POSITION, PAIR_COLOR,
+  SCENE_DEFAULTS, SETTINGS_ID, SOURCE_ID, TARGET_ID, WAY_IGNORE, WAY_KEPT, WAY_LIST, WAY_NONE,
+  actionDraftRead, actionDraftReact, actionDraftRuleSignature, actionLinesDecorate, columnHandleOf, compareShortOf, draftFieldIsEditable, identifyHandleOf, labelBandOf, lineColumnOf, lineIsIdentify, lineStyleOf,
   mappingDraftRead, mappingDraftReact, optionHandleOf, ruleWayOf, sceneRouteApply, wayIsCompared, wayListOf, wayToneOf,
 } from './check-plan-scene-edit.js';
 
@@ -187,13 +193,12 @@ function tablesBuild(plan, { word }) {
 // ---------- one action
 
 // the label of the settings of an action: what the edit card shows beside it, the values it may
-// change (name, rows per batch, switched on, note) and what it only says (rows found by, rows
-// checked, where the rules come from, its problems)
+// change (name, rows per batch, switched on, note) and what it only says (where the rules come
+// from, its problems). How its rows are found and which are checked have labels of their own
+// (actionLabelListBuild)
 function actionSettingsBuild(plan, action, { word }) {
-  const resolved = action.resolved ?? {};
   const isCompare = action.kind !== 'row-count';
   const problemList = action.problemList ?? [];
-  const identify = resolved.identify?.by === 'key' ? `${word('by key')}: ${(resolved.identify.columnList ?? []).map((one) => one.source).join(', ')}` : word('the same id');
   const ruleFrom = action.column?.from === 'table-map' ? word('the table map {table}: written into the action when a rule is changed here', { table: action.column.table }) : word('written in the action');
   return {
     id: SETTINGS_ID, renderer: { type: 'card-label' }, position: { x: 0, y: 0 }, isPositionLocked: true, handles: [],
@@ -203,16 +208,104 @@ function actionSettingsBuild(plan, action, { word }) {
         { id: 'name', label: word('Name'), kind: 'text' },
         { id: 'checks', label: word('Checks'), kind: 'text', isReadOnly: true },
         { id: 'isEnabled', label: word('Runs with the plan'), kind: 'bool' },
-        ...(isCompare ? [{ id: 'batchSize', label: word('Rows per batch'), kind: 'text', placeholder: word('as the plan says: {count}', { count: plan.option?.batchSize ?? '' }) }, { id: 'identifyText', label: word('Rows found by'), kind: 'text', isReadOnly: true }] : []),
-        { id: 'filterText', label: word('Rows checked'), kind: 'text', isReadOnly: true },
+        ...(isCompare ? [{ id: 'batchSize', label: word('Rows per batch'), kind: 'text', placeholder: word('as the plan says: {count}', { count: plan.option?.batchSize ?? '' }) }] : []),
         ...(isCompare ? [{ id: 'ruleFrom', label: word('Rules'), kind: 'text', isReadOnly: true, isMultiline: true }] : []),
         { id: 'note', label: word('Note'), kind: 'text', isMultiline: true },
         ...(problemList.length ? [{ id: 'problemText', label: word('Problems'), kind: 'text', isReadOnly: true, isMultiline: true }] : []),
       ],
       name: actionNameOf(action), checks: isCompare ? word('Row comparison') : word('Row count'), isEnabled: !action.isDisabled, batchSize: String(action.batchSize ?? ''),
-      identifyText: identify, filterText: resolved.filterText || word('every row'), ruleFrom, note: action.note ?? '', problemText: problemList.map((one) => one.message).join('\n'),
+      ruleFrom, note: action.note ?? '', problemText: problemList.map((one) => one.message).join('\n'),
     },
   };
+}
+
+// The two basic things of an action after its tables, each a label of its own beside the settings:
+// **how a row of the source finds its row** (a row comparison; in the color of the lines drawing it),
+// and **which rows are checked** (colored once a condition narrows them; a row count has one for each
+// side). A label says its value in a few words. They are not values of the draft of the scene: **a
+// click on one opens its form** (its link starts that command: LABEL_FORM), a right-click what else
+// changes it (#what-can-be-done). They are placed one after another (labelsPlace)
+const LABEL_FORM = { [IDENTIFY_ID]: 'identify-form', [FILTER_ID]: 'filter-form', [FILTER_TARGET_ID]: 'filter-target-form' };
+const PILL_VALUE_MAX = 44;
+const PILL_GAP = 12;
+// the width a label takes as the canvas draws it, before anything is drawn: its mark, its words (0.72rem,
+// bold), its padding, the dot of a status. Rather wide than narrow: the next label starts after it
+const pillWidthOf = (node) => 46 + (node.data.statusTone ? 14 : 0) + [...String(node.data.title ?? '')].reduce((sum, letter) => sum + (letter.charCodeAt(0) > 0x2e7f ? 11.8 : 6.9), 0);
+function labelsPlace(labelList) {
+  let x = 0;
+  return labelList.map((node) => {
+    const placed = { ...node, position: { x: Math.round(x), y: 0 } };
+    x += pillWidthOf(node) + PILL_GAP;
+    return placed;
+  });
+}
+
+function actionLabelListBuild(plan, action, { word }) {
+  const resolved = action.resolved ?? {};
+  const isCompare = action.kind !== 'row-count';
+  const howText = word('A click on this label opens its form; a right-click, what else changes it.');
+  const labelOf = (id, { name, value, full = value, icon, tone, extraList = [] }) => ({
+    id, renderer: { type: 'card-label' }, position: { x: 0, y: 0 }, isPositionLocked: true, handles: [], link: `command:${LABEL_FORM[id]}`,
+    data: {
+      title: `${name}: ${shorten(String(value).replace(/\s+/g, ' '), PILL_VALUE_MAX)}`, icon, tone,
+      propertyList: [{ id: 'valueText', label: name, kind: 'text', isReadOnly: true, isMultiline: true }, ...extraList.map(([key, label]) => ({ id: key, label, kind: 'text', isReadOnly: true, isMultiline: true })),
+        { id: 'howText', label: word('Changed by'), kind: 'text', isReadOnly: true, isMultiline: true }],
+      valueText: full, howText, ...Object.fromEntries(extraList.map(([key, , text]) => [key, text])),
+    },
+  });
+  const filterOf = (labelId, key, name) => labelOf(labelId, { name: word(name), value: filterShownOf(resolved[key] ?? action[key], resolved[`${key}Text`], word), icon: 'filter', tone: action[key] ? 'blue' : 'slate' });
+  if (!isCompare) return [filterOf(FILTER_ID, 'filter', 'Rows of the source counted'), filterOf(FILTER_TARGET_ID, 'targetFilter', 'Rows of the target counted')];
+  // in the label, a key in a few words: its columns, a pair said once where both sides name it alike
+  const identify = resolved.identify ?? action.identify;
+  const identifyShort = identify?.by === 'key' ? word('key {columns}', { columns: (identify.columnList ?? []).map((one) => (one.source === one.target ? one.source : `${one.source} ＝ ${one.target}`)).join(', ') }) : word('the same id');
+  const fromList = action.identify?.from === 'table-map' ? [['fromText', word('Taken from'), word('the table map {table}: written into the action when it is changed here', { table: action.identify.table })]] : [];
+  return [
+    labelOf(IDENTIFY_ID, { name: word('Rows found by'), value: identifyShort, full: identifyText(identify, word), icon: 'key', tone: 'amber', extraList: fromList }),
+    filterOf(FILTER_ID, 'filter', 'Rows checked'),
+  ];
+}
+
+// How a row of the source finds its row, as the pairs of columns it is found by: the id of both
+// tables, or the columns of its key; only those both tables still have
+function identifyPairListOf(identify, source, target) {
+  const has = (table, logical) => Boolean(logical) && (table.columnList ?? []).some((column) => column.logical === logical);
+  const idOf = (table) => table.primaryId ?? (table.columnList ?? []).find((column) => column.isPrimaryId)?.logical;
+  const pairList = identify?.by === 'key' ? (identify.columnList ?? []).map((one) => ({ source: one.source, target: one.target, stepList: one.stepList })) : [{ source: idOf(source), target: idOf(target) }];
+  return pairList.filter((one) => has(source, one.source) && has(target, one.target));
+}
+
+// the handle of a row only the lines of the key use: at the middle of the row, or a little above the
+// handle its rule is drawn at when the row has a line of a rule too (ruledSet)
+const KEY_HANDLE_OFFSET = 0.24;
+const keyHandleListOf = (logicalList, direction, side, ruledSet) => [...new Set(logicalList)].map((logical) => ({ id: identifyHandleOf(logical), direction,
+  anchor: { side, target: `column/${logical}`, ...(ruledSet.has(logical) ? { offset: KEY_HANDLE_OFFSET } : {}) }, isMarkerHidden: true }));
+
+// How a row finds its row, drawn: **lines in a look of their own** (IDENTIFY_LINE_STYLE), not
+// changed in the scene. One pair of columns (the ids; a key of one column): a line from the column
+// of the source to the column of the target. A key of several: each column of the source into the
+// operator AND, and from it to each column of the target, since they find the row together. AND
+// stands under the target table (at: where), as a constant does: in the gap it would be read as a
+// column of cards. A line says what it is where its row has no line of a rule beside it
+// (ruledSet: the columns of the source a rule line leaves)
+function identifyDrawnBuild(pairList, identify, { word, at, ruledSet }) {
+  const text = identify?.by === 'key' ? word('by key') : word('the same id');
+  const labelOf = (column) => (ruledSet.has(column) ? {} : { label: { text, position: LINE_LABEL_POSITION } });
+  const sourceEnd = (pair) => ({ nodeId: SOURCE_ID, handleId: identifyHandleOf(pair.source) });
+  const targetEnd = (pair) => ({ nodeId: TARGET_ID, handleId: identifyHandleOf(pair.target) });
+  if (pairList.length === 0) return { nodeList: [], connectionList: [] };
+  if (pairList.length === 1) {
+    return { nodeList: [], connectionList: [{ id: 'identify:0', source: sourceEnd(pairList[0]), target: targetEnd(pairList[0]), style: IDENTIFY_LINE_STYLE, ...labelOf(pairList[0].source) }] };
+  }
+  const and = {
+    id: IDENTIFY_AND_ID, renderer: { type: 'card-label' }, position: { ...at },
+    data: { title: word('AND'), icon: 'key', tone: 'amber', keyText: pairList.map((pair) => `${pair.source} ＝ ${pair.target}`).join('\n'),
+      propertyList: [{ id: 'keyText', label: word('Rows found by'), kind: 'text', isReadOnly: true, isMultiline: true }] },
+    handles: [{ id: 'in', direction: 'in', anchor: { side: 'left', offset: 0.3 }, isMarkerHidden: true }, { id: 'out', direction: 'out', anchor: { side: 'left', offset: 0.7 }, isMarkerHidden: true }],
+  };
+  return { nodeList: [and], connectionList: [
+    ...pairList.map((pair, index) => ({ id: `identify:in:${index}`, source: sourceEnd(pair), target: { nodeId: IDENTIFY_AND_ID, handleId: 'in' }, style: IDENTIFY_LINE_STYLE, ...labelOf(pair.source) })),
+    ...pairList.map((pair, index) => ({ id: `identify:out:${index}`, source: { nodeId: IDENTIFY_AND_ID, handleId: 'out' }, target: targetEnd(pair), style: IDENTIFY_LINE_STYLE })),
+  ] };
 }
 
 // the field of a source table saying how each column is compared: a choice in its row
@@ -233,10 +326,11 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
   const target = plan.tableByParam?.[action.target.param]?.[action.target.table];
   const resolved = action.resolved ?? {};
   const isCompare = action.kind !== 'row-count';
-  const settings = actionSettingsBuild(plan, action, { word });
-  // a table the active reading no longer has: its settings and its problems are what is left to draw
-  if (!source || !target) return { defaults: DEFAULTS, nodes: [settings], connections: [] };
-  const nodes = [settings];
+  // the settings and, beside them, how its rows are found and which are checked
+  const labelList = labelsPlace([actionSettingsBuild(plan, action, { word }), ...actionLabelListBuild(plan, action, { word })]);
+  // a table the active reading no longer has: its labels and its problems are what is left to draw
+  if (!source || !target) return { defaults: DEFAULTS, nodes: labelList, connections: [] };
+  const nodes = [...labelList];
   const connections = [];
   if (!isCompare) {
     nodes.push(
@@ -252,6 +346,8 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
   const ruleBySource = new Map(ruleList.filter((rule) => rule.source).map((rule) => [rule.source, rule]));
   const targetColumnSet = new Set((target.columnList ?? []).map((column) => column.logical));
   const xTarget = SOURCE_WIDTH + ACTION_GAP;
+  // the columns a row is found by: each has a handle of its own for the lines saying so
+  const identifyPairList = identifyPairListOf(resolved.identify ?? action.identify, source, target);
   nodes.push(
     tableNodeBuild(source, { id: SOURCE_ID, x: 0, y: TABLE_TOP, width: SOURCE_WIDTH,
       handleList: (source.columnList ?? []).map((column) => ({ ...handleOf(columnHandleOf(column.logical), 'out', 'right', `column/${column.logical}`, { isMarkerShown: true }), attachPolicy: 'single' })),
@@ -267,6 +363,9 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
     tableNodeBuild(target, { id: TARGET_ID, x: xTarget, y: TABLE_TOP, handleList: (target.columnList ?? []).map((column) => handleOf(columnHandleOf(column.logical), 'in', 'left', `column/${column.logical}`, { isMarkerShown: true })) }),
   );
   let yConst = TABLE_TOP + TABLE_HEAD + (target.columnList?.length ?? 0) * TABLE_ROW_TALL + 40;
+  // the operator of a key of several columns: the first thing under the target table
+  const identifyAt = { x: xTarget + 40, y: yConst };
+  if (identifyPairList.length > 1) yConst += 64;
   for (const rule of ruleList) {
     if (rule.source) {
       const way = ruleWayOf(rule, plan);
@@ -286,6 +385,16 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
       connections.push({ id: `rule:target:${rule.target}`, source: { nodeId: id, handleId: 'left' }, target: { nodeId: TARGET_ID, handleId: columnHandleOf(rule.target) } });
     }
   }
+  // how a row finds its row: lines of their own, after those of the rules (which rows have one is
+  // known), between handles of their own on the rows of the key
+  const ruledSet = new Set(connections.map((line) => lineColumnOf(line)?.column).filter(Boolean));
+  const ruledTargetSet = new Set(connections.filter((line) => line.target.nodeId === TARGET_ID).map((line) => String(line.target.handleId).slice(2)));
+  const tableNode = (id) => nodes.find((node) => node.id === id);
+  tableNode(SOURCE_ID).handles.push(...keyHandleListOf(identifyPairList.map((pair) => pair.source), 'out', 'right', ruledSet));
+  tableNode(TARGET_ID).handles.push(...keyHandleListOf(identifyPairList.map((pair) => pair.target), 'in', 'left', ruledTargetSet));
+  const identifyDrawn = identifyDrawnBuild(identifyPairList, resolved.identify ?? action.identify, { word, at: identifyAt, ruledSet });
+  nodes.push(...identifyDrawn.nodeList);
+  connections.push(...identifyDrawn.connectionList);
   if (isAbandonShown) {
     // 廃棄: where a column of the target would be, under the target table and its constants, one per
     // column not compared and the one to draw to. Not in the gap: the arranger would take them for a
@@ -299,7 +408,7 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
   // the band of the labels beside the source, that of the constants beside the target (their lines leave it leftwards), the lanes between
   const bandWidth = labelBandOf(decorated, (id) => id === SOURCE_ID) + labelBandOf(decorated, (id) => String(id).startsWith('const:'));
   const shift = Math.min(ACTION_GAP_MAX, Math.max(ACTION_GAP, bandWidth + diagramLaneWidthOf(decorated.length, LANE_MARGIN))) - ACTION_GAP;
-  const nodeShifted = (node) => (shift && node.id !== SOURCE_ID && node.id !== SETTINGS_ID ? { ...node, position: { ...node.position, x: node.position.x + shift },
+  const nodeShifted = (node) => (shift && node.id !== SOURCE_ID && !LABEL_ID_LIST.includes(node.id) ? { ...node, position: { ...node.position, x: node.position.x + shift },
     ...(node.data?.stack ? { data: { ...node.data, stack: { ...node.data.stack, x: node.data.stack.x + shift } } } : {}) } : node);
   return sceneRouteApply({ defaults: DEFAULTS, nodes: nodes.map((node) => ({ ...nodeShifted(node), isPositionLocked: true })), connections: decorated });
 }
@@ -571,6 +680,16 @@ function commandAnswerGet(plan, { word, act }, path, target) {
         await act.reload();
       }) }) };
   const runPlan = disabledIf(plan.isRunnable ? null : word('It cannot run yet: see its problems'), { id: 'run', label: word('Run the plan'), description: word('An execution made of it now, and started'), icon: Play, start: () => { act.execNew(); } });
+  // an action found by its name or its tables: its scene opens
+  const findAction = disabledIf(actionList.length ? null : word('The plan has no action yet'), { id: 'action-find', label: word('Find an action…'), description: word('By its name or its tables: its scene opens'), icon: Search, keywordList: ['search', 'table', 'go', 'open'],
+    start: () => ({ id: 'action', label: word('Find an action'), placeholder: word('A name, a table'),
+      search: (text) => {
+        const foundList = actionListFind(actionList, text, word);
+        return { entryList: foundList.slice(0, 80).map((action) => ({ id: action.id, label: `${actionList.indexOf(action) + 1}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? ListChecks : Table2,
+          description: [`${action.source.param}.${action.source.table} → ${action.target.param}.${action.target.table}`, action.kind === 'row-count' ? word('row count') : '', action.isDisabled ? word('off') : ''].filter(Boolean).join(' · ') })),
+        note: foundList.length > 80 ? word('{count} more: type to narrow', { count: foundList.length - 80 }) : foundList.length === 0 ? word('No action by these words.') : undefined };
+      },
+      choose: (entry, { editor }) => { editor.scene?.go(actionPathOf(entry.id)); } }) });
   // ---- an action
   const actionCommandList = (action, { isInScene = false } = {}) => {
     const index = actionList.indexOf(action);
@@ -582,18 +701,30 @@ function commandAnswerGet(plan, { word, act }, path, target) {
     const constTargetSet = new Set((action.resolved?.ruleList ?? action.resolved?.columnList ?? []).filter((one) => !one.source && one.target).map((one) => one.target));
     const first = index === 0 ? word('It runs first already') : null;
     const last = index === actionList.length - 1 ? word('It runs last already') : null;
-    return {
-      heading: name,
-      list: [
+    // the form of one of its two basic things, opened alone (view/CheckPlanDialog.jsx): how its rows
+    // are found (the key with its steps), which rows are checked (conditions in groups)
+    // (opened once the panel is done with its own drawing: a command may be started while it draws)
+    const formOf = (formId, label, description, param) => ({ id: formId, label, description, icon: Pencil, start: () => { Promise.resolve().then(() => act.dialogOpen?.('check-plan-action', { id, action: action.id, ...param })); } });
+    const identifyForm = formOf('identify-form', word('Its form…'), word('The same id, or a key of columns, each with the steps its value goes through'), { isIdentify: true });
+    const filterForm = formOf('filter-form', word('Its form…'), word('Conditions on the columns, in groups: all of, any of, none of'), { filterKey: 'filter' });
+    const filterTargetForm = formOf('filter-target-form', word('Its form…'), word('Conditions on the columns, in groups: all of, any of, none of'), { filterKey: 'targetFilter' });
+    // how its rows are found, chosen in the panel: the same id at once, or the pairs of columns of a key ticked
+    const isByKey = action.resolved?.identify?.by === 'key';
+    const identifyGuid = disabledIf(isByKey || action.identify?.from === 'table-map' ? null : word('Its rows are found by the same id already'), { id: 'identify-guid', label: word('the same id'), description: word('The row of the target with the id of the source row'), icon: Check,
+      start: actionSet(action, (written) => ({ ...written, identify: { from: 'inline', by: 'guid' } })) });
+    const identifyKeyState = () => ({ id: 'key', label: word('The key'), isMulti: true, placeholder: word('Pairs of columns'),
+      search: (text) => ({ entryList: pairList.map((one) => ({ id: `${one.source}\t${one.target}`, label: `${one.sourceName || one.source} → ${one.targetName || one.target}`, description: `${one.source} → ${one.target}`, icon: Table2 })).filter(matchOf(text)) }),
+      commitLabel: (count) => word('Find rows by {count} columns', { count }),
+      commit: (entryList) => { actionSet(action, (written) => ({ ...written, identify: { from: 'inline', by: 'key', columnList: entryList.map((one) => { const [source, targetColumn] = one.id.split('\t'); return { source, target: targetColumn }; }) } }))(); } });
+    const identifyKey = { id: 'identify-key', label: word('a key of columns…'), description: word('Tick the pairs of columns whose values together find the row'), icon: Key, start: identifyKeyState };
+    const filterTargetClear = disabledIf(action.targetFilter ? null : word('Every row is counted already'), { id: 'filter-target-clear', label: word('Every row'), description: word('The conditions taken away'), icon: Filter, start: actionSet(action, (written) => ({ ...written, targetFilter: undefined })) });
+    const list = [
         ...(isInScene ? [] : [{ id: 'open', label: word('Open'), description: word('Its tables and its column rules'), icon: Table2, start: sceneTo(actionPathOf(action.id)) }]),
-        disabledIf(isCompare ? null : word('A row count finds no rows'), { id: 'identify', label: word('Rows found by…'), description: action.resolved?.identify?.by === 'key' ? word('a key') : word('the same id'), icon: Settings,
+        disabledIf(isCompare ? null : word('A row count finds no rows'), { id: 'identify', label: word('Rows found by…'), description: action.resolved?.identify?.by === 'key' ? word('a key') : word('the same id'), icon: Key,
           start: () => ({ id: 'by', label: word('Rows found by'), search: () => ({ entryList: [{ id: 'guid', label: word('the same id'), icon: Check }, { id: 'key', label: word('a key of columns…'), description: word('Tick the pairs of columns whose values together find the row'), icon: Settings }] }),
             choose: (entry) => {
               if (entry.id === 'guid') { actionSet(action, (written) => ({ ...written, identify: { from: 'inline', by: 'guid' } }))(); return undefined; }
-              return { id: 'key', label: word('The key'), isMulti: true, placeholder: word('Pairs of columns'),
-                search: (text) => ({ entryList: pairList.map((one) => ({ id: `${one.source}\t${one.target}`, label: `${one.sourceName || one.source} → ${one.targetName || one.target}`, description: `${one.source} → ${one.target}`, icon: Table2 })).filter(matchOf(text)) }),
-                commitLabel: (count) => word('Find rows by {count} columns', { count }),
-                commit: (entryList) => { actionSet(action, (written) => ({ ...written, identify: { from: 'inline', by: 'key', columnList: entryList.map((one) => { const [source, targetColumn] = one.id.split('\t'); return { source, target: targetColumn }; }) } }))(); } };
+              return identifyKeyState();
             } }) }),
         { id: 'filter', label: word('Rows checked: a condition…'), description: action.resolved?.filterText || word('every row'), icon: Filter,
           start: () => ({ id: 'column', label: word('A column of the source'), placeholder: word('The column the condition is on'),
@@ -622,8 +753,13 @@ function commandAnswerGet(plan, { word, act }, path, target) {
           start: done(() => act.call('check/plan/action/set', { id, action: action.id, data: { ...actionWritten(action), isDisabled: !action.isDisabled || undefined } })) },
         { id: 'remove', label: word('Remove it…'), description: word('Taken out of the plan'), icon: Trash2,
           start: () => confirmState(word, word('Remove {name}?', { name }), async () => { await act.run('check-plan-scene', () => act.call('check/plan/action/remove', { id, action: action.id })); act.sceneGo(scene === actionPathOf(action.id) ? ACTIONS : scene); }) },
-      ],
-    };
+    ];
+    const byId = (commandId) => list.find((one) => one.id === commandId);
+    // asked on the label of one of its two basic things (or on a line of its key): what changes that thing
+    if (isInScene === IDENTIFY_ID) return { heading: word('Rows found by'), list: [identifyForm, identifyGuid, identifyKey] };
+    if (isInScene === FILTER_ID) return { heading: isCompare ? word('Rows checked') : word('Rows of the source counted'), list: [filterForm, { ...byId('filter'), label: word('Add a condition…') }, byId('filter-clear')] };
+    if (isInScene === FILTER_TARGET_ID) return { heading: word('Rows of the target counted'), list: [filterTargetForm, filterTargetClear] };
+    return { heading: name, list: isInScene ? [...list, findAction] : list };
   };
   // ---- a mapping
   const mappingCommandList = (map, { isInScene = false } = {}) => {
@@ -641,9 +777,9 @@ function commandAnswerGet(plan, { word, act }, path, target) {
   // ---- the plan, its actions, its mappings
   if (scene === CHECK_PLAN_SCENE_ROOT || scene === ACTIONS || scene === MAPPINGS) {
     if (target.kind === 'canvas') {
-      if (scene === ACTIONS) return { heading: word('In the actions'), list: [newAction, fromTableMaps] };
+      if (scene === ACTIONS) return { heading: word('In the actions'), list: [findAction, newAction, fromTableMaps] };
       if (scene === MAPPINGS) return { heading: word('In the option set mappings'), list: [newMapping, importMapping] };
-      return { heading: word('In the plan'), list: [newAction, fromTableMaps, addDatabase, addSchema, newMapping, importMapping, planOption, runPlan] };
+      return { heading: word('In the plan'), list: [newAction, fromTableMaps, findAction, addDatabase, addSchema, newMapping, importMapping, planOption, runPlan] };
     }
     const nodeId = target.kind === 'node' ? target.node?.id ?? '' : target.connection?.id ?? '';
     const [kind, ...rest] = nodeId.split(':');
@@ -698,6 +834,13 @@ function commandAnswerGet(plan, { word, act }, path, target) {
       };
     }
     if (target.kind === 'node' && String(target.node?.id ?? '').startsWith('const:')) return { heading: word('Constant'), list: [constRemove(target.node.id.slice('const:'.length))] };
+    // a label of one of its two basic things, the operator of its key, a line of its key: what changes that
+    // thing; a click on such a label (its link) starts the command opening its form
+    const labelClicked = Object.keys(LABEL_FORM).find((labelId) => LABEL_FORM[labelId] === target.actionId);
+    if (labelClicked) return actionCommandList(action, { isInScene: labelClicked });
+    const nodeId = target.kind === 'node' ? target.node?.id : null;
+    if (nodeId === IDENTIFY_ID || nodeId === IDENTIFY_AND_ID || (target.kind === 'line' && lineIsIdentify(target.connection))) return actionCommandList(action, { isInScene: IDENTIFY_ID });
+    if (nodeId === FILTER_ID || nodeId === FILTER_TARGET_ID) return actionCommandList(action, { isInScene: nodeId });
     return actionCommandList(action, { isInScene: true });
   }
   // ---- an option set mapping
@@ -776,7 +919,7 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
     },
   });
   // an action edited where it is drawn: its view is the draft; Save writes it back and reads the plan again
-  const actionEditOf = (action, diagram) => (act && diagram.nodes.length > 1 ? {
+  const actionEditOf = (action, diagram) => (act && diagram.nodes.some((node) => node.id === SOURCE_ID) ? {
     label: word('Check action'), source: diagram, isStructureFixed: true, isTitleEditable: true, fieldIsEditable: draftFieldIsEditable,
     react: (value, before) => actionDraftReact(value, before, { word, plan }),
     // a line of a column: its rule, in the card beside it (the form of the action dialog, drawn by the page)

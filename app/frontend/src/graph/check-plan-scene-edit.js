@@ -12,6 +12,12 @@
 //   a mapping    what each option of the source is written as: a choice in its row, and its line.
 //                Its settings (name, a value without a pair) are the properties of the label
 //
+// **How its rows are found and which rows are checked are drawn, not changed there**: each a label of
+// its own beside the settings (IDENTIFY_ID, FILTER_ID), and how a row finds its row as lines in a look
+// of their own (lineIsIdentify: from the id of the source to the id of the target; by a key, from each
+// column of the key, through AND when there are several). A draft keeps those lines as they were
+// built, and takes away a line drawn from one of their handles.
+//
 // A cell and its line say the same thing twice, so each follows the other (…DraftReact, given to
 // the editor as edit.react): choosing a way draws the line to the column of the same name, choosing
 // Not compared takes the line away (or, in the view of what is not compared, takes it to the card
@@ -35,6 +41,25 @@ export const SCENE_DEFAULTS = { connection: { renderer: { type: 'smoothstep' }, 
 export const SETTINGS_ID = 'settings';
 export const SOURCE_ID = 'source';
 export const TARGET_ID = 'target';
+// the labels beside the settings saying the two basic things of an action after its tables: how a row
+// of the source finds its row (IDENTIFY_ID), and which rows are checked (FILTER_ID; of a row count,
+// also which rows of the target are counted: FILTER_TARGET_ID)
+export const IDENTIFY_ID = 'identify';
+export const FILTER_ID = 'filter';
+export const FILTER_TARGET_ID = 'filter-target';
+// what stands over the tables, beside each other: never read as a column of cards by the lane router
+export const LABEL_ID_LIST = [SETTINGS_ID, IDENTIFY_ID, FILTER_ID, FILTER_TARGET_ID];
+// how a row finds its row, drawn: lines in a look of their own (their ids start with identify:),
+// between handles of their own on the rows of the key (identifyHandleOf), through the operator AND
+// (IDENTIFY_AND_ID) when the key is of several columns
+export const IDENTIFY_AND_ID = 'identify:and';
+export const IDENTIFY_COLOR = '#d97706';
+export const IDENTIFY_LINE_STYLE = { stroke: IDENTIFY_COLOR, strokeWidth: 2.25, strokeDasharray: '10 3 2 3' };
+export const identifyHandleOf = (logical) => `k-${logical}`;
+export const lineIsIdentify = (line) => String(line?.id ?? '').startsWith('identify:');
+// an end of a line on a handle only the lines of the key use
+const endIsKeyHandle = (end) => String(end?.handleId ?? '').startsWith('k-');
+const identifySignature = (connections) => JSON.stringify((connections ?? []).filter(lineIsIdentify).map((line) => [line.id, line.source, line.target]));
 // the cards 廃棄 of the view drawing what is not compared: a line from a column to one is that column
 // not compared (abandoned). Each such column ends at a 廃棄 of its own, one under another in the order
 // of the columns, so each line has a stretch of its own for its label; under them the 廃棄 a line is
@@ -175,7 +200,7 @@ export const labelBandOf = (connections, isOf) => labelBandWidthOf((connections 
 export function sceneRouteApply(diagram) {
   const connections = diagram.connections ?? [];
   if (connections.length === 0) return diagram;
-  const routedIdSet = new Set([SETTINGS_ID, SWITCH_TITLE_EDIT_ID]);
+  const routedIdSet = new Set([...LABEL_ID_LIST, SWITCH_TITLE_EDIT_ID]);
   const routed = diagramArrangeApply({ defaults: diagram.defaults ?? SCENE_DEFAULTS, nodes: diagram.nodes.filter((node) => !routedIdSet.has(node.id)), connections }, diagramArrangerLanesAcross,
     { registry: powerPlatformNodeRegistry, laneMargin: LANE_MARGIN, labelBand: true }).diagram;
   return { ...diagram, connections: routed.connections };
@@ -216,6 +241,8 @@ function nameFollow(value, before) {
 // the source column a line leaves from, and where it ends: { column (its id), end (the node it ends
 // on), handleId }, or null for a line not leaving a column of the source (a constant's)
 export function lineColumnOf(line) {
+  // a line of the key is no rule of a column
+  if (lineIsIdentify(line)) return null;
   const [end, other] = endsOf(line, SOURCE_ID);
   if (!end) return null;
   return { column: String(end.handleId).slice(2), end: other?.nodeId ?? null, handleId: other?.handleId ?? null };
@@ -237,6 +264,8 @@ export function actionLinesDecorate(diagram, { word = (text) => text, plan = {} 
   const wordOfWay = { ...(source?.data?.fieldExtraList ?? []).find((field) => field.id === 'compare')?.valueLabels };
   let isChanged = false;
   const connections = (diagram.connections ?? []).map((line) => {
+    // how a row finds its row keeps the look it was built with
+    if (lineIsIdentify(line)) return line;
     const at = lineColumnOf(line);
     let style;
     let text;
@@ -281,6 +310,22 @@ export function actionDraftReact(value, before, { word = (text) => text, plan = 
   const columnBeforeBy = new Map((nodeOf(before, SOURCE_ID)?.data?.columns ?? []).map((column) => [column.id, column]));
   const targetColumnBy = new Map((target.data?.columns ?? []).map((column) => [column.id, column]));
   let connections = [...(value.connections ?? [])];
+  // how a row finds its row is drawn, not changed here: its lines stay as they were. A line of a rule
+  // let go on a handle of theirs is meant for that row, so it ends at the handle of its column (taken
+  // away where that one has its line already); one drawn to the operator AND is taken away
+  if (identifySignature(connections) !== identifySignature(before?.connections)) {
+    connections = [...connections.filter((line) => !lineIsIdentify(line)), ...(before?.connections ?? []).filter(lineIsIdentify)];
+    isChanged = true;
+  }
+  const endOfColumn = (end) => (endIsKeyHandle(end) ? { ...end, handleId: columnHandleOf(String(end.handleId).slice(2)) } : end);
+  for (const line of connections.filter((one) => !lineIsIdentify(one))) {
+    const isAtAnd = line.source?.nodeId === IDENTIFY_AND_ID || line.target?.nodeId === IDENTIFY_AND_ID;
+    if (!isAtAnd && !endIsKeyHandle(line.source) && !endIsKeyHandle(line.target)) continue;
+    const moved = { ...line, source: endOfColumn(line.source), target: endOfColumn(line.target) };
+    const isTaken = moved.source?.nodeId === SOURCE_ID && connections.some((one) => one !== line && one.source?.nodeId === SOURCE_ID && one.source.handleId === moved.source.handleId);
+    connections = isAtAnd || isTaken ? connections.filter((one) => one !== line) : connections.map((one) => (one === line ? moved : one));
+    isChanged = true;
+  }
   const endSet = (line, nodeId, handleId) => {
     const next = { ...line, target: { nodeId, handleId } };
     connections = connections.map((one) => (one === line ? next : one));

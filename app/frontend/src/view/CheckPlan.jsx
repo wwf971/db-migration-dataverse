@@ -23,7 +23,7 @@ import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { ActionButton, ActionMenu, DataTable, Empty, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, Section, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
+import { ActionButton, ActionMenu, DataTable, Empty, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, SearchField, Section, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { CardColumns } from '../components/CardColumns.jsx';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
 import { checkPlanProviderBuild } from '../graph/check-plan-scenes.js';
@@ -33,7 +33,7 @@ import { checkExecNew, checkPlanNew } from './check-act.js';
 import { ScopeSection } from '../scope/ScopeSection.jsx';
 import { concernCountText, concernScopeText } from '../scope/scope-data.js';
 import { ruleCardOf } from './CheckRuleCard.jsx';
-import { ACTION_KIND_LABEL, COMPARE_COLOR, COMPARE_LABEL, COMPARE_LIST, RULE_FROM_LABEL, checkExecStateColor, checkExecStateWord, countText, filterShownOf, identifyText } from './check-data.js';
+import { ACTION_KIND_LABEL, COMPARE_COLOR, COMPARE_LABEL, COMPARE_LIST, RULE_FROM_LABEL, actionListFind, checkExecStateColor, checkExecStateWord, countText, filterShownOf, identifyText } from './check-data.js';
 
 const filterShown = (filter, text) => filterShownOf(filter, text, t);
 
@@ -193,6 +193,9 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   // the viewport of the scenes, and the scene to go to once the plan is read again (a command that made it)
   const [switchStore, setSwitchStore] = useState(null);
   const pathWanted = useRef('');
+  // what the list of its actions is searched by
+  const [actionText, setActionText] = useState('');
+  useEffect(() => { setActionText(''); }, [id]);
   // what the commands of the scenes do: the store stays here
   const act = useMemo(() => ({
     dialogOpen: (dialog, param) => store.dialogOpen(dialog, param),
@@ -237,6 +240,8 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   for (const one of data.problemList ?? []) problemCount[one.level] += 1;
   const paramDatabaseCount = data.paramList.filter((one) => one.type === 'database').length;
   const actionOpen = (row) => store.dialogOpen('check-plan-action', { id, action: row.id });
+  // the actions found by the words typed: a name, a table of either side
+  const actionShownList = actionListFind(data.actionList, actionText, t);
   return (
     <Page kind="check-plan" path={path} title={data.name} isExample={data.isExample} isWide
       badge={problemCount.error ? <StatusChip status="error" label={t('{count} errors', { count: problemCount.error })} />
@@ -261,9 +266,16 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
       </Section>
       <Section title={t('Actions')} lead={t('One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. A row opens it. They run in batches, cut when a table is about to be checked.')}
         action={<ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>}>
+        {/* found by a name or a table of either side: the order they run in is kept */}
+        {data.actionList.length > 0 && (
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1 }}>
+            <SearchField value={actionText} onChange={setActionText} placeholder={t('Find an action: a name, a table')} sx={{ width: 340, flex: 'none' }} />
+            <Typography variant="caption" color="text.secondary" noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{t('{count} of {total}', { count: actionShownList.length, total: data.actionList.length })}</Typography>
+          </Stack>
+        )}
         <Box sx={{ maxHeight: 520, overflowY: 'auto' }}>
-          <DataTable tableId="check-plan-action" rowList={data.actionList} rowKey={(row) => row.id} onRowClick={actionOpen}
-            empty={paramDatabaseCount === 0 ? 'No action yet: add the database parameters first.' : 'No action yet.'}
+          <DataTable tableId="check-plan-action" rowList={actionShownList} rowKey={(row) => row.id} onRowClick={actionOpen}
+            empty={paramDatabaseCount === 0 ? 'No action yet: add the database parameters first.' : data.actionList.length === 0 ? 'No action yet.' : 'No action by these words.'}
             columnList={[
               { key: 'table', title: 'Source table → target table', render: (row) => (
                 <TwoLine main={`${row.resolved?.source?.table?.name || row.source.table} → ${row.resolved?.target?.table?.name || row.target.table}`}
@@ -290,7 +302,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
         lead={t('Sets of tables and of option sets kept with the plan: a database parameter takes its tables or option sets of concern from one of these, or from a scope of its database (Parameters › Change…). The same scope may serve both sides: each side keeps what it finds of it.')} />
       {provider && (
         <Section title={t('The plan in scenes')}
-          lead={t('The plan as a board: its parameters, its actions in the order they run, its option set mappings. An action opens its two tables, each column of the source saying how it is compared, a line to the column it is held against; a mapping, its two option sets. Both are changed where they are drawn: click a cell, a row, a line, the label Settings or the title, draw a line between two rows, then Save. What makes, orders or removes something is under the + of the bar and a right-click.')}>
+          lead={t('The plan as a board: its parameters, its actions in the order they run, its option set mappings. An action opens its two tables, each column of the source saying how it is compared, a line to the column it is held against, and how a row finds its row as lines of their own; a mapping, its two option sets. Both are changed where they are drawn: click a cell, a row, a line, the label Settings or the title, draw a line between two rows, then Save. The labels Rows found by and Rows checked open their form. What makes, orders or removes something is under the + of the bar and a right-click.')}>
           <Box sx={{ height: 600 }}><DiagramScenes provider={provider} height={600} onStore={setSwitchStore} title={data.name} /></Box>
         </Section>
       )}
