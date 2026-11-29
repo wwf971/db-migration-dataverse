@@ -2,7 +2,8 @@
 // read, and changed, where it is drawn. Every segment of a path is a scene:
 //
 //   /plan                    the plan, a block board (graph/block-board.js): its parameters, its actions
-//                            in the order they run (numbered), its option set mappings, its executions; a
+//                            in the order they run (numbered), its option set mappings (no executions:
+//                            an execution froze the plan into a resource of its own, and is none of it); a
 //                            line from a map to the actions going through it. The view tables: the
 //                            tables of both sides, a line per action
 //   /plan/actions            the actions in the order they run, one under another, an arrow from each
@@ -46,10 +47,10 @@ import { diagramArrangerLanesAcross } from '@react-doc/package/cloud-dev-vis/com
 import { diagramLaneWidthOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrangeRouter.js';
 import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/power-platform-node-registry.js';
 import { yamlParse } from '@react-doc/main/frontend/src/lib/yaml.js';
-import { ArrowDown, ArrowUp, Check, Database, EyeOff, Filter, Key, ListChecks, Pencil, Play, Plus, Search, Settings, Table2, Trash2, Undo2, Workflow } from '@react-doc/main/frontend/UICommon.js';
+import { ArrowDown, ArrowUp, Check, Copy, Database, EyeOff, Filter, Key, ListChecks, Pencil, Play, Plus, Search, Settings, Table2, Trash2, Undo2, Workflow } from '@react-doc/main/frontend/UICommon.js';
 import { ETL_FILTER_OP_LIST, filterEditEnd, filterValueOf, stepListText, typeClassOf } from '../etl/etl-op.js';
 import { KIND } from '../resource.js';
-import { actionListFind, filterShownOf, identifyText } from '../view/check-data.js';
+import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, identifyText } from '../view/check-data.js';
 import { typeLabelOf } from './mig-schema-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 import {
@@ -117,32 +118,36 @@ const levelToneOf = (problemList) => ((problemList ?? []).some((one) => one.leve
 
 // ---------- the plan: a block board
 
-function boardBuild(plan, { word }) {
+// isReadOnly: drawn for reading alone (a version, a frozen plan): no dashed row making something
+function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
   const paramList = plan.paramList ?? [];
-  const actionList = plan.actionList ?? [];
-  const choiceMapList = plan.choiceMapList ?? [];
-  const execList = plan.execList ?? [];
+  // narrowed by a scope (checkPlanShownOf): the actions and mappings drawn, each numbered by its place in the whole plan
+  const actionList = (plan.actionList ?? []).filter((action) => !shown || shown.actionIdSet.has(action.id));
+  const numberOf = (action) => (plan.actionList ?? []).indexOf(action) + 1;
+  const choiceMapList = (plan.choiceMapList ?? []).filter((map) => !shown || shown.choiceKeySet.has(map.key));
   const databaseParamCount = paramList.filter((one) => one.type === 'database').length;
   const head = (kind, title, text, icon, tone, link = '') => ({ data: { title, text, icon: icon ?? KIND[kind]?.icon, tone: tone ?? KIND[kind]?.tone }, link });
   const blockList = [
     { id: 'param', tone: 'blue', rowMax: Infinity, head: head('database', word('Parameters'), word('{count} given to the plan', { count: paramList.length }), 'database', 'blue'),
       rowList: paramList.map((param) => ({ id: `param:${param.id}`,
         data: { title: param.name || param.id, text: param.type === 'database' ? [param.id, param.throughName ?? '', param.concern?.tableScope ? word('{count} of {total} tables', { count: param.concern.tableCount, total: param.concern.tableTotal }) : ''].filter(Boolean).join(' · ') : `${param.id} · ${word('migration schema')}`,
-          icon: KIND[param.type === 'database' ? 'database' : 'mig-schema']?.icon, tone: KIND[param.type === 'database' ? 'database' : 'mig-schema']?.tone, statusTone: param.isMissing ? 'red' : undefined } })),
-      ghostList: [{ id: 'ghost:param', title: word('Add a database parameter'), link: 'command:param-database' }] },
-    { id: 'action', tone: 'teal', rowMax: Infinity, head: head('check-plan', word('Actions'), word('{count}, run in this order', { count: actionList.length }), 'list-checks', 'teal', ACTIONS),
-      rowList: actionList.map((action, index) => ({ id: `action:${action.id}`, link: actionPathOf(action.id),
-        data: { title: `${index + 1}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? 'hash' : 'arrow-right-left', tone: 'teal', badge: action.isDisabled ? word('off') : undefined,
+          icon: KIND[param.type === 'database' ? 'database' : 'mig-schema']?.icon, tone: KIND[param.type === 'database' ? 'database' : 'mig-schema']?.tone,
+          badge: param.local?.tableCount ? word('local') : undefined, statusTone: param.isMissing || param.binding === 'none' ? 'amber' : undefined } })),
+      ghostList: isReadOnly ? [] : [{ id: 'ghost:param', title: word('Add a database parameter'), link: 'command:param-database' }] },
+    { id: 'action', tone: 'teal', rowMax: Infinity,
+      head: head('check-plan', word('Actions'), shown ? word('{count} of {total} in the scope chosen, run in this order', { count: actionList.length, total: shown.actionTotal }) : word('{count}, run in this order', { count: actionList.length }), 'list-checks', 'teal', ACTIONS),
+      rowList: [...(shown && !actionList.length ? [{ id: 'action:none', data: { title: word('None of its actions is in the scope chosen'), icon: 'filter', tone: 'slate' } }] : []), ...actionList.map((action) => ({ id: `action:${action.id}`, link: actionPathOf(action.id),
+        data: { title: `${numberOf(action)}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? 'hash' : 'arrow-right-left', tone: 'teal',
+          badge: action.isDisabled ? word('off') : action.isLeftOut ? word('left out') : undefined,
           text: [action.kind === 'row-count' ? word('row count') : word('{count} columns', { count: (action.resolved?.columnList ?? []).filter((one) => ruleWayOf(one, plan) !== WAY_IGNORE).length }),
             databaseParamCount > 2 ? `${action.source.param} → ${action.target.param}` : ''].filter(Boolean).join(' · '),
-          statusTone: levelToneOf(action.problemList) } })),
-      ghostList: [{ id: 'ghost:action', title: word('New action'), link: 'command:action-new' }] },
-    { id: 'choice', tone: 'violet', rowMax: Infinity, head: head('mig-schema', word('Option set mappings'), word('{count} of the plan', { count: choiceMapList.length }), 'list-checks', 'violet', MAPPINGS),
+          statusTone: levelToneOf(action.problemList) } }))],
+      ghostList: isReadOnly ? [] : [{ id: 'ghost:action', title: word('New action'), link: 'command:action-new' }] },
+    { id: 'choice', tone: 'violet', rowMax: Infinity,
+      head: head('mig-schema', word('Option set mappings'), shown ? word('{count} of {total}: those the actions drawn go through', { count: choiceMapList.length, total: shown.choiceTotal }) : word('{count} of the plan', { count: choiceMapList.length }), 'list-checks', 'violet', MAPPINGS),
       rowList: choiceMapList.map((map) => ({ id: `choice:${map.key}`, link: mappingPathOf(map.key),
         data: { title: map.name || map.key, text: `${map.source?.choice ?? ''} → ${map.target?.choice ?? ''}`, icon: 'split', tone: 'violet' } })),
-      ghostList: [{ id: 'ghost:choice', title: word('New option set mapping'), link: 'command:choice-new' }] },
-    ...(execList.length ? [{ id: 'exec', tone: 'green', rowMax: 5, head: head('check-exec', word('Executions'), word('{count} made from it', { count: execList.length })),
-      rowList: execList.map((exec) => ({ id: `exec:${exec.id}`, link: `go:/check/exec/${exec.id}`, data: { title: exec.name, text: exec.state ?? '', icon: KIND['check-exec']?.icon, tone: 'green' } })) }] : []),
+      ghostList: isReadOnly ? [] : [{ id: 'ghost:choice', title: word('New option set mapping'), link: 'command:choice-new' }] },
   ];
   // what each uses that says something: the maps of the plan an action's columns go through. Every
   // action uses its two database parameters, nearly always the same two: lines from them would be
@@ -160,13 +165,14 @@ function boardBuild(plan, { word }) {
 
 // ---------- the plan by its tables: a card per table, a line per action
 
-function tablesBuild(plan, { word }) {
+function tablesBuild(plan, { word, shown = null }) {
   const nodes = [];
   const connections = [];
   const targetIdByKey = new Map();
   let ySource = 0;
   let yTarget = 0;
   (plan.actionList ?? []).forEach((action, index) => {
+    if (shown && !shown.actionIdSet.has(action.id)) return;
     const source = plan.tableByParam?.[action.source.param]?.[action.source.table];
     const target = plan.tableByParam?.[action.target.param]?.[action.target.table];
     if (!source || !target) return;
@@ -219,10 +225,10 @@ function actionSettingsBuild(plan, action, { word }) {
   };
 }
 
-// The two basic things of an action after its tables, each a label of its own beside the settings:
+// The basic things of an action after its tables, each a label of its own beside the settings:
 // **how a row of the source finds its row** (a row comparison; in the color of the lines drawing it),
-// and **which rows are checked** (colored once a condition narrows them; a row count has one for each
-// side). A label says its value in a few words. They are not values of the draft of the scene: **a
+// and **which rows are checked** of the source and of the target (colored once a condition narrows
+// them; a row count: which rows are counted of each). A label says its value in a few words. They are not values of the draft of the scene: **a
 // click on one opens its form** (its link starts that command: LABEL_FORM), a right-click what else
 // changes it (#what-can-be-done). They are placed one after another (labelsPlace)
 const LABEL_FORM = { [IDENTIFY_ID]: 'identify-form', [FILTER_ID]: 'filter-form', [FILTER_TARGET_ID]: 'filter-target-form' };
@@ -261,7 +267,8 @@ function actionLabelListBuild(plan, action, { word }) {
   const fromList = action.identify?.from === 'table-map' ? [['fromText', word('Taken from'), word('the table map {table}: written into the action when it is changed here', { table: action.identify.table })]] : [];
   return [
     labelOf(IDENTIFY_ID, { name: word('Rows found by'), value: identifyShort, full: identifyText(identify, word), icon: 'key', tone: 'amber', extraList: fromList }),
-    filterOf(FILTER_ID, 'filter', 'Rows checked'),
+    filterOf(FILTER_ID, 'filter', 'Rows of the source checked'),
+    filterOf(FILTER_TARGET_ID, 'targetFilter', 'Rows of the target checked'),
   ];
 }
 
@@ -419,11 +426,12 @@ const ORDER_WIDTH = 420;
 const ORDER_HEIGHT = 52;
 const ORDER_GAP = 30;
 
-function actionsOrderBuild(plan, { word }) {
-  const actionList = plan.actionList ?? [];
+function actionsOrderBuild(plan, { word, shown = null }) {
+  // narrowed: the actions drawn one after another, each numbered by its place in the whole plan
+  const actionList = (plan.actionList ?? []).filter((action) => !shown || shown.actionIdSet.has(action.id));
   const nodes = actionList.map((action, index) => ({
     id: `action:${action.id}`, renderer: { type: 'card-icon' }, position: { x: 0, y: index * (ORDER_HEIGHT + ORDER_GAP) }, size: { width: ORDER_WIDTH, height: ORDER_HEIGHT }, link: actionPathOf(action.id),
-    data: { title: `${index + 1}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? 'hash' : 'arrow-right-left', tone: 'teal', badge: action.isDisabled ? word('off') : undefined,
+    data: { title: `${(plan.actionList ?? []).indexOf(action) + 1}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? 'hash' : 'arrow-right-left', tone: 'teal', badge: action.isDisabled ? word('off') : undefined,
       text: action.kind === 'row-count' ? word('row count') : word('{count} columns', { count: (action.resolved?.columnList ?? []).filter((one) => ruleWayOf(one, plan) !== WAY_IGNORE).length }) },
     handles: [handleOf('next', 'out', 'bottom', 'icon'), handleOf('previous', 'in', 'top', 'icon')],
   }));
@@ -435,8 +443,8 @@ function actionsOrderBuild(plan, { word }) {
 
 // ---------- the option set mappings of the plan
 
-function mappingsBuild(plan, { word }) {
-  return { defaults: DEFAULTS, connections: [], nodes: (plan.choiceMapList ?? []).map((map, index) => ({
+function mappingsBuild(plan, { word, shown = null }) {
+  return { defaults: DEFAULTS, connections: [], nodes: (plan.choiceMapList ?? []).filter((map) => !shown || shown.choiceKeySet.has(map.key)).map((map, index) => ({
     id: `choice:${map.key}`, renderer: { type: 'card-icon' }, position: { x: 0, y: index * (ORDER_HEIGHT + 16) }, size: { width: ORDER_WIDTH, height: ORDER_HEIGHT }, link: mappingPathOf(map.key),
     data: { title: map.name || map.key, icon: 'split', tone: 'violet',
       text: `${map.source?.param} · ${map.source?.choice} → ${map.target?.param} · ${map.target?.choice} · ${word('{mapped} of {count} paired', { mapped: (map.optionList ?? []).filter((one) => one.target !== null && one.target !== undefined).length, count: (map.optionList ?? []).length })}` },
@@ -537,7 +545,7 @@ export function checkPlanCommandListGet(plan, option, path, target) {
   return Array.isArray(answer) ? { list: answer, placeholder } : { placeholder, ...answer };
 }
 
-function commandAnswerGet(plan, { word, act }, path, target) {
+function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
   const id = plan.id;
   const scene = String(path ?? CHECK_PLAN_SCENE_ROOT);
   const actionList = plan.actionList ?? [];
@@ -684,7 +692,8 @@ function commandAnswerGet(plan, { word, act }, path, target) {
   const findAction = disabledIf(actionList.length ? null : word('The plan has no action yet'), { id: 'action-find', label: word('Find an action…'), description: word('By its name or its tables: its scene opens'), icon: Search, keywordList: ['search', 'table', 'go', 'open'],
     start: () => ({ id: 'action', label: word('Find an action'), placeholder: word('A name, a table'),
       search: (text) => {
-        const foundList = actionListFind(actionList, text, word);
+        // narrowed by a scope: among the actions drawn
+        const foundList = actionListFind(actionList.filter((action) => !shown || shown.actionIdSet.has(action.id)), text, word);
         return { entryList: foundList.slice(0, 80).map((action) => ({ id: action.id, label: `${actionList.indexOf(action) + 1}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? ListChecks : Table2,
           description: [`${action.source.param}.${action.source.table} → ${action.target.param}.${action.target.table}`, action.kind === 'row-count' ? word('row count') : '', action.isDisabled ? word('off') : ''].filter(Boolean).join(' · ') })),
         note: foundList.length > 80 ? word('{count} more: type to narrow', { count: foundList.length - 80 }) : foundList.length === 0 ? word('No action by these words.') : undefined };
@@ -717,7 +726,34 @@ function commandAnswerGet(plan, { word, act }, path, target) {
       commitLabel: (count) => word('Find rows by {count} columns', { count }),
       commit: (entryList) => { actionSet(action, (written) => ({ ...written, identify: { from: 'inline', by: 'key', columnList: entryList.map((one) => { const [source, targetColumn] = one.id.split('\t'); return { source, target: targetColumn }; }) } }))(); } });
     const identifyKey = { id: 'identify-key', label: word('a key of columns…'), description: word('Tick the pairs of columns whose values together find the row'), icon: Key, start: identifyKeyState };
-    const filterTargetClear = disabledIf(action.targetFilter ? null : word('Every row is counted already'), { id: 'filter-target-clear', label: word('Every row'), description: word('The conditions taken away'), icon: Filter, start: actionSet(action, (written) => ({ ...written, targetFilter: undefined })) });
+    // which rows of a side are checked, said in the panel: a condition on a column of its table, one
+    // said at once (a time, active rows), or every row again. key: filter (the source), targetFilter
+    const filterCommandsOf = (key, table) => {
+      const isTarget = key === 'targetFilter';
+      const set = (make) => actionSet(action, (written) => ({ ...written, [key]: make(written[key]) }));
+      const add = { id: isTarget ? 'filter-target' : 'filter', label: word(isTarget ? 'Rows of the target checked: a condition…' : 'Rows of the source checked: a condition…'), description: filterShownOf(action[key], action.resolved?.[`${key}Text`], word), icon: Filter,
+        start: () => ({ id: 'column', label: word(isTarget ? 'A column of the target' : 'A column of the source'), placeholder: word('The column the condition is on'),
+          search: (text) => ({ entryList: (table?.columnList ?? []).map((column) => ({ id: column.logical, label: column.name || column.logical, description: `${column.logical} · ${column.type}`, icon: Table2, column })).filter(matchOf(text)) }),
+          choose: (columnEntry) => ({ id: 'op', label: word('The condition'),
+            search: () => ({ entryList: ETL_FILTER_OP_LIST.filter((one) => !one.typeList || one.typeList.includes(typeClassOf(columnEntry.column?.type))).map((one) => ({ id: one.id, label: word(one.label), description: word(one.does ?? ''), icon: Filter, op: one })) }),
+            choose: (opEntry) => {
+              const addOne = (value) => { set((filter) => filterEditEnd({ op: 'and', itemList: [...(filter ? [filter] : []), { column: columnEntry.id, op: opEntry.id, ...(value === undefined ? {} : { value }) }] }))(); };
+              if (opEntry.op.isValued === false) { addOne(undefined); return undefined; }
+              return textState('value', word('The value'), opEntry.op.isList ? word('values, by commas') : '', (text) => {
+                const typeClass = typeClassOf(columnEntry.column?.type);
+                addOne(opEntry.op.isList ? text.split(',').map((one) => filterValueOf(one.trim(), typeClass)).filter((one) => one !== undefined) : filterValueOf(text, typeClass));
+              });
+            } }) }) };
+      // said at once: a time typed where one is asked
+      const presetList = filterPresetListOf(table).map((preset) => ({ id: `${add.id}-${preset.id}`, label: word(preset.label), description: `${preset.column} · ${word((ETL_FILTER_OP_LIST.find((one) => one.id === preset.op) ?? {}).label ?? preset.op)}`, icon: Filter,
+        start: preset.valueKind === 'time'
+          ? () => textState('value', word('The time'), '2026-01-31, 2026-01-31T09:00:00+09:00', (text) => { set((filter) => filterPresetAdd(filter, preset, text.trim()))(); })
+          : set((filter) => filterPresetAdd(filter, preset)) }));
+      const clear = disabledIf(action[key] ? null : (isCompare ? word('Every row is checked already') : word('Every row is counted already')), { id: `${add.id}-clear`, label: word('Every row'), description: word('The conditions taken away'), icon: Filter, start: set(() => undefined) });
+      return { add, presetList, clear };
+    };
+    const filterSource = filterCommandsOf('filter', sourceTable);
+    const filterTarget = filterCommandsOf('targetFilter', targetTable);
     const list = [
         ...(isInScene ? [] : [{ id: 'open', label: word('Open'), description: word('Its tables and its column rules'), icon: Table2, start: sceneTo(actionPathOf(action.id)) }]),
         disabledIf(isCompare ? null : word('A row count finds no rows'), { id: 'identify', label: word('Rows found by…'), description: action.resolved?.identify?.by === 'key' ? word('a key') : word('the same id'), icon: Key,
@@ -726,20 +762,9 @@ function commandAnswerGet(plan, { word, act }, path, target) {
               if (entry.id === 'guid') { actionSet(action, (written) => ({ ...written, identify: { from: 'inline', by: 'guid' } }))(); return undefined; }
               return identifyKeyState();
             } }) }),
-        { id: 'filter', label: word('Rows checked: a condition…'), description: action.resolved?.filterText || word('every row'), icon: Filter,
-          start: () => ({ id: 'column', label: word('A column of the source'), placeholder: word('The column the condition is on'),
-            search: (text) => ({ entryList: (sourceTable?.columnList ?? []).map((column) => ({ id: column.logical, label: column.name || column.logical, description: `${column.logical} · ${column.type}`, icon: Table2, column })).filter(matchOf(text)) }),
-            choose: (columnEntry) => ({ id: 'op', label: word('The condition'),
-              search: () => ({ entryList: ETL_FILTER_OP_LIST.filter((one) => !one.typeList || one.typeList.includes(typeClassOf(columnEntry.column?.type))).map((one) => ({ id: one.id, label: word(one.label), description: word(one.does ?? ''), icon: Filter, op: one })) }),
-              choose: (opEntry) => {
-                const add = (value) => { actionSet(action, (written) => ({ ...written, filter: filterEditEnd({ op: 'and', itemList: [...(written.filter ? [written.filter] : []), { column: columnEntry.id, op: opEntry.id, ...(value === undefined ? {} : { value }) }] }) }))(); };
-                if (opEntry.op.isValued === false) { add(undefined); return undefined; }
-                return textState('value', word('The value'), opEntry.op.isList ? word('values, by commas') : '', (text) => {
-                  const typeClass = typeClassOf(columnEntry.column?.type);
-                  add(opEntry.op.isList ? text.split(',').map((one) => filterValueOf(one.trim(), typeClass)).filter((one) => one !== undefined) : filterValueOf(text, typeClass));
-                });
-              } }) }) },
-        disabledIf(action.filter ? null : word('Every row is checked already'), { id: 'filter-clear', label: word('Every row'), description: word('The conditions taken away'), icon: Filter, start: actionSet(action, (written) => ({ ...written, filter: undefined })) }),
+        filterSource.add,
+        filterSource.clear,
+        ...(isCompare ? [filterTarget.add, filterTarget.clear] : []),
         disabledIf(first, { id: 'up', label: word('Run it earlier'), description: word('One place up'), icon: ArrowUp, start: order(action.id, 'up') }),
         disabledIf(first, { id: 'top', label: word('Run it first'), icon: ArrowUp, start: order(action.id, 'top') }),
         disabledIf(last, { id: 'down', label: word('Run it later'), description: word('One place down'), icon: ArrowDown, start: order(action.id, 'down') }),
@@ -754,11 +779,10 @@ function commandAnswerGet(plan, { word, act }, path, target) {
         { id: 'remove', label: word('Remove it…'), description: word('Taken out of the plan'), icon: Trash2,
           start: () => confirmState(word, word('Remove {name}?', { name }), async () => { await act.run('check-plan-scene', () => act.call('check/plan/action/remove', { id, action: action.id })); act.sceneGo(scene === actionPathOf(action.id) ? ACTIONS : scene); }) },
     ];
-    const byId = (commandId) => list.find((one) => one.id === commandId);
     // asked on the label of one of its two basic things (or on a line of its key): what changes that thing
     if (isInScene === IDENTIFY_ID) return { heading: word('Rows found by'), list: [identifyForm, identifyGuid, identifyKey] };
-    if (isInScene === FILTER_ID) return { heading: isCompare ? word('Rows checked') : word('Rows of the source counted'), list: [filterForm, { ...byId('filter'), label: word('Add a condition…') }, byId('filter-clear')] };
-    if (isInScene === FILTER_TARGET_ID) return { heading: word('Rows of the target counted'), list: [filterTargetForm, filterTargetClear] };
+    if (isInScene === FILTER_ID) return { heading: isCompare ? word('Rows of the source checked') : word('Rows of the source counted'), list: [filterForm, { ...filterSource.add, label: word('Add a condition…') }, ...filterSource.presetList, filterSource.clear] };
+    if (isInScene === FILTER_TARGET_ID) return { heading: isCompare ? word('Rows of the target checked') : word('Rows of the target counted'), list: [filterTargetForm, { ...filterTarget.add, label: word('Add a condition…') }, ...filterTarget.presetList, filterTarget.clear] };
     return { heading: name, list: isInScene ? [...list, findAction] : list };
   };
   // ---- a mapping
@@ -791,7 +815,13 @@ function commandAnswerGet(plan, { word, act }, path, target) {
     if (kind === 'param') {
       const param = (plan.paramList ?? []).find((one) => one.id === key);
       if (!param) return [];
-      const paramSet = (patch) => async () => { await act.call('check/plan/param/set', { id, param: { id: param.id, type: param.type, ...(param.type === 'database' ? { database: param.database } : { schema: param.schema }), ...patch } }); await act.reload(); };
+      // bound anew, what it is narrowed by kept (a scope is a set of names, held against whatever it is bound to); what
+      // reaches the database only while it is the same database
+      const paramSet = (patch) => async () => {
+        const kept = Object.fromEntries(['tableScope', 'choiceScope', 'workerPerConnection', ...(patch.database === undefined ? ['connection', 'pool'] : [])].filter((key) => param[key] !== undefined).map((key) => [key, param[key]]));
+        await act.call('check/plan/param/set', { id, param: { id: param.id, type: param.type, ...(param.type === 'database' ? { database: param.database } : { schema: param.schema }), ...kept, ...patch } });
+        await act.reload();
+      };
       return {
         heading: `${param.id} · ${param.name ?? ''}`,
         list: [
@@ -802,6 +832,10 @@ function commandAnswerGet(plan, { word, act }, path, target) {
             start: () => ({ id: 'through', label: word('Reached through, when the plan runs'),
               search: () => ({ entryList: [{ id: '', label: word('its first connection'), icon: Database }, ...act.throughListOf(param.database).map((one) => ({ id: one.id, label: one.label, icon: Database }))] }),
               choose: (entry) => paramSet(entry.id.startsWith('pool:') ? { pool: entry.id.slice(5) } : entry.id.startsWith('connection:') ? { connection: entry.id.slice(11) } : {})() }) }),
+          // what it takes from outside copied into the plan, no action changed (doc/chk_impl.md#dependencies)
+          disabledIf(param.binding === 'bound' ? null : word('It is bound to nothing that is there: there is nothing to copy'),
+            { id: 'localize', label: word('Localize what the plan uses…'), description: param.type === 'database' ? word('Its tables and option sets copied into the plan') : word('Its rules and mappings written into the plan'),
+              icon: Copy, start: () => { act.dialogOpen('check-plan-localize', { id, param: param.id }); } }),
           ...(param.type === 'database' && param.database ? [{ id: 'page', label: word('Open the database'), icon: Database, start: pageTo(`/database/${param.database}`) }] : []),
           ...(param.type === 'mig-schema' && param.schema ? [{ id: 'page', label: word('Open the migration schema'), icon: Workflow, start: pageTo(`/mig-schema/${param.schema}`) }] : []),
           { id: 'remove', label: word('Remove it…'), description: word('A parameter something of the plan names is not removed'), icon: Trash2,
@@ -813,7 +847,6 @@ function commandAnswerGet(plan, { word, act }, path, target) {
       const map = mappingList.find((one) => one.key === key);
       return map ? mappingCommandList(map) : [];
     }
-    if (kind === 'exec') return [{ id: 'open', label: word('Open the execution'), icon: Play, start: pageTo(`/check/exec/${key}`) }];
     return [];
   }
   // ---- one action
@@ -870,8 +903,29 @@ export function columnSearch(columnList, text) {
     .map((column, index) => ({ column, index, rank: wordList.length ? rankOf(column) : 0 })).sort((a, b) => a.rank - b.rank || a.index - b.index).map((one) => one.column);
 }
 
-export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? text.replace(/\{(\w+)\}/g, (_, key) => param[key] ?? '') : text), act, signature } = {}) {
+// What the scenes of a plan draw when the tables of its database parameters are narrowed by scopes
+// (doc/dmt_core_scope.md#narrowing-a-view): the actions drawn (actionIdSet, view/check-data.js
+// actionShownSetOf) and the option set mappings they go through. Null when nothing is narrowed
+export function checkPlanShownOf(plan, actionIdSet) {
+  if (!actionIdSet) return null;
+  const choiceMapList = plan.choiceMapList ?? [];
+  const choiceKeySet = new Set();
+  for (const action of plan.actionList ?? []) {
+    if (!actionIdSet.has(action.id)) continue;
+    for (const column of action.resolved?.columnList ?? []) {
+      const map = column.choice?.by === 'map' ? choiceMapList.find((one) => one.name === column.choice.name || one.key === column.choice.map?.key) : null;
+      if (map) choiceKeySet.add(map.key);
+    }
+  }
+  return { actionIdSet, choiceKeySet, actionTotal: (plan.actionList ?? []).length, choiceTotal: choiceMapList.length };
+}
+
+// shown: what is drawn when a scope narrows the plan (checkPlanShownOf); the numbers, the order and the
+// commands stay those of the whole plan
+export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? text.replace(/\{(\w+)\}/g, (_, key) => param[key] ?? '') : text), act, signature, shown = null } = {}) {
   const actionList = plan.actionList ?? [];
+  const actionShownList = actionList.filter((action) => !shown || shown.actionIdSet.has(action.id));
+  const choiceMapShownList = (plan.choiceMapList ?? []).filter((map) => !shown || shown.choiceKeySet.has(map.key));
   const actionLabelOf = (action) => `${actionList.indexOf(action) + 1}. ${actionNameOf(action)}`;
   const sceneByPath = new Map();
   // the columns of the target a line let go on the empty canvas may be held against: searched by their
@@ -958,12 +1012,12 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
     let scene = null;
     if (path === CHECK_PLAN_SCENE_ROOT) {
       scene = { path, label: plan.name, viewDefault: 'board', viewList: [
-        { id: 'board', label: word('Everything'), description: word('Its parameters, its actions in order, its option set mappings, its executions'), diagram: boardBuild(plan, { word }) },
-        { id: 'tables', label: word('By table'), description: word('The tables read from at the left, those looked into at the right, a line per action'), diagram: tablesBuild(plan, { word }) },
+        { id: 'board', label: word('Everything'), description: word('Its parameters, its actions in order, its option set mappings'), diagram: boardBuild(plan, { word, shown, isReadOnly: !act }) },
+        { id: 'tables', label: word('By table'), description: word('The tables read from at the left, those looked into at the right, a line per action'), diagram: tablesBuild(plan, { word, shown }) },
       ] };
     }
-    if (path === ACTIONS) scene = { path, label: word('Actions'), description: word('In the order they run'), diagram: actionsOrderBuild(plan, { word }) };
-    if (path === MAPPINGS) scene = { path, label: word('Option set mappings'), diagram: mappingsBuild(plan, { word }) };
+    if (path === ACTIONS) scene = { path, label: word('Actions'), description: word('In the order they run'), diagram: actionsOrderBuild(plan, { word, shown }) };
+    if (path === MAPPINGS) scene = { path, label: word('Option set mappings'), diagram: mappingsBuild(plan, { word, shown }) };
     const actionMatch = path.match(/^\/plan\/actions\/([^/]+)$/);
     const action = actionMatch ? actionList.find((one) => one.id === actionMatch[1]) : null;
     if (action) {
@@ -996,8 +1050,8 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
     title: plan.name,
     labelGet: (path) => sceneOf(path)?.label ?? path,
     childListGet: (path) => (path === CHECK_PLAN_SCENE_ROOT ? [{ path: ACTIONS, label: word('Actions'), description: word('In the order they run') }, { path: MAPPINGS, label: word('Option set mappings') }]
-      : path === ACTIONS ? actionList.map((action) => ({ path: actionPathOf(action.id), label: actionLabelOf(action), description: word('an action') }))
-        : path === MAPPINGS ? (plan.choiceMapList ?? []).map((map) => ({ path: mappingPathOf(map.key), label: map.name || map.key, description: word('an option set mapping') })) : []),
+      : path === ACTIONS ? actionShownList.map((action) => ({ path: actionPathOf(action.id), label: actionLabelOf(action), description: word('an action') }))
+        : path === MAPPINGS ? choiceMapShownList.map((map) => ({ path: mappingPathOf(map.key), label: map.name || map.key, description: word('an option set mapping') })) : []),
     sceneGet: (path) => sceneOf(path),
     // a link the provider answers: a page of the app (nothing of the plan opens a form)
     linkOpen: (link) => {
@@ -1005,6 +1059,6 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
       act.go(String(link).slice(3));
       return true;
     },
-    commandListGet: (path, target) => (act ? checkPlanCommandListGet(plan, { word, act }, path, target) : []),
+    commandListGet: (path, target) => (act ? checkPlanCommandListGet(plan, { word, act, shown }, path, target) : []),
   };
 }

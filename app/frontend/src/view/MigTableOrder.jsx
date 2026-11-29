@@ -24,7 +24,10 @@ import { ActionButton, DataTable, Empty, FormDialog, KeyValue, NameCell, Page, P
 import { CardColumns } from '../components/CardColumns.jsx';
 import { NameField, nameDefault } from '../components/FormFields.jsx';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
-import { tableOrderProviderBuild } from '../graph/mig-table-order-scenes.js';
+import { tableOrderNarrow, tableOrderProviderBuild } from '../graph/mig-table-order-scenes.js';
+import { ScopeViewChip, useScopeSelect } from '../scope/ScopeViewChip.jsx';
+import { SCOPE_VIEW_ENTRY, scopeViewRead, scopeViewWrite } from '../scope/scope-view.js';
+import { uiState } from '../ui-state.js';
 import { PluginActionMenu } from '../plugins/index.jsx';
 import { ScopeRefField } from '../scope/ScopeRefField.jsx';
 import { store } from '../store.js';
@@ -117,6 +120,23 @@ const LookupList = ({ list }) => (
   <Typography variant="body2" sx={{ fontSize: 12.5 }}>{list.map((one) => `${one.columnName || one.column} → ${one.target}`).join(', ')}</Typography>
 );
 
+// The tables of an order narrowed by a table scope of its database (doc/dmt_core_scope.md#narrowing-a-view):
+// a chip in the bar of its scenes, remembered per order (scope.viewChosen, order:{database}/{order}), on
+// its page and in the overview of the database alike; what the scope keeps is given back (onSelected)
+export const OrderScopeChip = observer(function OrderScopeChip({ database, databaseName, orderId, scopeList, logicalList, onSelected }) {
+  const view = `order:${database}/${orderId}`;
+  const ref = scopeViewRead(uiState.get(SCOPE_VIEW_ENTRY), view);
+  const { selected, isLoading } = useScopeSelect(ref, database);
+  // while the scope chosen is read, the drawing stays as it was; once read, what it keeps narrows it
+  const key = ref ? JSON.stringify([ref, selected ? selected.logicalList?.length ?? -1 : 'reading', selected?.error ?? '']) : '';
+  useEffect(() => { if (!ref || selected) onSelected(orderId, ref ? selected : null); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const countText = selected?.logicalSet ? `${(logicalList ?? []).filter((one) => selected.logicalSet.has(one)).length}/${(logicalList ?? []).length}` : '';
+  return (
+    <ScopeViewChip type="table" label="Tables" holderList={[{ holder: database, label: databaseName, scopeList, path: `/database/${database}` }]} value={ref} isLoading={isLoading} selected={selected}
+      countText={countText} onChange={(next) => uiState.set(SCOPE_VIEW_ENTRY, scopeViewWrite(uiState.get(SCOPE_VIEW_ENTRY), view, next))} />
+  );
+});
+
 export const TableOrderDetail = observer(function TableOrderDetail({ database, id }) {
   const [data, setData] = useState(null);
   const path = tableOrderPathOf(database, id);
@@ -124,17 +144,32 @@ export const TableOrderDetail = observer(function TableOrderDetail({ database, i
   useEffect(() => { setData(null); }, [database, id]);
   useEffect(() => { load(); }, [load, store.refreshCount]);
   const order = data?.order;
+  // narrowed by a table scope of the database, in its scenes
+  const [selected, setSelected] = useState(null);
+  useEffect(() => { setSelected(null); }, [database, id]);
+  const onSelected = useCallback((orderId, next) => setSelected(next), []);
+  const [scopeList, setScopeList] = useState([]);
+  useEffect(() => { store.call('scope/list', { holder: database }).then((out) => setScopeList(out.scopeList ?? [])).catch(() => setScopeList([])); }, [database, store.refreshCount]);
   const provider = useMemo(() => {
     if (!order) return null;
-    return tableOrderProviderBuild(order.result, { word: t, title: order.name, signature: JSON.stringify([id, order.time, order.name, language.code]),
+    const logicalSet = selected?.logicalSet ?? null;
+    return tableOrderProviderBuild(tableOrderNarrow(order.result, logicalSet), { word: t, title: order.name, signature: JSON.stringify([id, order.time, order.name, language.code, logicalSet ? [...logicalSet].sort() : '*']),
       act: { tableOpen: (logical) => store.dialogOpen('table-detail', { database, table: logical }) } });
-  }, [order, id, database]);
+  }, [order, id, database, selected]);
+  const barTrailing = useCallback(() => (order
+    ? <OrderScopeChip database={database} databaseName={data?.database?.name ?? ''} orderId={id} scopeList={scopeList} logicalList={order.result.tableList.map((one) => one.logical)} onSelected={onSelected} />
+    : null), [order, database, data, id, scopeList, onSelected]);
   if (!data) return <Page kind="table-order" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} />;
   if (data.error) return <Page kind="table-order" title={id} lead={data.error} />;
   const { result } = order;
   const count = result.count;
-  const cycleList = result.groupList.filter((one) => one.isCycle);
-  const selfList = result.groupList.filter((one) => !one.isCycle && one.isSelf);
+  // the lists of the page follow the scope its diagram is narrowed by: one chip for the page
+  const keptSet = selected?.logicalSet ?? null;
+  const isKept = (logical) => !keptSet || keptSet.has(logical);
+  const cycleList = result.groupList.filter((one) => one.isCycle && one.tableList.some(isKept));
+  const selfList = result.groupList.filter((one) => !one.isCycle && one.isSelf && isKept(one.tableList[0]));
+  const tableRowList = result.tableList.filter((one) => isKept(one.logical));
+  const narrowedText = keptSet ? t('{count} of {total} shown: narrowed by the scope chosen in the bar of the diagram above.', { count: tableRowList.length, total: result.tableList.length }) : '';
   const nameOf = (logical) => result.tableList.find((one) => one.logical === logical)?.name || logical;
   return (
     <Page kind="table-order" path={path} title={order.name} isExample={data.database.isExample} isWide
@@ -173,7 +208,7 @@ export const TableOrderDetail = observer(function TableOrderDetail({ database, i
       {provider && (
         <Section title={t('The order in scenes')}
           lead={t('A block per level, in the order they are migrated in: the tables of one level wait for nothing of their own level, so they go in any order, or side by side. The view With lookups draws what each table waits for; the view Swimlanes stands the levels top to bottom, a line from each table to what it looks up above it, a cycle a group of its own; the view Matrix gives a row and a column to each table, a dot where one looks up another. A cycle opens its tables with the lookups between them, the deferred ones dashed.')}>
-          <Box sx={{ height: 560 }}><DiagramScenes provider={provider} height={560} title={order.name} /></Box>
+          <Box sx={{ height: 560 }}><DiagramScenes provider={provider} height={560} title={order.name} barTrailing={barTrailing} /></Box>
         </Section>
       )}
       {cycleList.length > 0 && (
@@ -188,7 +223,8 @@ export const TableOrderDetail = observer(function TableOrderDetail({ database, i
       )}
       <Section title={t('Tables in order')} lead={t('Every table with its level, what it looks up among the tables ordered and what looks it up. A table looking itself up (a parent of the same table) orders nothing between tables: its own lookup is deferred.')}>
         <Box sx={{ maxHeight: 520, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
-          <DataTable tableId="table-order-table" rowList={result.tableList} rowKey={(row) => row.logical} onRowClick={(row) => store.dialogOpen('table-detail', { database, table: row.logical })}
+          {narrowedText && <Typography variant="caption" color="primary.main" component="div" sx={{ mb: 0.75 }}>{narrowedText}</Typography>}
+          <DataTable tableId="table-order-table" rowList={tableRowList} rowKey={(row) => row.logical} empty="No table of the order is in the scope chosen." onRowClick={(row) => store.dialogOpen('table-detail', { database, table: row.logical })}
             columnList={[
               { key: 'order', title: '#', isNum: true, widthSample: '0000' },
               { key: 'table', title: 'Table', render: (row) => <TwoLine main={row.name || row.logical} sub={row.name ? row.logical : ''} /> },

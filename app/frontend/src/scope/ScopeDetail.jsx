@@ -43,6 +43,7 @@ import { ReorderTable } from '../components/ReorderTable.jsx';
 import { Highlight, wordListOf } from '../components/NameTag.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
+import { SteadyText } from '../components/SteadyText.jsx';
 import { scopeDuplicate } from './scope-act.js';
 import { CHOICE_KIND_LABEL, SCOPE_COUNT_TEXT, SCOPE_STATE_COLOR, SCOPE_STATE_LABEL, SCOPE_THING_LABEL, SCOPE_TYPE_LABEL, scopeGroupNameList, scopeRefText } from './scope-data.js';
 
@@ -76,8 +77,8 @@ function FoundCell({ row, entryBy, type }) {
 function GroupChip({ label, count, isChosen, onClick }) {
   return (
     <Chip size="small" variant={isChosen ? 'filled' : 'outlined'} color={isChosen ? 'primary' : 'default'} onClick={onClick}
-      label={<Box component="span" sx={{ display: 'inline-flex', gap: 0.75, alignItems: 'baseline' }}>{label}<Box component="span" sx={{ fontSize: 11, opacity: 0.75, fontVariantNumeric: 'tabular-nums' }}>{count}</Box></Box>}
-      sx={{ height: 24, fontSize: 12.5, fontWeight: isChosen ? 600 : 400 }} />
+      label={<Box component="span" sx={{ display: 'inline-flex', gap: 0.75, alignItems: 'baseline' }}><SteadyText isBold={isChosen}>{label}</SteadyText><Box component="span" sx={{ fontSize: 11, opacity: 0.75, fontVariantNumeric: 'tabular-nums' }}>{count}</Box></Box>}
+      sx={{ height: 24, fontSize: 12.5 }} />
   );
 }
 
@@ -180,7 +181,7 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
         ? 'A set of tables: what is of concern. Each item names a table by its logical name, its display name, or both; held against what was read, it finds its table, or is said not found, and the rest goes on.'
         : 'A set of option sets: what is of concern. Each item names an option set by its name, its display name, or both; held against what was read, it finds its option set, or is said not found, and the rest goes on.')}
       action={<>
-        <ActionButton icon={<PlaylistAddOutlined />} variant="contained" disabled={!against} onClick={() => store.dialogOpen('scope-item-add', { ...param, type, group: groupChosen?.id ?? '' })}>{type === 'table' ? 'Add tables…' : 'Add option sets…'}</ActionButton>
+        <ActionButton icon={<PlaylistAddOutlined />} variant="contained" disabled={!against} disabledWhy={t('There is no database to take its names from yet.')} onClick={() => store.dialogOpen('scope-item-add', { ...param, type, group: groupChosen?.id ?? '' })}>{type === 'table' ? 'Add tables…' : 'Add option sets…'}</ActionButton>
         <ActionMenu label="More" icon={<MoreHoriz />} itemList={menuList} onChoose={menuChoose} />
       </>}>
       <CardColumns minWidth={340} sx={{ mt: 3.5 }}>
@@ -257,7 +258,7 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
               <Typography variant="caption" color="text.secondary" noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{t('{count} of {total}', { count: rowList.length, total: scope.itemCount })}</Typography>
               <Box sx={{ flex: 1 }} />
               {/* what is shown, put into a group together, or taken out of the one chosen */}
-              {groupChosen && <ActionButton disabled={rowList.length === 0} busyKey="scope-group-item" onClick={() => groupPut(groupChosen, false)}>{t('Take those shown out of {name}', { name: groupChosen.name })}</ActionButton>}
+              {groupChosen && <ActionButton disabled={rowList.length === 0} disabledWhy={t('None is shown.')} busyKey="scope-group-item" onClick={() => groupPut(groupChosen, false)}>{t('Take those shown out of {name}', { name: groupChosen.name })}</ActionButton>}
               <ActionMenu label={isNarrowed ? 'Put those shown into a group' : 'Put every item into a group'} icon={<LabelOutlined sx={{ fontSize: 19 }} />} disabled={rowList.length === 0 || groupList.length === 0}
                 itemList={groupList.filter((group) => group.id !== groupShown).map((group) => ({ id: group.id, label: group.name }))} onChoose={(item) => groupPut(groupList.find((one) => one.id === item.id), true)} />
             </Stack>

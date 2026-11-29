@@ -3,58 +3,113 @@
 // general IconTree, its items built from the graph of the resources by graph/side-diagram.js; a click
 // on a node goes there. The kinds are folded and opened by the small buttons on the forks of the
 // line from the overview (what is folded is remembered), and so is the tree of a kind (Queries).
-// Shown and hidden from the header line.
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+// What stands under a kind is a file tree (view/SideFileTree.jsx), or compact icon nodes joined by lines:
+// the reader's choice, by the switch at its top right (uiState side.kindStyle). Shown and hidden from the
+// header line.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
+import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
+import ViewListOutlined from '@mui/icons-material/ViewListOutlined';
 import KeyboardDoubleArrowLeft from '@mui/icons-material/KeyboardDoubleArrowLeft';
 import KeyboardDoubleArrowRight from '@mui/icons-material/KeyboardDoubleArrowRight';
 import { IconTree } from '../components/IconTree.jsx';
 import { DEFAULTS } from '../graph/graph-diagram.js';
-import { SIDE_IS_SLANT, SIDE_TREE_OPTION, sideItemIdOf, sideItemListBuild, sideNodeOf, sideRelationFinish } from '../graph/side-diagram.js';
+import { SIDE_IS_SLANT, SIDE_KIND_STYLE_DEFAULT, SIDE_TREE_OPTION, sideItemIdOf, sideItemListBuild, sideNodeOf, sideRelationFinish } from '../graph/side-diagram.js';
 import { SIDE_TREE_BY_KIND } from './side-tree.js';
+import { KindFileTree } from './SideFileTree.jsx';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { t } from '../i18n.js';
 
-// its width is the reader's (uiState side.width): the edge between it and the page is dragged (App.jsx)
+// its width is the reader's (uiState side.width): the edge between it and the page is dragged (App.jsx),
+// never below SIDE_WIDTH_MIN (the min of side.width in backend/dmt/core/ui_state_entry.yaml: the same),
+// so a name under a kind keeps some words beside the lane of the dashed lines
+export const SIDE_WIDTH_MIN = 280;
 const RAIL_WIDTH = 36;
 const PADDING_X = 14;
+// what stands under a kind: a file tree, or icon nodes joined by lines (graph/side-diagram.js)
+const kindStyleOf = () => uiState.get('side.kindStyle') ?? SIDE_KIND_STYLE_DEFAULT;
+
+// the width the tree really has: the panel's less its padding and its scrollbar (a classic one takes
+// room, an overlay one none), or the panel over a narrow window, narrower than the width remembered.
+// Drawn with a width wider than this, the trunk of the dashed lines would stand out of sight
+function useWidthOf(ref, widthGuess) {
+  const [width, setWidth] = useState(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    const measure = () => setWidth(Math.floor(element.clientWidth) || null);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width ?? widthGuess;
+}
 
 
 const SideGraph = observer(function SideGraph() {
   // the graph of the tool shown, without the example when the config hides it
   const { graphToolShown: graph, path, root } = store;
-  const width = uiState.get('side.width') - PADDING_X * 2 - 8;
+  const hostRef = useRef(null);
+  const width = useWidthOf(hostRef, uiState.get('side.width') - PADDING_X * 2 - 8);
   // the items folded: remembered (uiState side.foldedList)
   const foldedIdList = uiState.get('side.foldedList');
-  const hostRef = useRef(null);
-  const itemList = useMemo(() => sideItemListBuild(graph, root), [graph, root]);
-  const focusId = useMemo(() => sideItemIdOf(graph, graph.get(path) ? path : root), [graph, path, root]);
+  const style = kindStyleOf();
+  const itemList = useMemo(() => sideItemListBuild(graph, root, style), [graph, root, style]);
+  const focusId = useMemo(() => sideItemIdOf(graph, graph.get(path) ? path : root, style), [graph, path, root, style]);
   // the row of a tree a reader chose last: an account under its pool is the one shown from there
   const rowChosen = store.sideRowChosen;
-  const diagramFinish = useMemo(() => sideRelationFinish(graph, path, width, rowChosen), [graph, path, width, rowChosen]);
+  const diagramFinish = useMemo(() => sideRelationFinish(graph, path, width, rowChosen, style), [graph, path, width, rowChosen, style]);
   const slotOf = useCallback((item, { isFolded, onFoldedChange }) => {
     const kind = graph.get(item.kindPath);
+    if (item.isFileTree) return kind ? <KindFileTree node={kind} style={style} /> : null;
     const Tree = SIDE_TREE_BY_KIND[kind?.kind];
     return Tree ? <Tree node={kind} isFolded={isFolded} onFoldedChange={onFoldedChange} /> : null;
-  }, [graph]);
+  }, [graph, style]);
   const labelOf = useCallback((item) => t(item.resource?.label ?? ''), []);
   // the one shown is brought into sight when it is out of it; nothing moves otherwise
   useEffect(() => {
     const frame = requestAnimationFrame(() => hostRef.current?.querySelector('.doc-card-icon.is-focus, [role="treeitem"][aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }));
     return () => cancelAnimationFrame(frame);
   }, [path, itemList, foldedIdList]);
-  if (itemList.length === 0) return null;
   return (
-    <Box ref={hostRef}>
+    <Box ref={hostRef} sx={{ position: 'relative' }}>
+      <KindStyleSwitch />
+      {itemList.length > 0 && (
       <IconTree itemList={itemList} nodeOf={sideNodeOf} width={width} focusId={focusId} isSlant={SIDE_IS_SLANT} option={SIDE_TREE_OPTION} defaults={DEFAULTS}
         foldedIdList={foldedIdList} onFoldedChange={(list) => uiState.set('side.foldedList', list)}
         slotOf={slotOf} diagramFinish={diagramFinish} labelOf={labelOf}
         onNodeClick={(node) => { if (node.link) { store.go(node.link); store.sideOverlayClose(); } }} />
+      )}
     </Box>
+  );
+});
+
+// What stands under a kind, chosen at the right of the overview's row: a file tree, or marks joined by lines.
+// Remembered (uiState side.kindStyle); the tree is the same tree either way, only drawn otherwise
+const KIND_STYLE_CHOICE = [
+  { value: 'file', label: 'Under a kind: a file tree', Icon: ViewListOutlined },
+  { value: 'icon', label: 'Under a kind: marks joined by lines', Icon: AccountTreeOutlined },
+];
+const KindStyleSwitch = observer(function KindStyleSwitch() {
+  return (
+    <ToggleButtonGroup exclusive size="small" value={kindStyleOf()} aria-label={t('What stands under a kind')}
+      onChange={(event, value) => { if (value) uiState.set('side.kindStyle', value); }}
+      // in the row of the overview, which no dashed line reaches, scrolled with the tree; left of the button hiding the panel
+      sx={{ position: 'absolute', top: -10, right: 26, zIndex: 2, bgcolor: 'background.default', '& .MuiToggleButton-root': { p: '3px', border: 'none', color: 'text.disabled', '&.Mui-selected': { color: 'text.primary', bgcolor: 'action.selected' } } }}>
+      {KIND_STYLE_CHOICE.map(({ value, label, Icon }) => (
+        <ToggleButton key={value} value={value} aria-label={t(label)}>
+          {/* the tip on the icon: a tooltip around the button would hide it from the group */}
+          <Tooltip title={t(label)} disableInteractive><Box component="span" sx={{ display: 'inline-flex' }}><Icon sx={{ fontSize: 17 }} /></Box></Tooltip>
+        </ToggleButton>
+      ))}
+    </ToggleButtonGroup>
   );
 });
 

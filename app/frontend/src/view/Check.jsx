@@ -13,10 +13,12 @@ import { store } from '../store.js';
 import { CheckExecDetail, CheckExecList, CheckReportDetail, checkExecDialogs } from './CheckExec.jsx';
 import { CheckPlanDetail, CheckPlanList } from './CheckPlan.jsx';
 import { checkPlanDialogs } from './CheckPlanDialog.jsx';
+import { checkPlanDependDialogs } from './CheckPlanDepend.jsx';
+import { checkPlanVersionDialogs } from './CheckPlanVersion.jsx';
 import { Overview } from './Overview.jsx';
 import { ScopeDetail } from '../scope/ScopeDetail.jsx';
 
-export const checkDialogs = { ...checkPlanDialogs, ...checkExecDialogs };
+export const checkDialogs = { ...checkPlanDialogs, ...checkPlanVersionDialogs, ...checkPlanDependDialogs, ...checkExecDialogs };
 
 export const CheckView = observer(function CheckView() {
   const [, kind, id, sub, subId] = pathSegmentList(store.path);

@@ -48,6 +48,7 @@ import { CodeEditor } from '../components/CodeEditor.jsx';
 import { PanelSplit } from '../components/PanelSplit.jsx';
 import { TreeView } from '../components/TreeView.jsx';
 import { ActionButton, FormDialog, SelectField, StatusChip } from '../components/index.jsx';
+import { NumberField } from '../components/NumberField.jsx';
 import { DiagramPan } from '../diagram/DiagramHost.jsx';
 import { planDiagramBuild, planNodeId } from '../graph/tsql2csharp-diagram.js';
 import { language, t } from '../i18n.js';
@@ -532,8 +533,8 @@ const CsharpOption = observer(function CsharpOption({ draftKey, onClose }) {
         text={t('A table joined to rows already read is asked for the rows of their keys, some keys at a time. Off: the whole table is read, in one go.')} />
       <OptionSwitch label={t('Join a table that may have several rows as a link-entity')} isOn={option.isLinkMany} onChange={(isLinkMany) => set({ isLinkMany })}
         text={t('Off: only a table joined on its own key (one row at most) is a link-entity of the query; any other is a read of its own. On: fewer queries, paged by page number, since a paging cookie can lose rows there.')} />
-      <TextField label={t('Link-entities in one query, at most')} value={String(option.linkEntityMax)} onChange={(event) => set({ linkEntityMax: event.target.value })} type="number"
-        helperText={t('From 0 to 15. Dataverse online takes 15; an older on-premises server may take 10.')} slotProps={{ htmlInput: { min: 0, max: 15 }, inputLabel: { shrink: true } }} />
+      <NumberField label={t('Link-entities in one query, at most')} value={option.linkEntityMax} min={0} max={15} onChange={(value) => set({ linkEntityMax: value })}
+        helperText={t('From 0 to 15. Dataverse online takes 15; an older on-premises server may take 10.')} />
       <TextField label={t('Inputs given from outside the text')} value={inputText} onChange={(event) => setInputText(event.target.value)} placeholder="@from, @to" error={!isInputValid}
         helperText={t('The variables a report screen gives, which the T-SQL names but never declares, separated by commas. Each is a setting of the program; any other variable never declared is an error.')}
         slotProps={{ inputLabel: { shrink: true } }} />

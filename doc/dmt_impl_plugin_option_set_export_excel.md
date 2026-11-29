@@ -56,6 +56,7 @@ On the page of a database the button of the scan (*Read global option sets*, and
 | language (`language`) | `en`, `ja`: the headings, the type, and the labels where the scan has them in that language (else their text as read) | the language of the app |
 | rows (`kinds`) | `global`, `local`, at least one; only those the version holds (`local` needs scope `all`) | all the version holds |
 | Yes/No sets (`excludeBoolean`) | leave out two-option (Yes/No) sets | the panel: ticked; the api: false |
+| the option sets exported (`choiceScope`) | none (every set of the version), or an option set scope of the database, the whole of it or some of its groups, matched against the version exported; the reply says it (`choiceScope`: the scope, how many of how many) ([Narrowing a view](dmt_core_scope.md#narrowing-a-view)). A scope keeping no set of the version is refused | none |
 | columns (`columns`) | an ordered subset of `displayName`, `name`, `type`, `values`, `usageTable`, `usageColumn`, at least one, no repeats; the last two only from a version scanned with columns | `displayName`, `name`, `type`, `values`; the panel adds `usageTable` and `usageColumn` when the newest version has columns |
 | file name (`fileName`) | a Windows file name; `.xlsx` added when missing | the panel: `option-sets-{database}-{yyyymmdd-hhmm}`; the api: `option-sets-{exportId}.xlsx` |
 
@@ -88,7 +89,7 @@ The file is written whole by rename, after a flush to the disk, so a file of the
 | | |
 | --- | --- |
 | `option-set-excel/input { id }` | `versionList` (every saved version, the newest first: `itemKey`, `versionId`, `time`, `note`, `isHead`, `scope`, `columns`), `canScan`, `columnList` |
-| `option-set-excel/export { id, itemKey?, version?, language?, columns?, kinds?, refresh?, fileName?, excludeBoolean? }` | the export itself: `exportId`, `fileName`, `optionSetCount`, `rowCount`, `scan` (the parameters of the version read), `database`, `itemKey`, `version`, `timeRead`, `language`. Every parameter is checked before anything connects |
+| `option-set-excel/export { id, itemKey?, version?, language?, columns?, kinds?, refresh?, fileName?, excludeBoolean?, choiceScope? }` | the export itself: `exportId`, `fileName`, `optionSetCount`, `rowCount`, `scan` (the parameters of the version read), `database`, `itemKey`, `version`, `timeRead`, `language`. Every parameter is checked before anything connects |
 | `option-set-excel/download { exportId }` | `fileName`, `mimeType`, `base64` of a file exported before; an id is lowercase letters and digits only. An export from before file names could be chosen has no `.json` beside it and is named `option-sets-{exportId}.xlsx` |
 | action `database.option-sets.export` | the same parameters, sent to `/database/{id}`; its reply is the component `option-set-excel` with the result of the export, never the bytes of the file ([dmt_impl_message.md](dmt_impl_message.md)) |
 

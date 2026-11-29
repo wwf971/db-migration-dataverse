@@ -21,8 +21,10 @@ mig-plan ───── operator nodes + actions (dependencies, groups)
      ▼
 mig-exec ───── runs bound to accounts; per action: a log, per record: an outcome
 
-database ×2 (+ mig-schema) ──▶ check-plan ──▶ check-exec ──▶ check-report     the data check, beside the migration
-                                (+ scopes: its tables and option sets of concern)
+database ×2 (+ mig-schema) ┄┄▶ check-plan ┄┄▶ check-exec ──▶ check-report     the data check, beside the migration
+                 named by its parameters  │  a document in versions   │  froze the plan into a resource of its own:
+                 (bound, rebound, or its  │  (+ scopes: its tables    │  says which version it came from, follows none
+                 definitions localized)   │  and option sets of concern)
 ```
 
 Each resource is a kind of data item of the type `db-migration.workspace` (`react-doc-package/db-migration-tool/type.yaml`; react-doc: `main/doc_page_impl_type.md#kinds-of-data-items`): a connection's shape is a schema there, the one the backend checks; what a read leaves behind (table and choice names, canvases, a frozen reading) is internal to the tool, registered nowhere.
@@ -37,8 +39,8 @@ Each resource is a kind of data item of the type `db-migration.workspace` (`reac
 | migration plan | `/mig-plan/{id}` | how it happens: operator nodes and actions with dependencies | [dmt_core_mig_plan.md](dmt_core_mig_plan.md) |
 | migration execution | `/mig-exec/{id}` | a plan run: state, accounts bound per run, action logs, record outcomes | [dmt_core_mig_exec.md](dmt_core_mig_exec.md) |
 | diagram | `/diagram/{id}` | an explanatory card diagram, held or imported, attached to any resource | [dmt_core_diagram.md](dmt_core_diagram.md) |
-| check plan | `/check/plan/{id}` | whether the rows of source tables are in target tables, and the same: a series of check actions on the databases it is given as parameters (and, optionally, migration schemas to take rules from) | [chk_impl.md](chk_impl.md#the-check-plan) |
-| check execution, report | `/check/exec/{id}`, `…/report` | a check plan frozen and run in batches; complete, the receipts of its actions as a report | [chk_impl.md](chk_impl.md#the-execution) |
+| check plan | `/check/plan/{id}` | whether the rows of source tables are in target tables, and the same: a series of check actions on the parameters it depends on, by name (databases, and, optionally, migration schemas to take rules from); **one document kept in versions** | [chk_impl.md](chk_impl.md#the-check-plan) |
+| check execution, report | `/check/exec/{id}`, `…/report` | a check plan frozen into a resource of its own and run in batches; complete, the receipts of its actions as a report | [chk_impl.md](chk_impl.md#the-execution) |
 | config | (the header's menu) | the semantic settings of the app, as stacked layers | [dmt_core_config.md](dmt_core_config.md) |
 
 ## Where it is kept
@@ -75,7 +77,7 @@ Two things are not items, on purpose:
 | your data and an instance, in either direction | refused |
 | two instances (two types, or two of one type) | refused |
 
-- A relation is whatever an item names in its data (a key, a path, a file of the workspace). **Every write is checked** (`backend/dmt/core/isolation.py`, called by the one place items are written), and a new kind of item declares what it names, or is refused.
+- A relation is whatever an item names in its data (a key, a path, a file of the workspace). **Every write is checked** (`backend/dmt/core/isolation.py`, called by the one place items are written), and a new kind of item declares what it names, or is refused. **Where something came from, said as an annotation, is no relation** (a check execution saying which version of which plan it was made from, a definition localized into a plan saying which reading it was copied from): never followed, never declared, nothing to break.
 - **What is made from or for a resource lies in its data folder**; what names nothing lies in your data. A person may add to an example (a canvas on its database, a pool of it, a plan of its schema): it becomes part of the instance and goes with it.
 - What a built-in resource is (an API system) lies in no folder: anyone may name it.
 - The app offers only what may be named: a choice of what a resource relates to lists those of its folder.
@@ -84,10 +86,4 @@ The rule, its implementation and the types of example: [dmt_impl_example.md](dmt
 
 ## Principles
 
-- **Example data is managed, never mixed.** An example instance is a data folder the tool makes and takes away whole, isolated from your data and from every other instance ([above](#example-data-is-isolated)); nothing a person makes from scratch is written into it, and removing it leaves the other data folders as they are.
-- **Work on what is of concern.** A real database holds thousands of tables: a scope says which are of concern, and what would work on the whole database works on what a scope keeps of it ([dmt_core_scope.md](dmt_core_scope.md)); the tool proposes what names and types tell, and a person decides ([dmt_impl_suggest.md](dmt_impl_suggest.md)).
-- **Freeze what is built on.** What a later resource is built from is copied into it with where it came from (object, item key, version): a schema freezes the readings it maps, an execution the version of the plan it runs, a check execution its check plan resolved. A newer reading or plan changes nothing until a person takes it.
-- **Roles belong to the relation.** A database is neither source nor target; a schema makes one its source and one its target (the same database may be both).
-- **Reading is an action**, never a side effect of looking; so is everything else done to a resource: a request sent to it, its result the reply ([dmt_impl_message.md](dmt_impl_message.md)).
-- **What cannot be resolved is a problem, never an exception**: a schema, a plan, an import of a diagram say what is wrong where, and keep working on the rest.
-- **Never overwrite in the target.** A record found there already is compared: the same is passed over, a different one is a conflict, logged and left as it is ([dmt_core_mig_exec.md](dmt_core_mig_exec.md#a-record)).
+**The principles of the tool are one document, [dmt_core_principle.md](dmt_core_principle.md)**, those of the model among them ([The model](dmt_core_principle.md#the-model): example data managed and never mixed, work on what is of concern, freeze what is built on into a resource of its own, **depend by name and tolerate what is not found**, roles belong to the relation, reading is an action, a problem never an exception, a document a person works on kept in versions, never overwrite in the target). Every change keeps them.

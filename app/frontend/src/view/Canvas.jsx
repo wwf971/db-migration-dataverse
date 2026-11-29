@@ -14,6 +14,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { alpha } from '@mui/material/styles';
+import Alert from '@mui/material/Alert';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -40,11 +41,15 @@ import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import { ListPlus, Table2 } from 'lucide-react';
 import { parse as yamlParse } from 'yaml';
 import { migrationModelBuild } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationData.js';
-import { migrationDbProviderBuild } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationScenes.js';
+import { MIGRATION_RELATION_SHAPE_LIST, MIGRATION_RELATION_SHAPE_MAX, migrationDbProviderBuild, migrationRelationCountOf, migrationRelationIsHeavy, migrationRelationShapeOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationScenes.js';
+import { switchPathViewRead } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram-switch/SwitchData.js';
 import { migrationCanvasSync, migrationCanvasTableListOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationCanvas.js';
-import { ActionButton, ExampleMark, Page, RenameButton, ResourceIcon, timeShort } from '../components/index.jsx';
+import { ActionButton, BarChip, ExampleMark, FormDialog, Page, RenameButton, ResourceIcon, timeShort } from '../components/index.jsx';
 import { DiagramEdit, DiagramScenes, DiagramView } from '../diagram/DiagramHost.jsx';
 import { canvasArrangeAfterAdd } from '../graph/canvas-diagram.js';
+import { readingChosenRead, readingChosenWrite, scanTypeOf } from '../graph/database-scenes.js';
+import { ScopeViewChip } from '../scope/ScopeViewChip.jsx';
+import { uiState } from '../ui-state.js';
 import { store } from '../store.js';
 import { language, t } from '../i18n.js';
 import { nameMatch, wordListOf } from '../components/NameTag.jsx';
@@ -87,12 +92,70 @@ export function canvasDiagramOf(data) {
 }
 
 // what a scan made, as the scenes of the framework (migrationDbProviderBuild): under root, named label
-export function canvasProviderBuild(data, { root = ROOT, label, title, signature } = {}) {
+// relationShape: how the views Relationships draw its tables (the reader's, remembered per canvas: relationShapeOf)
+export function canvasProviderBuild(data, { root = ROOT, label, title, signature, relationShape = 'auto' } = {}) {
   const { model, db } = canvasModelOf(data);
   const name = label ?? t(data.canvas.name);
   return migrationDbProviderBuild(model, db, { root, label: name, title: title ?? `${name} — ${data.database.name}`, erColumnCountMax: COLUMN_COUNT_MAX,
-    erTableCountMax: TABLE_COUNT_MAX, isChoiceLocalShown: true, signature });
+    erTableCountMax: TABLE_COUNT_MAX, isChoiceLocalShown: true, relationShape, signature });
 }
+
+// How the views Relationships of a canvas draw its tables (doc/dmt_impl_ui.md#the-relationships-of-a-canvas): the
+// reader's choice, remembered per canvas (uiState canvas.relationShape), automatic until one is made (cards for a
+// few, labels for many, squares for very many: the framework's migrationRelationShapeOf)
+const relationShapeOf = (canvasId) => uiState.get('canvas.relationShape')?.[canvasId] ?? 'auto';
+const relationShapeWrite = (canvasId, shape) => {
+  const next = { ...(uiState.get('canvas.relationShape') ?? {}) };
+  if (shape === 'auto') delete next[canvasId]; else next[canvasId] = shape;
+  uiState.set('canvas.relationShape', Object.keys(next).length ? next : null);
+};
+const RELATION_SHAPE_WORD = { auto: 'Automatic', card: 'Cards', label: 'Labels', square: 'Squares' };
+// what each choice draws, said under it; past what a shape draws well, that it is slow
+const relationShapeHintOf = (shape, count) => {
+  if (shape === 'auto') return t('By how many there are: cards up to {card}, labels up to {label}, then squares', { card: MIGRATION_RELATION_SHAPE_MAX.card, label: MIGRATION_RELATION_SHAPE_MAX.label });
+  if (migrationRelationIsHeavy(count, shape)) return t('Slow with {count} tables: drawn well up to {max}', { count, max: MIGRATION_RELATION_SHAPE_MAX[shape] });
+  return t({ card: 'A card of its two names each', label: 'A label of its name each, lighter', square: 'A small square each, its names under the pointer' }[shape]);
+};
+
+// the chip in the bar of the views Relationships: what the tables are drawn as, and the choice of it. A shape past
+// what it draws well (cards for more than 150 things) is asked once more before it is drawn
+const RelationShapeChip = observer(function RelationShapeChip({ canvasId, count }) {
+  const [anchor, setAnchor] = useState(null);
+  const [asked, setAsked] = useState(null);
+  const chosen = relationShapeOf(canvasId);
+  const drawn = migrationRelationShapeOf(count, chosen);
+  const choose = (shape) => {
+    setAnchor(null);
+    if (shape !== 'auto' && shape !== chosen && migrationRelationIsHeavy(count, shape)) setAsked(shape);
+    else relationShapeWrite(canvasId, shape);
+  };
+  const label = chosen === 'auto' ? t('Tables as: automatic ({shape})', { shape: t(RELATION_SHAPE_WORD[drawn]).toLowerCase() }) : t('Tables as: {shape}', { shape: t(RELATION_SHAPE_WORD[chosen]).toLowerCase() });
+  return (
+    <>
+      <BarChip icon={<TableRowsOutlined sx={{ fontSize: 15 }} />} label={label} isActive={chosen !== 'auto'} title={t('How the tables of the relationships are drawn')} onClick={(event) => setAnchor(event.currentTarget)} />
+      <Menu open={Boolean(anchor)} anchorEl={anchor} onClose={() => setAnchor(null)} slotProps={{ list: { dense: true }, paper: { sx: { maxWidth: 360 } } }}>
+        {MIGRATION_RELATION_SHAPE_LIST.map((shape) => {
+          const isHeavy = shape !== 'auto' && migrationRelationIsHeavy(count, shape);
+          return (
+            <MenuItem key={shape} selected={shape === chosen} onClick={() => choose(shape)}>
+              <ListItemIcon>{shape === chosen ? <CheckOutlined sx={{ fontSize: 17 }} /> : null}</ListItemIcon>
+              <ListItemText primary={t(RELATION_SHAPE_WORD[shape])} secondary={relationShapeHintOf(shape, count)}
+                slotProps={{ primary: { sx: { fontSize: 13 } }, secondary: { sx: { fontSize: 11.5, whiteSpace: 'normal', color: isHeavy ? 'warning.main' : undefined } } }} />
+            </MenuItem>
+          );
+        })}
+      </Menu>
+      {asked && (
+        <FormDialog title={asked === 'card' ? t('Draw {count} tables as cards?', { count }) : t('Draw {count} tables as labels?', { count })}
+          lead={t('More than {max} of them are slow to draw and to move: the page may hold a moment while they are drawn, and zooming and dragging are slow. The choice is kept for this canvas, and Automatic gives it back.', { max: MIGRATION_RELATION_SHAPE_MAX[asked] })}
+          actionLabel={asked === 'card' ? t('Draw as cards') : t('Draw as labels')} actionColor="warning"
+          onAction={() => { relationShapeWrite(canvasId, asked); setAsked(null); }} onClose={() => setAsked(null)} />
+      )}
+    </>
+  );
+});
+// the bar of the scenes of a scan: the chip of the shape while a view Relationships is shown
+const relationBarOf = (canvasId, count) => (store) => (switchPathViewRead(store.pathCurrent).view.startsWith('relation') ? <RelationShapeChip canvasId={canvasId} count={count} /> : null);
 
 // what covers a canvas while another is read or drawn: the canvas under it takes nothing, the rest of
 // the page goes on
@@ -122,13 +185,21 @@ export const CanvasLook = observer(function CanvasLook({ data, height, onStore, 
     return () => { isLive = false; cancelAnimationFrame(frame); };
   }, [data]);
   const isDrawing = Boolean(data) && shown !== data;
+  const relationShape = shown ? relationShapeOf(shown.canvas.id) : 'auto';
   const provider = useMemo(() => {
     if (!shown?.itemList?.length || shown.canvas.origin === 'user') return null;
-    // what the scenes say by name is in their signature too: a canvas or its database renamed is drawn anew
-    return canvasProviderBuild(shown, { signature: JSON.stringify([shown.canvas.id, shown.canvas.time, shown.canvas.isSystemColumnShown, shown.canvas.name, shown.database.name, language.code]) });
-  }, [shown, language.code]); // eslint-disable-line react-hooks/exhaustive-deps
+    // what the scenes say by name is in their signature too: a canvas or its database renamed is drawn anew; so is the shape chosen
+    return canvasProviderBuild(shown, { relationShape, signature: JSON.stringify([shown.canvas.id, shown.canvas.time, shown.canvas.isSystemColumnShown, shown.canvas.name, shown.database.name, language.code, relationShape]) });
+  }, [shown, language.code, relationShape]); // eslint-disable-line react-hooks/exhaustive-deps
+  // how many things its relationships draw, for the warning of a shape past what it draws well
+  const relationCount = useMemo(() => {
+    if (!provider) return 0;
+    const { model, db } = canvasModelOf(shown);
+    return migrationRelationCountOf(model, db);
+  }, [provider]); // eslint-disable-line react-hooks/exhaustive-deps
+  const barTrailing = useMemo(() => (provider ? relationBarOf(shown.canvas.id, relationCount) : undefined), [provider, relationCount]); // eslint-disable-line react-hooks/exhaustive-deps
   const source = useMemo(() => (shown?.canvas.origin === 'user' && shown.itemList.length ? JSON.stringify(canvasDiagramOf(shown)) : ''), [shown]);
-  const look = provider ? <DiagramScenes provider={provider} onStore={onStore} height={height} />
+  const look = provider ? <DiagramScenes provider={provider} onStore={onStore} height={height} barTrailing={barTrailing} />
     : source ? <DiagramView key={`${shown.canvas.id}:${shown.versionList?.[0]?.versionId}`} source={source} viewKey={`canvas:${shown.canvas.id}`} height={height} isFill={isFill} />
       : null;
   return (
@@ -243,6 +314,9 @@ const CanvasEditor = observer(function CanvasEditor({ data, loadKey, barElement,
   );
 });
 
+// what a scan result or a canvas is shown with, remembered (ui_state_entry.yaml database.readingChosen)
+const READING_CHOSEN = 'database.readingChosen';
+
 export const CanvasDetail = observer(function CanvasDetail({ database: databaseId, id }) {
   const [data, setData] = useState(null);
   const [loadKey, setLoadKey] = useState(0);
@@ -262,6 +336,24 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
     setLoadKey((count) => count + 1);
   }, [databaseId, id]);
   useEffect(() => { setData(null); setSwitchStore(null); setIsEditing(false); load(); }, [load]);
+  // the scope it is looked at through (doc/dmt_core_scope.md#narrowing-a-view): remembered with the
+  // overview of the database, alike; the canvas as narrowed is read beside the whole of it, which an
+  // edit works on
+  const chosenScope = readingChosenRead(uiState.get(READING_CHOSEN), databaseId, id).scope;
+  const [scopeList, setScopeList] = useState([]);
+  useEffect(() => { store.call('scope/list', { holder: databaseId }).then((out) => setScopeList(out.scopeList ?? [])).catch(() => setScopeList([])); }, [databaseId, store.refreshCount]);
+  const [scoped, setScoped] = useState(null);
+  const scopeType = scanTypeOf(data?.canvas);
+  const scopeKey = chosenScope && data?.canvas ? JSON.stringify([chosenScope, data.canvas.time, loadKey]) : '';
+  useEffect(() => {
+    if (!scopeKey) { setScoped(null); return undefined; }
+    let isLive = true;
+    setScoped((old) => (old ? { ...old, isLoading: true } : { isLoading: true }));
+    store.call('canvas/get', { database: databaseId, id, [scopeType === 'choice' ? 'choiceScope' : 'tableScope']: chosenScope })
+      .then((next) => { if (isLive) setScoped({ data: next }); }).catch((error) => { if (isLive) setScoped({ error: error.message }); });
+    return () => { isLive = false; };
+  }, [scopeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scopeChoose = (scope) => uiState.set(READING_CHOSEN, readingChosenWrite(uiState.get(READING_CHOSEN), databaseId, id, { scope }));
   // a name changed elsewhere (the rename form) is read with everything else
   const nameNow = store.graph.get(path)?.label;
   useEffect(() => { if (data?.canvas && nameNow && nameNow !== data.canvas.name) setData({ ...data, canvas: { ...data.canvas, name: nameNow } }); }, [nameNow]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -276,8 +368,10 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
   const act = (key, name, param, success) => store.run(key, async () => { onReload(await store.call(name, { database: databaseId, id, ...param })); store.refresh(); }, success);
   // what the scene shown is about: a table of the canvas (the canvases of scans have scenes)
   const logical = switchStore?.pathCurrent?.startsWith(`${ROOT}/`) ? switchStore.pathCurrent.slice(ROOT.length + 1).split('/')[0].split('@')[0] : '';
-  const tableShown = data.tableList.find((one) => one.logical === logical);
-  const notInSchemaList = data.tableList.filter((one) => !one.isInSchema).map((one) => one.logical);
+  // what is drawn: the canvas as narrowed by its scope, else the whole of it (the chip of its tables lists it)
+  const drawn = chosenScope && scoped?.data ? scoped.data : data;
+  const tableShown = drawn.tableList.find((one) => one.logical === logical);
+  const notInSchemaList = drawn.tableList.filter((one) => !one.isInSchema).map((one) => one.logical);
   const schemaReason = data.isSchemaBound ? '' : 'The workspace has no migration schema yet.';
   const changeLast = data.changeList[0];
   const refresh = () => store.run('canvas-refresh', async () => {
@@ -301,7 +395,12 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
           </Typography>
         </Box>
         <Chip icon={<ResourceIcon kind="database" size={18} />} label={database.name} onClick={() => store.go(`/database/${database.id}`)} sx={{ pl: 0.5 }} />
-        <Chip icon={<TableRowsOutlined sx={{ fontSize: 15 }} />} label={data.tableList.length === 0 && canvas.choiceCount ? t('{count} option sets', { count: canvas.choiceCount }) : t('{count} tables', { count: data.tableList.length })} onClick={(event) => setTableAnchor(event.currentTarget)} disabled={data.tableList.length === 0} />
+        <Chip icon={<TableRowsOutlined sx={{ fontSize: 15 }} />} label={drawn.tableList.length === 0 && drawn.canvas.choiceCount ? t('{count} option sets', { count: drawn.canvas.choiceCount }) : t('{count} tables', { count: drawn.tableList.length })} onClick={(event) => setTableAnchor(event.currentTarget)} disabled={drawn.tableList.length === 0} />
+        {/* the scope it is looked at through: a table scope, an option set scope for a scan of option sets alone */}
+        <ScopeViewChip type={scopeType} holderList={[{ holder: databaseId, label: database.name, scopeList, path: `/database/${databaseId}` }]} value={chosenScope} onChange={scopeChoose}
+          countText={scoped?.data?.concern ? (scopeType === 'choice' ? `${scoped.data.concern.choiceCount}/${scoped.data.concern.choiceTotal}` : `${scoped.data.concern.tableCount}/${scoped.data.concern.tableTotal}`) : ''}
+          selected={scoped?.data ? { missingCount: (scoped.data.problemList ?? []).filter((one) => one.level === 'warning').length } : null} isLoading={Boolean(scoped?.isLoading)}
+          disabled={isUser && isEditing} disabledWhy={t('While it is edited, the whole canvas is drawn: save or cancel to look at it through a scope.')} />
         <Box sx={{ flex: 1 }} />
         {tableShown && (tableShown.isInSchema
           ? <Chip icon={<CheckOutlined sx={{ fontSize: 15 }} />} color="success" label={t('in the migration schema')} />
@@ -310,7 +409,7 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
         {isUser && <Box ref={setBarElement} className="dmt-diagram dmt-edit-bar" sx={{ flex: 'none', display: isEditing ? 'block' : 'none' }} />}
         {isUser && !isEditing && (
           <>
-            <ActionButton icon={<PlaylistAddOutlined />} disabled={!database.connection} onClick={() => { setCreateRequest({ actionId: 'table-add', key: Date.now() }); setIsEditing(true); }}>{t('Add tables…')}</ActionButton>
+            <ActionButton icon={<PlaylistAddOutlined />} disabled={!database.connection} disabledWhy={t('The database is reached by no connection yet: bind one on its page.')} onClick={() => { setCreateRequest({ actionId: 'table-add', key: Date.now() }); setIsEditing(true); }}>{t('Add tables…')}</ActionButton>
             <Tooltip title={t('Move its cards, add notes and lines, add a table where you double-click, take one off')} disableInteractive>
               <span><ActionButton icon={<EditOutlined />} variant="contained" onClick={() => { setCreateRequest(null); setIsEditing(true); }}>{t('Edit')}</ActionButton></span>
             </Tooltip>
@@ -338,10 +437,18 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
                 <Typography variant="body2" color="text.secondary">{t('Add tables of {name} to it: several at once with "Add tables…", or one by one while editing, by a double click where it should stand.', { name: database.name })}</Typography>
               </Stack>
             )
+          : scoped?.error
+            ? <Alert severity="error">{scoped.error}</Alert>
+          : chosenScope && scoped?.data && scoped.data.itemList.length === 0
+            ? (
+              <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
+                <Typography variant="body2" color="text.secondary">{t('Nothing of the canvas is in the scope chosen.')}</Typography>
+              </Box>
+            )
           : isUser
-            ? <Box sx={{ height: '100%' }} onDoubleClick={() => { setCreateRequest(null); setIsEditing(true); }} title={t('Double-click to edit')}><CanvasLook data={data} isFill /></Box>
+            ? <Box sx={{ height: '100%' }} onDoubleClick={() => { setCreateRequest(null); setIsEditing(true); }} title={t('Double-click to edit')}><CanvasLook data={chosenScope ? scoped?.data ?? null : data} isLoading={Boolean(chosenScope && !scoped?.data)} loadingText={t('Narrowing it to the scope…')} isFill /></Box>
           : data.itemList.length > 0
-            ? <CanvasLook data={data} onStore={setSwitchStore} />
+            ? <CanvasLook data={chosenScope ? scoped?.data ?? null : data} isLoading={Boolean(chosenScope && !scoped?.data)} loadingText={t('Narrowing it to the scope…')} onStore={setSwitchStore} />
             : (
               <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
                 <Typography variant="body2" color="text.secondary">{t('This scan found no table.')}</Typography>
@@ -349,13 +456,13 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
             )}
       </Box>
       <Menu anchorEl={tableAnchor} open={Boolean(tableAnchor)} onClose={() => setTableAnchor(null)} slotProps={{ paper: { sx: { maxHeight: 440, minWidth: 320 } } }}>
-        {data.tableList.slice(0, 200).map((one) => (
+        {drawn.tableList.slice(0, 200).map((one) => (
           <MenuItem key={one.logical} dense selected={one.logical === logical} onClick={() => { setTableAnchor(null); if (switchStore) switchStore.pathSet(`${ROOT}/${one.logical}`); else store.dialogOpen('table-detail', { database: databaseId, table: one.logical }); }}>
             <ListItemText primary={one.name} secondary={`${one.logical} · ${timeShort(one.timeRead)}`} slotProps={{ primary: { noWrap: true, sx: { fontSize: 13 } }, secondary: { noWrap: true, sx: { fontSize: 11.5 } } }} />
             {one.isInSchema && <Tooltip title={t('In the migration schema')} disableInteractive><CheckOutlined sx={{ fontSize: 15, color: 'success.main', ml: 2 }} /></Tooltip>}
           </MenuItem>
         ))}
-        {data.tableList.length > 200 && <MenuItem dense disabled>{t('{count} more', { count: data.tableList.length - 200 })}</MenuItem>}
+        {drawn.tableList.length > 200 && <MenuItem dense disabled>{t('{count} more', { count: drawn.tableList.length - 200 })}</MenuItem>}
         {notInSchemaList.length > 0 && notInSchemaList.length <= 60 && <Divider />}
         {notInSchemaList.length > 0 && notInSchemaList.length <= 60 && (
           <MenuItem dense disabled={Boolean(schemaReason)} onClick={() => { setTableAnchor(null); store.dialogOpen('schema-import', { database: databaseId, tableList: notInSchemaList }); }}>

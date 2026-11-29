@@ -21,6 +21,9 @@
 // Every segment of a path is a scene, so the path bar of the viewport names each.
 //
 // tableOrderProviderBuild(order, { word, act, signature }) answers the provider; act: { tableOpen(logical) }.
+// tableOrderNarrow(order, logicalSet) the order narrowed to the tables a scope keeps (doc/dmt_core_scope.md#narrowing-a-view):
+// drawn by the same views; a lookup to or from a table out of the scope is said on the row of the table
+// in it, a cycle with tables out of the scope keeps them as cards of their own (outside) in its scene.
 // tableOrderPictureListBuild(order, { word }) answers the views as pictures (diagram-picture.js): what the
 // Excel export of an order draws on its sheet Visualization.
 import { cardMatrixWidthGet } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CardMatrixData.js';
@@ -52,9 +55,21 @@ const CYCLE_ROW_STEP = 150;
 const wordPlain = (text, param) => (param ? text.replace(/\{(\w+)\}/g, (_, key) => param[key] ?? '') : text);
 const tableLabelOf = (table) => table.name || table.logical;
 
+// what a narrowed order says of a table's lookups out of the scope (tableOrderNarrow)
+function outsideTextListOf(table, word) {
+  return [table.outsideLookupList?.length ? word('looks up {count} outside the scope', { count: table.outsideLookupList.length }) : '',
+    table.outsideLookedUpByList?.length ? word('looked up by {count} outside the scope', { count: table.outsideLookedUpByList.length }) : ''].filter(Boolean);
+}
+
 // what a row says after the name of its table
 function tableTextOf(table, word) {
-  return [table.name ? table.logical : '', table.isSelf ? word('looks itself up') : '', table.isIntersect ? word('N:N') : ''].filter(Boolean).join(' · ');
+  return [table.name ? table.logical : '', table.isSelf ? word('looks itself up') : '', table.isIntersect ? word('N:N') : '', ...outsideTextListOf(table, word)].filter(Boolean).join(' · ');
+}
+
+// a cycle as its row says it: how many tables, and of a narrowed order how many of them are out of the scope
+function cycleTitleOf(group, word) {
+  const whole = group.tableListWhole?.length ?? group.tableList.length;
+  return group.outsideList?.length ? word('Cycle of {count} tables, {outside} of them outside the scope', { count: whole, outside: group.outsideList.length }) : word('Cycle of {count} tables', { count: whole });
 }
 
 // the rows of a level: its tables, a cycle headed by a row of its own with its tables one step in
@@ -63,7 +78,7 @@ function levelRowListBuild(order, level, { word }) {
   const rowList = [];
   for (const group of order.groupList.filter((one) => one.level === level)) {
     if (group.isCycle) {
-      rowList.push({ id: `cycle:${group.id}`, link: cyclePathOf(group.id), data: { title: word('Cycle of {count} tables', { count: group.tableList.length }), text: word('{count} lookups deferred', { count: group.deferList.length }), icon: 'refresh', tone: 'amber', statusTone: 'amber' } });
+      rowList.push({ id: `cycle:${group.id}`, link: cyclePathOf(group.id), data: { title: cycleTitleOf(group, word), text: word('{count} lookups deferred', { count: group.deferList.length }), icon: 'refresh', tone: 'amber', statusTone: 'amber' } });
     }
     for (const logical of group.tableList) {
       const table = tableBy.get(logical);
@@ -118,14 +133,18 @@ export function tableOrderLevelBuild(order, level, { word = wordPlain } = {}) {
 export function tableOrderCycleBuild(order, groupId, { word = wordPlain } = {}) {
   const group = order.groupList.find((one) => one.id === groupId);
   if (!group) return null;
-  const tableBy = new Map(order.tableList.map((table) => [table.logical, table]));
-  const memberSet = new Set(group.tableList);
-  const nodes = group.tableList.map((logical, index) => {
-    const table = tableBy.get(logical);
+  // a narrowed order (tableOrderNarrow): the cycle is said whole, its tables out of the scope drawn as outside
+  const tableBy = new Map((order.tableListWhole ?? order.tableList).map((table) => [table.logical, table]));
+  const memberList = group.tableListWhole ?? group.tableList;
+  const memberSet = new Set(memberList);
+  const inSet = new Set(group.tableList);
+  const nodes = memberList.map((logical, index) => {
+    const table = tableBy.get(logical) ?? { logical };
+    const isOutside = !inSet.has(logical);
     return { id: `table:${logical}`, renderer: { type: 'card-note' }, link: `table:${logical}`, position: { x: 0, y: index * CYCLE_ROW_STEP }, size: { width: CYCLE_CARD_WIDTH, height: 'auto' },
-      data: { title: `${index + 1}. ${tableLabelOf(table)}`, text: [table.logical, table.isSelf ? word('looks itself up') : ''].filter(Boolean).join(' · '), tone: 'amber' }, handles: CYCLE_HANDLE_LIST };
+      data: { title: `${index + 1}. ${tableLabelOf(table)}`, text: [table.logical, table.isSelf ? word('looks itself up') : '', isOutside ? word('outside the scope') : ''].filter(Boolean).join(' · '), tone: isOutside ? 'slate' : 'amber' }, handles: CYCLE_HANDLE_LIST };
   });
-  const connections = order.edgeList.filter((edge) => !edge.isSelf && memberSet.has(edge.source) && memberSet.has(edge.target)).map((edge) => {
+  const connections = (order.edgeListWhole ?? order.edgeList).filter((edge) => !edge.isSelf && memberSet.has(edge.source) && memberSet.has(edge.target)).map((edge) => {
     const columnText = edge.columnList.map((column) => column.name || column.logical).join(', ');
     // a line goes from the table looked up to the table looking it up: down at the left when the lookup
     // is written with its row, up at the right, dashed, when it waits for a table written later
@@ -134,7 +153,7 @@ export function tableOrderCycleBuild(order, groupId, { word = wordPlain } = {}) 
       ...(edge.isDeferred ? { style: DEFER_STYLE } : {}), label: { text: edge.isDeferred ? word('{column}: deferred', { column: columnText }) : columnText, position: 0.5 } };
   });
   // a table looking itself up: a loop at its right, out of it and back into it, dashed (written in a second pass)
-  for (const edge of order.edgeList.filter((one) => one.isSelf && memberSet.has(one.source))) {
+  for (const edge of (order.edgeListWhole ?? order.edgeList).filter((one) => one.isSelf && memberSet.has(one.source))) {
     const columnText = edge.columnList.map((column) => column.name || column.logical).join(', ');
     connections.push({ id: `self:${edge.source}`, source: { nodeId: `table:${edge.source}`, handleId: 'defer-out' }, target: { nodeId: `table:${edge.source}`, handleId: 'defer-in' },
       style: DEFER_STYLE, label: { text: word('{column}: itself', { column: columnText }), position: 0.5 } });
@@ -213,7 +232,7 @@ export function tableOrderLaneBuild(order, { word = wordPlain, isLineShown = tru
   const cardOf = (logical, x, y, tone) => {
     const table = tableBy.get(logical);
     return { id: `table:${logical}`, renderer: { type: 'card-brief' }, link: `table:${logical}`, position: { x, y }, size: { width: LANE_CARD_WIDTH, height: LANE_CARD_HEIGHT },
-      data: { title: tableLabelOf(table), icon: table.isSelf ? 'refresh' : 'table', tone: table.isSelf ? 'amber' : tone, statList: [table.name ? table.logical : '', table.isSelf ? word('looks itself up') : ''].filter(Boolean) }, handles: LANE_HANDLE_LIST };
+      data: { title: tableLabelOf(table), icon: table.isSelf ? 'refresh' : 'table', tone: table.isSelf ? 'amber' : tone, statList: [table.name ? table.logical : '', table.isSelf ? word('looks itself up') : '', ...outsideTextListOf(table, word)].filter(Boolean) }, handles: LANE_HANDLE_LIST };
   };
   let y = 0;
   let slotMax = 1;
@@ -234,7 +253,7 @@ export function tableOrderLaneBuild(order, { word = wordPlain, isLineShown = tru
       groupNodeList.push({ id: `cycle:${group.id}`, renderer: { type: 'color-block' }, position: { x: left, y: blockTop },
         size: { width: slotX(slot + slotCount - 1) + LANE_CARD_WIDTH + CYCLE_PAD - left, height: rowY(row + groupRowCount - 1) + LANE_CARD_HEIGHT + CYCLE_PAD - blockTop }, data: { tone: 'amber', itemList: [] }, handles: [] });
       nodes.push({ id: `cycle-head:${group.id}`, renderer: { type: 'card-icon' }, link: cyclePathOf(group.id), position: { x: slotX(slot), y: rowY(row) }, size: { width: LANE_CARD_WIDTH, height: LANE_CARD_HEIGHT },
-        data: { title: word('Cycle of {count} tables', { count: group.tableList.length }), text: word('{count} lookups deferred', { count: group.deferList.length }), icon: 'refresh', tone: 'amber', isFocus: true }, handles: [] });
+        data: { title: cycleTitleOf(group, word), text: word('{count} lookups deferred', { count: group.deferList.length }), icon: 'refresh', tone: 'amber', isFocus: true }, handles: [] });
       group.tableList.forEach((logical, index) => {
         nodes.push(cardOf(logical, slotX(slot + 1 + (index % CYCLE_ROW_MAX)), rowY(row + Math.floor(index / CYCLE_ROW_MAX)), 'amber'));
       });
@@ -269,7 +288,7 @@ export function tableOrderLaneBuild(order, { word = wordPlain, isLineShown = tru
 // ---------- the matrix: a row and a column per table, in the order they are migrated in
 
 // A cell where the table of its row looks up the table of its column (red: deferred to a second pass; amber
-// with a loop on the diagonal: a table looking itself up; the
+// with a loop on the diagonal, isLoop of card-matrix: a table looking itself up; the
 // count of columns beside its dot when more than one), the columns in its title; so every lookup but those
 // of a cycle stands under the diagonal. A thick line before the first table of a level; a cycle a band of its
 // rows and of its columns, a cross lighter where they meet (card-matrix of the framework)
@@ -286,7 +305,7 @@ export function tableOrderMatrixBuild(order, { word = wordPlain } = {}) {
   });
   const cellList = order.edgeList.filter((edge) => tableBy.has(edge.source) && tableBy.has(edge.target)).map((edge) => {
     const columnText = edge.columnList.map((column) => (column.name ? `${column.name} (${column.logical})` : column.logical)).join(', ');
-    if (edge.isSelf) return { row: edge.source, column: edge.target, tone: 'amber', mark: '↻', title: `${tableLabelOf(tableBy.get(edge.source))}: ${word('looks itself up')}: ${columnText}` };
+    if (edge.isSelf) return { row: edge.source, column: edge.target, tone: 'amber', isLoop: true, title: `${tableLabelOf(tableBy.get(edge.source))}: ${word('looks itself up')}: ${columnText}` };
     return { row: edge.source, column: edge.target, ...(edge.isDeferred ? { tone: 'red' } : {}), ...(edge.columnList.length > 1 ? { mark: String(edge.columnList.length) } : {}),
       title: `${tableLabelOf(tableBy.get(edge.source))} → ${tableLabelOf(tableBy.get(edge.target))}: ${columnText}${edge.isDeferred ? ` (${word('deferred')})` : ''}` };
   });
@@ -306,6 +325,34 @@ export function tableOrderPictureListBuild(order, { word = wordPlain } = {}) {
   ];
 }
 
+// ---------- narrowed by a table scope (doc/dmt_core_scope.md#narrowing-a-view)
+
+// An order narrowed to the tables a scope keeps (logicalSet: a Set of logical names; none: the order as
+// it is). The same shape, so every view draws it: its levels numbered as in the whole (a level of no
+// table of the scope is not drawn, the gap in the numbers says so), each table saying the tables out of
+// the scope it looks up and is looked up by (outsideLookupList, outsideLookedUpByList: never silently
+// dropped), a cycle with tables out of the scope keeping them (outsideList; tableListWhole, edgeListWhole,
+// tableListWhole of the order) so its scene still draws it whole. narrow: { tableCount, tableTotal }
+export function tableOrderNarrow(order, logicalSet) {
+  if (!logicalSet) return order;
+  const isIn = (logical) => logicalSet.has(logical);
+  const tableBy = new Map(order.tableList.map((table) => [table.logical, table]));
+  const outsideOf = (logical) => ({ logical, name: tableBy.get(logical)?.name ?? '' });
+  const outsideListOf = (logicalList) => [...new Set(logicalList)].map(outsideOf);
+  const tableList = order.tableList.filter((table) => isIn(table.logical)).map((table) => ({
+    ...table,
+    outsideLookupList: outsideListOf(order.edgeList.filter((edge) => !edge.isSelf && edge.source === table.logical && !isIn(edge.target)).map((edge) => edge.target)),
+    outsideLookedUpByList: outsideListOf(order.edgeList.filter((edge) => !edge.isSelf && edge.target === table.logical && !isIn(edge.source)).map((edge) => edge.source)),
+  }));
+  const groupList = order.groupList.filter((group) => group.tableList.some(isIn))
+    .map((group) => ({ ...group, tableList: group.tableList.filter(isIn), tableListWhole: group.tableList, outsideList: outsideListOf(group.tableList.filter((logical) => !isIn(logical))) }));
+  const groupIdSet = new Set(groupList.map((group) => group.id));
+  const levelList = order.levelList.map((levelInfo) => ({ ...levelInfo, groupList: (levelInfo.groupList ?? []).filter((id) => groupIdSet.has(id)), tableCount: tableList.filter((table) => table.level === levelInfo.level).length }))
+    .filter((levelInfo) => levelInfo.tableCount > 0);
+  return { ...order, tableList, groupList, levelList, edgeList: order.edgeList.filter((edge) => isIn(edge.source) && isIn(edge.target)),
+    tableListWhole: order.tableList, edgeListWhole: order.edgeList, narrow: { tableCount: tableList.length, tableTotal: order.tableList.length } };
+}
+
 export function tableOrderProviderBuild(order, { word = wordPlain, act, signature, title = '' } = {}) {
   const sceneByPath = new Map();
   const cycleList = order.groupList.filter((one) => one.isCycle);
@@ -315,6 +362,14 @@ export function tableOrderProviderBuild(order, { word = wordPlain, act, signatur
   const sceneOf = (path) => {
     if (sceneByPath.has(path)) return sceneByPath.get(path);
     let scene = null;
+    // narrowed to a scope that keeps none of its tables: the view says so, in its place
+    if (path === TABLE_ORDER_ROOT && order.narrow && order.narrow.tableCount === 0) {
+      const diagram = blockBoardBuild({ isLineShown: false, blockList: [{ id: 'none', tone: 'slate', rowList: [],
+        head: { data: { title: word('Nothing in the scope chosen'), text: word('None of its {total} tables is in the scope chosen', { total: order.narrow.tableTotal }), icon: 'filter', tone: 'slate' } } }] });
+      scene = { path, label: title || word('Migration order'), diagram };
+      sceneByPath.set(path, scene);
+      return scene;
+    }
     if (path === TABLE_ORDER_ROOT) {
       const viewList = [{ id: 'level', label: word('Levels'), description: word('A block per level, in the order they are migrated in, row after row'), diagram: tableOrderBoardBuild(order, { word }) }];
       if (lineCount > 0 && lineCount <= LINE_COUNT_MAX) viewList.push({ id: 'lookup', label: word('With lookups'), description: word('The levels left to right, a line from each table looked up to the table looking it up'), diagram: tableOrderBoardBuild(order, { word, isLineShown: true }) });

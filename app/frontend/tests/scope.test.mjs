@@ -249,8 +249,8 @@ test('the matrix of an order: a row and a column per table in order, a dot where
   assert.equal(cellOf('new_x', 'new_y').tone, 'red');
   assert.equal(cellOf('new_y', 'new_x').tone, undefined);
   assert.equal(cellOf('new_b', 'new_a').title, 'B → A: A (new_a)');
-  // a table looking itself up: on the diagonal, amber with the mark of a loop
-  assert.deepEqual([cellOf('new_a', 'new_a').tone, cellOf('new_a', 'new_a').mark], ['amber', '\u21bb']);
+  // a table looking itself up: on the diagonal, amber, the loop of the matrix (an arrow round its dot), no sign beside it
+  assert.deepEqual([cellOf('new_a', 'new_a').tone, cellOf('new_a', 'new_a').isLoop, cellOf('new_a', 'new_a').mark], ['amber', true, undefined]);
   assert.equal(node.data.isDiagonalMarked, true);
 });
 

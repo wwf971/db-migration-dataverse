@@ -21,10 +21,11 @@ import SyncOutlined from '@mui/icons-material/SyncOutlined';
 import { ActionButton, ActionMenu, DataTable, Empty, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { CardColumns } from '../components/CardColumns.jsx';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
-import { migSchemaProviderBuild } from '../graph/mig-schema-scenes.js';
+import { migSchemaProviderBuild, migSchemaScoped } from '../graph/mig-schema-scenes.js';
 import { store } from '../store.js';
 import { language, t } from '../i18n.js';
 import { DiagramAttachedSection } from './Diagram.jsx';
+import { shownCountText, useSideTableScope } from './MigPlan.jsx';
 import { ProcessChip, migSchemaDialogs as dialogs } from './MigSchemaDialog.jsx';
 import { MATCH_LABEL, PROCESS_LIST, frozenTableOf, problemListOfTable, processCountOf } from './mig-schema-data.js';
 
@@ -117,11 +118,14 @@ export const MigSchemaDetail = observer(function MigSchemaDetail({ id }) {
   const load = useCallback(() => store.call('mig-schema/get', { id }).then(setData).catch((error) => setData({ error: error.message })), [id]);
   useEffect(() => { setData(null); }, [id]);
   useEffect(() => { load(); }, [load, store.refreshCount]);
+  // the scenes narrowed by a table scope of each side (doc/dmt_core_scope.md#narrowing-a-view), remembered as mig-schema:{id}
+  const sideScope = useSideTableScope(`mig-schema:${id}`, { source: data?.source?.database, target: data?.target?.database });
+  const scoped = useMemo(() => (data && !data.error ? migSchemaScoped(data, sideScope.setBySide) : null), [data, sideScope.signature]); // eslint-disable-line react-hooks/exhaustive-deps
   const provider = useMemo(() => {
-    if (!data || data.error) return null;
-    const signature = JSON.stringify([id, data.versionByKey, data.name, data.source?.name, data.target?.name, language.code]);
-    return migSchemaProviderBuild(data, { word: (key, text) => t(text), labels: sceneLabels(), signature });
-  }, [data, id]);
+    if (!scoped) return null;
+    const signature = JSON.stringify([id, data.versionByKey, data.name, data.source?.name, data.target?.name, language.code, sideScope.signature]);
+    return migSchemaProviderBuild(scoped.schema, { word: (key, text) => t(text), labels: sceneLabels(), signature });
+  }, [scoped, id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!data) return <Page kind="mig-schema" title={store.graph.get(path)?.label ?? id} lead={t('Reading…')} />;
   if (data.error) return <Page kind="mig-schema" title={id} lead={data.error} />;
   const problemCount = { error: 0, warning: 0, note: 0 };
@@ -143,7 +147,20 @@ export const MigSchemaDetail = observer(function MigSchemaDetail({ id }) {
       </CardColumns>
       <Section title={t('Schema mapping')}
         lead={t('Both sides as frozen, a line from each table of the source to its table of the target. A click on a line opens the pair, its columns and how each is processed; a table not migrated and a column not decided yet say so on their cards.')}>
-        <Box sx={{ height: 620 }}>{provider && <DiagramScenes key={provider.signature} provider={provider} height={620} />}</Box>
+        {/* the chips of its scopes in the bar of the viewport; narrowed to nothing, or while a scope is read, the place says so */}
+        {(() => {
+          const chips = scoped && sideScope.chipsOf({ source: shownCountText(scoped.count.source), target: shownCountText(scoped.count.target) });
+          const isScoped = Boolean(sideScope.selected.source || sideScope.selected.target);
+          if (sideScope.isLoading || (isScoped && scoped && scoped.count.source.shown + scoped.count.target.shown === 0)) {
+            return (
+              <Box sx={{ height: sideScope.isLoading ? 620 : 180, display: 'flex', flexDirection: 'column', gap: 1.5, alignItems: 'center', justifyContent: 'center', border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
+                {chips}
+                <Typography variant="body2" color="text.secondary">{t(sideScope.isLoading ? 'Narrowing it to the scope…' : 'No table of the schema is in the scopes chosen.')}</Typography>
+              </Box>
+            );
+          }
+          return <Box sx={{ height: 620 }}>{provider && <DiagramScenes key={provider.signature} provider={provider} height={620} barTrailing={() => chips} />}</Box>;
+        })()}
       </Section>
       <Section title={t('Table maps')} lead={t('One per table of concern of the source: its table of the target, how a record is found there, how each column is processed. A row opens it.')}
         action={<ActionButton icon={<PlaylistAddOutlined />} onClick={() => store.dialogOpen('mig-schema-table-add', { id })}>{t('Add tables…')}</ActionButton>}>

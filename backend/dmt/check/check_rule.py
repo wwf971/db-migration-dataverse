@@ -10,7 +10,11 @@ row in the target (identify), and how each column of the pair is judged the same
                  targetStepList, the value of the target goes through steps too before the two are held
                  together. With no source column, a pipeline starts from nothing (a constant)
       lookup     lookup { by: id, isNameChecked? } the same record: the same id, and with isNameChecked
-                 the same primary name; { by: name } the same primary name, the ids left alone
+                 the same primary name; { by: name } the same primary name, the ids left alone;
+                 { by: record, table?: { source?, target? }, match } the records the two refer to,
+                 each in the table its lookup refers to (table: which one, for a lookup of several),
+                 hold the same values: match is a logic expression (dmt/logic) whose leaves are pairs
+                 of columns of the two records, { source, target }, each the same as its type means
       choice     choice { by: value } the same option value; { by: label } the same label; { by: map,
                  map } through an option set map: { from: schema, param, key } one of a migration schema
                  given to the plan, { from: plan, key } one of the plan, { from: inline, optionList, onMissing }
@@ -26,6 +30,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from dmt.core.error import invalid
+from dmt.logic import logic_check, logic_is_empty, logic_leaf_list, logic_map, logic_text
 from dmt.etl import OP_DESCRIPTIVE, step_check, step_list_is_abandoned, step_list_text, step_type_class_after, step_type_problem, type_class_of
 from dmt.mig.mig_schema import ON_MISSING_LIST
 from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SYSTEM_COLUMN_REASON, type_compatible
@@ -33,7 +38,7 @@ from dmt.suggest import EXCLUDE_DEFAULT, column_match
 
 COMPARE_LIST = ['same', 'pipeline', 'lookup', 'choice', 'ignore']
 IDENTIFY_BY_LIST = ['guid', 'key']
-LOOKUP_BY_LIST = ['id', 'name']
+LOOKUP_BY_LIST = ['id', 'name', 'record']
 CHOICE_BY_LIST = ['value', 'label', 'map']
 CHOICE_MAP_FROM_LIST = ['schema', 'plan', 'inline']
 
@@ -68,7 +73,10 @@ def rule_check(rule: dict) -> dict:
         lookup = rule.get('lookup') or {}
         if lookup.get('by', 'id') not in LOOKUP_BY_LIST:
             raise invalid(f'a lookup is compared by one of {LOOKUP_BY_LIST}')
-        out['lookup'] = {'by': lookup.get('by') or 'id', **({'isNameChecked': True} if lookup.get('isNameChecked') and lookup.get('by', 'id') == 'id' else {})}
+        by = lookup.get('by') or 'id'
+        out['lookup'] = {'by': by, **({'isNameChecked': True} if lookup.get('isNameChecked') and by == 'id' else {})}
+        if by == 'record':
+            out['lookup'].update(lookup_record_check(lookup))
     if compare == 'choice':
         choice = rule.get('choice') or {}
         by = choice.get('by') or 'value'
@@ -77,6 +85,24 @@ def rule_check(rule: dict) -> dict:
         out['choice'] = {'by': by}
         if by == 'map':
             out['choice']['map'] = choice_map_ref_check(choice.get('map'))
+    return out
+
+
+def lookup_record_check(lookup: dict) -> dict:
+    """what a lookup compared by the records it refers to says: the tables (for a lookup of several)
+    and the expression of pairs of their columns. Its form is checked here; a pair not complete yet
+    is kept, and is a problem of the plan when it is resolved (a rule is drawn while it is made)"""
+    out: Dict[str, Any] = {}
+    table = lookup.get('table') or {}
+    if not isinstance(table, dict):
+        raise invalid('the tables of the records a lookup refers to are { source?, target? }')
+    if table.get('source') or table.get('target'):
+        out['table'] = {side: str(table[side]) for side in ('source', 'target') if table.get(side)}
+    match = lookup.get('match')
+    problem = next((one for one in logic_check(match, lambda leaf: [], what='the columns of the records referred to') if one['level'] == 'error'), None)
+    if problem:
+        raise invalid(problem['message'])
+    out['match'] = logic_map(match, lambda leaf: {'source': str(leaf.get('source') or ''), 'target': str(leaf.get('target') or '')}) if not logic_is_empty(match) else {'op': 'and', 'itemList': []}
     return out
 
 
@@ -237,13 +263,20 @@ class RuleContext:
     it may name, and where the problems go"""
 
     def __init__(self, source_table: dict, target_table: dict, source_choice_by: Dict[str, dict], target_choice_by: Dict[str, dict],
-                 choice_map_get: Callable[[dict], Tuple[Optional[dict], str]], problem_add: Callable[[str, str, str], None]):
+                 choice_map_get: Callable[[dict], Tuple[Optional[dict], str]], problem_add: Callable[[str, str, str], None],
+                 table_get: Optional[Callable[[str, str], Optional[dict]]] = None, missing_add: Optional[Callable[..., None]] = None):
         self.source_table, self.target_table = source_table, target_table
+        # another table of a side, as read (the table a lookup refers to): table_get(side, logical)
+        self.table_get = table_get or (lambda side, logical: None)
         self.source_column_by = {column['logical']: column for column in source_table.get('columnList') or []}
         self.target_column_by = {column['logical']: column for column in target_table.get('columnList') or []}
         self.source_choice_by, self.target_choice_by = source_choice_by, target_choice_by
         self.choice_map_get = choice_map_get
         self.problem_add = problem_add
+        # a dependency not as expected (doc/chk_impl.md#dependencies): a column, an option set, a table a
+        # lookup refers to, a mapping of a schema that is not there. missing_add(kind, where, message,
+        # **detail): an abnormality, and what needs it is left out; not given, it is an error
+        self.missing_add = missing_add or (lambda kind, where, message, **detail: problem_add('error', where, message))
 
 
 def _step_list_compile(step_list: List[dict], column_type: Optional[str], where: str, ctx: RuleContext) -> List[dict]:
@@ -284,7 +317,7 @@ def rule_compile(rule: dict, index: int, ctx: RuleContext) -> Optional[dict]:
         if rule.get(key):
             out[key] = rule[key]
     if source and not scol:
-        ctx.problem_add('warning' if compare == 'ignore' else 'error', where, f'the source table has no column {source}')
+        ctx.missing_add('column-missing', where, f'the source table has no column {source}', side='source', column=source, isIgnored=compare == 'ignore')
         if compare != 'ignore':
             return None
     if compare == 'ignore':
@@ -293,7 +326,7 @@ def rule_compile(rule: dict, index: int, ctx: RuleContext) -> Optional[dict]:
         ctx.problem_add('error', where, f'compared ({compare}), the column names its target column')
         return None
     if not tcol:
-        ctx.problem_add('error', where, f'the target table has no column {target}')
+        ctx.missing_add('column-missing', where, f'the target table has no column {target}', side='target', column=target)
         return None
     if compare == 'same':
         if not scol:
@@ -324,6 +357,8 @@ def rule_compile(rule: dict, index: int, ctx: RuleContext) -> Optional[dict]:
                             'not a lookup on both sides: ' + ('a name is only known of a lookup' if lookup['by'] == 'name' or lookup['isNameChecked'] else 'compared as a value'))
             if lookup['by'] == 'name' or lookup['isNameChecked']:
                 return None
+        if lookup['by'] == 'record':
+            return _lookup_record_compile(rule.get('lookup') or {}, out, scol, tcol, where, ctx)
         if lookup['by'] == 'name':
             lookup['isNameChecked'] = False
         return {**out, 'kind': 'Lookup', 'lookup': lookup,
@@ -338,15 +373,23 @@ def rule_compile(rule: dict, index: int, ctx: RuleContext) -> Optional[dict]:
     if by == 'label':
         for side, column, found in (('source', scol, source_choice), ('target', tcol, target_choice)):
             if not found:
-                ctx.problem_add('error', where, f'the option set of the {side} column ({column.get("choice") or "none"}) was not read: its labels are not known')
+                if column.get('choice'):
+                    ctx.missing_add('choice-missing', where, f'the option set {column["choice"]} of the {side} column is not defined: its labels are not known', side=side, choice=column['choice'])
+                else:
+                    ctx.problem_add('error', where, f'the {side} column {column.get("logical")} uses no option set: it has no labels')
         if not source_choice or not target_choice:
             return None
         return {**out, 'kind': '', 'choice': {'by': 'label'}, 'label': 'the same label',
                 'stepList': [{'op': 'map', 'name': 'label', 'map': _label_map(source_choice), 'onMissing': 'keep'}],
                 'targetStepList': [{'op': 'map', 'name': 'label', 'map': _label_map(target_choice), 'onMissing': 'keep'}]}
-    found, problem = ctx.choice_map_get(choice.get('map') or {})
+    map_ref = choice.get('map') or {}
+    found, problem = ctx.choice_map_get(map_ref)
     if not found:
-        ctx.problem_add('error', where, problem or 'an option set column compared through a map names the map')
+        if map_ref.get('from') == 'schema' and map_ref.get('key'):
+            # a mapping of a migration schema parameter: a dependency, gone or of a schema not bound
+            ctx.missing_add('choice-map-missing', where, problem, param=map_ref.get('param'), map=map_ref.get('key'))
+        else:
+            ctx.problem_add('error', where, problem or 'an option set column compared through a map names the map')
         return None
     for side, column, named in (('source', scol, (found.get('source') or {}).get('choice')), ('target', tcol, (found.get('target') or {}).get('choice'))):
         if named and column.get('choice') and named != column['choice']:
@@ -362,6 +405,62 @@ def rule_compile(rule: dict, index: int, ctx: RuleContext) -> Optional[dict]:
             'stepList': [{'op': 'map', 'name': name, 'map': table, 'onMissing': found.get('onMissing') or 'fail'}]}
 
 
+TABLE_KEY_LIST = ('logical', 'name', 'entitySet', 'primaryId', 'primaryName')
+
+
+def _lookup_record_compile(said: dict, out: dict, scol: dict, tcol: dict, where: str, ctx: RuleContext) -> Optional[dict]:
+    """a lookup compared by the records it refers to: the table of each side (the one its lookup refers
+    to, or the one said of a lookup of several), the expression with every leaf a column of each, what
+    is read of each record"""
+    table_by: Dict[str, dict] = {}
+    for side, column in (('source', scol), ('target', tcol)):
+        target_list = list(column.get('targetList') or [])
+        named = ((said.get('table') or {}).get(side)) or (target_list[0] if target_list else '')
+        if not named:
+            ctx.problem_add('error', where, f'the {side} column does not say which table it refers to (no targetList in the reading): name it (lookup.table.{side})')
+            return None
+        if target_list and named not in target_list:
+            ctx.problem_add('warning', where, f'the {side} column refers to {", ".join(target_list)}, and its records are looked for in {named}')
+        elif len(target_list) > 1:
+            ctx.problem_add('note', where, f'the {side} column refers to several tables ({", ".join(target_list)}): its records are looked for in {named} alone')
+        table = ctx.table_get(side, named)
+        if not table:
+            ctx.missing_add('table-missing', where, f'the table {named} the {side} column refers to is not defined: read it on its database, or localize it', side=side, table=named, isReferred=True)
+            return None
+        table_by[side] = table
+    column_by = {side: {one['logical']: one for one in table_by[side].get('columnList') or []} for side in table_by}
+    is_ok = True
+
+    def leaf_compile(leaf: dict) -> dict:
+        nonlocal is_ok
+        if not leaf.get('source') or not leaf.get('target'):
+            ctx.problem_add('error', where, 'a pair of columns of the records referred to names a column of each')
+            is_ok = False
+            return dict(leaf)
+        found = {side: column_by[side].get(leaf.get(side) or '') for side in ('source', 'target')}
+        for side in ('source', 'target'):
+            if not found[side]:
+                ctx.missing_add('column-missing', where, f'the {side} record\'s table {table_by[side]["logical"]} has no column {leaf.get(side)}', side=side,
+                                table=table_by[side]['logical'], column=leaf.get(side), isReferred=True)
+                is_ok = False
+        if found['source'] and found['target'] and not type_compatible(found['source'].get('type'), found['target'].get('type')):
+            ctx.problem_add('warning', where, f'{leaf["source"]} ({found["source"].get("type")}) against {leaf["target"]} ({found["target"].get("type")}): the values may never be the same')
+        return {'source': leaf.get('source'), 'target': leaf.get('target'), 'kind': (found['target'] or {}).get('type') or ''}
+    match = said.get('match')
+    if logic_is_empty(match):
+        ctx.problem_add('error', where, 'a lookup compared by the records it refers to says which of their columns hold the same values')
+        return None
+    match = logic_map(match, leaf_compile)
+    if not is_ok:
+        return None
+    read_of = {side: [{'logical': logical} for logical in dict.fromkeys(leaf[side] for leaf in logic_leaf_list(match))] for side in ('source', 'target')}
+    text = logic_text(match, lambda leaf: leaf['source'] if leaf['source'] == leaf['target'] else f'{leaf["source"]} = {leaf["target"]}')
+    return {**out, 'kind': 'Lookup', 'label': f'the same values in the records referred to: {text}',
+            'lookup': {'by': 'record', 'isNameChecked': False, 'match': match, 'matchText': text,
+                       'sourceTable': {key: table_by['source'].get(key) for key in TABLE_KEY_LIST}, 'targetTable': {key: table_by['target'].get(key) for key in TABLE_KEY_LIST},
+                       'sourceRead': read_of['source'], 'targetRead': read_of['target']}}
+
+
 def identify_compile(identify: dict, ctx: RuleContext) -> Optional[dict]:
     by = (identify or {}).get('by') or 'guid'
     if by == 'guid':
@@ -371,9 +470,9 @@ def identify_compile(identify: dict, ctx: RuleContext) -> Optional[dict]:
     for one in (identify or {}).get('columnList') or []:
         scol, tcol = ctx.source_column_by.get(one.get('source')), ctx.target_column_by.get(one.get('target'))
         if not scol:
-            ctx.problem_add('error', 'key', f'the source table has no column {one.get("source")}')
+            ctx.missing_add('column-missing', 'key', f'the source table has no column {one.get("source")}', side='source', column=one.get('source'), use='key')
         if not tcol:
-            ctx.problem_add('error', 'key', f'the target table has no column {one.get("target")}')
+            ctx.missing_add('column-missing', 'key', f'the target table has no column {one.get("target")}', side='target', column=one.get('target'), use='key')
         if not scol or not tcol:
             is_ok = False
             continue

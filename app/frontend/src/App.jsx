@@ -33,7 +33,7 @@ import { Header } from './view/Header.jsx';
 import { InstanceCover } from './view/InstanceCover.jsx';
 import { MessagePanel } from './view/Message.jsx';
 import { PoolDetail, PoolList } from './view/Pool.jsx';
-import { Side } from './view/Side.jsx';
+import { SIDE_WIDTH_MIN, Side } from './view/Side.jsx';
 import { ScopeDetail } from './scope/ScopeDetail.jsx';
 import { TableOrderDetail } from './view/MigTableOrder.jsx';
 import { Sql2FetchXmlView } from './view/Sql2FetchXml.jsx';
@@ -139,7 +139,7 @@ export const App = observer(function App() {
       <Cover />
       <Header />
       {/* the side panel and the page: the edge between them is dragged while the panel stands beside the page */}
-      <PanelSplit direction="row" sizeOf="first" size={uiState.get('side.width')} sizeMin={220} sizeMax={720} otherMin={420} sizeDefault={uiState.defaultOf('side.width')}
+      <PanelSplit direction="row" sizeOf="first" size={uiState.get('side.width')} sizeMin={SIDE_WIDTH_MIN} sizeMax={720} otherMin={420} sizeDefault={uiState.defaultOf('side.width')}
         isResizable={store.isSideShown && !store.isNarrow} onSizeChange={(width) => uiState.set('side.width', width)} label="Width of the side panel" sx={{ flex: 1 }}
         first={<Side />}
         second={<Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto', bgcolor: 'background.default' }}><Content /></Box>} />

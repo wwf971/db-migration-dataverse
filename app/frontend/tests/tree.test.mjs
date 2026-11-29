@@ -4,12 +4,12 @@ import { createServer } from 'vite';
 
 // The general tree of the app (components/TreeView.jsx): the rows it draws from the things it is
 // given, what a search leaves of them; and the room the side panel keeps for the tree of a kind.
-let server, treeRowListBuild, matchRangeList, sideDiagramBuild, ResourceGraph, SIDE_ROW, iconTreeFoldOf, iconTreeLayout;
+let server, treeRowListBuild, matchRangeList, sideDiagramBuild, ResourceGraph, SIDE_ROW_COMPACT, iconTreeFoldOf, iconTreeLayout;
 before(async () => {
   globalThis.document = { documentElement: { lang: 'en' } };
   server = await createServer({ configFile: 'frontend/vite.config.mjs', server: { middlewareMode: true, ws: false }, appType: 'custom' });
   ({ treeRowListBuild, matchRangeList } = await server.ssrLoadModule('/src/components/tree-data.js'));
-  ({ sideDiagramBuild, SIDE_ROW } = await server.ssrLoadModule('/src/graph/side-diagram.js'));
+  ({ sideDiagramBuild, SIDE_ROW_COMPACT } = await server.ssrLoadModule('/src/graph/side-diagram.js'));
   ({ ResourceGraph } = await server.ssrLoadModule('/src/resource.js'));
   ({ iconTreeFoldOf, iconTreeLayout } = await server.ssrLoadModule('/src/components/icon-tree-data.js'));
 });
@@ -56,17 +56,18 @@ test('the side panel keeps room for the tree of a kind under its resources, as a
     { path: '/tool/b/playground', parent: '/tool/b', kind: 'playground', label: 'Playground' },
   ] });
   const yOf = (built, id) => built.diagram.nodes.find((node) => node.id === id).position.y;
-  const flat = sideDiagramBuild(graph, '/tool', 312, [], '/tool');
+  const flat = sideDiagramBuild(graph, '/tool', 312, [], '/tool', {}, {}, '', 'icon');
   assert.deepEqual(flat.diagram.nodes.map((node) => node.id), ['/tool', '/tool/a', '/tool/a/playground', '/tool/b', '/tool/b/playground']);
   assert.deepEqual(flat.layout.slotList.map((slot) => [slot.item.id, slot.height]), [['tree:/tool/a', 0], ['tree:/tool/b', 0]]);
   // the tree of A is 90 high: what stands under it is that much lower (and a gap), the tree itself right under the playground of A
-  const built = sideDiagramBuild(graph, '/tool', 312, [], '/tool', { 'tree:/tool/a': 90 });
+  const built = sideDiagramBuild(graph, '/tool', 312, [], '/tool', { 'tree:/tool/a': 90 }, {}, '', 'icon');
   assert.equal(yOf(built, '/tool/b') - yOf(flat, '/tool/b'), 96);
   assert.equal(yOf(built, '/tool/a/playground'), yOf(flat, '/tool/a/playground'));
   const [slotA, slotB] = built.layout.slotList;
   assert.equal(slotA.y, yOf(flat, '/tool/b'));
   assert.equal(slotA.y + 96, yOf(built, '/tool/b'));
-  assert.ok(slotB.y > yOf(built, '/tool/b/playground') + SIDE_ROW - 1);
+  // what stands under a kind is a compact row
+  assert.ok(slotB.y > yOf(built, '/tool/b/playground') + SIDE_ROW_COMPACT - 1);
   // a branch comes down from A to the head of its tree, and stops at the edge of its mark; its fold stands on the fork
   const branch = built.diagram.connections.find((one) => one.id === 'branch:tree:/tool/a');
   const fork = branch.route.waypoints[0];
@@ -74,17 +75,42 @@ test('the side panel keeps room for the tree of a kind under its resources, as a
   assert.ok(branch.target.position.x > fork.x && branch.target.position.x < slotA.x + 14);
   assert.deepEqual(built.layout.foldList.filter((one) => one.id.startsWith('tree:')).map((one) => [one.id, one.x, one.y]), [['tree:/tool/a', fork.x, fork.y], ['tree:/tool/b', ...Object.values(built.diagram.connections.find((one) => one.id === 'branch:tree:/tool/b').route.waypoints[0])]]);
   // going to a query moves nothing: the tree marks it
-  const shown = sideDiagramBuild(graph, '/tool/query/q', 312, [], '/tool', { 'tree:/tool/a': 90 });
+  const shown = sideDiagramBuild(graph, '/tool/query/q', 312, [], '/tool', { 'tree:/tool/a': 90 }, {}, '', 'icon');
   assert.deepEqual(shown.diagram.nodes.map((node) => [node.id, node.position.y]), built.diagram.nodes.map((node) => [node.id, node.position.y]));
   assert.equal(shown.diagram.nodes.some((node) => node.data.isFocus), false);
   // a kind with a tree folds, even with nothing but its playground; folded, it stands in for the query shown, and keeps no room
   assert.deepEqual(built.layout.foldList.filter((one) => !one.id.startsWith('tree:')).map((one) => one.isDot), [false, false]);
-  const folded = sideDiagramBuild(graph, '/tool/query/q', 312, ['/tool/a'], '/tool', { 'tree:/tool/a': 90 });
+  const folded = sideDiagramBuild(graph, '/tool/query/q', 312, ['/tool/a'], '/tool', { 'tree:/tool/a': 90 }, {}, '', 'icon');
   assert.deepEqual(folded.layout.slotList.map((slot) => slot.item.id), ['tree:/tool/b']);
   assert.equal(folded.diagram.nodes.find((node) => node.id === '/tool/a').data.isFocus, true);
   // the tree folded on its own: its slot stays (its head), said folded
-  const treeFolded = sideDiagramBuild(graph, '/tool/query/q', 312, ['tree:/tool/a'], '/tool', { 'tree:/tool/a': 28 });
+  const treeFolded = sideDiagramBuild(graph, '/tool/query/q', 312, ['tree:/tool/a'], '/tool', { 'tree:/tool/a': 28 }, {}, '', 'icon');
   assert.equal(treeFolded.layout.slotList[0].isFolded, true);
+});
+
+test('an icon tree: a compact item is lower, its mark nearer its left and never moved; what hangs under it stands as far from its line; a slot leaves the lane at the right free', () => {
+  const itemList = [
+    { id: 'r', parentId: null },
+    { id: 'a', parentId: 'r' },
+    { id: 'a1', parentId: 'a', isCompact: true },
+    { id: 'a1x', parentId: 'a1', isCompact: true },
+    { id: 's', parentId: 'a', isCompact: true, slot: { mark: { x: 14, y: 14, radius: 9 } } },
+  ];
+  const layout = iconTreeLayout(itemList, { width: 300, rightRoom: 30, focusId: 'a1' });
+  const rowOf = (id) => layout.rowList.find((row) => row.item.id === id);
+  assert.deepEqual([rowOf('a').height, rowOf('a1').height, rowOf('a1x').height], [36, 26, 26]);
+  assert.equal(rowOf('a1').isFocus, true);
+  assert.equal(rowOf('a1').focusShift, 0);
+  // a step is the tree's from the middle of the parent's mark: under a compact mark (middle 9) the mark of a
+  // leaf stands as far from the line coming down (indent 20 - 13) as under a full one
+  assert.equal(rowOf('a1x').x - (rowOf('a1').x + 9), 20 - 13);
+  const branch = layout.branchList.find((one) => one.id === 'a1x');
+  assert.deepEqual(branch.from, { x: rowOf('a1').x + 9, y: rowOf('a1').y + 13 });
+  assert.deepEqual(branch.to, { x: rowOf('a1x').x + 9, y: rowOf('a1x').y + 13 });
+  // the head of a compact slot has its mark where a compact mark would be; the slot ends where the nodes end
+  const slot = layout.slotList[0];
+  assert.equal(slot.x + 14, rowOf('a1').x + 9);
+  assert.equal(slot.x + slot.width, 300 - 30);
 });
 
 test('an icon tree: which items have a fold, by priority; folded items stand in for what they hold', () => {

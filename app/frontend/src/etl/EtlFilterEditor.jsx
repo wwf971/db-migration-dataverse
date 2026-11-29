@@ -1,68 +1,37 @@
-// A row filter, edited (doc/dmt_impl_etl_ops.md#row-filters): conditions joined by groups, nested as
-// deep as needed. A group says how its items are joined (all of, any of, none of); a condition holds
-// one column against a value, with the conditions the type of the column allows and a field for a
-// value of that type (the options of an option set, yes or no, a number, a time, a text).
+// A row filter, edited (doc/dmt_impl_etl_ops.md#row-filters): a logic expression whose leaves are
+// conditions, so the groups (all of, any of, none of, nested as deep as needed) are the general
+// LogicEditor's (components/LogicEditor.jsx); this file holds the condition: one column against a
+// value, with the conditions the type of the column allows and a field for a value of that type (the
+// options of an option set, yes or no, a number, a time, a text).
 //
-//   <EtlFilterEditor value onChange columnList choiceByName? />
+//   <EtlFilterEditor value onChange columnList choiceByName? topAction? />
 //     value        the filter as edited: always a group at the top (etl-op.js filterEditStart / filterEditEnd)
 //     columnList   the columns of the table: [{ logical, name, type, choice? }]
 //     choiceByName the option sets its columns use, by name: { optionList: [{ value, label }] }
-//
-// A level is told from the one above by a rule at its left and a step in, never by a box in a box.
+//     topAction    buttons beside the top group (conditions added at once: FilterPresetMenu)
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import AddOutlined from '@mui/icons-material/AddOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import { COMPACT_FIELD_SX, SelectField } from '../components/index.jsx';
+import { LogicEditor } from '../components/LogicEditor.jsx';
 import { t } from '../i18n.js';
-import { ETL_FILTER_OP_BY, ETL_FILTER_OP_LIST, ETL_LOGIC_LABEL, ETL_LOGIC_OP_LIST, filterIsGroup, filterValueOf, opIsFit, typeClassOf } from './etl-op.js';
+import { ETL_FILTER_OP_BY, ETL_FILTER_OP_LIST, filterValueOf, opIsFit, typeClassOf } from './etl-op.js';
 
-const LOGIC_HINT = { and: 'A row passes when every item holds', or: 'A row passes when at least one item holds', not: 'A row passes when no item holds' };
 const TEXT_OP_SET = new Set(['eq', 'ne', 'contains', 'starts-with', 'ends-with', 'in']);
-const DEPTH_MAX = 6;
 
-export function EtlFilterEditor({ value, onChange, columnList, choiceByName = {} }) {
-  return <FilterGroup node={value} onChange={onChange} columnList={columnList} choiceByName={choiceByName} depth={0} />;
-}
-
-function FilterGroup({ node, onChange, onRemove, columnList, choiceByName, depth }) {
-  const itemList = node.itemList ?? [];
-  const itemSet = (index, item) => onChange({ ...node, itemList: itemList.map((one, at) => (at === index ? item : one)) });
-  const itemRemove = (index) => onChange({ ...node, itemList: itemList.filter((_, at) => at !== index) });
-  const itemAdd = (item) => onChange({ ...node, itemList: [...itemList, item] });
+export function EtlFilterEditor({ value, onChange, columnList, choiceByName = {}, topAction = null }) {
   return (
-    <Box>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5, minHeight: 30 }}>
-        <ToggleButtonGroup exclusive size="small" value={node.op} onChange={(event, op) => op && onChange({ ...node, op })} aria-label={t('How the items are joined')}>
-          {ETL_LOGIC_OP_LIST.map((op) => (
-            <ToggleButton key={op} value={op} title={t(LOGIC_HINT[op])} sx={{ textTransform: 'none', px: 1.25, py: 0.125, fontSize: 12.5 }}>{t(ETL_LOGIC_LABEL[op])}</ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        <Button size="small" startIcon={<AddOutlined />} onClick={() => itemAdd({ column: '', op: 'eq' })}>{t('Condition')}</Button>
-        {depth < DEPTH_MAX && <Button size="small" startIcon={<AddOutlined />} onClick={() => itemAdd({ op: node.op === 'and' ? 'or' : 'and', itemList: [{ column: '', op: 'eq' }] })}>{t('Group')}</Button>}
-        {itemList.length === 0 && <Typography variant="body2" color="text.secondary">{depth === 0 ? t('No condition: every row.') : t('An empty group holds for every row.')}</Typography>}
-        <Box sx={{ flex: 1 }} />
-        {onRemove && <Tooltip title={t('Remove the group')} disableInteractive><IconButton size="small" aria-label={t('Remove the group')} onClick={onRemove}><CloseOutlined sx={{ fontSize: 16 }} /></IconButton></Tooltip>}
-      </Stack>
-      {itemList.length > 0 && (
-        <Stack spacing={0.75} sx={{ mt: 0.75, ml: 0.75, pl: 1.5, borderLeft: 2, borderColor: 'divider' }}>
-          {itemList.map((item, index) => (filterIsGroup(item)
-            ? <FilterGroup key={index} node={item} onChange={(next) => itemSet(index, next)} onRemove={() => itemRemove(index)} columnList={columnList} choiceByName={choiceByName} depth={depth + 1} />
-            : <FilterCondition key={index} node={item} onChange={(next) => itemSet(index, next)} onRemove={() => itemRemove(index)} columnList={columnList} choiceByName={choiceByName} />))}
-        </Stack>
-      )}
-    </Box>
+    <LogicEditor value={value} onChange={onChange} leafNew={() => ({ column: '', op: 'eq' })} leafAddLabel="Condition" topAction={topAction}
+      emptyText="No condition: every row." groupEmptyText="An empty group holds for every row."
+      renderLeaf={({ leaf, onChange: leafChange, onRemove }) => <FilterCondition node={leaf} onChange={leafChange} onRemove={onRemove} columnList={columnList} choiceByName={choiceByName} />} />
   );
 }
 

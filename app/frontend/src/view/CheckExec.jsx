@@ -1,10 +1,11 @@
 // Check executions and their reports (doc/chk_impl_ui.md#the-page-of-an-execution): a check plan frozen
 // and run. The page of an execution says its state and why, runs and pauses it, shows its batches as
-// a map of blocks (a group per action, a block per batch, in its state), the counts of rows, and its
-// actions as a list, each opening its receipt; while a run goes, it is read again every second.
+// a map of blocks (a group per action, a block per batch, in its state), its workers as blocks too (a
+// group per database parameter: free, at work, not answering), the counts of rows, and its actions as
+// a list, each opening its receipt; while a run goes, it is read again every second.
 // Complete, it holds its report: a page of its own under it (CheckReportDetail), read from the item
 // the run wrote, with what it was made on and its export.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -23,23 +24,36 @@ import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import { isApp } from '../api.js';
 import { ActionButton, ActionMenu, Bar, DataTable, DetailDialog, Empty, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, countPad, timeShort, useInterval } from '../components/index.jsx';
 import { BlockMap } from '../components/BlockMap.jsx';
+import { WORKER_STATE_LIST, workerBlockMap, workerWaitList } from '../blockmap/block-data.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, BATCH_STATE_LIST, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_SHORT, OUTCOME_WHAT, checkBlockMap, checkExecStateColor, checkExecStateWord, checkExecStatusOf, countText } from './check-data.js';
-import { ParamResource } from './CheckPlan.jsx';
-import { OutcomeTable, ReceiptView } from './CheckReceipt.jsx';
+import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, BATCH_STATE_LIST, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_SHORT, OUTCOME_WHAT, checkBlockMap, checkExecStateColor, checkExecStateWord, checkExecStatusOf, countText, planFromText } from './check-data.js';
+import { ParamScopeChip, paramScopeHolderList, useScopeListByHolder } from './CheckPlan.jsx';
+import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
+import { actionParamListOf, actionShownSetOf } from './check-data.js';
+import { OutcomeTable, ReceiptView, leftOutHint } from './CheckReceipt.jsx';
 import { act } from './dialog-act.js';
 
 export const CheckExecStateChip = ({ exec }) => <StatusChip label={checkExecStateWord(exec, t)} color={checkExecStateColor(exec)} />;
 
+// the plan an execution froze, as a badge: which version of which plan it was made from, opening the
+// plan as it was frozen, read only, in a large dialog (never the plan, which may have changed since)
+export function FrozenPlanChip({ id, from }) {
+  return (
+    <Chip clickable icon={<ArticleOutlined sx={{ fontSize: 18 }} />} onClick={() => store.dialogOpen('check-plan-read', { execId: id })}
+      title={t('The plan as it was frozen, read only')}
+      label={<Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{t('Plan')}: {planFromText(from, t) || t('the plan it froze')}</Box>} />
+  );
+}
+
 // what the state means, in a sentence
 function stateSentence(exec) {
   if (exec.state === 'before') return t('Made, not run yet: the plan it froze is run batch by batch.');
-  if (exec.state === 'ongoing') return t('A run is going: each table is cut into batches as it is about to be checked, and the batches are worked on side by side.');
+  if (exec.state === 'ongoing') return t('A run is going: each table is cut into batches as it is about to be checked, and a batch starts once it has a worker of each database it reads.');
   if (exec.state === 'complete') return exec.isClean ? t('Complete: every row checked has its row in the target, the same.') : t('Complete: some rows are not in the target, or not the same. Its report says which.');
   return {
     crash: t('Paused: the run ended without saying so (the process was killed, the machine went down). Run goes on from where it was: a batch is done whole, or done again.'),
-    failed: t('Paused: a batch failed as a whole after its attempts (a database did not answer). Run goes on from where it was.'),
+    failed: t('Paused: a batch failed as a whole after its attempts, or no worker of a database answered when the run started. Run goes on from where it was.'),
   }[exec.reason] ?? t('Paused by a person: the batches going were given up and are done again by the next run.');
 }
 
@@ -76,7 +90,8 @@ export const CheckExecList = observer(function CheckExecList() {
                 <Typography variant="caption" color="text.secondary" noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{countPad(row.progress?.batchDone, row.progress?.batchTotal)}/{row.progress?.batchTotal ?? 0}</Typography>
               </Stack>) },
             { key: 'count', title: 'Rows', render: (row) => countText(row.count, t) },
-            { key: 'plan', title: 'Plan', render: (row) => (row.plan?.key ? <ParamResource path={`/check/plan/${row.plan.key}`} kind="check-plan" name={row.plan.name} /> : '') },
+            // where its plan came from, said: an execution follows nothing of it
+            { key: 'plan', title: 'Made from', render: (row) => <Typography variant="body2" sx={{ fontSize: 13 }}>{planFromText(row.from, t)}</Typography> },
             { key: 'timeCreated', title: 'Made', isNoWrap: true, render: (row) => timeShort(row.timeCreated) },
           ]} />
       </Section>
@@ -115,12 +130,45 @@ function Figure({ label, value, color, hint, children }) {
 }
 
 // the figures of an execution or of a report: its actions, its batches, then its rows by what became of each
+// The actions an execution (or its report) shows, narrowed by scopes of the tables of its database
+// parameters (doc/dmt_core_scope.md#narrowing-a-view): the chips (one per database parameter its
+// actions name, remembered per view check-exec:{id}:{param}, the scopes of the database, and those of
+// the plan it was made from while that plan is there: a scope is a set of names, held against the
+// tables of the execution, never a part of it), the ids shown (null: every one). The figures of the
+// whole execution are not narrowed
+function useExecShown(execId, paramList, from, actionList) {
+  const plan = from?.plan && store.graph.get(`/check/plan/${from.plan}`) ? { key: from.plan, name: from.planName } : null;
+  const [selectedByParam, setSelectedByParam] = useState({});
+  useEffect(() => { setSelectedByParam({}); }, [execId]);
+  const onSelected = useCallback((param, selected) => setSelectedByParam((old) => (old[param] === selected ? old : { ...old, [param]: selected })), []);
+  const scopeParamList = useMemo(() => actionParamListOf(paramList, actionList), [paramList, actionList]);
+  const scopeListByHolder = useScopeListByHolder([plan?.key, ...scopeParamList.map((one) => one.database)]);
+  const shownSet = useMemo(() => actionShownSetOf(actionList, Object.fromEntries(scopeParamList.map((one) => [one.id, selectedByParam[one.id] ?? null]))), [actionList, scopeParamList, selectedByParam]);
+  const chips = scopeParamList.length > 0 && (
+    <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
+      {scopeParamList.map((param) => <ParamScopeChip key={param.id} viewKey={`check-exec:${execId}`} param={param} actionList={actionList} holderList={paramScopeHolderList(param, plan?.key ? { id: plan.key, name: plan.name } : null, scopeListByHolder)} onSelected={onSelected} />)}
+    </Stack>
+  );
+  return { shownSet, chips };
+}
+
+// narrowed by a scope: how many actions are shown of how many, and that the figures are of the whole
+function ScopeShownNote({ shownSet, total }) {
+  if (!shownSet) return null;
+  return (
+    <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
+      {shownSet.size ? t('{count} of {total} actions shown: those whose tables are in the scopes chosen. The figures at the top are of the whole execution.', { count: shownSet.size, total })
+        : t('None of its {total} actions has its tables in the scopes chosen. The figures at the top are of the whole execution.', { total })}
+    </Typography>
+  );
+}
+
 function FigureRow({ actionLabel = 'Actions', actionText, actionNote, batchDone, batchTotal, count }) {
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(8, minmax(0, 1fr))' }, gap: 1.25, mt: 3 }}>
       <Figure label={actionLabel} value={actionText}><Typography variant="caption" color="text.secondary" noWrap component="div">{actionNote || ' '}</Typography></Figure>
       <Figure label="Batches" value={`${batchDone} / ${batchTotal}`}><Box sx={{ mt: 0.75, display: 'flex' }}><Bar value={batchDone} total={batchTotal} /></Box></Figure>
-      <Figure label="Checked rows" value={count?.checked ?? 0} hint={count?.filtered ? t('{read} read, {filtered} left out by the filter', { read: count.read, filtered: count.filtered }) : undefined} />
+      <Figure label="Checked rows" value={count?.checked ?? 0} hint={count?.filtered || count?.filteredTarget ? leftOutHint(count) : undefined} />
       {OUTCOME_LIST.map((key) => <Figure key={key} label={OUTCOME_SHORT[key]} value={count?.[key] ?? 0} color={count?.[key] ? OUTCOME_COLOR[key] : 'text.disabled'} hint={`${t(OUTCOME_LABEL[key])}: ${t(OUTCOME_WHAT[key])}`} />)}
     </Box>
   );
@@ -149,6 +197,7 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
     if (stateLast === 'ongoing' && data.state !== 'ongoing') store.refresh();
     setStateLast(data.state);
   }, [data?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { shownSet, chips: scopeChips } = useExecShown(id, data?.paramList, data?.from, data?.actionList);
   const path = `/check/exec/${id}`;
   if (!data) return <Page kind="check-exec" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} />;
   if (data.error) return <Page kind="check-exec" title={id} lead={data.error} />;
@@ -163,32 +212,41 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
   return (
     <Page kind="check-exec" path={path} status={checkExecStatusOf(data)} title={data.name} isExample={data.isExample} badge={<CheckExecStateChip exec={data} />} lead={stateSentence(data)}
       action={<>
-        <ActionButton icon={data.state === 'paused' ? <ReplayOutlined /> : <PlayArrowOutlined />} variant="contained" busyKey="check-exec-run" disabled={!canRun} onClick={run}>{data.state === 'paused' ? 'Resume' : 'Run'}</ActionButton>
-        <ActionButton icon={<PauseOutlined />} busyKey="check-exec-pause" disabled={!isOngoing} onClick={() => store.run('check-exec-pause', () => store.call('check/exec/pause', { id }), 'Pausing: the batches going are given up and done again by the next run.')}>Pause</ActionButton>
+        <ActionButton icon={data.state === 'paused' ? <ReplayOutlined /> : <PlayArrowOutlined />} variant="contained" busyKey="check-exec-run" disabled={!canRun} disabledWhy={t(isComplete ? 'It is complete: make a new execution of its plan to check again.' : isOngoing ? 'It is going already.' : 'It is starting.')} onClick={run}>{data.state === 'paused' ? 'Resume' : 'Run'}</ActionButton>
+        <ActionButton icon={<PauseOutlined />} busyKey="check-exec-pause" disabled={!isOngoing} disabledWhy={t('It is not going: nothing to pause.')} onClick={() => store.run('check-exec-pause', () => store.call('check/exec/pause', { id }), 'Pausing: the batches going are given up and done again by the next run.')}>Pause</ActionButton>
         <ExportMenu id={id} />
         {isApp() && <ActionButton icon={<FolderOpenOutlined />} onClick={() => window.dmtApp.pathOpen(`${store.projectRoot}/${data.dir}`)}>Folder</ActionButton>}
-        <ActionMenu label="More" icon={<MoreHoriz />} disabled={isOngoing} itemList={[{ id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]} onChoose={() => store.dialogOpen('check-exec-remove', { id, name: data.name })} />
+        <ActionMenu label="More" icon={<MoreHoriz />} disabled={isOngoing} disabledWhy={t('Pause it first.')} itemList={[{ id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]} onChoose={() => store.dialogOpen('check-exec-remove', { id, name: data.name })} />
       </>}>
       {data.problem && <Alert severity="error" sx={{ mt: 2 }}>{data.problem}</Alert>}
       {data.state === 'paused' && data.detail && <Alert severity={data.reason === 'crash' ? 'warning' : 'error'} sx={{ mt: 2, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{data.detail}</Alert>}
       <FigureRow actionText={`${progress.actionDone ?? 0} / ${progress.actionTotal ?? 0}`} actionNote={isComplete ? t('{count} of them clean', { count: data.actionCleanCount ?? 0 }) : ''}
         batchDone={progress.batchDone ?? 0} batchTotal={progress.batchTotal ?? 0} count={data.count} />
-      <Section title={t('What it runs')} lead={t('The plan as it was when the execution was made, frozen: its parameters, and the tables as their databases were read then. A change of the plan, or a new reading, changes nothing of it.')}>
+      <Section title={t('What it runs')} lead={t('The plan as it was when the execution was made, frozen into a resource of its own: its parameters, its actions, every table as it was defined then. It says which version of which plan it was made from, and follows none of it: a change of the plan, or a new reading, changes nothing of it.')}>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
-          {data.plan?.key && <Chip sx={{ pl: 0.5 }} label={<Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{t('Plan')}: <ParamResource path={`/check/plan/${data.plan.key}`} kind="check-plan" name={data.plan.name} /></Box>} />}
+          {/* the plan it froze, read whole in a large dialog: not the plan, which may have changed since */}
+          <FrozenPlanChip id={id} from={data.from} />
           {(data.paramList ?? []).filter((one) => one.type === 'database').map((one) => (
             <Chip key={one.id} sx={{ pl: 0.5 }} label={<Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{one.id}: <ResourceLink path={`/database/${one.database}`} />{one.throughPath && <><Typography component="span" variant="inherit" color="text.secondary">{t('through')}</Typography><ResourceLink path={one.throughPath} /></>}</Box>} />
           ))}
-          <Typography variant="caption" color="text.secondary">{t('frozen {time}', { time: timeShort(data.timeFrozen) })} · {t('{size} rows per batch, {count} batches at once', { size: data.option?.batchSize ?? '', count: data.option?.maxConcurrency ?? '' })}</Typography>
+          <Typography variant="caption" color="text.secondary">{t('frozen {time}', { time: timeShort(data.timeFrozen) })} · {t('{size} rows per batch, at most {count} batches at once', { size: data.option?.batchSize ?? '', count: data.option?.maxConcurrency ?? '' })}</Typography>
         </Stack>
+        {(data.leftOutList ?? []).filter((one) => !one.isDisabled).length > 0 && (
+          <Alert severity="warning" sx={{ mt: 1.5 }}>
+            {t('{count} actions were left out when it was frozen: what they need was not found as expected.', { count: data.leftOutList.filter((one) => !one.isDisabled).length })}
+            {data.leftOutList.filter((one) => !one.isDisabled).slice(0, 4).map((one) => <Box key={one.action} sx={{ fontSize: 12.5 }}>・{one.name}: {one.why}</Box>)}
+          </Alert>
+        )}
       </Section>
-      <Section title={t('Batches')} lead={t('A block per batch, by action, in its state now: a table is cut into batches of ids when it is about to be checked. A block opens the rows of its batch.')}>
+      <WorkerSection data={data} isOngoing={isOngoing} />
+      <Section title={t('Batches')} lead={t('A block per batch, by action, in its state now: a table is cut into batches of ids when it is about to be checked. A block opens the rows of its batch.')} action={scopeChips}>
+        <ScopeShownNote shownSet={shownSet} total={data.actionList.length} />
         <Card><CardContent>
-          <BlockMap stateList={BATCH_STATE_LIST} sectionList={checkBlockMap(data.actionList, t)} onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', { id, action: group.id, batch: Number(block.id), name: group.label })} />
+          <BlockMap stateList={BATCH_STATE_LIST} sectionList={checkBlockMap(data.actionList.filter((one) => !shownSet || shownSet.has(one.id)), t)} onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', { id, action: group.id, batch: Number(block.id), name: group.label })} />
         </CardContent></Card>
       </Section>
       <Section title={t('Actions')} lead={t('Each action with the counts of its rows; a row opens its receipt: what it was asked, its batches, the columns that differ, its rows by outcome.')}>
-        <ActionTable actionList={data.actionList} onOpen={(row) => store.dialogOpen('check-exec-action', { id, action: row.id })} />
+        <ActionTable actionList={data.actionList.filter((one) => !shownSet || shownSet.has(one.id))} onOpen={(row) => store.dialogOpen('check-exec-action', { id, action: row.id })} />
       </Section>
       <Section title={t('Report')} lead={t('The receipt of every action and their counts summed, written as an item of the workspace when the execution completes.')}>
         {data.hasReport
@@ -207,6 +265,26 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
   );
 });
 
+// The workers of the last run (doc/chk_impl.md#workers): a block each, by the database parameter it
+// works for. A batch starts once it has a worker of each side, so these say why batches wait; a worker
+// that does not answer is asked again, later each time. A block opens its connection
+function WorkerSection({ data, isOngoing }) {
+  const workerList = data.workerList ?? [];
+  const waitList = isOngoing ? workerWaitList(workerList) : [];
+  return (
+    <Section title={t('Workers')} lead={t('The accounts the run works through, by database: a connection works for its database once at a time, or as many times as its parameter says; a pool with each of its connections. A batch starts once it has a worker of each database it reads.')}>
+      {waitList.map((one) => (
+        <Alert key={one.param} severity="warning" sx={{ mb: 1.25 }}>{t('No worker of {param} answers: the run waits, and asks again at {time}.', { param: one.param, time: timeShort(one.timeNextCheck) })}</Alert>
+      ))}
+      <Card><CardContent>
+        {workerList.length
+          ? <BlockMap stateList={WORKER_STATE_LIST} sectionList={workerBlockMap(workerList, data.paramList, t)} size={18} onBlockClick={(block) => block.connection && store.go(`/connection/${block.connection}`)} />
+          : <Typography variant="body2" color="text.secondary">{t('Not run yet: its workers are made when a run starts.')}</Typography>}
+      </CardContent></Card>
+    </Section>
+  );
+}
+
 const RUN_END_WORD = { completed: 'every action done', paused: 'paused', stopped: 'paused', failed: 'a batch failed', interrupted: 'crashed' };
 const runEndWord = (reason) => t(RUN_END_WORD[reason] ?? (reason || 'going'));
 
@@ -215,6 +293,9 @@ const runEndWord = (reason) => t(RUN_END_WORD[reason] ?? (reason || 'going'));
 export const CheckReportDetail = observer(function CheckReportDetail({ id }) {
   const [report, setReport] = useState(null);
   useEffect(() => { setReport(null); store.call('check/exec/report', { id }).then(setReport).catch((error) => setReport({ error: error.message })); }, [id, store.refreshCount]);
+  // the receipts as the lists draw them, narrowed as the execution's page is (the same remembered scopes)
+  const receiptList = useMemo(() => (report?.actionList ?? []).map((one) => ({ ...one, id: one.action.id, name: one.action.name })), [report]);
+  const { shownSet, chips: scopeChips } = useExecShown(id, report?.paramList, report?.from, receiptList);
   const path = `/check/exec/${id}/report`;
   if (!report) return <Page kind="check-report" title={t('Report')} lead={t('Reading…')} />;
   if (report.error) return <Page kind="check-report" title={t('Report')} lead={report.error} />;
@@ -231,7 +312,7 @@ export const CheckReportDetail = observer(function CheckReportDetail({ id }) {
       <Section title={t('What it was made on')}>
         <KeyValue item={[
           ['Execution', <ResourceLink key="exec" path={`/check/exec/${id}`} />],
-          ['Plan', report.plan?.key ? <ParamResource key="plan" path={`/check/plan/${report.plan.key}`} kind="check-plan" name={report.plan.name} /> : ''],
+          ['Plan', <FrozenPlanChip key="plan" id={id} from={report.from} />],
           ['Run time', report.timeStart ? `${timeShort(report.timeStart)} – ${timeShort(report.timeEnd)}` : ''],
           ['Report written', timeShort(report.time)],
           ...(report.paramList ?? []).filter((one) => one.type === 'database').map((one) => [`${one.id}`, <Box key={one.id} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
@@ -241,12 +322,13 @@ export const CheckReportDetail = observer(function CheckReportDetail({ id }) {
           ['Batches', t('{count} batches of up to {size} rows', { count: report.batchCount ?? 0, size: report.option?.batchSize ?? '' })],
         ]} />
       </Section>
-      <Section title={t('By action')} lead={t('The receipt of each action: a row opens it.')}>
-        <ActionTable actionList={(report.actionList ?? []).map((one) => ({ ...one, id: one.action.id, name: one.action.name }))} onOpen={(row) => store.dialogOpen('check-exec-action', { id, action: row.id })} />
+      <Section title={t('By action')} lead={t('The receipt of each action: a row opens it.')} action={scopeChips}>
+        <ScopeShownNote shownSet={shownSet} total={receiptList.length} />
+        <ActionTable actionList={receiptList.filter((one) => !shownSet || shownSet.has(one.id))} onOpen={(row) => store.dialogOpen('check-exec-action', { id, action: row.id })} />
       </Section>
       <Section title={t('Batches')}>
         <Card><CardContent>
-          <BlockMap stateList={BATCH_STATE_LIST} sectionList={checkBlockMap((report.actionList ?? []).map((one) => ({ ...one, id: one.action.id, name: one.action.name })), t)}
+          <BlockMap stateList={BATCH_STATE_LIST} sectionList={checkBlockMap(receiptList.filter((one) => !shownSet || shownSet.has(one.id)), t)}
             onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', { id, action: group.id, batch: Number(block.id), name: group.label })} />
         </CardContent></Card>
       </Section>

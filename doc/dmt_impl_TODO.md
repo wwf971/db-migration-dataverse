@@ -12,7 +12,9 @@ Grouped by layer; the design documents point here. When an item is built, remove
 
 ## core model
 
-- **Scopes beyond the check plan and the migration order** ([dmt_core_scope.md](dmt_core_scope.md)): a migration schema and a migration plan as holders (the tables of concern of a schema taken from a scope: one call of `holder_register` each), a canvas of a database narrowed to a scope.
+- **Depend by name beyond the data check** ([dmt_core_principle.md](dmt_core_principle.md#the-model), built by the check plan: [chk_impl.md](chk_impl.md#dependencies)): a migration schema names its two databases by id and freezes their readings, its table maps name tables and columns without saying what they expect of them, and a table gone makes a map an error; its sides as parameters bound to databases and rebound, its maps writing what they expect, what is not found tolerated and processed (another table or column pointed at, localized). A migration plan and an execution name their schema and plan by key (an execution of a version it froze: as a check execution, a resource of its own saying where it came from).
+
+- **Scopes beyond the check plan and the migration order** ([dmt_core_scope.md](dmt_core_scope.md)): a migration schema and a migration plan as holders (the tables of concern of a schema taken from a scope: one call of `holder_register` each; today their views are only narrowed by scopes of their databases, [Narrowing a view](dmt_core_scope.md#narrowing-a-view)); an option set scope on views of tables beside the table scope (the user's decision of 2026-11-29: table scopes alone for now).
 - **A migration schema**: proposals of table maps between tables of other names by the suggestions the check plan uses (`dmt/suggest`: `table_pair`, `column_match`; its `table_map_propose` still goes by equal logical names); a column of a table map that reads two source columns (`format` covers only text); a filter of the source records per table (only active ones, a date range) as part of a table map; users mapped by an explicit table (`DOMAIN\user` → UPN where the names differ), not only by an operator; special tables (`activityparty`, `annotation` with its file, `connection`, currencies).
 - **A migration plan**: the audit columns (createdby, modifiedby, modifiedon) restored after the migration (impersonation, `MSCRMCallerID`) as actions of their own; manual actions placed between any two groups, not only before and after the migration.
 - **An execution**: the records failed, done again as a new round of the actions holding them, after the source is fixed, without a new execution; a conflict resolved by a person (taken, the target's kept) and logged; the report of an execution published as an item, so a doc page draws it.
@@ -29,7 +31,7 @@ Grouped by layer; the design documents point here. When an item is built, remove
 ## execution
 
 - **Reading the next page while the last is written**, and `CreateMultiple` where the target has it.
-- **Pools, further**: which account did an action, kept with its outcomes and shown on its cell; an account that keeps being throttled or refused taken out of the turn while a run goes on; adapting the concurrency to `x-ms-dop-hint` and to 429s.
+- **Pools, further**: a migration execution working through the workers of a run as a check execution does (`dmt/run/worker.py`: a task hiring an account of each side, an account not answering taken out and asked again later, its batch given back), instead of `DriverPool` pinning an account to a thread; then which account did an action, kept with its outcomes and shown on its cell; adapting the concurrency to `x-ms-dop-hint` and to 429s (a worker throttled again and again rested a while, not only one that does not answer).
 - **Plugin steps switched off and on** by the plan (`sdkmessageprocessingstep.statecode`) as actions, beside the bypass header.
 
 ## data folders and windows
@@ -42,11 +44,15 @@ Grouped by layer; the design documents point here. When an item is built, remove
 
 ## data check
 
+- **Depend by name, further** ([dmt_core_principle.md](dmt_core_principle.md#the-model)): the scene of an action drawing a column it expects that is not found (from what it expected, marked), so a line is drawn from it to another column there; a column not found offered the likeliest column of its table by the suggestions (`suggest/column/rank`), not only one of the same display name; a lookup whose table is not found pointed at another from the list of what is not found; what an option set mapping of the plan expects of its option sets (their options), said when one changes.
+- **Versions of a plan, further** ([chk_impl.md](chk_impl.md#a-document-in-versions)): two versions compared (actions added, removed, changed, rule by rule); a version removed (its number then kept, not its place); the scopes of a plan kept with its versions (today beside them: a version names a scope by its id, and holds the scope as it is now); a frozen plan opened as a new plan of its own.
+
 - **A filter sent to the database** where its API can say it (`$filter` of the Web API), instead of every row of a range read and filtered by the tool ([Row filters](dmt_impl_etl_ops.md#row-filters)); only the columns a rule reads are asked for already.
-- **The other direction**: rows of the target no row of the source is (today `row-count` says that there are more, not which); a check of the rows of an N:N relationship (an intersect table); a lookup compared through how the table it refers to is found (its key), beyond its id and its primary name.
+- **The other direction**: rows of the target no row of the source is (today `row-count` says that there are more, not which); a check of the rows of an N:N relationship (an intersect table).
+- **Lookups of several tables** (a customer of account or contact, an owner of user or team) compared by the records they refer to in the table each row's lookup names (its `@Microsoft.Dynamics.CRM.lookuplogicalname`), not in one table chosen per side; a pair of columns of the records referred to compared through steps, as a column rule is.
 - **More ways to find a row**: an alternate key of the target asked of the database row by row for a very large target, instead of the keys of the whole target read once and kept in memory and in one file (`key/{action}.json`).
 - **More kinds of actions** (`ACTION_KIND_LIST`): a column summed or its distinct values compared; an option set of one database held against the other's; a check of what a migration execution wrote, made from its outcomes (the check a migration does on its own records stays its own: [chk_impl.md](chk_impl.md)).
-- **Accounts bound run by run** as a migration execution binds them (today a parameter names its connection or pool in the plan, frozen with it); a range of ids or a time (`modifiedon` after) as a parameter of a plan, so a plan is run for what changed since.
+- **Accounts bound run by run** as a migration execution binds them (today a parameter names its connection or pool, and how many workers each connection is, in the plan, frozen with it); the batches each worker did kept in the report (today the journal says it, and the page of the execution shows the last run); a range of ids or a time (`modifiedon` after) as a parameter of a plan, so a plan is run for what changed since.
 - **A report shown elsewhere**: as a mode of its item in the doc page of the workspace, as an Excel file beside JSON and YAML, two reports of one plan held against each other (what was missing and is there now).
 - The scenes of a plan drawing a `row-count` action, and the batches of an execution on its lines as a migration plan draws its heatmaps; the words of the problems of a plan in the language of the app.
 
@@ -67,6 +73,7 @@ Grouped by layer; the design documents point here. When an item is built, remove
 
 ## ui
 
+- **Every form says why its action is greyed out** (`actionWhy` of `FormDialog`, [dmt_core_principle.md](dmt_core_principle.md#leading-a-person)): the forms of the data check and of scopes do, and every button does, an `ActionButton` or a `Button` (checked by `app/frontend/tests/principle.test.mjs`); 31 forms of the migration, of sql2fetchxml, of the diagrams and of the export plugins do not yet. Once they do, the test checks forms too. Other makings of several choices that decide what comes next (a migration schema, a migration plan derived, a connection) asked as a questionnaire (`StepDialog`), as adding the actions of a check plan is.
 - More of what is done on a resource as messages ([dmt_impl_message.md](dmt_impl_message.md#actions)): checking a migration schema, deriving a plan; the notices of the app kept as notes; old messages moved out of the log by month.
 - The reasons of errors, which the backend words in English, in the language of the app (a code and its values instead of a sentence).
 - The scene shown of a canvas in the path of the app, so back and forward go through scenes too, and a link names a table of a canvas.

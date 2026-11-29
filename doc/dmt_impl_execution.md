@@ -1,4 +1,4 @@
-<!-- The engine of an execution: the journal, surviving an abrupt end, runs, pauses, per-run steps; the actions of a plan as its steps; making it fast. What an execution is: dmt_core_mig_exec.md. Parent document: dmt_impl.md -->
+<!-- The engine of an execution: the journal, surviving an abrupt end, runs, pauses, per-run steps, the admission of a task and the workers it hires, a task given back; the actions of a plan as its steps; making it fast. What an execution is: dmt_core_mig_exec.md. Parent document: dmt_impl.md -->
 
 # Executions: Implementation
 
@@ -27,11 +27,13 @@ run-start           { runId, pid, host, scope, binding }        run-end { reason
 run-interrupted     { runId }: a run found unfinished by the next one
 run-pause-request, run-stop-request, step-reopen { stepId }, exec-exit, note
 step-start          { stepId, taskIdList }
-task-start          { attempt }     task-checkpoint { data }     task-done { result }     task-fail { attempt, isFinal, error }
+task-start          { attempt, workerList? }     task-checkpoint { data }     task-done { result }     task-fail { attempt, isFinal, error }
+task-cancel         a task told to stop             task-requeue { reason, worker }: a task given back, pending again
 step-done           { stat }        step-fail { error }
+worker-list         { workerList }: the workers of the run     worker-health { workerId, state, failCount, error, timeChecked, timeNextCheck }
 ```
 
-**The state is never written: it is replayed** (`state_replay`, `dmt/run/instance.py`). A run that started and never said it ended is `interrupted` unless its lock is alive; a task that was running when its run ended is pending again; a task or a step that failed is tried again by the next run. `MigExec.state_of` reads it as a person's state: `created` is *before*, `running` *ongoing* (*waiting* while a manual action is), `completed` *exited, finished*, `exit.json` *exited, ended*, anything else *paused* with its reason (`paused`, `failed`, `abnormal`, `crash`, `scope`).
+**The state is never written: it is replayed** (`state_replay`, `dmt/run/instance.py`). A run that started and never said it ended is `interrupted` unless its lock is alive; a task that was running when its run ended, was told to stop or was given back is pending again; a task or a step that failed is tried again by the next run. The workers of the last run are replayed too (`worker_list()`): each with its health as last said, the task it works on now (the workers a running task hired), the tasks it did and the tasks it gave back. `MigExec.state_of` reads it as a person's state: `created` is *before*, `running` *ongoing* (*waiting* while a manual action is), `completed` *exited, finished*, `exit.json` *exited, ended*, anything else *paused* with its reason (`paused`, `failed`, `abnormal`, `crash`, `scope`).
 
 ## Surviving an abrupt end
 
@@ -52,12 +54,25 @@ loop  take a pause or stop request (control.json, or a signal)
       step fails and the run pauses: the tasks in flight finish, run-end failed
       the steps whose tasks are all done: step-done
       the steps whose dependencies are done, within the scope: step-start
-      the pending tasks of the running steps, up to maxConcurrency in flight; while a step of every
-      run (a gate) is not done again, only it and what it depends on
-      nothing running and nothing to start: completed, or the scope reached
+      the pending tasks of the running steps, up to maxConcurrency in flight, each once its handler
+      admits it (task_acquire); while a step of every run (a gate) is not done again, only it and what
+      it depends on
+      a task given back (TaskRequeue): pending again, its attempt not counted, admitted again after 0.5 s
+      nothing running and nothing to start: completed, or the scope reached; nothing running and a
+      task not admitted: wait and ask again
 ```
 
 **Pause** (`pause`): no new task, the tasks in flight finish. **Stop** (`stop`): the tasks in flight are told (`ctx.is_cancelled()`), stop at their next check, and are done again by the next run. A migration execution pauses with a stop: an action checks between its pages, so it ends at the next page with its checkpoint, in seconds, and goes on from it. **Steps of every run** (`reopen_list`: the account checks) are reopened when a run starts (`step-reopen`), and the gate keeps every other task waiting until they are done again. **The scope of a run**: `untilStep`, `stepLimit` (at most so many steps started).
+
+### Admission
+
+**A task starts only once its handler admits it**: `task_acquire(step, task, ctx)` answers a lease (what the task was given: the workers it hired), `LEASE_NONE` when it needs nothing (the default), or `None`: not now. A task not admitted stays pending, journaled as nothing, and the next tasks of its step wait too (they need the same); the tasks of other steps are still offered. An admitted task gets its lease as `ctx.lease`, and `task-start` names what it holds (`lease_describe`: the ids of its workers). The lease is given back by `task_release` however the task ends: done, failed, stopped, given back, or the run ending with it in flight. `maxConcurrency` stays an upper bound of the tasks in flight.
+
+**A task given back** raises `TaskRequeue(reason, worker)`: through no fault of its own it cannot go on (a worker it hired stopped answering). It is journaled `task-requeue`, pending again, its attempt not counted toward `taskRetryMax`, and offered again after half a second, to whoever is hired then. Nothing it did is kept: a handler raising it must hold the rule every task holds, written whole when it ends or done again.
+
+### Workers
+
+`dmt/run/worker.py` is the pool of the workers of a run, knowing nothing of what a task does: **a worker is one account working for one type of work, one task at a time** (a check execution: a database parameter; [chk_impl.md](chk_impl.md#workers)). `WorkerPool.hire(typeList, holder)` answers a worker of each type named, or nothing while one of a type is not free or none of it answers (a type named twice: two workers when two answer, else the one for both); `release` frees them. **Health**: `probe` asks a worker (WhoAmI of its driver) and sets it *healthy* or *unhealthy*, said with a `worker-health` event when it changes; an unhealthy worker is hired by nobody, and a thread of the pool asks it again after `CHECK_BASE_SEC` (2 s), doubled at each failure, at most `checkMaxSec`. The driver a task is given is the worker's behind `WorkerGuard`: a `DriverError` through it asks the worker at once; not answering, the task raises `TaskRequeue`; answering, the error is the task's own and raised as it was. A migration execution does not use it yet: its actions bind a pool per side through `DriverPool` ([below](#the-actions-as-steps)).
 
 **Where it runs.** In the terminal (`dmt mig-exec run`) in the foreground; from the ui or an api (`mig-exec/run`, `check/exec/run`, `isDetached` by default) as a process of its own (`python -m dmt mig-exec run …`, `python -m dmt check-exec run …`, `run.log`), so the ui answers at once and closing it stops nothing. The same on Windows (`dmt/util/process.py`): a detached run is a process group of its own with no window, and whether a lock's process lives is asked of the system, since `os.kill(pid, 0)` there would send it Ctrl+C.
 

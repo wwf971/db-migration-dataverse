@@ -49,6 +49,7 @@ import { checkPlanNew } from './check-act.js';
 
 // the height, the drag regions and the room of the window's buttons: view/window-chrome.js
 import { DRAG, HEADER_HEIGHT, NO_DRAG, PAD_LEFT, PAD_RIGHT } from './window-chrome.js';
+import { SteadyText } from '../components/SteadyText.jsx';
 
 export { HEADER_HEIGHT };
 
@@ -102,9 +103,10 @@ const HeaderPath = observer(function HeaderPath() {
         <Box key={node.path} sx={{ display: 'flex', alignItems: 'center', minWidth: index === chain.length - 1 ? 'auto' : 0, flexShrink: index === chain.length - 1 ? 0 : 1 }}>
           {index > 0 && <PathMenu nodeList={graph.childListOf(node.parent)} current={node.path} title={t('What stands beside it')} />}
           <ButtonBase onClick={() => store.go(node.path)}
-            sx={{ borderRadius: 1, px: 0.75, height: 22, minWidth: 0, gap: 0.75, fontSize: 13, fontWeight: node === current ? 600 : 400, color: node === current ? 'text.primary' : 'text.secondary', '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } }}>
+            sx={{ borderRadius: 1, px: 0.75, height: 22, minWidth: 0, gap: 0.75, fontSize: 13, color: node === current ? 'text.primary' : 'text.secondary', '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } }}>
             {index === 0 && <ResourceIcon kind={node.kind} size={16} />}
-            <Typography component="span" noWrap sx={{ fontSize: 'inherit', fontWeight: 'inherit' }}>{t(node.label)}</Typography>
+            {/* the place shown in bold, as wide as when it is not: going up or down the path moves no segment */}
+            <SteadyText isBold={node === current}>{t(node.label)}</SteadyText>
           </ButtonBase>
         </Box>
       ))}
@@ -138,13 +140,10 @@ const HeaderTool = observer(function HeaderTool() {
         return (
           <Tooltip key={id} title={t(tool.what)} disableInteractive>
             <ButtonBase role="tab" aria-selected={isOn} aria-label={t(tool.label)} onClick={() => store.toolGo(id)}
-              sx={{ px: 1, gap: 0.625, borderRadius: 1, fontSize: 12.5, fontWeight: isOn ? 600 : 400, whiteSpace: 'nowrap', color: isOn ? 'text.primary' : 'text.secondary', bgcolor: isOn ? 'action.selected' : 'transparent', '&:hover': { color: 'text.primary', bgcolor: isOn ? 'action.selected' : 'action.hover' } }}>
+              sx={{ px: 1, gap: 0.625, borderRadius: 1, fontSize: 12.5, whiteSpace: 'nowrap', color: isOn ? 'text.primary' : 'text.secondary', bgcolor: isOn ? 'action.selected' : 'transparent', '&:hover': { color: 'text.primary', bgcolor: isOn ? 'action.selected' : 'action.hover' } }}>
               <Icon size={13} aria-hidden="true" />
               {/* as wide as its label in bold, chosen or not: choosing a tool moves nothing after it (the path) */}
-              <Box component="span" sx={{ display: { xs: 'none', md: 'inline-grid' }, justifyItems: 'center' }}>
-                <Box component="span" sx={{ gridArea: '1 / 1' }}>{t(tool.label)}</Box>
-                <Box component="span" aria-hidden="true" sx={{ gridArea: '1 / 1', fontWeight: 600, visibility: 'hidden' }}>{t(tool.label)}</Box>
-              </Box>
+              <SteadyText isBold={isOn} sx={{ display: { xs: 'none', md: 'inline-grid' }, justifyItems: 'center' }}>{t(tool.label)}</SteadyText>
             </ButtonBase>
           </Tooltip>
         );
@@ -217,9 +216,9 @@ const HeaderLanguage = observer(function HeaderLanguage() {
         <Box role="listbox" aria-label={t('Language')}>
           {LANGUAGE_LIST.map((one) => (
             <ButtonBase key={one.code} role="option" aria-selected={one.code === language.code} onClick={() => { setAnchor(null); language.set(one.code); }}
-              sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, px: 1, py: 0.75, borderRadius: 1, fontSize: 13, fontWeight: one.code === language.code ? 600 : 400, '&:hover': { bgcolor: 'action.hover' } }}>
+              sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, px: 1, py: 0.75, borderRadius: 1, fontSize: 13, '&:hover': { bgcolor: 'action.hover' } }}>
               <Box sx={{ width: 16, display: 'flex' }}>{one.code === language.code && <CheckOutlined sx={{ fontSize: 15 }} />}</Box>
-              {one.label}
+              <SteadyText isBold={one.code === language.code}>{one.label}</SteadyText>
             </ButtonBase>
           ))}
         </Box>

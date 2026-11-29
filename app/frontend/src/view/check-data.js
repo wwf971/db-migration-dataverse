@@ -2,8 +2,9 @@
 // the ways a column is compared and the outcomes of a row with their words and tones, a rule and a
 // key in words, the state of an execution, its batches as blocks. Pure: the views (CheckPlan.jsx,
 // CheckExec.jsx, CheckPlanDialog.jsx) and the tests use it alike.
-import { ETL_OP_BY, filterText, stepListIsAbandoned, stepListText } from '../etl/etl-op.js';
+import { ETL_OP_BY, filterEditEnd, filterText, stepListIsAbandoned, stepListText } from '../etl/etl-op.js';
 import { wordListOf } from '../components/name-match.js';
+import { logicText } from '../components/logic-expr.js';
 
 export const CHECK_ROOT = '/check';
 export const ACTION_KIND_LIST = ['row-compare', 'row-count'];
@@ -19,8 +20,8 @@ export const COMPARE_LABEL = { same: 'The same value', pipeline: 'Through steps'
 export const COMPARE_COLOR = { same: 'success', pipeline: 'info', lookup: 'secondary', choice: 'secondary', ignore: 'default' };
 export const IDENTIFY_BY_LIST = ['guid', 'key'];
 export const IDENTIFY_LABEL = { guid: 'The same id', key: 'Found by key' };
-export const LOOKUP_BY_LIST = ['id', 'name'];
-export const LOOKUP_BY_LABEL = { id: 'The same record: the same id', name: 'The same name, whatever the ids' };
+export const LOOKUP_BY_LIST = ['id', 'name', 'record'];
+export const LOOKUP_BY_LABEL = { id: 'The same record: the same id', name: 'The same name, whatever the ids', record: 'The same values in the records referred to' };
 export const CHOICE_BY_LIST = ['value', 'label', 'map'];
 export const CHOICE_BY_LABEL = { value: 'The same option value', label: 'The same label', map: 'Through an option set mapping' };
 export const CHOICE_MAP_FROM_LABEL = { plan: 'A mapping of the plan', schema: 'A mapping of a migration schema', inline: 'Its own mapping' };
@@ -69,6 +70,7 @@ export function ruleText(rule, word = (text) => text, choiceMapName = () => '') 
   if (compare === 'lookup') {
     const lookup = rule.lookup ?? {};
     if (lookup.by === 'name') return word('The same name, whatever the ids');
+    if (lookup.by === 'record') return `${word('The same values in the records referred to')}: ${lookupMatchText(lookup.match, word)}`;
     return lookup.isNameChecked ? word('The same record: the same id and the same name') : word('The same record: the same id');
   }
   const choice = rule.choice ?? {};
@@ -103,10 +105,76 @@ export function identifyText(identify, word = (text) => text) {
   return `${word('Found by key')}: ${columnList.join(', ')}`;
 }
 
+// the pairs of columns of the records two lookups refer to, as an expression in words: new_name and
+// (new_code or new_areaid = cr_areaid); a pair of one name on both sides said once
+export const lookupMatchText = (match, word = (text) => text) => logicText(match, (leaf) => (leaf.source === leaf.target ? leaf.source : `${leaf.source} ＝ ${leaf.target}`), { word });
+
+// the first expression of a lookup compared by its records: the primary names of the two tables
+export const lookupMatchStart = (sourceTable, targetTable) => ({ source: sourceTable?.primaryName ?? '', target: targetTable?.primaryName ?? '' });
+
 export const filterWords = (filter, word = (text) => text) => filterText(filter, { word });
+
+// Which rows are checked, said at once: conditions on the columns every table of Dataverse has,
+// added to what a filter says already (and), the person giving the time where one is asked
+// (valueKind). Offered where the table has the column
+export const FILTER_PRESET_LIST = [
+  { id: 'modified-after', label: 'Changed after a time', column: 'modifiedon', op: 'gt', valueKind: 'time' },
+  { id: 'modified-before', label: 'Not changed since a time', column: 'modifiedon', op: 'le', valueKind: 'time' },
+  { id: 'created-after', label: 'Made after a time', column: 'createdon', op: 'gt', valueKind: 'time' },
+  { id: 'active', label: 'Active rows only', column: 'statecode', op: 'eq', value: 0 },
+];
+export const filterPresetListOf = (table) => FILTER_PRESET_LIST.filter((preset) => (table?.columnList ?? []).some((column) => column.logical === preset.column));
+// a filter with a preset added: the condition, its value given (or left to be typed)
+export const filterPresetAdd = (filter, preset, value = preset.value) => filterEditEnd({ op: 'and', itemList: [...(filter ? [filter] : []), { column: preset.column, op: preset.op, ...(value === undefined ? {} : { value }) }] });
 // the rows a filter keeps, as a page shows it: the filter in the language shown; the words the backend
 // wrote (text) where a result carries only them; every row when there is no filter
 export const filterShownOf = (filter, text, word = (one) => one) => filterWords(filter, word) || text || word('every row');
+
+// ---------- actions added, step by step (view/CheckPlanDialog.jsx CheckPlanActionAdd)
+
+// The questions of adding actions, in the order they are asked; which are asked follows the answers so
+// far (doc/chk_impl_ui.md#adding-actions):
+//   kind       what an action checks: rows compared, or rows counted
+//   count      one pair of tables, or several at once
+//   from       (several) where the pairs come from: the tables of concern paired, or the table maps of
+//              a migration schema (a row comparison only: they give the rules)
+//   database   (but from table maps) the database read from and the one looked into
+//   pair       (one) the two tables          pair-list   (several of concern) the pairs kept
+//   table-map  (several from a schema) the table maps kept
+//   column     (a row comparison, but from table maps) how the columns are matched at first
+//   review     what will be made
+export const ACTION_ADD_STEP_LABEL = { kind: 'What', count: 'How many', from: 'From where', database: 'Databases', pair: 'Tables', 'pair-list': 'Pairs', 'table-map': 'Table maps', column: 'Columns compared', review: 'Review' };
+export function actionAddPathOf(answer) {
+  const isMany = answer.count === 'many';
+  const isFromMap = isMany && answer.from === 'table-map';
+  return ['kind', 'count', ...(isMany ? ['from'] : []), ...(isFromMap ? ['table-map'] : ['database', isMany ? 'pair-list' : 'pair']),
+    ...(answer.kind === 'row-compare' && !isFromMap ? ['column'] : []), 'review'];
+}
+
+// Why a plan cannot run, in lines a greyed-out Run says (doc/dmt_core_principle.md: a control that
+// cannot be used says why): no action, every action switched off, or its errors, the first few said
+// with where they are. Nothing when it can run
+const RUN_WHY_ERROR_MAX = 3;
+export function planRunWhy(plan, word = (text, param) => (param ? text.replace(/\{(\w+)\}/g, (found, key) => param[key] ?? found) : text)) {
+  if (!plan || plan.isRunnable) return [];
+  const errorList = (plan.problemList ?? []).filter((one) => one.level === 'error');
+  const actionList = plan.actionList ?? [];
+  const out = [];
+  if (!actionList.length) out.push(word('It has no action yet: add one first.'));
+  else if (actionList.every((one) => one.isDisabled)) out.push(word('Every action is switched off.'));
+  // left out: what they need is not found as expected (doc/chk_impl.md#dependencies)
+  else if (!errorList.length && actionList.some((one) => one.leftOutWhy)) {
+    out.push(word('No action can run: what they need is not found as expected. See What it depends on.'));
+    out.push(`・${actionList.find((one) => one.leftOutWhy).leftOutWhy}`);
+  }
+  if (errorList.length) {
+    out.push(word('{count} errors keep it from running:', { count: errorList.length }));
+    for (const one of errorList.slice(0, RUN_WHY_ERROR_MAX)) out.push(`・${one.where ? `${one.where}: ` : ''}${one.message}`);
+    if (errorList.length > RUN_WHY_ERROR_MAX) out.push(word('and {count} more: see Problems below.', { count: errorList.length - RUN_WHY_ERROR_MAX }));
+  }
+  if (!out.length) out.push(word('No action of it can run yet: see their problems.'));
+  return out;
+}
 
 // the counts of an action in a few words: 153 the same · 1 different · 2 missing
 export function countText(count, word = (text, param) => text.replace('{count}', param.count)) {
@@ -169,7 +237,7 @@ export function checkBlockMap(actionList, word = (text) => text) {
         const count = batch.count ?? batch.result?.count ?? {};
         return {
           id: String(batch.index), state: batchStateOf(batch), title: word('Batch {index} of {count}', { index: batch.index + 1, count: action.batchList.length }),
-          fieldList: [{ label: 'Rows', value: batch.rowCount ?? count.read }, { label: 'Filtered out', value: count.filtered || undefined },
+          fieldList: [{ label: 'Rows', value: batch.rowCount ?? count.read }, { label: 'Filtered out', value: count.filtered || undefined }, { label: 'Left out by the target', value: count.filteredTarget || undefined },
             ...OUTCOME_LIST.map((key) => ({ label: OUTCOME_LABEL[key], value: count[key] || undefined })), { label: 'Error', value: batch.error ? String(batch.error).slice(0, 200) : undefined }],
         };
       }),
@@ -197,3 +265,118 @@ export function outcomeDetailText(row, word = (text) => text) {
 
 // the operator labels of the scenes, in the language shown: word('op:trim', 'trim')
 export const opWordOf = (word) => (id, text) => (String(id).startsWith('op:') ? word(ETL_OP_BY[text]?.label ?? text) : word(text));
+
+// ---------- narrowed by a table scope (doc/dmt_core_scope.md#narrowing-a-view)
+
+// the tables a scope keeps of one parameter, as a set of logical names: given a set, or what
+// scope/select answered ({ logicalSet } or { logicalList }); null when no scope narrows it
+const scopeSetOf = (one) => (!one ? null : one instanceof Set ? one : one.logicalSet ?? new Set(one.logicalList ?? []));
+
+// The actions drawn when the tables of database parameters are narrowed by scopes: an action is drawn
+// when each of its sides whose parameter is narrowed has its table among those the scope keeps (a
+// plan's action, an execution's action, a receipt alike: side { param, table }). selectedByParam:
+// { [param]: what the scope keeps | null }. Answers the ids drawn, or null when nothing is narrowed
+export function actionShownSetOf(actionList, selectedByParam) {
+  const setByParam = Object.fromEntries(Object.entries(selectedByParam ?? {}).map(([param, one]) => [param, scopeSetOf(one)]).filter(([, set]) => set));
+  if (!Object.keys(setByParam).length) return null;
+  const isDrawn = (action) => ['source', 'target'].every((side) => {
+    const set = setByParam[action[side]?.param];
+    return !set || set.has(action[side]?.table);
+  });
+  return new Set((actionList ?? []).filter(isDrawn).map((action) => action.id ?? action.action?.id));
+}
+
+// the database parameters the actions name, in the order the plan gives its parameters
+export function actionParamListOf(paramList, actionList) {
+  const named = new Set((actionList ?? []).flatMap((action) => [action.source?.param, action.target?.param]));
+  return (paramList ?? []).filter((param) => param.type === 'database' && named.has(param.id));
+}
+
+// how many of the tables of a parameter the actions name a scope keeps, as the chip says it: '3/7';
+// nothing without a scope
+export function paramTableCountText(actionList, paramId, selected) {
+  const set = scopeSetOf(selected);
+  if (!set) return '';
+  const tableSet = new Set((actionList ?? []).flatMap((action) => ['source', 'target'].filter((side) => action[side]?.param === paramId).map((side) => action[side].table)));
+  return `${[...tableSet].filter((logical) => set.has(logical)).length}/${tableSet.size}`;
+}
+
+// ---------- a plan as a document kept in versions (doc/chk_impl_ui.md#a-plan-as-a-document)
+
+const wordOf = (word) => word ?? ((text, param) => (param ? text.replace(/\{(\w+)\}/g, (found, key) => param[key] ?? found) : text));
+
+// the version read, in words: Version 2 of 3
+export function versionText(version, word) {
+  const say = wordOf(word);
+  if (!version?.number) return '';
+  return say('Version {number} of {count}', { number: version.number, count: version.count });
+}
+
+// where a frozen plan came from, in words: Example check, version 2 (or: with changes not saved)
+export function planFromText(from, word) {
+  const say = wordOf(word);
+  if (!from?.plan) return '';
+  return from.isUnsaved ? say('{name}, version {number} with changes not saved', { name: from.planName || from.plan, number: from.versionNumber })
+    : say('{name}, version {number}', { name: from.planName || from.plan, number: from.versionNumber });
+}
+
+// why the changes of a plan cannot be saved into its version, or as a new one ('' when they can)
+export function saveWhy(version, isNewVersion, word) {
+  const say = wordOf(word);
+  if (!version?.isDirty) return isNewVersion ? say('Nothing changed since version {number}: there is nothing to save as a new version.', { number: version?.number ?? '' }) : say('Nothing changed since it was saved.');
+  if (!isNewVersion && version.isLocked) return say('Version {number} is kept as it was: an execution was made from it. Save the changes as a new version.', { number: version.number });
+  return '';
+}
+
+// ---------- what a plan depends on (doc/chk_impl.md#dependencies)
+
+export const DEPEND_KIND_LIST = ['binding-none', 'binding-missing', 'through-missing', 'definition-none', 'table-missing', 'table-map-missing', 'column-missing', 'column-changed', 'choice-missing', 'choice-map-missing', 'scope-missing'];
+export const DEPEND_KIND_LABEL = {
+  'binding-none': 'Bound to nothing', 'binding-missing': 'Bound to what is gone', 'through-missing': 'Reached through nothing', 'definition-none': 'No table known',
+  'table-missing': 'Table not found', 'table-map-missing': 'Table map not found', 'column-missing': 'Column not found', 'column-changed': 'Column changed',
+  'choice-missing': 'Option set not found', 'choice-map-missing': 'Mapping of the schema not found', 'scope-missing': 'Scope narrowing nothing',
+};
+// what is left out because of it
+export const DEPEND_EFFECT_LABEL = { run: 'Its actions do not run', action: 'The action is left out', rule: 'The rule is left out', none: 'Nothing is left out' };
+export const DEPEND_EFFECT_STATUS = { run: 'error', action: 'warning', rule: 'warning', none: 'pending' };
+
+// what it names, as the plan names it: source.new_unit.new_name, a mapping, a parameter
+export function dependWhatOf(one) {
+  if (one.map) return [one.param, one.map].filter(Boolean).join(' · ');
+  if (one.choice) return [one.param, one.choice].filter(Boolean).join('.');
+  return [one.param, one.table, one.column].filter(Boolean).join('.');
+}
+
+// what was expected of it, in words: FAX · String (or the changes found: type String → Memo)
+export function dependExpectedText(one, word) {
+  const say = wordOf(word);
+  if (one.kind === 'column-changed') return (one.changeList ?? []).map((change) => say('{key} {expected} → {found}', { key: say(change.key), expected: change.expected ?? say('none'), found: change.found ?? say('none') })).join(', ');
+  const expected = one.expected ?? {};
+  return [expected.name, expected.type].filter(Boolean).join(' · ');
+}
+
+// what a person can do about it, in the order offered (doc/chk_impl_ui.md#what-it-depends-on)
+//   bind          another instance bound to the parameter (the parameter dialog)
+//   table-rebind  the actions pointed at another table of the parameter
+//   column-rebind the actions pointed at another column of the table
+//   column-drop   the rules naming the column taken out (not of a key, not of a condition)
+//   accept        what is found taken as what is expected
+//   localize      what the plan takes from the parameter copied into it
+//   action        the form of the action (one action meets it)
+export function dependFixListOf(one) {
+  const isOfOneAction = (one.actionList ?? []).length === 1;
+  const isKeyOrFilter = (one.actionList ?? []).some((action) => action.effect === 'action');
+  switch (one.kind) {
+    case 'binding-none': case 'binding-missing': case 'through-missing': case 'definition-none': return ['bind'];
+    case 'table-missing': return one.isReferred ? ['action', 'bind'] : ['table-rebind', 'bind'];
+    case 'column-missing': return one.isReferred ? ['action'] : ['column-rebind', ...(isKeyOrFilter ? [] : ['column-drop']), ...(isOfOneAction ? ['action'] : [])];
+    case 'column-changed': return ['accept', ...(isOfOneAction ? ['action'] : [])];
+    case 'table-map-missing': case 'choice-map-missing': return ['localize', 'bind'];
+    case 'choice-missing': return ['localize', 'bind'];
+    case 'scope-missing': return ['bind'];
+    default: return [];
+  }
+}
+
+// the side a dependency is met on, when every action meets it on one side ('' when on both or none)
+export const dependSideOf = (one) => ((one.sideList ?? []).length === 1 ? one.sideList[0] : '');

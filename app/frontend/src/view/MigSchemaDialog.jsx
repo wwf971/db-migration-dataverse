@@ -277,7 +277,7 @@ export function OptionPairEditor({ sourceChoice, targetChoice, value, onChange, 
     <Stack spacing={0.75}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{lead ?? t('{count} options of the source; an option written empty is not carried over.', { count: sourceChoice.optionList?.length ?? 0 })}</Typography>
-        <ActionButton size="small" icon={<AutoFixHighOutlined />} busyKey={proposeBusyKey} disabled={!targetChoice} onClick={() => (onPropose ? onPropose() : onChange(optionPairPropose(sourceChoice, targetChoice)))}>{t('Pair by value, then label')}</ActionButton>
+        <ActionButton size="small" icon={<AutoFixHighOutlined />} busyKey={proposeBusyKey} disabled={!targetChoice} disabledWhy={t('Choose the option set of the target first.')} onClick={() => (onPropose ? onPropose() : onChange(optionPairPropose(sourceChoice, targetChoice)))}>{t('Pair by value, then label')}</ActionButton>
       </Stack>
       <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, maxHeight: 280, overflowY: 'auto', px: 1, py: 0.5 }}>
         {(sourceChoice.optionList ?? []).map((option) => {
@@ -505,7 +505,7 @@ function TableSettings({ schema, map, targetTableList, onSaved }) {
         {isRemoving
           ? <ActionButton color="error" variant="outlined" busyKey="mig-schema-table-remove" onClick={() => act('mig-schema-table-remove', () => store.call('mig-schema/table/remove', { id: schema.id, source }), { success: 'Removed.' })}>{t('Remove it from the schema')}</ActionButton>
           : <Button color="error" startIcon={<DeleteOutline />} onClick={() => setIsRemoving(true)}>{t('No longer of concern…')}</Button>}
-        <ActionButton variant="contained" busyKey="mig-schema-table-set" disabled={!isDirty} onClick={save}>{t('Save the settings')}</ActionButton>
+        <ActionButton variant="contained" busyKey="mig-schema-table-set" disabled={!isDirty} disabledWhy={t('Nothing changed yet.')} onClick={save}>{t('Save the settings')}</ActionButton>
       </Stack>
     </Stack>
   );
@@ -592,8 +592,8 @@ const MigSchemaChoice = observer(function MigSchemaChoice({ id, mapKey = '', onC
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{t('Used by {count} columns.', { count: usedCount })}</Typography>
           {isRemoving
-            ? <ActionButton color="error" variant="outlined" busyKey="mig-schema-choice-remove" disabled={usedCount > 0} onClick={() => act('mig-schema-choice-remove', () => store.call('mig-schema/choice/remove', { id, key: mapKey }), { success: 'Removed.' })}>{t('Remove the mapping')}</ActionButton>
-            : <Button color="error" startIcon={<DeleteOutline />} disabled={usedCount > 0} onClick={() => setIsRemoving(true)}>{t('Remove…')}</Button>}
+            ? <ActionButton color="error" variant="outlined" busyKey="mig-schema-choice-remove" disabled={usedCount > 0} disabledWhy={t('A column of the schema uses it.')} onClick={() => act('mig-schema-choice-remove', () => store.call('mig-schema/choice/remove', { id, key: mapKey }), { success: 'Removed.' })}>{t('Remove the mapping')}</ActionButton>
+            : <ActionButton color="error" icon={<DeleteOutline />} disabled={usedCount > 0} disabledWhy={t('A column of the schema uses it.')} onClick={() => setIsRemoving(true)}>{t('Remove…')}</ActionButton>}
         </Stack>
       )}
     </FormDialog>

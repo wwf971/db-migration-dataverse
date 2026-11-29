@@ -1,8 +1,11 @@
 """The check execution (doc/chk_impl.md#the-execution): a check plan run, as it was when the execution
 was made. Its items (in the partition of its plan) say what it is; its run folder what happened:
 
-    {id}           check-exec          { name, plan: { key, name, hash }, note }
-    {id}.frozen    check-plan-frozen   the plan as frozen: its parameters, every action compiled (its spec)
+    {id}           check-exec          { name, from: { plan, planName, versionId, versionNumber, isUnsaved },
+                                       hash, note }: where its plan came from is said, never followed
+    {id}.frozen    check-plan-frozen   the plan as frozen, a resource of its own depending on nothing: its
+                                       document with every definition it used, its parameters, every
+                                       action compiled (its spec), what was left out, the plan drawn
     {id}.report    check-report        its report: the receipt of every action. There once it is complete
 
     run/{partition}/{id}/    journal.jsonl, run.lock, control.json, run.log   the engine's (dmt/run)
@@ -15,9 +18,17 @@ It is run by the engine of the migration executions (dmt/run/engine.py), so its 
 of its journal: before, ongoing, paused (why), complete. A run killed at any instant goes on from
 where it was: a batch is done whole or done again, and reads only.
 
-    step connect.{param}     the database of a parameter answers, as whom
+    step connect.{param}     every worker of a parameter asked whether it answers, by every run
     step prepare.{action}    the batches of the action cut (and the keys of the target read)
     step batch.{action}      one task per batch: the rows of its range judged, their outcomes written
+
+**Workers** (dmt/run/worker.py, doc/chk_impl.md#workers): the accounts a run works through, by
+database parameter: the connection of the parameter (or of its database), or the members of its pool,
+each `workerPerConnection` times. A prepare or a batch starts only once it has hired a worker of each
+database it reads (worker_need), so with one connection on each side one batch goes at a time;
+maxConcurrency is only an upper bound. A worker that stops answering while it works gives its batch
+back (TaskRequeue: not checked at all, done again by another), and is asked again later, waiting
+longer each time, until it answers.
 
 Start reading at CheckExec.run and at the three handlers under it.
 """
@@ -28,6 +39,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from typing import Any, Dict, List, Optional
 
 import yaml
@@ -37,7 +49,8 @@ from dmt.check.check_plan import ROOT_PATH, CheckPlan, plan_freeze
 from dmt.core.error import conflict, invalid, not_found
 from dmt.core.resource import folder_describe
 from dmt.driver.base import DriverError
-from dmt.run.engine import Engine, StepHandler, TaskContext, TaskFatal
+from dmt.run.engine import LEASE_NONE, Engine, StepHandler, TaskContext, TaskFatal
+from dmt.run.worker import Worker, WorkerPool
 from dmt.run.instance import (RUN_LOG_FILE, STATUS_COMPLETED, STATUS_CREATED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_RUNNING, Instance)
 from dmt.util.fileio import Journal, hash_data, json_read, json_write_atomic, jsonl_iter, jsonl_write_atomic, text_write_atomic
 from dmt.util.ids import id_new, name_default, slug_from, time_now, time_stamp
@@ -71,9 +84,60 @@ def key_report(eid: str) -> str:
 
 # ---------- the steps
 
-def _driver_of(ctx, param_id: str):
+def _worker_pool(ctx) -> WorkerPool:
     run = ctx.run if isinstance(ctx, TaskContext) else ctx
-    return run.shared['driverByParam'][param_id]
+    return run.shared['workerPool']
+
+
+def worker_need(spec: dict, purpose: str) -> List[str]:
+    """the sides of an action a task of it reads, each a worker of its parameter to hire: a batch reads
+    both tables; cutting the batches reads the ids of the source, and the keys of the target when its
+    rows are found by key; a kind may say otherwise (worker_side_list(spec, purpose))"""
+    kind = ACTION_KIND_BY_ID[spec['kind']]
+    said = getattr(kind, 'worker_side_list', None)
+    if said:
+        return list(said(spec, purpose))
+    if purpose == 'batch':
+        return ['source', 'target']
+    if spec['kind'] != 'row-compare':
+        return []
+    return ['source', 'target'] if (spec.get('identify') or {}).get('by') == 'key' else ['source']
+
+
+class _Hire:
+    """the lease of a task: the workers it hired, by side"""
+
+    def __init__(self, side_list: List[str], worker_list: List[Worker]):
+        self.side_list = side_list
+        self.worker_list = worker_list
+
+    def env_of(self, pool: WorkerPool) -> dict:
+        return {side: pool.guard(worker) for side, worker in zip(self.side_list, self.worker_list)}
+
+
+class HireHandler(StepHandler):
+    """a step whose tasks read the databases of an action: each task hires a worker per side it reads"""
+    purpose = 'batch'
+
+    def task_acquire(self, step, task, ctx):
+        spec = _spec_of(ctx, step)
+        side_list = worker_need(spec, self.purpose)
+        if not side_list:
+            return LEASE_NONE
+        worker_list = _worker_pool(ctx).hire([spec[side]['param'] for side in side_list], f'{step["id"]}\t{task["id"]}')
+        return _Hire(side_list, worker_list) if worker_list else None
+
+    def task_release(self, step, task, ctx, lease):
+        if isinstance(lease, _Hire):
+            _worker_pool(ctx).release(lease.worker_list)
+
+    def lease_describe(self, lease):
+        return list(dict.fromkeys(one.id for one in lease.worker_list)) if isinstance(lease, _Hire) else None
+
+
+def _env_drivers(ctx: TaskContext) -> dict:
+    """the drivers of the workers a task hired, by side"""
+    return ctx.lease.env_of(_worker_pool(ctx)) if isinstance(ctx.lease, _Hire) else {}
 
 
 def _spec_of(ctx, step: dict) -> dict:
@@ -102,22 +166,33 @@ class OneTaskHandler(StepHandler):
 
 
 class ConnectHandler(OneTaskHandler):
+    """every worker of a parameter asked whether it answers, at the start of every run: those that do
+    not are asked again later, and the run goes on with the others; none answering ends the run"""
+
     def task_run(self, step, task, ctx: TaskContext) -> dict:
         param = step['param']['param']
+        pool = _worker_pool(ctx)
+        worker_list = pool.of_type(param)
+        answering = pool.probe_type(param)
+        if not answering:
+            said = '; '.join(f'{one.info.get("label") or one.id}: {one.last_error}' for one in worker_list) or 'it has no worker'
+            raise TaskFatal(f'the database of the parameter {param} does not answer through any of its {len(worker_list)} workers: {said}')
         try:
-            who = _driver_of(ctx, param).who_am_i()
-        except DriverError as error:
-            raise TaskFatal(f'the database of the parameter {param} does not answer: {error.message}')
-        return {'param': param, 'user': str(who.get('userId') or who.get('UserId') or ''), 'version': who.get('version')}
+            who = answering[0].driver.who_am_i()
+        except DriverError:
+            who = {}
+        return {'param': param, 'user': str(who.get('userId') or who.get('UserId') or ''), 'version': who.get('version'),
+                'workerCount': len(worker_list), 'workerHealthy': len(answering)}
 
 
-class PrepareHandler(OneTaskHandler):
+class PrepareHandler(HireHandler, OneTaskHandler):
     """what is decided when a table is about to be checked: its batches, the keys of the target"""
+    purpose = 'prepare'
 
     def task_run(self, step, task, ctx: TaskContext) -> dict:
         spec = _spec_of(ctx, step)
         folder = ctx.run.dir
-        env = {'source': _driver_of(ctx, spec['source']['param']), 'target': _driver_of(ctx, spec['target']['param']), 'cancel_check': ctx.cancel_check}
+        env = {**_env_drivers(ctx), 'cancel_check': ctx.cancel_check}
         prepared = ACTION_KIND_BY_ID[spec['kind']].prepare(spec, env)
         key_index = prepared.pop('keyIndex', None)
         if key_index is not None:
@@ -128,7 +203,7 @@ class PrepareHandler(OneTaskHandler):
         return {'rowCount': prepared.get('rowCount'), 'batchCount': len(prepared['batchList']), **({'keyIndex': prepared['keyIndex']} if key_index is not None else {})}
 
 
-class BatchHandler(StepHandler):
+class BatchHandler(HireHandler):
     """the batches of an action, a task each, as they were cut by its prepare step"""
 
     def task_list(self, step, ctx):
@@ -141,8 +216,7 @@ class BatchHandler(StepHandler):
         prepared = {}
         if (spec.get('identify') or {}).get('by') == 'key':
             prepared = {'keyIndex': ctx.run.shared_get(f'keyIndex:{spec["id"]}', lambda: json_read(key_file(folder, spec['id']), {}) or {})}
-        env = {'source': _driver_of(ctx, spec['source']['param']), 'target': _driver_of(ctx, spec['target']['param']), 'pageSize': ctx.run.shared['option'].get('pageSize'),
-               'cancel_check': ctx.cancel_check, 'prepared': prepared}
+        env = {**_env_drivers(ctx), 'pageSize': ctx.run.shared['option'].get('pageSize'), 'cancel_check': ctx.cancel_check, 'prepared': prepared}
         result, outcome_list = ACTION_KIND_BY_ID[spec['kind']].batch_run(spec, task, env)
         file = outcome_file(folder, spec['id'], task['index'])
         os.makedirs(os.path.dirname(file), exist_ok=True)
@@ -158,12 +232,110 @@ class BatchHandler(StepHandler):
 
 HANDLER_BY_KIND = {'check-connect': ConnectHandler(), 'check-prepare': PrepareHandler(), 'check-batch': BatchHandler()}
 
+# at most how long an unhealthy worker waits before it is asked again (the plan option workerCheckMaxSec)
+WORKER_CHECK_MAX_SEC = 120
+
+
+def worker_count_of(param: dict, pool: Optional[dict] = None) -> dict:
+    """how many workers a database parameter has: { connectionCount, perConnection, count }. A
+    connection works perConnection times at once (the parameter's workerPerConnection, else 1); a pool,
+    each of its connections as the parameter says, else as the pool says"""
+    if param.get('pool'):
+        connection_count = len((pool or {}).get('connectionList') or [])
+        per = int(param.get('workerPerConnection') or (pool or {}).get('workerPerConnection') or 1)
+    else:
+        connection_count = 1 if param.get('connection') else 0
+        per = int(param.get('workerPerConnection') or 1)
+    return {'connectionCount': connection_count, 'perConnection': per, 'count': connection_count * per}
+
+
+class _DriverUnopened:
+    """the driver of a connection that could not be opened when the run started (its folder or its
+    sign-in missing a moment): every call tries to open it again, and fails as a database failing
+    would, so its workers are not answering, asked again later, until it opens"""
+    # what is asked of a driver without calling it (the stat of a run: getattr with a default)
+    driver_list = None
+    worker_count = 1
+
+    def __init__(self, connection_id: str, open_fn, error: Exception):
+        from dmt.driver.base import DriverStat
+        self.connection = {'id': connection_id}
+        self.method = ''
+        self.stat = DriverStat()
+        self._open = open_fn
+        self._error = error
+        self._driver = None
+        self._lock = threading.Lock()
+
+    def _opened(self):
+        with self._lock:
+            if self._driver is None:
+                try:
+                    self._driver = self._open()
+                except Exception as error:
+                    self._error = error
+                    said = str(getattr(error, 'message', None) or error)
+                    raise DriverError(said if 'cannot be opened' in said else f'the connection cannot be opened: {said}')
+            return self._driver
+
+    def __getattr__(self, name: str):
+        if name.startswith('_'):
+            raise AttributeError(name)
+        return getattr(self._opened(), name)
+
+    def close(self) -> None:
+        if self._driver is not None:
+            self._driver.close()
+
+
+def worker_list_of(project, param_list: List[dict]):
+    """the workers of a run, by database parameter, and the driver of each connection they work
+    through (one per connection, shared by its workers and by parameters naming it alike)"""
+    from dmt.core.resource import ConnectionStore, PoolStore
+    from dmt.driver.registry import driver_of_connection
+    connections = ConnectionStore(project)
+    driver_by: Dict[str, Any] = {}
+    out: List[Worker] = []
+    try:
+        for param in param_list:
+            pool = PoolStore(project).get(param['pool']) if param.get('pool') else None
+            connection_list = list((pool or {}).get('connectionList') or []) if pool else [param['connection']] if param.get('connection') else []
+            if not connection_list:
+                raise invalid(f'the parameter {param["id"]} is reached through no connection')
+            per = worker_count_of(param, pool)['perConnection']
+            for connection_id in connection_list:
+                if connection_id not in driver_by:
+                    try:
+                        driver_by[connection_id] = driver_of_connection(project, connection_id)
+                    except DriverError:
+                        raise
+                    except Exception as error:  # not to be opened now: its workers do not answer, and are asked again
+                        if not connections.folder.find(connection_id):
+                            raise
+                        driver_by[connection_id] = _DriverUnopened(connection_id, lambda one=connection_id: driver_of_connection(project, one), error)
+                connection = connections.folder.find(connection_id) or {}
+                name = connection.get('name') or connection_id
+                for index in range(per):
+                    out.append(Worker(f'{param["id"]}:{connection_id}:{index + 1}', param['id'], driver_by[connection_id],
+                                      {'param': param['id'], 'database': param.get('database'), 'connection': connection_id, 'connectionName': name,
+                                       'user': ((connection.get('auth') or {}).get('user') or ''), 'pool': (pool or {}).get('id'),
+                                       'label': name if per == 1 else f'{name} #{index + 1}'}))
+    except Exception:
+        for driver in driver_by.values():
+            try:
+                driver.close()
+            except Exception:
+                pass
+        raise
+    return out, driver_by
+
 
 def step_list_of(frozen: dict) -> List[dict]:
     """the steps of a frozen plan: a connect per database parameter an action names, then a prepare
     and its batches per action"""
     param_used = list(dict.fromkeys(spec[side]['param'] for spec in frozen['actionList'] for side in ('source', 'target')))
-    out = [{'id': f'connect.{param}', 'kind': 'check-connect', 'dependsOn': [], 'param': {'param': param}} for param in param_used]
+    # asked by every run: the accounts may have changed, and a worker that did not answer may now
+    out = [{'id': f'connect.{param}', 'kind': 'check-connect', 'dependsOn': [], 'param': {'param': param}, 'isPerRun': True} for param in param_used]
     for spec in frozen['actionList']:
         need = list(dict.fromkeys(f'connect.{spec[side]["param"]}' for side in ('source', 'target')))
         out.append({'id': f'prepare.{spec["id"]}', 'kind': 'check-prepare', 'dependsOn': need, 'param': {'action': spec['id']}})
@@ -190,7 +362,7 @@ class CheckExec:
         frozen = self.project.workspace.data(key_frozen(self.id))
         if not frozen:
             raise not_found(f'the check execution {self.id} lost the plan it froze')
-        if hash_data({key: value for key, value in frozen.items() if key not in ('time', 'hash')}) != (self.data.get('plan') or {}).get('hash'):
+        if hash_data({key: value for key, value in frozen.items() if key not in ('time', 'hash')}) != self.data.get('hash'):
             raise conflict(f'the plan the execution {self.id} froze changed since: an execution never runs another plan')
         return frozen
 
@@ -240,7 +412,8 @@ class CheckExec:
         if prepare['status'] == 'failed':
             state = 'failed'
         elif prepare['status'] != 'done':
-            state = 'preparing' if prepare['status'] == 'running' and is_ongoing else 'pending'
+            # cutting its batches only while its task runs: a step started whose task waits for a worker is waiting
+            state = 'preparing' if prepare_task.get('status') == 'running' and is_ongoing else 'pending'
         elif batch_list and done == len(batch_list):
             state = 'done'
         elif failed:
@@ -259,7 +432,7 @@ class CheckExec:
         st = self.state()
         state = self.state_of(st)
         is_ongoing = state['state'] == STATE_ONGOING
-        out = {'id': self.id, 'name': self.data.get('name') or self.id, 'note': self.data.get('note') or '', 'plan': self.data.get('plan') or {}, **folder_describe(self.partition),
+        out = {'id': self.id, 'name': self.data.get('name') or self.id, 'note': self.data.get('note') or '', 'from': self.data.get('from') or {}, **folder_describe(self.partition),
                'timeCreated': self.data.get('timeCreated'), **state, 'runCount': len(st.run_list),
                'hasReport': self.project.workspace.has(key_report(self.id))}
         try:
@@ -283,8 +456,11 @@ class CheckExec:
         out['paramList'] = frozen.get('paramList') or []
         out['option'] = frozen.get('option') or {}
         out['timeFrozen'] = frozen.get('time')
+        out['leftOutList'] = frozen.get('leftOutList') or []
+        out['dependCount'] = len(frozen.get('dependList') or [])
         out['connectList'] = [{'param': step_id[len('connect.'):], 'status': step['status'], 'error': step.get('error'), **(((st.task_by_key.get(f'{step_id}\trun') or {}).get('result')) or {})}
                               for step_id, step in st.step_by_id.items() if step_id.startswith('connect.')]
+        out['workerList'] = _worker_list_described(st, frozen)
         out['runList'] = st.run_list
         out['dir'] = os.path.relpath(self.dir, self.project.root)
         return out
@@ -300,22 +476,22 @@ class CheckExec:
     def run(self, on_event=None, signal_handler=None) -> dict:
         """a run: every step not done yet, until all are done, a pause or a failure. Complete, its
         report is written as its item"""
-        from dmt.driver.registry import driver_of_connection, driver_of_pool
         self._check_runnable()
         frozen = self.frozen()
         param_used = {spec[side]['param'] for spec in frozen['actionList'] for side in ('source', 'target')}
-        driver_by_param, close_list = {}, []
-        for param in frozen['paramList']:
-            if param['id'] not in param_used:
-                continue
-            driver_by_param[param['id']] = driver_of_pool(self.project, param['pool']) if param.get('pool') else driver_of_connection(self.project, param['connection'])
-            close_list.append(driver_by_param[param['id']].close)
+        worker_list, driver_by_connection = worker_list_of(self.project, [param for param in frozen['paramList'] if param['id'] in param_used])
         option = frozen.get('option') or {}
-        engine = Engine(self.instance, step_list_of(frozen), HANDLER_BY_KIND,
+        step_list = step_list_of(frozen)
+        engine = Engine(self.instance, step_list, HANDLER_BY_KIND,
                         option={'maxConcurrency': option.get('maxConcurrency') or 4, 'taskRetryMax': option.get('retryMax') or 3},
-                        shared={'specById': {spec['id']: spec for spec in frozen['actionList']}, 'driverByParam': driver_by_param, 'driverBySide': driver_by_param, 'option': option,
-                                'closeList': close_list},
-                        on_event=on_event)
+                        shared={'specById': {spec['id']: spec for spec in frozen['actionList']}, 'driverBySide': driver_by_connection, 'option': option,
+                                'closeList': [driver.close for driver in driver_by_connection.values()]},
+                        on_event=on_event, reopen_list=[step['id'] for step in step_list if step.get('isPerRun')])
+        pool = WorkerPool(worker_list, check_max_sec=option.get('workerCheckMaxSec') or WORKER_CHECK_MAX_SEC, on_event=engine.event)
+        engine.ctx.shared['workerPool'] = pool
+        engine.ctx.shared.setdefault('closeList', []).insert(0, pool.stop)
+        # the workers said in the journal of the run, once it has started
+        engine.run_start_hook = pool.start
         if signal_handler:
             signal_handler(engine)
         result = engine.run()
@@ -397,14 +573,15 @@ class CheckExec:
             if receipt['kind'] == 'row-compare':
                 count_add(count, receipt['count'])
         time_list = [one.get('timeStart') for one in st.run_list if one.get('timeStart')]
-        return {'format': REPORT_FORMAT, 'exec': {'key': self.id, 'name': self.data.get('name') or self.id}, 'plan': {**(frozen.get('plan') or {}), 'hash': frozen.get('hash')},
+        return {'format': REPORT_FORMAT, 'exec': {'key': self.id, 'name': self.data.get('name') or self.id}, 'from': {**(frozen.get('from') or {}), 'hash': frozen.get('hash')},
                 'time': time_now(), 'timeStart': min(time_list) if time_list else None, 'timeEnd': st.run_list[-1].get('timeEnd') if st.run_list else None,
                 'state': state['state'], 'isComplete': state['state'] == STATE_COMPLETE,
                 'isClean': state['state'] == STATE_COMPLETE and all(receipt['isClean'] for receipt in receipt_list),
                 'actionCount': len(receipt_list), 'actionCleanCount': sum(1 for receipt in receipt_list if receipt['isClean']),
                 'batchCount': sum(len(receipt['batchList']) for receipt in receipt_list), 'count': count, 'option': frozen.get('option') or {},
-                'paramList': [{key: one.get(key) for key in ('id', 'type', 'database', 'schema', 'name', 'throughName', 'connection', 'pool', 'reading', 'versionByKey') if one.get(key) is not None}
+                'paramList': [{key: one.get(key) for key in ('id', 'type', 'database', 'schema', 'name', 'throughName', 'connection', 'pool', 'reading', 'local', 'versionByKey') if one.get(key) is not None}
                               for one in frozen.get('paramList') or []],
+                'leftOutList': frozen.get('leftOutList') or [],
                 'actionList': receipt_list}
 
     def report_write(self) -> dict:
@@ -435,6 +612,24 @@ class CheckExec:
                 'isComplete': report.get('isComplete'), **({'text': text} if size <= EXPORT_TEXT_MAX else {})}
 
 
+def _worker_list_described(st, frozen: dict) -> List[dict]:
+    """the workers of the last run as the journal says them: their health, and what each works on now
+    ({ kind: batch | prepare, action, actionName, index? })"""
+    name_by = {spec['id']: spec.get('name') or spec['id'] for spec in frozen.get('actionList') or []}
+    out = []
+    for one in st.worker_list():
+        task = one.get('task')
+        doing = None
+        if task:
+            kind, _, action = str(task['stepId']).partition('.')
+            doing = {'kind': kind, 'action': action, 'actionName': name_by.get(action, action), **({'index': int(task['taskId'])} if kind == 'batch' and str(task['taskId']).isdigit() else {})}
+        out.append({**{key: one.get(key) for key in WORKER_KEY_LIST}, 'doing': doing})
+    return out
+
+
+WORKER_KEY_LIST = ['id', 'param', 'database', 'connection', 'connectionName', 'user', 'pool', 'label', 'state', 'failCount', 'error', 'timeChecked', 'timeNextCheck', 'taskDone', 'requeueCount']
+
+
 def _side_word(side: dict) -> dict:
     return {'param': side.get('param'), 'database': side.get('database'), 'databaseName': side.get('databaseName'), 'table': side['table']['logical'],
             'tableName': side['table'].get('name') or side['table']['logical']}
@@ -453,20 +648,25 @@ def exec_list(project) -> List[dict]:
 
 
 def exec_create(project, plan_id: str, name: str = '') -> dict:
-    """an execution of a plan as it is now: the plan resolved and frozen into it (refused while the
-    plan has an error)"""
+    """An execution of a plan as it is now (its changes not saved included, said so): the plan resolved
+    and frozen into a resource of its own (refused while the plan has an error). It says where it came
+    from, and follows none of it: the plan changed, checked out at another version or removed changes
+    nothing of it. The version it was made from is kept as it was from then on (locked), so what it
+    says it came from stays what it came from"""
     plan = CheckPlan(project, plan_id)
     frozen = plan_freeze(project, plan_id)
     eid = id_new()
     name = (name or '').strip() or name_default('Check execution', [one.get('name') for one in exec_list(project)])
-    data = {'name': name, 'plan': {'key': plan_id, 'name': plan.data.get('name') or plan_id, 'hash': frozen['hash']}, 'note': '', 'timeCreated': time_now()}
+    data = {'name': name, 'from': frozen['from'], 'hash': frozen['hash'], 'note': '', 'timeCreated': time_now()}
     project.workspace.put(KIND_EXEC, eid, data, partition=plan.partition, name=name, path_list=[exec_path(eid)], note='made')
     project.workspace.put(KIND_FROZEN, key_frozen(eid), frozen, partition=plan.partition, lang='json', name=f'{name}: the plan as frozen', path_list=[exec_path(eid, 'frozen')], note='frozen')
+    if not frozen['from']['isUnsaved'] and frozen['from'].get('versionId'):
+        plan.version_lock(frozen['from']['versionId'])
     folder = project.run_dir(plan.partition, eid)
     os.makedirs(folder, exist_ok=True)
     journal = Journal(os.path.join(folder, 'journal.jsonl'))
     journal.open_for_append()
-    journal.append({'type': 'instance-create', 'time': time_now(), 'plan': data['plan']})
+    journal.append({'type': 'instance-create', 'time': time_now(), 'from': data['from']})
     journal.close()
     return CheckExec(project, eid).describe(is_detailed=True)
 
@@ -489,7 +689,3 @@ def exec_remove(project, eid: str) -> None:
     project.workspace.remove_prefix(eid + '.')
     project.workspace.remove(eid)
     shutil.rmtree(one.dir, ignore_errors=True)
-
-
-def exec_list_of_plan(project, plan_id: str) -> List[dict]:
-    return [one for one in exec_list(project) if (one.get('plan') or {}).get('key') == plan_id]

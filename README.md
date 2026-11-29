@@ -54,7 +54,8 @@ They build a workspace on disk (no react-doc needed), and make schemas, plans, e
 | | |
 | --- | --- |
 | [dmt_core.md](doc/dmt_core.md) | **the core model**: the resources, how they relate, where they are kept; one document each: [database](doc/dmt_core_database.md), [connection](doc/dmt_core_connection.md), [mig_schema](doc/dmt_core_mig_schema.md), [mig_plan](doc/dmt_core_mig_plan.md), [mig_exec](doc/dmt_core_mig_exec.md), [diagram](doc/dmt_core_diagram.md), [config](doc/dmt_core_config.md) |
-| [dmt_impl.md](doc/dmt_impl.md) | the implementation: layers, principles, the code |
+| [dmt_core_principle.md](doc/dmt_core_principle.md) | **the principles**, in one place: of the model, of the implementation, of the app, of leading a person through it (a questionnaire to make something, a control that cannot be used says why) |
+| [dmt_impl.md](doc/dmt_impl.md) | the implementation: layers, the code |
 | [dmt_impl_project.md](doc/dmt_impl_project.md) | the workspace folder, the workspace object, its resources as a graph with paths, the layout before, the data folder, what git keeps |
 | [dmt_impl_connection.md](doc/dmt_impl_connection.md) | databases, connections, authentication, secrets, pools, drivers, the local database, the mock Web API |
 | [dmt_impl_schema.md](doc/dmt_impl_schema.md) | the readings of a database as items: scans, canvases, versions, what is known |

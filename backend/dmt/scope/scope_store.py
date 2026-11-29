@@ -59,8 +59,9 @@ def _database_holder_list(project, holder_id: str) -> List[dict]:
 
 def _check_plan_holder_list(project, holder_id: str) -> List[dict]:
     """the databases of a check plan: those its database parameters stand for"""
+    from dmt.check.check_plan import plan_document_of
     from dmt.core.resource import DatabaseStore
-    data = project.workspace.data(holder_id) or {}
+    data = plan_document_of(project, holder_id)
     databases = DatabaseStore(project)
     out = []
     for param in data.get('paramList') or []:
@@ -372,8 +373,9 @@ def scope_import_candidate_list(project, holder_id: str) -> dict:
     store = ScopeStore(project, holder_id)
     related: List[str] = []
     if store.holder['kind'] == 'database':
+        from dmt.check.check_plan import plan_document_of
         for record in project.workspace.records('check-plan'):
-            data = project.workspace.data(record['key']) or {}
+            data = plan_document_of(project, record['key'])
             if any(param.get('type') == 'database' and param.get('database') == store.holder['id'] for param in data.get('paramList') or []):
                 related.append(record['key'])
     else:
@@ -427,8 +429,9 @@ def scope_use_list(project, store: ScopeStore, scope_id: str) -> List[dict]:
     tables or option sets of concern, the option set scopes derived from it, the table orders made with it"""
     out = []
     holder = store.holder
+    from dmt.check.check_plan import plan_document_of
     for record in project.workspace.records('check-plan'):
-        data = project.workspace.data(record['key']) or {}
+        data = plan_document_of(project, record['key'])
         for param in data.get('paramList') or []:
             for key, word in (('tableScope', 'tables of concern'), ('choiceScope', 'option sets of concern')):
                 said = param.get(key) or {}
@@ -537,6 +540,28 @@ def scope_ref_resolve(project, holder_id: str, text: str, database: str = '') ->
     name_by = {one['id']: one.get('name') or one['id'] for one in group_list_of(scope)}
     out = {'ref': {'holder': store.holder['id'], 'scope': scope['id'], **({'groupList': group_id_list} if group_id_list else {})},
            'text': scope_ref_text(scope.get('name') or scope['id'], [name_by[one] for one in group_id_list]), 'type': scope.get('type'), 'itemCount': len(item_list)}
+    against = _database_of(project, store, database)
+    if against:
+        found = scope_match(item_list, entry_list_of_database(project, against['id'], scope['type']))
+        out.update({'database': against, 'logicalList': found['logicalList'], 'missingCount': found['missingCount'], 'warningList': found['warningList']})
+    return out
+
+
+def scope_ref_select(project, ref: dict, database: str = '') -> dict:
+    """What a scope named by its reference ({ holder, scope, groupList? }, as a view keeps it) selects of
+    the database it is held against (doc/dmt_core_scope.md#narrowing-a-view): the logical names it
+    finds, how many of its items find nothing, its text with the names. A view narrowing what it draws
+    by a scope asks this, and keeps nothing of the answer"""
+    if not isinstance(ref, dict) or not ref.get('holder') or not ref.get('scope'):
+        raise invalid('a scope is named { holder, scope, groupList? }')
+    store = ScopeStore(project, str(ref['holder']))
+    scope = store.get(str(ref['scope']))
+    group_id_list = group_id_list_resolve(scope, [str(one) for one in ref.get('groupList') or []] or None)
+    item_list = scope_item_list_of(scope, group_id_list)
+    name_by = {one['id']: one.get('name') or one['id'] for one in group_list_of(scope)}
+    out = {'ref': {'holder': store.holder['id'], 'scope': scope['id'], **({'groupList': group_id_list} if group_id_list else {})},
+           'text': scope_ref_text(scope.get('name') or scope['id'], [name_by[one] for one in group_id_list]), 'type': scope.get('type'), 'itemCount': len(item_list),
+           'logicalList': [], 'missingCount': 0, 'warningList': []}
     against = _database_of(project, store, database)
     if against:
         found = scope_match(item_list, entry_list_of_database(project, against['id'], scope['type']))

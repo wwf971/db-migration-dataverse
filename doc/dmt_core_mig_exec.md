@@ -61,7 +61,7 @@ What a person looks at, all from the run folder:
 
 ## In the app
 
-The page of an execution: its state and why, the binding (*Bind accounts…*, while not going), *Run* / *Pause* / *Exit*; the **scenes of its plan coloured by state** (each batch a cell of its group's heatmap, a click on a group showing its actions with their counts, on an action its log and outcomes); the counts as they go; conflicts and failures by table; the runs, each with its binding and stat.
+The page of an execution: its state and why, the binding (*Bind accounts…*, while not going), *Run* / *Pause* / *Exit*; the **scenes of its plan coloured by state** (each batch a cell of its group's heatmap, a click on a group showing its actions with their counts, on an action its log and outcomes), with the blocks of its actions above them, **both narrowed by a table scope of each side** as the scenes of a plan are ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#in-the-app); the chips *Source* and *Target* in the header of the section, remembered as the view `mig-exec:{id}:source` / `:target`); the counts as they go; conflicts and failures by table; the runs, each with its binding and stat.
 
 ## The apis
 

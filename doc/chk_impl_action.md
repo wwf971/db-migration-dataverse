@@ -1,4 +1,4 @@
-<!-- The check actions of the tool Data check: an action as a function of its parameters, its kinds, how the rows of a source table are chosen, how a row finds its row in the target, how each column of the pair is judged the same, what becomes of a row, the receipt. Parent document: chk_impl.md -->
+<!-- The check actions of the tool Data check: an action as a function of its parameters, its kinds, how the rows of each side are chosen, how a row finds its row in the target, how each column of the pair is judged the same, what becomes of a row, the receipt. Parent document: chk_impl.md -->
 
 # Check Actions: Design
 
@@ -17,14 +17,16 @@ dmt/etl/                    the pipelines, the comparison of values, the row fil
 
 ## An action as it is written
 
-The item of an action (kind `check-action`, key `{plan}.action.{id}`):
+An action is a line of the actions of its plan (`actionList` of the plan's document, [chk_impl.md](chk_impl.md#the-check-plan)), in the order they run:
 
 ```yaml
+id: a1
 kind: row-compare
 name: Members                                # empty: "{source table} → {target table}"
 source: { param: source, table: new_memberbasic }      # a table of a database parameter of the plan
 target: { param: target, table: new_member }
 filter: { op: eq, column: statecode, value: 0 }         # which source rows are checked; absent: every row
+targetFilter: { op: gt, column: modifiedon, value: '2026-11-01' }   # which rows of the target they are checked against
 identify: { from: inline, by: guid }                    # how a source row finds its row in the target
 column:                                                 # how each column of the pair is judged the same
   from: inline
@@ -35,7 +37,14 @@ column:                                                 # how each column of the
 batchSize: 500          # optional: its own batch size instead of the plan's
 isDisabled: false       # true: left out when the plan runs
 note: ''
+expect:                 # what it expects of its two tables: written by the plan, never by hand
+  source:
+    table: { logical: new_memberbasic, name: 会員基本情報 }
+    column: { new_name: { name: 名前, type: String }, new_contactmethod: { name: 連絡方法, type: Picklist, choice: new_contactmethod } }
+  target: { table: { logical: new_member, name: 会員情報 }, column: { … } }
 ```
+
+**An action names what it reads, and says what it expects of it** ([Dependencies](chk_impl.md#dependencies)): its tables by their logical names, of a database parameter; every column it names (in a rule, its key, a condition of its rows) by its logical name, with what is expected of it in `expect` (its display name, its type, its option set, the tables a lookup refers to), written by the plan when the action is written (`expect_update` of `dmt/check/check_depend.py`). A column found not as expected is said (`column-changed`) until a person takes what is found (`check/plan/depend/accept`); one not found leaves out what needs it.
 
 **What an action defines itself is inline; what it takes from a parameter of the plan it names by reference**:
 
@@ -49,7 +58,16 @@ A reference is followed each time the plan is resolved, so the schema changed is
 
 ## Which rows are checked
 
-`filter` chooses the rows of the source: a condition `column [operator] value`, or conditions joined by `and`, `or`, `not`, nested as deep as needed ([Row filters](dmt_impl_etl_ops.md#row-filters)). A row the filter leaves out is counted (`filtered`) and nothing else. A `row-count` action may filter its target too (`targetFilter`).
+**Each side says which of its rows are checked, alike**: `filter` of the source, `targetFilter` of the target, each a condition `column [operator] value` or conditions joined by `and`, `or`, `not`, nested as deep as needed ([Row filters](dmt_impl_etl_ops.md#row-filters), a [logic expression](dmt_impl_logic.md)).
+
+| | a row comparison | a row count |
+| --- | --- | --- |
+| `filter` | a source row it leaves out is not read further: counted `filtered` | the source rows counted |
+| `targetFilter` | a source row whose row in the target it leaves out is not checked: counted `filteredTarget`. A source row with **no** row in the target is still **missing**: nothing of it is there to leave out, and a missing row is never hidden by a filter | the target rows counted |
+
+So `checked` = `read` − `filtered` − `filteredTarget`. The rows of the target are judged by its conditions once found (by id or by key), on the columns read with them; a key is read of every row of the target, whatever its conditions.
+
+**Conditions said at once** (`FILTER_PRESET_LIST` of `view/check-data.js`): a few conditions on columns every table of Dataverse has, offered where the table has the column and added to what the filter says already (and): *changed after a time* (`modifiedon` more than), *not changed since a time* (`modifiedon` at most), *made after a time* (`createdon` more than), *active rows only* (`statecode` is 0). They are conditions like any other, changed in the form afterwards.
 
 ## How a row finds its row
 
@@ -68,14 +86,15 @@ A key is compared as a text, trimmed and without case (as the database itself co
 | --- | --- | --- |
 | `same` (the default) | the two values are the same **as the type of the column means it** ([Comparing values](dmt_impl_etl_ops.md#comparing-values)): nothing and an empty text are one, times are moments, ids without case | |
 | `pipeline` | the target holds **what the source value becomes through `stepList`**, a pipeline of the ETL operators ([dmt_impl_etl_ops.md](dmt_impl_etl_ops.md)): 全角→半角, digits only, a length. With `targetStepList` the target value goes through steps too before the two are held together (both trimmed and lowered). With no source column the pipeline starts from nothing: a constant expected in the target | `stepList`, `targetStepList?` |
-| `lookup` | the two refer to **the same record**: by its id (`by: id`, the default), and with `isNameChecked` by its primary name too; or by its **primary name alone** (`by: name`), when the ids differ on purpose | `lookup: { by, isNameChecked? }` |
+| `lookup` | the two refer to **the same record**: by its id (`by: id`, the default), and with `isNameChecked` by its primary name too; or by its **primary name alone** (`by: name`), when the ids differ on purpose; or **by the records they refer to** (`by: record`): the record of each, in the table its lookup refers to, holds the same values in columns paired by a [logic expression](dmt_impl_logic.md) (`match`: a pair of columns, several all the same, any of them, none of them, nested) | `lookup: { by, isNameChecked? }`; `by: record`: `table?: { source?, target? }` (one table of a lookup of several), `match` |
 | `choice` | the two hold **the same option**: the same value (`by: value`, the default), the same label (`by: label`), or the value the source option is written as by an **option set map** (`by: map`) | `choice: { by, map? }` |
 | `ignore` | never: the column is not compared, with the reason kept. It is the operator **Abandon (廃棄)**: a pipeline ending in `abandon` is the same thing, and both are drawn as that card | `reason?` |
 
 - **Every way of comparing is compiled into a pipeline** (`rule_compile`): `same` an empty one, `choice` by map a step `map` holding the table of the map inlined, `choice` by label a `map` of each side from value to label. So a batch judges every column one way (`column_judge`): the source value through its steps, the target value through its own, the two compared by `value_equal`. Only a lookup by name differs: the names are read with the row.
+- **A lookup compared by the records it refers to** reads those records, a page of rows at a time: the ids each side's lookups hold in the page, asked of the table each refers to in groups, only the columns its expression pairs (`record_by_read`). Both empty is the same; one side empty is a difference; a record that is not in its table is a row that cannot be judged (`failed`). What differs is said with the pairs that are not the same (`part: record`, `expected` and `actual` the values of each record). The table a lookup refers to is read whether or not it is of concern (`PlanResolver.table_read`): it is not checked, its records are only read. Its first expression is the primary names of the two tables; a pair not complete yet is kept with the action and is a problem of the plan.
 - **The primary name of a lookup** is asked of the database with the row: the Web API answers it as the formatted value of the lookup (`Prefer: odata.include-annotations`), the local database joins the table referred to (`dmt/driver/base.py`: a column read as `{ logical, isLookup, isNameWanted }`, the name under `{logical}@name`).
 - **An option set map** is the data item kind a migration schema keeps its maps as (`mig-choice-map`: `{ name, source: { choice }, target: { choice }, optionList: [{ source, target }], onMissing }`). One of the plan lies under the plan (`{plan}.choice.{key}`) and maps an option set of one database parameter to one of another; it is made by taking the two option sets from the database parameters, never from nothing. `onMissing` says what a source value the map has no pair for does: the row cannot be judged (`fail`), it is compared as empty (`null`), or as it is (`keep`). An option set is local (of one column) or global: a rule names the column, the reading says which option set it has.
-- What is wrong with a rule is a **problem of the plan**, said with the action and the column: an unknown column, a step that lacks a parameter, an operator used on a value of another type class (a warning), a lookup rule on columns that are not lookups on both sides (a warning: a name is only known of a lookup), an option set map that is missing.
+- What a rule needs and is not there is **an abnormality, the rule left out** (`RuleContext.missing_add`; the spec's `leftOutList`, each with why), the other rules compared: a column of either table that is not defined, the option set whose labels a rule compares, a mapping of a migration schema parameter, a table a lookup refers to, a column of the records referred to. What a rule says wrongly itself is a **problem of the plan**, said with the action and the column: a step that lacks a parameter, an operator used on a value of another type class (a warning), a lookup rule on columns that are not lookups on both sides (a warning: a name is only known of a lookup), a mapping of the plan's own that is not there, a pair of columns of the records referred to that names no column yet. A column of the key, or of a condition of the rows checked, that is not there leaves the whole action out: which rows are checked, and how they are found, cannot be judged without it.
 
 ### Rules from a table map
 
@@ -112,7 +131,7 @@ They are written into the action when it is made (unless the columns are not to 
 | outcome | |
 | --- | --- |
 | `same` | its row was found, every compared column the same |
-| `different` | its row was found, and a compared column differs: `diff: [{ column, source, expected?, target, actual?, part? }]` (`expected`, `actual`: the values after their steps; `part: name`: the primary names of a lookup) |
+| `different` | its row was found, and a compared column differs: `diff: [{ column, source, expected?, target, actual?, part? }]` (`expected`, `actual`: the values after their steps; `part: name`: the primary names of a lookup; `part: record`: the two lookups, with the columns of their records that are not the same as `expected` and `actual`) |
 | `missing` | no row of the target is its row |
 | `ambiguous` | several rows of the target have its key (`targetIdList`, `targetCount`) |
 | `failed` | it could not be judged: a step refused a value, or its key is empty (`reason`) |
@@ -126,15 +145,17 @@ One line per source row checked, `{ id, outcome, targetId?, key?, diff?, reason?
 ```text
 { id, kind, name,
   source, target: { param, database, databaseName, table: { logical, name, entitySet, primaryId, primaryName }, from },
-  filter, filterText, filterTypeByColumn,
+  filter, filterText, filterTypeByColumn, targetFilter, targetFilterText, targetFilterTypeByColumn,
   identify: { by, columnList? },   identifyFrom, columnFrom: inline | table-map
   ruleList: the rules as written (those a table map means, when taken from one),
   columnList: [{ id, source, target, compare, judge: equal | ignore, kind, stepList, targetStepList?, lookup?, choice?, label }],
+      a lookup by record: lookup { by: record, match (each pair with its kind), matchText, sourceTable, targetTable, sourceRead, targetRead }
   readSource, readTarget: the columns asked of each side,
+  leftOutList: [{ index, source, target, compare, why, kind }]: the rules left out, what they need not found,
   batchSize, noteList }
 ```
 
-Its tables are those of the **active reading** of each database parameter ([The check plan](chk_impl.md#the-check-plan)). An action that cannot be compiled has no spec and an error among the problems of the plan; the plan does not run until it has none. An execution freezes the specs ([The execution](chk_impl.md#the-execution)).
+Its tables are the **definitions** of each database parameter: those localized into the plan, else of its active reading ([Dependencies](chk_impl.md#dependencies)). An action the plan says wrongly has no spec and an error among the problems of the plan; the plan does not run until it has none. An action whose tables, key or conditions are not found has no spec either: it is left out (`isLeftOut`, `leftOutWhy`), the rest of the plan runs. An execution freezes the specs ([The execution](chk_impl.md#the-execution)).
 
 ## The receipt
 
@@ -143,10 +164,10 @@ Its tables are those of the **active reading** of each database parameter ([The 
 ```text
 { format, kind, action: { id, name },
   source, target: { param, database, databaseName, table, tableName },
-  identify, filter, filterText, columnList: [{ id, source, target, compare, judge, label }],
+  identify, filter, filterText, targetFilter, targetFilterText, columnList: [{ id, source, target, compare, judge, label }],
   state: pending | running | done | failed,   isClean,   summary,   timeStart, timeEnd,
   rowCount,                                   the rows of the source table when its batches were cut
-  count: { read, filtered, checked, same, different, missing, ambiguous, failed },
+  count: { read, filtered, filteredTarget, checked, same, different, missing, ambiguous, failed },
   columnDiffList: [{ column, count }],        the columns that differ, the most often first
   batchList: [{ index, lo, hi, rowCount, state, count?, timeStart?, timeEnd?, error? }],
   sampleList: { different: [...], missing: [...], ambiguous: [...], failed: [...] },   the first rows of each, up to sampleMax
@@ -159,7 +180,7 @@ A `row-count` receipt has `count: { sourceRead, sourceCount, targetRead, targetC
 
 | api | what is given | what is kept |
 | --- | --- | --- |
-| `check/action/run { spec: { paramList, choiceMapList?, action, option? }, rowMax? }` | everything: the database parameters (each with what it is reached through), the action as written, the option set maps it names | nothing: the receipt is the answer |
+| `check/action/run { spec: { paramList, choiceMapList?, local?, action, option? }, rowMax? }` | everything: the database parameters (each with what it is reached through), the definitions localized, the action as written, the option set maps it names | nothing: the receipt is the answer |
 | `check/plan/action/run { id, action, rowMax? }` | an action of a plan, resolved as the plan stands | nothing; `rowMax`: the first rows alone, as one batch: the trial of the page of an action |
 
 `action_run_once(spec, env)` prepares, runs every batch one after the other and builds the receipt. The databases named must exist in the workspace: a table is known by a reading, and a database is reached through a connection.

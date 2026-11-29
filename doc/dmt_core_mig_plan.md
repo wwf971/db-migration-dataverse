@@ -100,7 +100,7 @@ A lookup closing a cycle, or of a table to itself, does not order the tables: it
 
 ## In the app
 
-The page of a plan: the **scenes of its actions** (card diagram flexible switch): the groups laid out by their dependencies, each batch group a heatmap of its actions; a group opens on its actions, an action on the chain of its operator nodes (read → convert → write, the steps of each column). Beside it: the options, the problems, *Derive again*, *Execute*.
+The page of a plan: the **scenes of its actions** (card diagram flexible switch): the groups laid out by their dependencies, each batch group a heatmap of its actions; a group opens on its actions, an action on the chain of its operator nodes (read → convert → write, the steps of each column). **The scenes are narrowed by a table scope of each side** ([dmt_core_scope.md](dmt_core_scope.md#narrowing-a-view): the chips *Source* and *Target* in the bar of the viewport, remembered as the view `mig-plan:{id}:source` / `:target`; `migPlanScoped` of `graph/mig-plan-scenes.js`): a table of the plan is kept when its source table is of the source scope and its target table of the target scope; its groups and actions are kept with it, the actions of no table (the checks of a connection) always; a group that a kept table's group or action waits for and that is outside the scopes stands as a card saying so (*outside the scope: waited for*), so what a kept group waits for is never hidden; what a group of no table waits for in general (the checks after the migration wait for every table) goes with the tables. Beside it: the options, the problems, *Derive again*, *Execute*.
 
 ## The apis
 

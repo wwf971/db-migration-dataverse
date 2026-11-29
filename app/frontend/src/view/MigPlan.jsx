@@ -23,8 +23,12 @@ import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import { ActionButton, ActionMenu, DataTable, Empty, FormDialog, KeyValue, NameCell, Page, PartCard, ResourceLink, Section, SelectField, StatusChip, timeShort } from '../components/index.jsx';
 import { CardColumns } from '../components/CardColumns.jsx';
 import { NameField, nameDefault } from '../components/FormFields.jsx';
+import { NumberField } from '../components/NumberField.jsx';
 import { DiagramScenes, diagramRegistry } from '../diagram/DiagramHost.jsx';
-import { planScenesBuild } from '../graph/mig-plan-scenes.js';
+import { migPlanScoped, planScenesBuild } from '../graph/mig-plan-scenes.js';
+import { ScopeViewChip, useScopeSelect } from '../scope/ScopeViewChip.jsx';
+import { SCOPE_VIEW_ENTRY, scopeViewRead, scopeViewWrite } from '../scope/scope-view.js';
+import { uiState } from '../ui-state.js';
 import { DiagramAttachedSection } from './Diagram.jsx';
 import { act } from './dialog-act.js';
 import { store } from '../store.js';
@@ -41,7 +45,7 @@ export const MigPlanList = observer(function MigPlanList() {
   return (
     <Page kind="mig-plan" title={t('Migration plans')}
       lead={t('How a migration happens: operator nodes, what records go through, and actions, the units of work an execution runs, each depending on others. A plan is derived from a migration schema and decides everything an execution does.')}
-      action={<ActionButton icon={<AutoAwesomeOutlined />} variant="contained" disabled={store.schemaList.length === 0} onClick={() => store.dialogOpen('mig-plan-derive')}>{t('Derive a plan')}</ActionButton>}>
+      action={<ActionButton icon={<AutoAwesomeOutlined />} variant="contained" disabled={store.schemaList.length === 0} disabledWhy={t('There is no migration schema yet: make one first.')} onClick={() => store.dialogOpen('mig-plan-derive')}>{t('Derive a plan')}</ActionButton>}>
       <Section>
         <DataTable tableId="plan" rowList={planList} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/mig-plan/${row.id}`)}
           empty={store.schemaList.length === 0 ? 'No plan yet: make a migration schema first.' : 'No plan yet.'}
@@ -63,14 +67,95 @@ export const MigPlanList = observer(function MigPlanList() {
   );
 });
 
+// The table scope a view of a migration is narrowed by, on each side (doc/dmt_core_scope.md#narrowing-a-view):
+// a scope of the source database, a scope of the target database, or none, remembered per view and
+// side (uiState scope.viewChosen, {view}:source and {view}:target). Answers what each scope selects
+// (selected.source / selected.target: what scope/select answered, or null), the same as the sets of
+// logical names the pure filters take (setBySide: { source, target }, a Set or null), whether one is
+// still read, a signature of the choice for the caches of the scenes, and chipsOf(countBySide) the
+// two chips saying it (countBySide: { source, target } as '6/36')
+//   view            mig-schema:{id}, mig-plan:{id}, mig-exec:{id}
+//   databaseBySide  { source, target }: the ids of the two databases
+export function useSideTableScope(view, databaseBySide) {
+  const chosen = {
+    source: scopeViewRead(uiState.get(SCOPE_VIEW_ENTRY), `${view}:source`),
+    target: scopeViewRead(uiState.get(SCOPE_VIEW_ENTRY), `${view}:target`),
+  };
+  const [scopeListBy, setScopeListBy] = useState({});
+  const databaseKey = `${databaseBySide.source ?? ''}|${databaseBySide.target ?? ''}`;
+  useEffect(() => {
+    let isLive = true;
+    for (const database of new Set([databaseBySide.source, databaseBySide.target].filter(Boolean))) {
+      store.call('scope/list', { holder: database }).then((out) => { if (isLive) setScopeListBy((old) => ({ ...old, [database]: out.scopeList ?? [] })); })
+        .catch(() => { if (isLive) setScopeListBy((old) => ({ ...old, [database]: [] })); });
+    }
+    return () => { isLive = false; };
+  }, [databaseKey, store.refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
+  const source = useScopeSelect(chosen.source, databaseBySide.source);
+  const target = useScopeSelect(chosen.target, databaseBySide.target);
+  const selected = { source: chosen.source ? source.selected : null, target: chosen.target ? target.selected : null };
+  const setBySide = { source: selected.source?.logicalSet ?? null, target: selected.target?.logicalSet ?? null };
+  // a scope chosen and not read yet: the view waits for it rather than draw everything a moment
+  const isLoading = Boolean((chosen.source && !source.selected) || (chosen.target && !target.selected));
+  const signature = JSON.stringify([selected.source?.logicalList ?? null, selected.target?.logicalList ?? null]);
+  const databaseNameOf = (id) => store.databaseList.find((one) => one.id === id)?.name ?? id;
+  const chipsOf = (countBySide = {}) => (
+    <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flex: 'none' }}>
+      {['source', 'target'].map((side) => {
+        const database = databaseBySide[side];
+        return (
+          // the side in a word, so what the chip says of its scope keeps its room (the panel says it is of tables)
+          <ScopeViewChip key={side} type="table" label={side === 'source' ? 'Source' : 'Target'} value={chosen[side]}
+            holderList={database ? [{ holder: database, label: databaseNameOf(database), scopeList: scopeListBy[database] ?? [], path: `/database/${database}` }] : []}
+            countText={chosen[side] ? countBySide[side] ?? '' : ''} selected={selected[side]} isLoading={side === 'source' ? source.isLoading : target.isLoading}
+            disabled={!database} disabledWhy={t('The plan names no database of this side.')}
+            onChange={(ref) => uiState.set(SCOPE_VIEW_ENTRY, scopeViewWrite(uiState.get(SCOPE_VIEW_ENTRY), `${view}:${side}`, ref))} />
+        );
+      })}
+    </Stack>
+  );
+  return { selected, setBySide, isLoading, signature, chipsOf };
+}
+
+// how many are drawn of how many, as a chip says it: 6/36
+export const shownCountText = (count) => (count ? `${count.shown}/${count.total}` : '');
+
 // the scenes of the actions of a plan: of a plan, or of the plan an execution runs, coloured by
-// the states of its actions (actionById of mig-exec/get)
-export const PlanScenes = observer(function PlanScenes({ plan, actionById, height = 620 }) {
+// the states of its actions (actionById of mig-exec/get). scope: when the view is narrowed by table
+// scopes, { chips, signature, isScoped, isLoading }: plan is then the plan as narrowed
+// (migPlanScoped), the chips stand in the bar of the viewport (barTrailing: its window too)
+export const PlanScenes = observer(function PlanScenes({ plan, actionById, height = 620, scope = null }) {
   // the hash of a plan leaves out its name: a plan renamed is drawn anew all the same
-  const signature = useMemo(() => `${plan.hash}:${plan.name}:${Object.entries(actionById || {}).map(([id, info]) => `${id}=${info.status}${(info.count?.failed || 0) + (info.count?.conflict || 0) > 0 ? '!' : ''}`).join(',')}`, [plan.hash, plan.name, actionById]);
+  const signature = useMemo(() => `${plan.hash}:${plan.name}:${scope?.signature ?? ''}:${Object.entries(actionById || {}).map(([id, info]) => `${id}=${info.status}${(info.count?.failed || 0) + (info.count?.conflict || 0) > 0 ? '!' : ''}`).join(',')}`, [plan, actionById, scope?.signature]);
   const provider = useMemo(() => planScenesBuild(plan, { actionById, registry: diagramRegistry, signature }), [signature]); // eslint-disable-line react-hooks/exhaustive-deps
+  // while a scope is read, or when it keeps no table of the plan, the place says so, its chips at hand
+  const isEmpty = Boolean(scope?.isScoped) && !(plan.tableList || []).length;
+  if (scope?.isLoading || isEmpty) {
+    return (
+      <Box sx={{ height: isEmpty ? 180 : height, display: 'flex', flexDirection: 'column', gap: 1.5, alignItems: 'center', justifyContent: 'center', border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
+        {scope.chips}
+        <Typography variant="body2" color="text.secondary">{t(scope.isLoading ? 'Narrowing it to the scope…' : 'No table of the plan is in the scopes chosen.')}</Typography>
+      </Box>
+    );
+  }
   // the host of the scenes is as high as its place
-  return <Box sx={{ height }}><DiagramScenes provider={provider} height={height} /></Box>;
+  return <Box sx={{ height }}><DiagramScenes provider={provider} height={height} barTrailing={scope?.chips ? () => scope.chips : undefined} /></Box>;
+});
+
+// the scenes of a plan narrowed by the table scopes of its two sides, remembered as the view {view}
+// (mig-plan:{id}, mig-exec:{id}); children: (scoped plan, chips) for what else the view draws of it
+export const PlanScenesScoped = observer(function PlanScenesScoped({ plan, actionById, view, height = 620, children }) {
+  const sideScope = useSideTableScope(view, { source: plan.source?.database, target: plan.target?.database });
+  const scoped = useMemo(() => migPlanScoped(plan, sideScope.setBySide), [plan, sideScope.signature]); // eslint-disable-line react-hooks/exhaustive-deps
+  const countText = shownCountText(scoped.count.table);
+  const chips = sideScope.chipsOf({ source: countText, target: countText });
+  const scope = { chips, signature: sideScope.signature, isScoped: Boolean(sideScope.selected.source || sideScope.selected.target), isLoading: sideScope.isLoading };
+  return (
+    <>
+      {children?.(scoped.plan, scope)}
+      <PlanScenes plan={scoped.plan} actionById={actionById} height={height} scope={scope} />
+    </>
+  );
 });
 
 export const MigPlanDetail = observer(function MigPlanDetail({ id }) {
@@ -93,13 +178,13 @@ export const MigPlanDetail = observer(function MigPlanDetail({ id }) {
       lead={t('Derived {time} from the schema {schema}: {actions} actions in {groups} groups, over {tables} tables. Derived again, it is a new version; an execution runs the version it was made from.',
         { time: timeShort(data.timeDerived), schema: data.schema?.name ?? data.schema?.key, actions: (data.actionList || []).length, groups: (data.groupList || []).length, tables: (data.tableList || []).length })}
       action={<>
-        <ActionButton icon={<PlayArrowOutlined />} variant="contained" disabled={!data.isExecutable} onClick={() => store.dialogOpen('mig-exec-create', { plan: id })}>{t('Execute')}</ActionButton>
+        <ActionButton icon={<PlayArrowOutlined />} variant="contained" disabled={!data.isExecutable} disabledWhy={t('It cannot be executed yet: see its problems.')} onClick={() => store.dialogOpen('mig-exec-create', { plan: id })}>{t('Execute')}</ActionButton>
         <ActionButton icon={<AutoAwesomeOutlined />} onClick={() => store.dialogOpen('mig-plan-derive', { plan: id, schema: data.schema?.key })}>{t('Derive again')}</ActionButton>
         <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]} onChoose={onMore} />
       </>}>
       {!data.isExecutable && <Alert severity="error" sx={{ mt: 3 }}>{t('Not executable: {count} errors below. Correct the schema, then derive again.', { count: problemCount.error })}</Alert>}
       <Section title={t('Actions')} lead={t('The groups of actions by what each waits for, top to bottom: what waits for nothing left undone runs, side by side. A cell of a group of batches is an action, one range of ids; a group opens on its actions, an action on the operator nodes its records go through.')}>
-        <PlanScenes plan={data} />
+        <PlanScenesScoped plan={data} view={`mig-plan:${id}`} />
       </Section>
       <Section title={t('Tables')} lead={t('In the order of loading: a table after those it refers to by the same id.')}>
         <DataTable rowList={data.tableList || []} rowKey={(row) => row.key}
@@ -186,7 +271,7 @@ const MigPlanDerive = observer(function MigPlanDerive({ schema: schemaGiven = ''
   }, [planGiven]);
   const placeholder = nameDefault('Plan', store.planList);
   const field = (key, label, helperText) => (
-    <TextField key={key} label={t(label)} type="number" value={form?.[key] ?? ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })} helperText={helperText ? t(helperText) : undefined} slotProps={{ inputLabel: { shrink: true } }} />
+    <NumberField key={key} label={t(label)} value={form?.[key] ?? ''} min={0} max={key.endsWith('Rate') ? 100 : undefined} onChange={(value) => setForm({ ...form, [key]: value })} helperText={helperText ? t(helperText) : undefined} />
   );
   const option = form && {
     rangeCount: Number(form.rangeCount), pageSize: Number(form.pageSize), maxConcurrency: Number(form.maxConcurrency), retryMax: Number(form.retryMax),

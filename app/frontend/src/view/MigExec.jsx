@@ -28,9 +28,10 @@ import { isApp } from '../api.js';
 import { ActionButton, Bar, DataTable, DetailDialog, Empty, FormDialog, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, Section, SelectField, StatusChip, countPad, timeShort, useInterval } from '../components/index.jsx';
 import { BlockMap } from '../components/BlockMap.jsx';
 import { NameField, nameDefault } from '../components/FormFields.jsx';
-import { ACTION_KIND_LABEL, ACTION_STATE_LIST, actionCountText, actionLabelOf, actionStateOf, groupLabelOf } from '../graph/mig-plan-scenes.js';
+import { NumberField } from '../components/NumberField.jsx';
+import { ACTION_KIND_LABEL, ACTION_STATE_LIST, actionCountText, actionLabelOf, actionStateOf, groupLabelOf, migPlanScoped } from '../graph/mig-plan-scenes.js';
 import { DiagramAttachedSection } from './Diagram.jsx';
-import { PlanScenes } from './MigPlan.jsx';
+import { PlanScenes, shownCountText, useSideTableScope } from './MigPlan.jsx';
 import { act } from './dialog-act.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
@@ -88,7 +89,7 @@ export const MigExecList = observer(function MigExecList() {
   return (
     <Page kind="mig-exec" title={t('Migration executions')}
       lead={t('A plan run, as it was when the execution was made: paused at any moment, given other accounts and run again, as many times as needed, until it is over. What it did is the log of its actions and the outcome of every record.')}
-      action={<ActionButton icon={<AddOutlined />} variant="contained" disabled={!planExecutable} onClick={() => store.dialogOpen('mig-exec-create')}>{t('New execution')}</ActionButton>}>
+      action={<ActionButton icon={<AddOutlined />} variant="contained" disabled={!planExecutable} disabledWhy={t('No migration plan can be executed yet: derive one from a schema, and see its problems.')} onClick={() => store.dialogOpen('mig-exec-create')}>{t('New execution')}</ActionButton>}>
       <Section>
         <DataTable tableId="execution" rowList={execList} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/mig-exec/${row.id}`)}
           empty={planExecutable ? 'No execution yet.' : 'No execution yet: derive an executable plan first.'}
@@ -153,6 +154,10 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
   useEffect(() => { setData(null); setPlan(null); setOutcome({ conflict: null, failed: null }); }, [id]);
   useEffect(() => { load(); outcomeLoad(); }, [id, store.refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { store.call('mig-exec/plan', { id }).then(setPlan).catch((error) => setPlan({ error: error.message })); }, [id]);
+  // the actions shown (the blocks and the scenes) narrowed by a table scope of each side
+  // (doc/dmt_core_scope.md#narrowing-a-view), remembered as the view mig-exec:{id}
+  const sideScope = useSideTableScope(`mig-exec:${id}`, { source: plan?.source?.database, target: plan?.target?.database });
+  const scoped = useMemo(() => (plan && !plan.error ? migPlanScoped(plan, sideScope.setBySide) : null), [plan, sideScope.signature]); // eslint-disable-line react-hooks/exhaustive-deps
   const isOngoing = data?.state === 'ongoing';
   useInterval(async () => {
     const next = await load();
@@ -187,9 +192,9 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
     <Page kind="mig-exec" path={path} status={status} title={data.name} isExample={data.isExample} badge={<ExecStateChip exec={data} />}
       lead={stateSentence(data, manualWaiting[0]?.label)}
       action={<>
-        <ActionButton icon={data.state === 'before' ? <PlayArrowOutlined /> : <ReplayOutlined />} variant="contained" busyKey="exec-run" disabled={!canRun} onClick={run}>{data.state === 'before' ? t('Run') : t('Run again')}</ActionButton>
-        <ActionButton icon={<PauseOutlined />} busyKey="exec-pause" disabled={!isOngoing} onClick={() => store.run('exec-pause', () => store.call('mig-exec/pause', { id }), 'Pausing: the actions going end at their next page.')}>{t('Pause')}</ActionButton>
-        <ActionButton icon={<ExitToAppOutlined />} disabled={isOngoing || isOver} onClick={() => store.dialogOpen('mig-exec-exit', { id, name: data.name })}>{t('Exit…')}</ActionButton>
+        <ActionButton icon={data.state === 'before' ? <PlayArrowOutlined /> : <ReplayOutlined />} variant="contained" busyKey="exec-run" disabled={!canRun} disabledWhy={t(isOver ? 'It has exited: make a new execution to run the plan again.' : isOngoing ? 'It is going already.' : 'It is starting.')} onClick={run}>{data.state === 'before' ? t('Run') : t('Run again')}</ActionButton>
+        <ActionButton icon={<PauseOutlined />} busyKey="exec-pause" disabled={!isOngoing} disabledWhy={t('It is not going: nothing to pause.')} onClick={() => store.run('exec-pause', () => store.call('mig-exec/pause', { id }), 'Pausing: the actions going end at their next page.')}>{t('Pause')}</ActionButton>
+        <ActionButton icon={<ExitToAppOutlined />} disabled={isOngoing || isOver} disabledWhy={t(isOngoing ? 'Pause it first.' : 'It has exited already.')} onClick={() => store.dialogOpen('mig-exec-exit', { id, name: data.name })}>{t('Exit…')}</ActionButton>
         {isApp() && <ActionButton icon={<FolderOpenOutlined />} onClick={() => window.dmtApp.pathOpen(`${store.projectRoot}/${data.dir}`)}>{t('Folder')}</ActionButton>}
       </>}>
       {manualWaiting.length > 0 && (
@@ -213,7 +218,7 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
         {OUTCOME_LIST.map((key) => <Figure key={key} label={OUTCOME_LABEL[key]} value={count[key] ?? 0} color={count[key] ? OUTCOME_COLOR[key] : undefined} />)}
       </Box>
       <Section title={t('Accounts')} lead={t('What works each side, from the next run on: a pool (every account of it a worker) or one connection. Changed whenever no run goes; each run keeps the accounts it ran with.')}
-        action={<ActionButton icon={<SupervisorAccountOutlined />} disabled={isOngoing || isOver} title={isOngoing ? t('Pause it first: the accounts change between runs') : undefined}
+        action={<ActionButton icon={<SupervisorAccountOutlined />} disabled={isOngoing || isOver} disabledWhy={t(isOngoing ? 'Pause it first: the accounts change between runs' : 'It has exited already.')}
           onClick={() => store.dialogOpen('mig-exec-bind', { id })}>{t('Bind accounts…')}</ActionButton>}>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
           {['source', 'target'].map((side) => {
@@ -226,17 +231,27 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
           {isOngoing && <Typography variant="caption" color="text.secondary">{t('Pause it to change them.')}</Typography>}
         </Stack>
       </Section>
-      <Section title={t('Actions')} lead={t('A block per action, by group, in its state now; a block opens what the action did. Below, the same actions as the scenes of the plan it runs.')}>
+      <Section title={t('Actions')} lead={t('A block per action, by group, in its state now; a block opens what the action did. Below, the same actions as the scenes of the plan it runs.')}
+        action={scoped && sideScope.chipsOf({ source: shownCountText(scoped.count.table), target: shownCountText(scoped.count.table) })}>
         <Card><CardContent>
-          {plan && !plan.error
-            ? <BlockMap stateList={ACTION_STATE_LIST} sectionList={actionBlockMap(plan, data.actionById)} onBlockClick={(block) => store.dialogOpen('mig-exec-action', { id, action: block.id })} />
-            : <Typography variant="body2" color="text.secondary">{plan?.error ?? t('Reading…')}</Typography>}
+          {scoped && !sideScope.isLoading && (scoped.plan.tableList || []).length === 0 && (sideScope.selected.source || sideScope.selected.target)
+            ? <Typography variant="body2" color="text.secondary">{t('No table of the plan is in the scopes chosen.')}</Typography>
+            : scoped
+              ? <BlockMap stateList={ACTION_STATE_LIST} sectionList={actionBlockMap(scoped.plan, data.actionById)} onBlockClick={(block) => store.dialogOpen('mig-exec-action', { id, action: block.id })} />
+              : <Typography variant="body2" color="text.secondary">{plan?.error ?? t('Reading…')}</Typography>}
         </CardContent></Card>
-        {plan && !plan.error && <Box sx={{ mt: 1.5 }}><PlanScenes plan={plan} actionById={data.actionById} /></Box>}
+        {scoped && !(!sideScope.isLoading && (scoped.plan.tableList || []).length === 0 && (sideScope.selected.source || sideScope.selected.target)) && <Box sx={{ mt: 1.5 }}><PlanScenes plan={scoped.plan} actionById={data.actionById}
+          scope={{ signature: sideScope.signature, isScoped: Boolean(sideScope.selected.source || sideScope.selected.target), isLoading: sideScope.isLoading, chips: null }} /></Box>}
       </Section>
       {plan && !plan.error && (
         <Section title={t('By table')}>
-          <DataTable rowList={tableCountList(plan, data.actionById)} rowKey={(row) => row.key}
+          {/* the lists of the page follow the scopes its actions are narrowed by: one pair of chips for the page */}
+          {(sideScope.selected.source || sideScope.selected.target) && scoped && (
+            <Typography variant="caption" color="primary.main" component="div" sx={{ mb: 0.75 }}>
+              {t('{count} of {total} shown: narrowed by the scopes chosen beside Actions above.', { count: scoped.count.table.shown, total: scoped.count.table.total })}
+            </Typography>
+          )}
+          <DataTable rowList={tableCountList(scoped?.plan ?? plan, data.actionById)} rowKey={(row) => row.key}
             columnList={[{ key: 'name', title: 'Table', render: (row) => (
               <Box sx={{ minWidth: 150 }}>{row.source}{row.target && <Typography component="div" variant="body2" color="text.secondary">→ {row.target}</Typography>}</Box>
             ) }, { key: 'done', title: 'Ranges done', isNoWrap: true, render: (row) => `${row.done} / ${row.total}` },
@@ -281,7 +296,7 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
 export function actionBlockMap(plan, actionById) {
   return [{
     id: 'actions',
-    groupList: (plan.groupList || []).map((group) => ({
+    groupList: (plan.groupList || []).filter((group) => !group.isOutside).map((group) => ({
       id: group.id, label: groupLabelOf(plan, group),
       blockList: (group.actionIdList || []).map((actionId) => {
         const action = (plan.actionList || []).find((one) => one.id === actionId);
@@ -412,7 +427,7 @@ const MigExecBind = observer(function MigExecBind({ id, onClose }) {
   const abnormal = ['failRate', 'conflictRate', 'minCount'].every((key) => form[key] === '') ? null
     : { ...(form.failRate !== '' ? { failRate: Number(form.failRate) / 100 } : {}), ...(form.conflictRate !== '' ? { conflictRate: Number(form.conflictRate) / 100 } : {}), ...(form.minCount !== '' ? { minCount: Number(form.minCount) } : {}) };
   const number = (key, label, helperText) => (
-    <TextField label={t(label)} type="number" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} helperText={helperText ? t(helperText) : undefined} slotProps={{ inputLabel: { shrink: true } }} sx={{ flex: 1 }} />
+    <NumberField label={t(label)} value={form[key]} isEmptyAllowed min={0} max={key.endsWith('Rate') ? 100 : undefined} onChange={(value) => setForm({ ...form, [key]: value })} helperText={helperText ? t(helperText) : undefined} sx={{ flex: 1 }} />
   );
   return (
     <FormDialog title={t('Accounts of {name}', { name: data.name })} actionLabel={t('Save')} busyKey="exec-bind" onClose={onClose}

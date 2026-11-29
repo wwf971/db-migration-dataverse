@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createServer } from 'vite';
 
-let server, sideDiagramBuild, sideRelationNoteOf, ResourceGraph, canvasArrangeAfterAdd, routeResolve, routeOverlapListGet, erGeometryEstimateBuild;
+let server, sideDiagramBuild, sideRelationNoteOf, sideItemIdOf, ResourceGraph, canvasArrangeAfterAdd, routeResolve, routeOverlapListGet, erGeometryEstimateBuild;
 before(async () => {
   globalThis.document = { documentElement: { lang: 'en' } };
   server = await createServer({ configFile: 'frontend/vite.config.mjs', server: { middlewareMode: true, ws: false }, appType: 'custom' });
-  ({ sideDiagramBuild, sideRelationNoteOf } = await server.ssrLoadModule('/src/graph/side-diagram.js'));
+  ({ sideDiagramBuild, sideRelationNoteOf, sideItemIdOf } = await server.ssrLoadModule('/src/graph/side-diagram.js'));
   ({ ResourceGraph } = await server.ssrLoadModule('/src/resource.js'));
   ({ canvasArrangeAfterAdd } = await server.ssrLoadModule('/src/graph/canvas-diagram.js'));
   ({ routeResolve, routeOverlapListGet } = await server.ssrLoadModule('@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramRoute.js'));
@@ -21,9 +21,10 @@ test('every first-level row has a fold or a dot at its fork; branches are straig
     ...kinds.map((kind) => ({ path: `/${kind}`, parent: '/', kind, label: kind, isCollection: kind !== 'schema' })),
     { path: '/database/one', parent: '/database', kind: 'database', label: 'One' },
   ] });
-  const initial = sideDiagramBuild(graph, '/', 312);
+  // the style of compact icon nodes joined by lines (the other is a file tree: below)
+  const initial = sideDiagramBuild(graph, '/', 312, [], '/', {}, {}, '', 'icon');
   for (const focus of ['/', '/database', '/database/one']) {
-    const { diagram, layout } = sideDiagramBuild(graph, focus, 312);
+    const { diagram, layout } = sideDiagramBuild(graph, focus, 312, [], '/', {}, {}, '', 'icon');
     assert.equal(layout.foldList.length, kinds.length);
     for (const fold of layout.foldList) {
       const branch = diagram.connections.find((one) => one.id === `branch:${fold.id}`);
@@ -32,7 +33,9 @@ test('every first-level row has a fold or a dot at its fork; branches are straig
     }
     for (const branch of diagram.connections) {
       const node = diagram.nodes.find((one) => branch.id === `branch:${one.id}`);
-      const center = { x: node.position.x + (node.data.isFocus ? 16 : 13), y: node.position.y + 18 };
+      // a kind: a mark of 26 in a row of 36, moved left by 3 when shown (its mark larger); under a kind, a
+      // compact row: a mark of 18 in a row of 26, never moved (its mark keeps its size)
+      const center = node.data.isCompact ? { x: node.position.x + 9, y: node.position.y + 13 } : { x: node.position.x + (node.data.isFocus ? 16 : 13), y: node.position.y + 18 };
       assert.deepEqual(branch.target.position, center);
       // straight: the fork is level with the middle of the child, under the middle of the parent
       const fork = branch.route.waypoints[0];
@@ -41,7 +44,7 @@ test('every first-level row has a fold or a dot at its fork; branches are straig
       assert.deepEqual(branch.route, initial.diagram.connections.find((one) => one.id === branch.id).route);
     }
   }
-  const collapsed = sideDiagramBuild(graph, '/database/one', 312, ['/database']).diagram;
+  const collapsed = sideDiagramBuild(graph, '/database/one', 312, ['/database'], '/', {}, {}, '', 'icon').diagram;
   assert.ok(!collapsed.nodes.some((node) => node.id === '/database/one'));
   assert.ok(collapsed.nodes.find((node) => node.id === '/database').data.isFocus);
 });
@@ -54,26 +57,68 @@ test('sidebar relations attach to text while the tree retains fixed geometry', (
     { path: '/database', parent: '/', kind: 'database', label: 'Databases', isCollection: true },
     { path: '/database/two', parent: '/database', kind: 'database', label: 'Two' },
   ], edgeList: [{ source: '/database/two', target: '/connection/one', kind: 'uses', label: 'reached through' }] });
-  const overview = sideDiagramBuild(graph, '/', 312).diagram;
-  const detail = sideDiagramBuild(graph, '/database/two', 312).diagram;
+  const overview = sideDiagramBuild(graph, '/', 312, [], '/', {}, {}, '', 'icon').diagram;
+  const detail = sideDiagramBuild(graph, '/database/two', 312, [], '/', {}, {}, '', 'icon').diagram;
   const relation = detail.connections.find((line) => line.id.startsWith('relation:'));
   assert.ok(relation);
   for (const end of [relation.source, relation.target]) {
     const node = detail.nodes.find((one) => one.id === end.nodeId);
     const anchor = node.handles.find((handle) => handle.id === end.handleId).anchor;
     assert.equal(anchor.target, 'text');
-    // at the title: above the middle of the title and the line under it, the middle when there is no such line
-    assert.ok(node.data.text ? anchor.offset < 0.3 : anchor.offset === 0.5, `${node.id} ${anchor.offset}`);
+    // at the title: above the middle of the title and the line under it, the middle when there is no such
+    // line (a compact row, under a kind: its words on one line)
+    assert.ok(node.data.text && !node.data.isCompact ? anchor.offset < 0.3 : anchor.offset === 0.5, `${node.id} ${anchor.offset}`);
   }
   const middleOf = (nodeId) => { const node = detail.nodes.find((one) => one.id === nodeId); return node.position.y + node.size.height / 2; };
-  const textOf = (nodeId) => detail.nodes.find((one) => one.id === nodeId).data.text;
+  const isUnderOf = (nodeId) => { const { data } = detail.nodes.find((one) => one.id === nodeId); return Boolean(data.text) && !data.isCompact; };
   relation.route.waypoints.forEach((point, index) => {
     const nodeId = [relation.source, relation.target][index].nodeId;
-    assert.ok(textOf(nodeId) ? point.y < middleOf(nodeId) : point.y === middleOf(nodeId), `${nodeId} ${point.y}`);
+    assert.ok(isUnderOf(nodeId) ? point.y < middleOf(nodeId) : point.y === middleOf(nodeId), `${nodeId} ${point.y}`);
   });
+  // the lane of the lines at the right: no node reaches into it, and the trunk stands in it
+  for (const node of detail.nodes) assert.ok(node.position.x + node.size.width <= 312 - 30, node.id);
+  for (const point of relation.route.waypoints) assert.equal(point.x, 312 - 4);
   for (const line of overview.connections) {
     assert.deepEqual(detail.connections.find((one) => one.id === line.id), line);
   }
+});
+
+test('the file style: what stands under a kind is one file tree, no node and no branch; a line ends at a row, at its folder, or at the kind folded', () => {
+  const graph = new ResourceGraph({ nodeList: [
+    { path: '/', kind: 'home', label: 'Overview' },
+    { path: '/api', parent: '/', kind: 'api', label: 'API systems', isCollection: true },
+    { path: '/api/local', parent: '/api', kind: 'api', label: 'Local database' },
+    { path: '/database', parent: '/', kind: 'database', label: 'Databases', isCollection: true },
+    { path: '/database/two', parent: '/database', kind: 'database', label: 'Two' },
+    { path: '/database/two/canvas/c', parent: '/database/two', kind: 'canvas', label: 'Scan' },
+    { path: '/mig-plan', parent: '/', kind: 'mig-plan', label: 'Plans', isCollection: true },
+  ], edgeList: [{ source: '/database/two/canvas/c', target: '/api/local', kind: 'uses', label: 'speaks' }] });
+  const anchor = { '/api/local': { x: 140, y: 70 }, '/database/two': { x: 120, y: 160 }, '/database/two/canvas/c': { x: 150, y: 188 } };
+  const slotHeight = { 'files:/api': 28, 'files:/database': 56 };
+  const built = sideDiagramBuild(graph, '/database/two/canvas/c', 312, [], '/', slotHeight, anchor);
+  assert.deepEqual(built.diagram.nodes.map((node) => node.id), ['/', '/api', '/database', '/mig-plan']);
+  assert.deepEqual(built.layout.slotList.map((slot) => slot.item.id), ['files:/api', 'files:/database']);
+  // no branch comes to a file tree, and it has no fold of its own: it folds with its kind, which has one; a kind holding nothing has its dot
+  assert.ok(!built.diagram.connections.some((line) => line.id.startsWith('branch:files:')));
+  assert.deepEqual(built.layout.foldList.map((one) => [one.id, one.isDot]), [['/api', false], ['/database', false], ['/mig-plan', true]]);
+  // the one shown is a row of the file tree: the tree stands for it, no node is marked
+  assert.equal(sideItemIdOf(graph, '/database/two/canvas/c'), 'files:/database');
+  assert.equal(sideItemIdOf(graph, '/database/two/canvas/c', 'icon'), '/database/two/canvas/c');
+  assert.equal(built.diagram.nodes.some((node) => node.data.isFocus), false);
+  // a line from the row of the one shown to the row it uses, each at its anchor, the trunk in the lane
+  const lineOf = (diagram) => diagram.connections.filter((line) => line.id.startsWith('relation:'));
+  const [line] = lineOf(built.diagram);
+  assert.deepEqual([line.source.position, line.target.position], [anchor['/database/two/canvas/c'], anchor['/api/local']]);
+  assert.deepEqual(line.route.waypoints.map((point) => point.x), [312 - 4, 312 - 4]);
+  assert.equal(sideRelationNoteOf(graph, '/database/two/canvas/c').get('/api/local'), 'speaks');
+  // the other end folded away (the API system shown, the scan using it): in its folder, the line ends at the
+  // folder; in its kind folded, at the kind
+  const { '/database/two/canvas/c': gone, ...folderFolded } = anchor;
+  assert.deepEqual(lineOf(sideDiagramBuild(graph, '/api/local', 312, [], '/', slotHeight, folderFolded).diagram)[0].source.position, anchor['/database/two']);
+  assert.equal(lineOf(sideDiagramBuild(graph, '/api/local', 312, ['/database'], '/', slotHeight, anchor).diagram)[0].source.nodeId, '/database');
+  // the one shown folded away in its kind: the kind is marked, and stands for it
+  const kindFolded = sideDiagramBuild(graph, '/database/two/canvas/c', 312, ['/database'], '/', slotHeight, anchor).diagram;
+  assert.equal(kindFolded.nodes.find((node) => node.id === '/database').data.isFocus, true);
 });
 
 test('a row of the tree of a kind is joined to a row of another tree, or to what stands in for it', () => {

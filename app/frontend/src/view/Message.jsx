@@ -33,6 +33,7 @@ import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import { BlockMap } from '../components/BlockMap.jsx';
 import { POOL_STATE_LIST, poolBlockMap } from '../blockmap/block-data.js';
 import { textCopy } from '../components/LogList.jsx';
+import { SidewaysScroll } from '../components/SidewaysScroll.jsx';
 import { DataTable, Empty, FormDialog, ResourceIcon, ResourceLink, Section, timeShort } from '../components/index.jsx';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
@@ -139,7 +140,8 @@ export function MessageContent({ content }) {
         if (block.type === 'text') return <Typography key={key} variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: TEXT_TONE[block.tone] }}>{block.text}</Typography>;
         if (block.type === 'fields') return <FieldGrid key={key} itemList={block.itemList ?? []} />;
         if (block.type === 'table') return <DataTable key={key} rowList={block.rowList ?? []} columnList={block.columnList ?? []} />;
-        if (block.type === 'code') return <Box key={key} component="pre" sx={{ m: 0, p: 1.25, fontSize: 12, borderRadius: 1, bgcolor: 'action.hover', overflowX: 'auto' }}>{block.text}</Box>;
+        // a long line scrolls sideways, its scrollbar in sight wherever the messages are scrolled
+        if (block.type === 'code') return <SidewaysScroll key={key} component="pre" sx={{ borderRadius: 1, bgcolor: 'action.hover' }} scrollSx={{ m: 0, p: 1.25, fontSize: 12 }}>{block.text}</SidewaysScroll>;
         if (block.type === 'component') {
           const Comp = MESSAGE_COMPONENT[block.name];
           return Comp ? <Comp key={key} data={block.data ?? {}} /> : <FieldGrid key={key} itemList={Object.entries(block.data ?? {}).map(([label, value]) => ({ label, value: typeof value === 'object' ? JSON.stringify(value) : value }))} />;

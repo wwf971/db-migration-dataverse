@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 // commonjs, shared with the tests of the app: loaded by node, not bundled with this file
 const requireHere = createRequire(import.meta.url);
-const { reactDocLocate } = requireHere('../script-build/app-config.js');
+const { reactCompMiscLocate, reactDocLocate } = requireHere('../script-build/app-config.js');
 const { appTargetListRead, appTargetListPack } = requireHere('../script-build/app-target.js');
 
 // The renderer of the app, also served alone for a browser (doc/dmt_impl_ui.md): relative paths, so
@@ -20,6 +20,8 @@ const { appTargetListRead, appTargetListPack } = requireHere('../script-build/ap
 // every library is this app's copy (dedupe), so the app builds without react-doc's node_modules.
 const here = fileURLToPath(new URL('.', import.meta.url));
 const reactDoc = reactDocLocate();
+// the components a doc page gives the diagrams (property editor, color picker, path bar): src/diagram/DiagramHost.jsx
+const reactCompMisc = reactCompMiscLocate({ reactDoc });
 // The build targets (app-target.yaml, doc/dmt_impl_build.md#build-targets): one built renderer serves
 // every target, so the pages are handed all of them and find theirs when they open
 // (window.dmtTarget: the one the app names, else ?target=, else the first). Each carries its icon as
@@ -55,13 +57,17 @@ export default defineConfig({
     alias: [
       { find: /^.*\/frontend\/UICommon\.js$/, replacement: path.join(here, 'src/diagram/diagram-ui-common.jsx') },
       { find: '@react-doc', replacement: reactDoc },
+      { find: '@react-comp-misc', replacement: reactCompMisc },
+      // what a module of react-doc imports of it by its name (its index), the same copy: never one found
+      // only through a workspace above the checkouts
+      { find: /^@wwf971\/react-comp-misc$/, replacement: path.join(reactCompMisc, 'src', 'index.js') },
     ],
     dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit', '@codemirror/state', '@codemirror/view', '@codemirror/language', '@lezer/common', '@lezer/highlight',
       // the markdown and MDX libraries of react-doc's editing modules, which the create panel of a diagram reaches (EditSourceSurface, CardCompEntry)
       '@mdx-js/mdx', 'remark', 'remark-gfm', 'remark-math', 'rehype-katex', 'mdast-util-to-hast', 'hast-util-to-jsx-runtime', 'vfile', 'fumadocs-core'],
   },
   // the repository too: the renderer reads the declaration of the remembered shape from the backend (src/ui-state.js)
-  server: { port: 45310, strictPort: true, host: 'localhost', fs: { allow: [path.join(here, '..', '..'), reactDoc] } },
+  server: { port: 45310, strictPort: true, host: 'localhost', fs: { allow: [path.join(here, '..', '..'), reactDoc, reactCompMisc] } },
   // two pages: the app, and the small window of the start (splash.html, no script of the app)
   build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 3000, rollupOptions: { input: { index: path.join(here, 'index.html'), splash: path.join(here, 'splash.html') } } },
 });

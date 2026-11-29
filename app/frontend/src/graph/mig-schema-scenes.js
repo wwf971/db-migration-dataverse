@@ -11,6 +11,11 @@
 //   /maps/source, /maps/target the ER diagram of one side, as frozen; /maps/{side}/{table} …
 //   /maps/choice[/{pair}]      the option set mappings, value to value
 //
+// A view of a schema may be narrowed by a table scope of each side (migSchemaScoped,
+// doc/dmt_core_scope.md#narrowing-a-view): only the tables of the scope are drawn on that side, and
+// the table maps between what is drawn; a map whose other table is out of the scope of the other
+// side is said on the card of the table it leaves (never dropped without a word).
+//
 // The provider of cloud-dev-vis keeps its scenes under /overview (with the reports of a migration
 // project, which a schema has not): the provider here is that one with its paths moved under /maps,
 // and the links inside its diagrams with them.
@@ -90,7 +95,10 @@ export function migSchemaItemListBuild(schema, { word = (id, text) => text } = {
         return one;
       });
       const data = { db: side, logical: table.logical, name: table.name || table.logical, columnList };
-      if (side === 'source' && map?.isSkipped) Object.assign(data, { tone: 'slate', badge: word('skipTable', 'Not migrated') });
+      // narrowed by a scope: a map leaving what is drawn, said on its table
+      const outside = schema.scopeOutside?.[side]?.get(table.logical);
+      if (outside) Object.assign(data, { badge: side === 'source' ? word('targetOutside', '→ {table}: outside the scope').replace('{table}', outside) : word('sourceOutside', '← {table}: outside the scope').replace('{table}', outside) });
+      else if (side === 'source' && map?.isSkipped) Object.assign(data, { tone: 'slate', badge: word('skipTable', 'Not migrated') });
       else if (side === 'source' && map && !map.target) Object.assign(data, { tone: 'amber', badge: word('targetMissing', 'No target yet') });
       else if (table.role === 'reference') Object.assign(data, { badge: word('reference', 'Looked up') });
       itemList.push({ key: tableKeyOf(side, table.logical), kind: 'schema-table', path: `/schema/${side}/table/${table.logical}`, data });
@@ -161,6 +169,59 @@ export function migSchemaItemListBuild(schema, { word = (id, text) => text } = {
         label: [`${count} ${word('columnUnit', 'columns')}`, matchWord].filter(Boolean).join(' · ') } });
   }
   return itemList;
+}
+
+// A schema narrowed by a table scope of each side (doc/dmt_core_scope.md#narrowing-a-view). selected:
+// { source, target }, each a Set of the logical names a scope selects of that side's database, or
+// null (no scope on that side). Answers { schema, count: { source, target: { shown, total } } }:
+//   - a side with a scope draws the tables of the scope; a side without draws the tables the maps
+//     kept name there (none chosen at all: the schema as it is)
+//   - a table map is kept when its source table is drawn and, with a scope of the target, its target
+//     table is of that scope; one whose other table is not drawn is said on the card of its table
+//     (scopeOutside), so nothing is left out without a word
+//   - the option sets drawn are those the columns of the tables drawn use; the option set maps follow
+//   - a lookup to a table not drawn is drawn as the table it reaches, as for a table the schema lacks
+export function migSchemaScoped(schema, selected = {}) {
+  const frozen = schema.frozen ?? {};
+  const total = { source: (frozen.source?.tableList ?? []).length, target: (frozen.target?.tableList ?? []).length };
+  const sourceSet = selected.source ?? null;
+  const targetSet = selected.target ?? null;
+  if (!sourceSet && !targetSet) return { schema, count: { source: { shown: total.source, total: total.source }, target: { shown: total.target, total: total.target } } };
+  const mapList = (schema.tableMapList ?? []).map((map) => ({ ...map, source: map.source ?? map.key }));
+  const isSourceIn = (logical) => !sourceSet || sourceSet.has(logical);
+  const isTargetIn = (logical) => !targetSet || (Boolean(logical) && targetSet.has(logical));
+  const keptList = mapList.filter((map) => isSourceIn(map.source) && (!targetSet || isTargetIn(map.target)));
+  const drawn = {
+    source: sourceSet ? new Set([...sourceSet]) : new Set(keptList.map((map) => map.source)),
+    target: targetSet ? new Set([...targetSet]) : new Set(keptList.filter((map) => map.target && !map.isSkipped).map((map) => map.target)),
+  };
+  const tableListOf = (side) => (frozen[side]?.tableList ?? []).filter((table) => drawn[side].has(table.logical));
+  const choiceListOf = (side, tableList) => {
+    const used = new Set(tableList.flatMap((table) => (table.columnList ?? []).map((column) => column.choice).filter(Boolean)));
+    return (frozen[side]?.choiceList ?? []).filter((choice) => used.has(choice.name));
+  };
+  const sourceTableList = tableListOf('source');
+  const targetTableList = tableListOf('target');
+  const sourceDrawn = new Set(sourceTableList.map((table) => table.logical));
+  const targetDrawn = new Set(targetTableList.map((table) => table.logical));
+  // a map leaving what is drawn: said on the card of the table drawn
+  const scopeOutside = { source: new Map(), target: new Map() };
+  for (const map of mapList) {
+    if (map.isSkipped || !map.target) continue;
+    if (sourceDrawn.has(map.source) && !targetDrawn.has(map.target)) scopeOutside.source.set(map.source, map.target);
+    if (targetDrawn.has(map.target) && !sourceDrawn.has(map.source)) scopeOutside.target.set(map.target, map.source);
+  }
+  const choiceSource = choiceListOf('source', sourceTableList);
+  const choiceTarget = choiceListOf('target', targetTableList);
+  return {
+    schema: {
+      ...schema,
+      frozen: { ...frozen, source: { ...frozen.source, tableList: sourceTableList, choiceList: choiceSource }, target: { ...frozen.target, tableList: targetTableList, choiceList: choiceTarget } },
+      tableMapList: mapList.filter((map) => sourceDrawn.has(map.source)),
+      scopeOutside,
+    },
+    count: { source: { shown: sourceTableList.length, total: total.source }, target: { shown: targetTableList.length, total: total.target } },
+  };
 }
 
 // the model of the migration of cloud-dev-vis for a schema: the two sides as databases source and target

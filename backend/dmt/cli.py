@@ -334,6 +334,21 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('id')
     one.add_argument('action')
     one.add_argument('--rows', type=int, help='the first rows alone')
+    one = p.add_parser('save', help='the changes saved: into the version checked out, or --new as a new version')
+    one.add_argument('id')
+    one.add_argument('--new', action='store_true', help='as a new version, the head from then on')
+    one.add_argument('--note', default='')
+    one = p.add_parser('discard', help='the changes not saved thrown away')
+    one.add_argument('id')
+    one = p.add_parser('versions', help='the versions of a plan, the latest first')
+    one.add_argument('id')
+    one = p.add_parser('checkout', help='a version checked out: v{number} or its id')
+    one.add_argument('id')
+    one.add_argument('version')
+    one.add_argument('--discard', action='store_true', help='throwing away the changes not saved')
+    one = p.add_parser('localize', help='what the plan takes from a parameter copied into it (a database: the tables and option sets it uses; a schema: its rules and mappings)')
+    one.add_argument('id')
+    one.add_argument('param')
 
     p = sub.add_parser('check-exec', help='check executions: a check plan frozen and run, its report').add_subparsers(dest='command')
     one = p.add_parser('create')
@@ -735,13 +750,18 @@ def _receipt_print(receipt: dict) -> None:
 
 
 def _check_plan_print(plan: dict) -> None:
-    print(f'{plan["name"]} ({plan["id"]}): {"can run" if plan.get("isRunnable") else "cannot run yet"}')
+    version = plan.get('version') or {}
+    print(f'{plan["name"]} ({plan["id"]}), version {version.get("number")} of {version.get("count")}' + (' with changes not saved' if version.get('isDirty') else '')
+          + f': {"can run" if plan.get("isRunnable") else "cannot run yet"}')
     _print_table([{**one, 'what': one.get('database') or one.get('schema'), 'through': one.get('throughName') or ''} for one in plan['paramList']], ['id', 'type', 'what', 'name', 'through'])
     _print_table([{'id': one['id'], 'kind': one['kind'], 'source': f'{one["source"]["param"]}.{one["source"]["table"]}', 'target': f'{one["target"]["param"]}.{one["target"]["table"]}',
                    'rules': (one.get('column') or {}).get('from') or '', 'columns': len((one.get('resolved') or {}).get('columnList') or []), 'problems': len(one.get('problemList') or [])}
                   for one in plan['actionList']], ['id', 'kind', 'source', 'target', 'rules', 'columns', 'problems'])
     for one in plan.get('problemList') or []:
-        print(f'{one["level"]:<8} {one["where"]}: {one["message"]}')
+        if not one.get('abnormal'):
+            print(f'{one["level"]:<8} {one["where"]}: {one["message"]}')
+    for one in plan.get('dependList') or []:
+        print(f'{"not as expected":<16} {one["kind"]} ({one["effect"]} left out): {one["message"]}' + (f' [{len(one["actionList"])} actions]' if one.get('actionList') else ''))
 
 
 def _check_exec_print(one: dict) -> None:
@@ -779,11 +799,21 @@ def _check_command(cli: Cli, group: str, command: str) -> int:
             cli.out(cli.call('check/plan/action/add', id=a.id, add={'kind': a.kind, **side}), _check_plan_print)
         elif command == 'try':
             cli.out(cli.call('check/plan/action/run', id=a.id, action=a.action, rowMax=a.rows), lambda d: _receipt_print(d['receipt']))
+        elif command == 'save':
+            cli.out(cli.call('check/plan/save', id=a.id, isNewVersion=a.new, note=a.note), _check_plan_print)
+        elif command == 'discard':
+            cli.out(cli.call('check/plan/discard', id=a.id), _check_plan_print)
+        elif command == 'versions':
+            cli.out(cli.call('check/plan/version/list', id=a.id), lambda d: _print_table(d['versionList'], ['number', 'versionId', 'time', 'isHead', 'isLocked', 'note']))
+        elif command == 'checkout':
+            cli.out(cli.call('check/plan/version/checkout', id=a.id, version=a.version, isDiscarded=a.discard), _check_plan_print)
+        elif command == 'localize':
+            cli.out(cli.call('check/plan/localize', id=a.id, param=a.param), _check_plan_print)
         return 0
     if command == 'create':
         cli.out(cli.call('check/exec/create', plan=a.plan, name=a.name), lambda d: print(f'made the check execution {d["id"]} in {d["dir"]}'))
     elif command == 'list':
-        cli.out(cli.call('check/exec/list'), lambda d: _print_table([{**one, 'plan': (one.get('plan') or {}).get('name'), 'clean': one.get('isClean'),
+        cli.out(cli.call('check/exec/list'), lambda d: _print_table([{**one, 'plan': f'{(one.get("from") or {}).get("planName")} v{(one.get("from") or {}).get("versionNumber")}', 'clean': one.get('isClean'),
                                                                       'batches': f'{(one.get("progress") or {}).get("batchDone", 0)}/{(one.get("progress") or {}).get("batchTotal", 0)}'} for one in d['execList']],
                                                                     ['id', 'name', 'state', 'batches', 'clean', 'plan', 'timeCreated']))
     elif command == 'show':

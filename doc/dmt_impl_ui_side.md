@@ -2,23 +2,23 @@
 
 # The Side Panel: Design
 
-The side panel is **the tree of every resource, with the one shown marked in it**. It is drawn by the general `IconTree` ([Icon trees](dmt_impl_ui.md#icon-trees)): `view/Side.jsx` hands it the items built from the graph of the resources (`project/graph`) by `sideItemListBuild(graph, rootPath)` (`app/frontend/src/graph/side-diagram.js`), what the reader folded, and the one shown. What is of the resources stays in `side-diagram.js`: which items there are and which fold, how a node is drawn (`sideNodeOf`), the dashed lines of the one shown (`sideRelationFinish`). A click on a node goes to that resource. The width is the one the reader gave the panel (`uiState` `side.width`, dragged at its right edge: [Resizable panes](dmt_impl_ui.md#resizable-panes)); the tree is the same at any width, only the right ends of its rows and the dashed lines along the right edge follow it. `rootPath` is the root of the tree drawn: the landing page of [the tool shown](dmt_impl_ui.md#the-tools) (`/`, or `/sql2fetchxml` for the queries kept), so every tool has the same panel over its own resources.
+The side panel is **the tree of every resource, with the one shown marked in it**. It is drawn by the general `IconTree` ([Icon trees](dmt_impl_ui.md#icon-trees)): `view/Side.jsx` hands it the items built from the graph of the resources (`project/graph`) by `sideItemListBuild(graph, rootPath)` (`app/frontend/src/graph/side-diagram.js`), what the reader folded, and the one shown. What is of the resources stays in `side-diagram.js`: which items there are and which fold, how a node is drawn (`sideNodeOf`), the dashed lines of the one shown (`sideRelationFinish`). A click on a node goes to that resource. The width is the one the reader gave the panel (`uiState` `side.width`, dragged at its right edge: [Resizable panes](dmt_impl_ui.md#resizable-panes)), never less than 280px (`SIDE_WIDTH_MIN` of `view/Side.jsx`, the `min` of the entry), so a name under a kind keeps some words beside the lane of the dashed lines; the tree is drawn as wide as the panel really leaves it (measured: less its padding and a classic scrollbar, or the panel lying over a narrow window), never as the width remembered, which would put the trunk of the lines out of sight. The tree is the same at any width, only the right ends of its rows and the dashed lines along the right edge follow it. `rootPath` is the root of the tree drawn: the landing page of [the tool shown](dmt_impl_ui.md#the-tools) (`/`, or `/sql2fetchxml` for the queries kept), so every tool has the same panel over its own resources.
 
 ```text
 ◯ Overview
-⊟──◯ API systems                   the first level: the kinds, each folded or open
-│   ├──◯ Dataverse Web API ◂┄┄┄┄┐
-│   └──◯ Local database         ┆
+⊟──◯ API systems                   the first level: the kinds, each folded or open, an icon node each
+│   ├─· Dataverse Web API ◂┄┄┄┄┐   under a kind, compact rows: a small mark, the words on one line
+│   └─· Local database         ┆
 ⊟──◯ Connections                ┆
-│   ├──◯ Instances              ┆  a kind made of two sorts: its instances, and the kind under it
-│   │   ├──◯ aa ◂┄┄┄┄┄┄┄┄┄┄┄┄┄┄┤
-│   │   └──◯ account 1          ┆
-│   └──◯ Pools                  ┆
-│       └──◯ accounts           ┆
-⊟──◯ Databases                  ┆
-│   └──◉ bb ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘  the one shown, and dashed lines to what it uses and what uses it
-│       ├──◯ Scan: every table
-│       └──◯ my canvas
+│   ├─· Instances              ┆  a kind made of two sorts: its instances, and the kind under it
+│   │   ├─· aa ◂┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┤
+│   │   └─· account 1          ┆
+│   └─· Pools                  ┆
+│       └─· accounts           ┆
+⊟──◯ Databases                 ┆
+│   └─● bb EXAMPLE 2 tables ┄┄┄┘  the one shown, and dashed lines to what it uses and what uses it,
+│       ├─· Scan: every table      along a lane at the right no row reaches into
+│       └─· my canvas
 •──◯ Migration schema              a dot: it holds nothing, so there is nothing to fold
 ⊞──◯ Plans
 ⊟──◯ Executions
@@ -39,6 +39,8 @@ A resource, a kind, the overview: each is the same tree with another node marked
 
 **3. It is a tree, read downward.** The overview; under it the kinds, in the order a migration goes through them (API systems, connections, databases, migration schemas, plans, executions, diagrams); under a kind its resources, in the order they were made, without the example when the config hides it (`store.graphToolShown`, the graph of the tool shown); under a resource what it holds (a database its canvases). A child stands one step to the right of its parent, on a line going down from the mark of the parent and into its own horizontally; the lines of one parent share the way down. The step is wider for children of which one has a fold or a dot, so the branch is seen past it.
 
+**3b. What stands under a kind is a file tree, or icon nodes: the reader's choice** ([What stands under a kind](#what-stands-under-a-kind)). The kinds and the overview are icon nodes either way; the tree is the same tree in both, only drawn otherwise.
+
 **4. A kind made of two sorts says so.** Connections hold connections and pools, which are made of connections: under *Connections* stand two trees, **Accounts** (the connections) and **Pools** (each pool a folder of the accounts it holds) ([The trees of the connections](#the-trees-of-the-connections)). Any other kind with a kind under it shows *Instances* and the kind under it (`parent` in the graph), each with its own.
 
 **5. What folds is said by the panel, not by the tree.** Every kind (an item directly under Overview) has a small square control on the trunk, its middle on the fork where its branch leaves the trunk (one that holds nothing has a dot there: principle 10); so does the tree of a kind (*Queries*: [The tree of a kind](#the-tree-of-a-kind)). Nothing else folds: the overview says so for everything under it (`isDescendantFoldable: false`), and the kinds and the trees of kinds say otherwise for themselves (`isFoldable: true`), which wins ([Icon trees](dmt_impl_ui.md#icon-trees) has the order). What is folded is remembered (`side.foldedList`: a resource by its path, the tree of a kind as `tree:{path}`). Folding is the reader's, never the panel's: going to a resource inside something folded does not open it. The folded item then **stands in** for what it holds: it carries the mark when the one shown is inside it, and a dashed line to something inside it ends on it.
@@ -47,11 +49,27 @@ A resource, a kind, the overview: each is the same tree with another node marked
 
 **7. Lines are horizontal or vertical**, and never lie on each other unless they share an end. A branch of the tree goes down from the mark of the parent and enters the mark of the child horizontally (the IconTree can draw slants of 45° instead, `isSlant`; the panel does not, `SIDE_IS_SLANT`); the dashed lines of the uses turn at right angles.
 
-**8. Every node has one height and reserves space to the same right edge**, whatever its level. Dashed relationships meet a node at its words ([a principle of the app](dmt_impl_ui.md#principles): a line meets an item at its words): the framework's measured `text` anchor, just beyond the rendered text, not the full node box, at the height of the title rather than of the title and the line under it (`titleOffsetOf`, `titleRiseOf` of `graph-diagram.js`, from the line heights of the icon node); their shared trunk remains at the panel edge and meets each end at that height. This changes no tree positions or fold geometry. Nothing is cut out of the tree ("n more"): the panel uses its height and scrolls, and the one shown is brought into sight when it is out of it.
+**8. Every node of a level has one height, and every node and row stops at the same right edge, short of the lane of the dashed lines**, whatever its level. A kind and the overview are icon nodes (36px); what stands under a kind is a row of a file tree (28px, the default style), or, in the style of icon nodes, a compact row (`isCompact` of the icon node and of the IconTree: a mark of 18px, its words on one line, 26px and a gap of 2, the same pitch), so a long list of resources takes little height ([What stands under a kind](#what-stands-under-a-kind), [Icon trees](dmt_impl_ui.md#icon-trees)). **The right of the panel is a lane of the dashed lines** (`SIDE_LANE`: the anchor of the words, `TEXT_ANCHOR_GAP` after them, then a stretch long enough for the arrow, then the trunk, 4px from the edge): no node and no row of a tree reaches into it, so a line leaving words that fill their row still runs left of the trunk and its arrow points at the words, at any width. Dashed relationships meet a node at its words ([a principle of the app](dmt_core_principle.md#the-app): a line meets an item at its words): the framework's measured `text` anchor, just beyond the rendered text, not the full node box, at the height of the title rather than of the title and the line under it (`titleOffsetOf`, `titleRiseOf` of `graph-diagram.js`, from the line heights of the icon node); their shared trunk remains at the panel edge and meets each end at that height. This changes no tree positions or fold geometry. **Nothing of a row stands in the way of a line** ([a principle of the app](dmt_core_principle.md#the-app)): in the trees of a kind what a row says (a count, how it is joined) stands right after its name, the buttons of a head (search, make one) right after its title, the line leaving after them, and the `⋯` of a row hovered stands over the end of the row instead of taking room of its words (`isRightClear` of TreeView: [Trees](dmt_impl_ui.md#trees)). A name too long for its row ends in an ellipsis; what is said after it gives way first, the mark of an example keeps its room, and no word lies over another. Nothing is cut out of the tree ("n more"): the panel uses its height and scrolls, and the one shown is brought into sight when it is out of it.
 
-**9. An example is marked under its name**, not after it (`isBadgeUnder` of the icon node), so a node keeps its width for its name; the mark itself is the one of everywhere else ([Example resources](dmt_impl_ui.md#example-resources)).
+**9. An example is marked by its name**: under the name of an icon node (a kind; `isBadgeUnder`), right after the name of a compact row and of a row of a tree, before what the row says, which gives way to it; the mark itself is the one of everywhere else ([Example resources](dmt_impl_ui.md#example-resources)).
 
 **10. What cannot be folded does not look as if it could.** A control is drawn only where it does something: an item with nothing under it (a kind with no resource, the migration schema, a page of a tool) has no fold, and nothing shaped like one, neither a box nor a `+` greyed out, which reads as *folded* and invites a click that does nothing. Its fork is marked by a small dot, smaller than a fold and round, in the color of the lines, so the trunk still shows where the item hangs. An item gains its fold when something comes under it, and loses it when the last thing goes. This holds for every fold of the panel, of either tool, and for any fold a panel of the app adds later.
+
+## What stands under a kind
+
+**The resources of a kind and what they hold are drawn in one of two styles**, chosen by the switch at the right of the overview's row (two icons, left of the button hiding the panel; it scrolls with the tree, in the one row no dashed line reaches), and remembered (`uiState` `side.kindStyle`):
+
+```text
+file (the default, the compact style)        icon
+⊟──◯ Databases                               ⊟──◯ Databases
+     ⌄ ◫ M1 Legacy EXAMPLE 36 tables         │   ├─· M1 Legacy EXAMPLE 36 tables
+         ⎔ Scan: every table EXAMPLE         │   │   ├─· Scan: every table EXAMPLE
+       ◫ bb 894 tables ◂┄┄┄┄┄┄┐              │   └─· bb 894 tables ◂┄┄┄┄┄┄┐
+```
+
+- **file**: a file tree (`view/SideFileTree.jsx`, the general `TreeView` without a head, `isRightClear`), filling one slot of the IconTree straight under the kind (`files:{kind}`, `slot.isBranchless`: no branch comes to it, so it has no fork and no fold, and folds with its kind). Its rows are the resources of the kind in the order of the graph, what each holds under it (a resource holding something is a folder of it: its name opens its page, its arrow folds it, `side.file.foldedList`), then each kind under the kind as a folder of its resources. Each row has the icon of its kind in its tone (`ResourceIcon` `isPlain`), its name, the mark of an example and what it says, as the rows of *Accounts*; a name is changed in place where the resource can be renamed. **It is what the panel calls compact**, as in every tree of the app: the style of a file manager.
+- **icon**: compact icon nodes joined by lines (`isCompact`), a level one step right of its parent ([principle 8](#principles)).
+- The first principle holds in both: the style is the reader's, never a function of the one shown; going somewhere moves the mark (a row of a file tree, or the folded folder holding it) and the dashed lines. A dashed line ends at the words of a row (`layout.anchorById` by the path of the resource), at the folder folded that holds it, or at the kind folded; a row says how it is joined after its name (`sideRelationNoteOf`, by its path). The trees of a kind (*Queries*, *Accounts*, *Pools*) are the same in both styles.
 
 ## The tree of a kind
 
@@ -121,6 +139,7 @@ The panel is hidden from its own button (top right, `«`) or the header; hidden,
   - each fold's middle is on the trunk, exactly at the fork of its item: where its branch leaves the trunk (principle 5). Compare the middle of each fold (its bounding box) with the corner of the branch in the svg (`M x,y L x,fork L …`), both in the coordinates of the page: they must agree to the pixel;
   - every branch is horizontal from its fork to the mark, the one into the larger mark of the one shown too, and into the tree of a kind it stops at the edge of the folder of *Queries*;
   - the first fold stands clear of the overview's mark and of its ring;
-  - an item with nothing under it has a dot on its fork, not a box (principle 10), its middle on the fork as a fold's is.
+  - an item with nothing under it has a dot on its fork, not a box (principle 10), its middle on the fork as a fold's is;
+  - at the least width (280px) and at the default, with a resource shown whose lines reach rows of long names (an account of a pool, a database with its API system): every arrow points left, at the words it ends at, past their end; no line runs through a word, a count or a button; no word lies over another (principle 8).
 
   The folds are not part of the diagram, so nothing keeps them on the fork but this check: the diagram is drawn from what lies farthest left, which moves with the larger mark of the one shown, and a fold placed from the corner of the block instead of from the origin of the diagram (`onSize`) stands 3px off while the overview is shown.

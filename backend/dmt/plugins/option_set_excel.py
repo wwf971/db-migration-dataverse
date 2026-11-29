@@ -171,9 +171,12 @@ def _version_chosen(known: DatabaseObject, item_key: str, version: Optional[str]
 
 def export_run(project, database_id: str, version: Optional[str] = None, language: str = 'en',
                columns: Optional[List[str]] = None, kinds: Optional[List[str]] = None, refresh: bool = False,
-               item_key: str = KIND_CHOICE_LIST, file_name: Optional[str] = None, exclude_boolean: bool = False) -> dict:
+               item_key: str = KIND_CHOICE_LIST, file_name: Optional[str] = None, exclude_boolean: bool = False,
+               choice_scope: Optional[dict] = None) -> dict:
     """one saved version exported, or (refresh) the option sets scanned first with what the export
-    needs: local ones when local rows are asked for, the table columns when "Used in" is"""
+    needs: local ones when local rows are asked for, the table columns when "Used in" is. choice_scope:
+    an option set scope of the database ({ scope, groupList? }) narrowing the sheet to its option sets,
+    matched against the version exported (doc/dmt_core_scope.md#narrowing-a-view)"""
     file_name = file_name_check(file_name)
     if not isinstance(exclude_boolean, bool):
         raise invalid('Excel excludeBoolean must be a boolean')
@@ -196,7 +199,19 @@ def export_run(project, database_id: str, version: Optional[str] = None, languag
         scan = {'scope': 'all' if 'local' in kinds else 'global', 'columns': any(key in columns for key in USAGE_COLUMNS)}
         version, item_key = known.scan_run(SCAN, param=scan)['version'], KIND_CHOICE_LIST
     snapshot, version = snapshot_read(known, version, item_key)
-    data, count, rows = workbook_bytes(snapshot['itemList'], language, columns, kinds,
+    item_list, scope_said = snapshot['itemList'], None
+    if choice_scope:
+        from dmt.scope.scope_set import reading_scoped, scope_ref_check
+        choice_ref = scope_ref_check(choice_scope, 'choice')
+        choice_ref = {**choice_ref, 'holder': choice_ref.get('holder') or known.id}
+        scoped = reading_scoped(project, {'schema': {'tableList': [], 'choiceList': item_list}, 'tableTime': {}}, None, choice_ref)
+        kept = {one['name'] for one in scoped['schema'].get('choiceList') or []}
+        item_list = [one for one in item_list if one.get('name') in kept]
+        if not item_list:
+            raise invalid('no option set of this version is in the scope chosen: choose another scope, or none')
+        concern = scoped.get('concern') or {}
+        scope_said = {'ref': choice_ref, 'text': ((concern.get('choiceScope') or {}).get('text')) or choice_ref['scope'], 'count': len(item_list), 'total': len(snapshot['itemList'])}
+    data, count, rows = workbook_bytes(item_list, language, columns, kinds,
                                        f'database={database_id}; item={item_key}; version={version}; read={snapshot["time"]}',
                                        exclude_boolean)
     export_id = export_write(project, FOLDER, data, EXTENSION, {'fileName': file_name or ''})
@@ -204,7 +219,8 @@ def export_run(project, database_id: str, version: Optional[str] = None, languag
     return {'exportId': export_id, 'fileName': file_name, 'optionSetCount': count, 'rowCount': rows,
             'scan': next(({'scope': one['scope'], 'columns': one['columns']} for one in version_list_of(known)
                           if one['itemKey'] == item_key and one['versionId'] == version), None),
-            'database': database_id, 'itemKey': item_key, 'version': version, 'timeRead': snapshot['time'], 'language': language}
+            'database': database_id, 'itemKey': item_key, 'version': version, 'timeRead': snapshot['time'], 'language': language,
+            **({'choiceScope': scope_said} if scope_said else {})}
 
 
 @api('option-set-excel/input', 'every saved option-set scan version with the parameters it was scanned with, and the export parameters')
@@ -214,11 +230,11 @@ def api_input(ctx, id: str):
             'columnList': [{'id': key, 'label': label} for key, (label, _) in COLUMNS.items()]}
 
 
-@api('option-set-excel/export', 'export one saved option-set scan version as Excel; refresh (scan first, with what the export needs) only when explicitly requested')
+@api('option-set-excel/export', 'export one saved option-set scan version as Excel; refresh (scan first, with what the export needs) only when explicitly requested; choiceScope: narrowed to the option sets of a scope of the database')
 def api_export(ctx, id: str, version: Optional[str] = None, language: str = 'en',
                columns: Optional[List[str]] = None, kinds: Optional[List[str]] = None, refresh: bool = False, itemKey: str = KIND_CHOICE_LIST,
-               fileName: Optional[str] = None, excludeBoolean: bool = False):
-    return export_run(ctx.project, id, version, language, columns, kinds, refresh, itemKey, fileName, excludeBoolean)
+               fileName: Optional[str] = None, excludeBoolean: bool = False, choiceScope: Optional[dict] = None):
+    return export_run(ctx.project, id, version, language, columns, kinds, refresh, itemKey, fileName, excludeBoolean, choiceScope)
 
 
 @api('option-set-excel/download', 'download a previously generated Excel file as base64')
@@ -236,7 +252,8 @@ def export_action(project, target: str, param: dict):
     item_key = param.pop('itemKey', KIND_CHOICE_LIST)
     file_name = param.pop('fileName', None)
     exclude_boolean = param.pop('excludeBoolean', False)
-    result = export_run(project, parts[1], item_key=item_key, file_name=file_name, exclude_boolean=exclude_boolean, **param)
+    choice_scope = param.pop('choiceScope', None)
+    result = export_run(project, parts[1], item_key=item_key, file_name=file_name, exclude_boolean=exclude_boolean, choice_scope=choice_scope, **param)
     return {'title': 'Excel export ready', 'content': [{'type': 'component', 'name': 'option-set-excel', 'data': result}]}
 
 

@@ -11,6 +11,11 @@ at once; a step whose tasks are all done is finished by its handler.
                    done again by the next run
     a task fails   tried again (taskRetryMax, waiting longer each time); then its step fails and the run
                    ends failed. A next run tries again
+    admission      a task starts only once its handler admits it (task_acquire: the workers it needs
+                   hired, dmt/run/worker.py); not admitted, it stays pending and nothing of it is started.
+                   What it was given is released however it ends (task_release)
+    given back     a task raising TaskRequeue (a worker it hired stopped answering) is pending again,
+                   journaled task-requeue, its attempt not counted: done again later, by another worker
     killed         nothing to do now: the next run finds the lock of a dead process, journals
                    run-interrupted, and goes on from the journal
     per run        steps done again by every run (reopenList: an account check, as the accounts may
@@ -33,6 +38,9 @@ from typing import Any, Callable, Dict, List, Optional
 from dmt.run.instance import HEARTBEAT_SEC, Instance, state_replay
 from dmt.util.ids import id_new, time_now
 
+# a task given back (TaskRequeue) waits so long before it may be admitted again
+REQUEUE_WAIT_SEC = 0.5
+
 
 class Cancelled(Exception):
     """a task told to stop: it is done again by the next run"""
@@ -40,6 +48,19 @@ class Cancelled(Exception):
 
 class TaskFatal(Exception):
     """a task that trying again cannot help (the schema changed under the plan): its step fails at once"""
+
+
+class TaskRequeue(Exception):
+    """a task that gives its work back, through no fault of its own (a worker it hired stopped
+    answering): pending again, its attempt not counted, done again later; nothing it did is kept"""
+
+    def __init__(self, message: str = '', worker: Optional[str] = None):
+        super().__init__(message)
+        self.worker = worker
+
+
+# what a handler admits a task with when it needs nothing (task_acquire)
+LEASE_NONE = True
 
 
 class StepHandler:
@@ -58,6 +79,18 @@ class StepHandler:
     def task_concurrency(self, step: dict) -> int:
         """at most how many tasks of the step at once; 0: no limit of its own"""
         return 0
+
+    def task_acquire(self, step: dict, task: dict, ctx: 'RunContext') -> Any:
+        """what a task needs before it starts (the workers it hires): a lease, given to the task as
+        ctx.lease; None: not now, the task stays pending. LEASE_NONE: it needs nothing"""
+        return LEASE_NONE
+
+    def task_release(self, step: dict, task: dict, ctx: 'RunContext', lease: Any) -> None:
+        """the lease of a task given back, however the task ended"""
+
+    def lease_describe(self, lease: Any) -> Optional[list]:
+        """what a lease names, journaled with the start of its task (the workers: [id, ...]); None: nothing"""
+        return None
 
 
 class RunContext:
@@ -84,12 +117,13 @@ class RunContext:
 
 
 class TaskContext:
-    def __init__(self, run: RunContext, step: dict, task: dict, checkpoint: Any, attempt: int):
+    def __init__(self, run: RunContext, step: dict, task: dict, checkpoint: Any, attempt: int, lease: Any = LEASE_NONE):
         self.run = run
         self.step = step
         self.task = task
         self.checkpoint_last = checkpoint
         self.attempt = attempt
+        self.lease = lease
 
     def checkpoint(self, data: Any) -> None:
         """what a long task has done so far, journaled: a resumed task starts from it"""
@@ -127,6 +161,8 @@ class Engine:
         self.ctx = RunContext(self)
         self.ctx.shared.update(shared or {})
         self._heart_stop = threading.Event()
+        # called once a run has started, after its run-start in the journal (the workers of the run say themselves)
+        self.run_start_hook: Optional[Callable[[], None]] = None
 
     # ---------- journal
     def event(self, kind: str, **data) -> None:
@@ -213,6 +249,8 @@ class Engine:
             for step_id in self.reopen_list:
                 if state.step(step_id)['status'] in ('done', 'running', 'failed'):
                     self.event('step-reopen', stepId=step_id, round=self.run_id)
+            if self.run_start_hook:
+                self.run_start_hook()
             reason, error = self._loop()
         except Exception as caught:  # the engine itself failed: said, and the next run goes on
             reason, error = 'failed', f'{caught}\n{traceback.format_exc()}'
@@ -256,7 +294,8 @@ class Engine:
                 now = time.monotonic()
                 # finished tasks
                 for future in [one for one in in_flight if one.done()]:
-                    step_id, task, task_key = in_flight.pop(future)
+                    step_id, task, task_key, lease = in_flight.pop(future)
+                    self._release(step_id, task, lease)
                     task_state = state.task(step_id, task['id'])
                     try:
                         result = future.result()
@@ -266,6 +305,12 @@ class Engine:
                     except Cancelled:
                         self.event('task-cancel', stepId=step_id, taskId=task['id'])
                         task_state['status'] = 'pending'
+                    except TaskRequeue as caught:
+                        # given back: not an attempt of its own; tried again a little later, by whoever is hired then
+                        attempt_of[task_key] = max(0, attempt_of.get(task_key, 0) - 1)
+                        self.event('task-requeue', stepId=step_id, taskId=task['id'], reason=str(caught), worker=caught.worker)
+                        task_state['status'] = 'pending'
+                        retry_at[task_key] = now + REQUEUE_WAIT_SEC
                     except Exception as caught:
                         attempt = attempt_of.get(task_key, 0)
                         is_final = attempt >= retry_max or isinstance(caught, TaskFatal)
@@ -348,12 +393,21 @@ class Engine:
                             task = task_by_id.get(task_state['taskId'])
                             if task is None:
                                 raise RuntimeError(f'the step {step["id"]} has no task {task_state["taskId"]} any more')
+                            # admitted, or not now: the next tasks of the step need the same, so they wait too
+                            lease = handler.task_acquire(step, task, self.ctx)
+                            if lease is None:
+                                break
                             attempt_of[task_key] = attempt_of.get(task_key, 0) + 1
-                            self.event('task-start', stepId=step['id'], taskId=task['id'], attempt=attempt_of[task_key])
+                            worker_list = handler.lease_describe(lease)
+                            self.event('task-start', stepId=step['id'], taskId=task['id'], attempt=attempt_of[task_key], **({'workerList': worker_list} if worker_list else {}))
                             task_state['status'] = 'running'
-                            ctx = TaskContext(self.ctx, step, task, task_state.get('checkpoint'), attempt_of[task_key])
-                            future = pool.submit(handler.task_run, step, task, ctx)
-                            in_flight[future] = (step['id'], task, task_key)
+                            ctx = TaskContext(self.ctx, step, task, task_state.get('checkpoint'), attempt_of[task_key], lease)
+                            try:
+                                future = pool.submit(handler.task_run, step, task, ctx)
+                            except Exception:
+                                self._release(step['id'], task, lease)
+                                raise
+                            in_flight[future] = (step['id'], task, task_key, lease)
                             slot -= 1
                             running_here += 1
                 # done?
@@ -372,7 +426,20 @@ class Engine:
             if in_flight:
                 self.stop()
                 wait(list(in_flight), timeout=30)
+                for step_id, task, _key, lease in in_flight.values():
+                    self._release(step_id, task, lease)
             pool.shutdown(wait=False)
+
+    def _release(self, step_id: str, task: dict, lease: Any) -> None:
+        if lease is LEASE_NONE or lease is None:
+            return
+        step = self.step_by_id.get(step_id)
+        handler = self.handler_by_kind.get(step['kind']) if step else None
+        if handler:
+            try:
+                handler.task_release(step, task, self.ctx, lease)
+            except Exception:
+                pass
 
     def _gate_of(self, state) -> set:
         """the steps of every run not done again yet, with what they depend on: only these run"""

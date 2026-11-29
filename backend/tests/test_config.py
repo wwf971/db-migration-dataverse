@@ -140,8 +140,8 @@ class TestUiState(unittest.TestCase):
         with open(state_file(), 'w', encoding='utf-8') as f:
             f.write('{ broken')
         self.assertEqual(self.call('ui-state/get', target='db-migration-tool')['state'], {})
-        self.call('ui-state/update', target='db-migration-tool', patch={'side.width': 260})
-        self.assertEqual(self.call('ui-state/get', target='db-migration-tool')['state'], {'side.width': 260})
+        self.call('ui-state/update', target='db-migration-tool', patch={'side.width': 320})
+        self.assertEqual(self.call('ui-state/get', target='db-migration-tool')['state'], {'side.width': 320})
 
     def test_every_default_is_a_valid_value(self):
         from dmt.core.ui_state import ENTRY_LIST, TYPE_CHECK

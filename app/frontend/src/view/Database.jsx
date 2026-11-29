@@ -20,8 +20,6 @@ import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import Stack from '@mui/material/Stack';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
@@ -29,21 +27,24 @@ import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
 import CableOutlined from '@mui/icons-material/CableOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
-import HubOutlined from '@mui/icons-material/HubOutlined';
 import LayersOutlined from '@mui/icons-material/LayersOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
-import ViewAgendaOutlined from '@mui/icons-material/ViewAgendaOutlined';
 import { ActionButton, ActionMenu, CellFill, DataTable, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, RowActions, Section, SelectField, StatusChip, TwoLine, countPad, timeShort, useInterval } from '../components/index.jsx';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { t } from '../i18n.js';
 import { canvasPathOf } from './Canvas.jsx';
 import { DatabaseOverview } from './DatabaseOverview.jsx';
+import { PageModeSwitch, pageModeListOf } from '../components/PageModeSwitch.jsx';
+
+// the two modes of the page of a database (PageModeSwitch, uiState database.mode)
+const DATABASE_MODE_LIST = pageModeListOf('Everything read from it and done to it, on one canvas', 'Its sections: connections, names read, scans, scopes, orders, activity');
 import { databaseScan, scanBusyKeyOf, scanRunningOf } from './database-act.js';
 import { DiagramAttachedSection } from './Diagram.jsx';
 import { MessageSection } from './Message.jsx';
 import { NameTagSearch } from '../components/NameTag.jsx';
+import { SteadyText } from '../components/SteadyText.jsx';
 import { ScopeSection } from '../scope/ScopeSection.jsx';
 import { TableOrderSection } from './MigTableOrder.jsx';
 
@@ -125,7 +126,7 @@ export const ProductTable = observer(function ProductTable({ id, detail, actionL
       columnList={[
         { key: 'name', title: 'What', render: (row) => (
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <TwoLine main={<Typography component="span" sx={{ fontSize: 13.5, fontWeight: row.product ? 500 : 400, color: row.product ? 'text.primary' : 'text.secondary' }}>{row.action ? t(row.action.label) : row.canvas.name}</Typography>}
+            <TwoLine main={<Typography component="span" sx={{ display: 'flex', minWidth: 0, fontSize: 13.5, color: row.product ? 'text.primary' : 'text.secondary' }}><SteadyText isBold={Boolean(row.product)} weight={500}>{row.action ? t(row.action.label) : row.canvas.name}</SteadyText></Typography>}
               sub={row.action ? t(row.action.description) : row.canvas.description} />
             {!row.action && row.canvas.isExample && <ExampleMark />}
           </Stack>
@@ -207,18 +208,12 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
   const listButton = (action, label) => (
     <Tooltip title={t(reason)} disableInteractive>
       <Stack direction="row" sx={{ alignItems: 'center' }}>
-        <ActionButton icon={<RefreshOutlined />} busyKey={scanBusyKeyOf(id, action)} disabled={Boolean(reason) || isScanning} onClick={() => scan(action)}>{label}</ActionButton>
+        <ActionButton icon={<RefreshOutlined />} busyKey={scanBusyKeyOf(id, action)} disabled={Boolean(reason) || isScanning} disabledWhy={t(reason || 'It is being read.')} onClick={() => scan(action)}>{label}</ActionButton>
         <ScanParamMenu action={actionList.find((one) => one.id === action)} disabled={Boolean(reason) || isScanning} onScan={scan} />
       </Stack>
     </Tooltip>
   );
-  const modeSwitch = (
-    <ToggleButtonGroup exclusive size="small" value={mode} onChange={(event, next) => modeSet(next)} aria-label={t('How the database is shown')}>
-      {[['overview', 'Overview', HubOutlined, 'Everything read from it and done to it, on one canvas'], ['detail', 'Details', ViewAgendaOutlined, 'Its sections: connections, names read, scans, scopes, orders, activity']].map(([value, label, Icon, tip]) => (
-        <ToggleButton key={value} value={value} title={t(tip)} sx={{ px: 1.25, py: 0.375, gap: 0.75, textTransform: 'none', fontSize: 13 }}><Icon sx={{ fontSize: 17 }} />{t(label)}</ToggleButton>
-      ))}
-    </ToggleButtonGroup>
-  );
+  const modeSwitch = <PageModeSwitch value={mode} onChange={modeSet} label="How the database is shown" modeList={DATABASE_MODE_LIST} />;
   const pageProp = {
     kind: 'database', path, title: detail.name, isExample: detail.isExample, isWide: true, lead: detail.description,
     badge: <Chip icon={<ResourceIcon kind="api" size={18} />} label={api?.name ?? detail.api} onClick={() => store.go(`/api/${detail.api}`)} sx={{ pl: 0.5 }} />,

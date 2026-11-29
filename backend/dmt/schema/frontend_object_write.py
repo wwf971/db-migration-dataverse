@@ -34,7 +34,20 @@ OBJECT_HEADER = ('A frontend object written by db-migration-tool: everything of 
                  'main/doc_page_impl_obj_frontend.md#the-folder-of-an-object).')
 LIST_HEADER = ('the assets of the frontend object lying in this folder and below, down to a folder with an\n'
                'item-list.yaml of its own (doc_page_impl_obj_frontend.md#the-item-lists)')
-LANG_INFO = {'yaml': ('text/yaml', 'yaml'), 'json': ('application/json', 'json'), 'md': ('text/markdown', 'md'), 'sql': ('application/sql', 'sql')}
+LANG_INFO = {'yaml': ('text/yaml', 'yaml'), 'json': ('application/json', 'json'), 'md': ('text/markdown', 'md'), 'sql': ('application/sql', 'sql'),
+             'latex': ('application/x-latex', 'tex')}
+# any other language a text is written in (the data of a component a card of a diagram holds: python,
+# a word of its own): a plain text with the language as its extension, as react-doc's asset layer keeps it
+LANG_TEXT_REGEX = re.compile(r'^[a-z][a-z0-9+_-]{0,31}$')
+
+
+def lang_info_of(lang: str):
+    """(content type, file extension) of an item written in a language; invalid for what is no language"""
+    if lang in LANG_INFO:
+        return LANG_INFO[lang]
+    if LANG_TEXT_REGEX.match(str(lang or '')):
+        return ('text/plain', lang)
+    raise invalid(f'an item is written in a language: one of {sorted(LANG_INFO)}, or a word of letters, digits, "+", "_" and "-"')
 KEY_REGEX = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')
 EVENT_KEEP = 40
 
@@ -79,15 +92,33 @@ def _version_of(version_id: str, text: str, note: str, prev: Optional[str]) -> d
             'size': len(text.encode('utf-8')), 'hash': _hash_of(text), 'isLocked': False, 'dependencyList': []}
 
 
-def _item_create(item_dir: str, item_id: str, text: str, lang: str, owner: dict, note: str) -> dict:
-    if lang not in LANG_INFO:
-        raise invalid(f'an item is written in one of {sorted(LANG_INFO)}')
-    content_type, ext = LANG_INFO[lang]
+MANAGER_REF_REGEX = re.compile(r'^asset:[A-Za-z0-9_-]+/[0-9a-z]+$')
+
+
+def manager_normalize(manager: Optional[dict]) -> Optional[dict]:
+    """the item fully managing another, as react-doc's asset layer writes it (main/doc_page_impl_asset.md#managed-items):
+    { ref: asset:{store}/{itemId}, role? }; None for none"""
+    if manager is None:
+        return None
+    ref = str((manager or {}).get('ref') or '').strip()
+    if not MANAGER_REF_REGEX.match(ref):
+        raise invalid('manager.ref names the managing item: asset:{store}/{itemId}')
+    role = str((manager or {}).get('role') or '').strip()
+    return {'ref': ref, 'role': role} if role else {'ref': ref}
+
+
+def _item_create(item_dir: str, item_id: str, text: str, lang: str, owner: dict, note: str, manager: Optional[dict] = None) -> dict:
+    content_type, ext = lang_info_of(lang)
     version_id = id_new()
     version = _version_of(version_id, text, note, None)
     meta = {'itemId': item_id, 'name': '', 'lang': lang, 'contentType': content_type, 'fileExt': ext, 'owner': owner,
             'versionIdHead': version_id, 'isDeleted': False, 'isLocked': False, 'timeCreated': version['time'],
             'versionList': [version], 'eventList': [{'eventType': 'create', 'time': version['time'], 'versionId': version_id}]}
+    manager = manager_normalize(manager)
+    if manager:
+        if manager['ref'].endswith(f'/{item_id}'):
+            raise invalid('an item does not manage itself')
+        meta['manager'] = manager
     text_write_atomic(os.path.join(item_dir, f'{version_id}.{ext}'), text)
     yaml_write_atomic(os.path.join(item_dir, 'item.yaml'), meta)
     return meta
@@ -278,9 +309,10 @@ class ObjectWriter:
 
     # ---------- the assets
     def asset_create(self, kind: str, key: str, text: str, lang: str = 'yaml', name: str = '', path_list: Optional[List[str]] = None,
-                     partition: str = 'main', group_path: str = '', note: str = '') -> dict:
+                     partition: str = 'main', group_path: str = '', note: str = '', manager: Optional[dict] = None) -> dict:
         """a new asset: the item in the folder of the object, declaring it, then its record in the
-        list of its partition. Answers the record"""
+        list of its partition. manager: the item fully managing it ({ ref: asset:{store}/{itemId}, role? }).
+        Answers the record"""
         write_guard()
         if not KEY_REGEX.match(key or ''):
             raise invalid(f'the key of an asset is letters, digits, "_", "." and "-": {key!r}')
@@ -289,7 +321,7 @@ class ObjectWriter:
                 raise conflict(f'the object {self.obj.name} has an asset {key} already')
             item_id = id_new()
             item_dir = os.path.join(self.obj.item_dir, partition, *[part for part in (group_path or kind).split('/') if part], item_id)
-            _item_create(item_dir, item_id, text, lang, {'ref': self.obj.ref}, note)
+            _item_create(item_dir, item_id, text, lang, {'ref': self.obj.ref}, note, manager)
             record = {'key': key, 'kind': kind, 'itemId': item_id}
             if name:
                 record['name'] = name
@@ -341,6 +373,43 @@ class ObjectWriter:
         if not folder:
             raise not_found(f'the object {self.obj.name} has no asset {key}')
         return folder
+
+    def asset_group_set(self, key: str, group_path: str, partition: str = '') -> str:
+        """the folder of an asset's item moved into a group of the object's folder (made when missing, at any
+        depth): its record, its id and its versions unchanged, since an item is found by its id wherever it
+        lies (react-doc main/doc_page_impl_asset.md#group-folders). Answers where it lies now"""
+        write_guard()
+        with _lock:
+            record = self.obj.record_of(key)
+            folder = self.obj.item_dir_of(record['itemId']) if record else None
+            if not folder:
+                raise not_found(f'the object {self.obj.name} has no asset {key}')
+            target = os.path.join(self.obj.item_dir, partition, *[part for part in str(group_path or '').split('/') if part], record['itemId'])
+            if os.path.abspath(target) == os.path.abspath(folder):
+                return folder
+            if os.path.exists(target):
+                raise conflict(f'the group {group_path} holds a folder {record["itemId"]} already')
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            os.rename(folder, target)
+            self._reload()
+            return target
+
+    def asset_manager_set(self, key: str, manager: Optional[dict]) -> None:
+        """the item fully managing an asset (None: none any more), written into its item.yaml with a
+        metaSet event; the chain of managers is the caller's to keep from turning back"""
+        write_guard()
+        with _lock:
+            folder = self._item_dir_require(key)
+            meta = _item_meta(folder)
+            manager = manager_normalize(manager)
+            if manager and manager['ref'].endswith(f'/{meta.get("itemId")}'):
+                raise invalid('an item does not manage itself')
+            if manager:
+                meta['manager'] = manager
+            else:
+                meta.pop('manager', None)
+            _event_add(meta, {'eventType': 'metaSet', 'time': time_stamp()})
+            yaml_write_atomic(os.path.join(folder, 'item.yaml'), meta)
 
     def asset_head_set(self, key: str, version_id: str) -> None:
         """the head of an asset moved to one of its versions: what every reader sees from now on"""

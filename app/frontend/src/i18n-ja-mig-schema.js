@@ -194,4 +194,8 @@ export const JA_MIG_SCHEMA = {
   'Remove the migration schema {name}?': '移行スキーマ {name} を削除しますか？',
   'The schema leaves the workspace with its maps and what it froze. Its items stay on disk, marked deleted; the plans derived from it keep what they were derived from.':
     'スキーマは、その対応と凍結した内容とともにワークスペースから外れます。データ項目は削除済みとしてディスクに残り、導出済みの計画は導出元の内容を保持します。',
+  // a schema narrowed by the table scope of each side (doc/dmt_core_scope.md#narrowing-a-view)
+  '→ {table}: outside the scope': '→ {table}：スコープ外',
+  '← {table}: outside the scope': '← {table}：スコープ外',
+  'No table of the schema is in the scopes chosen.': '選んだスコープに含まれるスキーマのテーブルがありません。',
 };

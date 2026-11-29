@@ -26,7 +26,7 @@ export const UiStateDetail = observer(function UiStateDetail({ onClose }) {
   return (
     <DetailDialog title={t('Remembered layout')} width="md" onClose={onClose}
       headerActions={<>
-        <ActionButton busyKey="ui-state-prune" disabled={uiState.staleList.length === 0} onClick={prune}>{t('Remove stale entries ({count})', { count: uiState.staleList.length })}</ActionButton>
+        <ActionButton busyKey="ui-state-prune" disabled={uiState.staleList.length === 0} disabledWhy={t('No entry is stale.')} onClick={prune}>{t('Remove stale entries ({count})', { count: uiState.staleList.length })}</ActionButton>
         {isResetAsked
           ? <ActionButton color="error" variant="contained" busyKey="ui-state-reset" onClick={reset}>Forget it all</ActionButton>
           : <ActionButton color="error" onClick={() => setIsResetAsked(true)}>Reset the layout…</ActionButton>}

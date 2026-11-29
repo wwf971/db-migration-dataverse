@@ -74,7 +74,7 @@ A kind of resource that may hold scopes is one call of `holder_register` (`backe
 | a display name | every one of that display name | `matched`; several: `ambiguous`, all of them taken, and said |
 | a name nothing has | nothing | `missing` |
 
-- **A missing item is a warning, and the rest goes on.** A scope whose items find nothing at all (or an empty scope) cannot be worked on: that is an error of whoever uses it.
+- **A missing item is a warning, and the rest goes on.** A scope whose items find nothing at all (or an empty scope) narrows nothing worth working on: whoever uses it says so. A check plan, whose actions name their tables themselves, then takes every table as of concern and says the scope is lost (`scope-missing`, [chk_impl.md](chk_impl.md#dependencies)); a scope is a dependency named like any other, never one whose absence breaks what names it.
 - A name that finds nothing is kept: it may be found once the database is read again.
 - A scope of a database is held against every table whose name was listed (`scan-table-list`) and every table read with its columns, and against every option set read. A table only listed is found, and said not to have its columns read.
 
@@ -111,10 +111,34 @@ It is computed each time it is asked, so a scope changed, or a database read aga
 
 Its users:
 
-- **a check plan**: each database parameter names the scopes of its tables and of its option sets; everything of the plan works on what is of concern ([chk_impl.md](chk_impl.md#of-concern));
+- **a check plan**: each database parameter names the scopes of its tables and of its option sets, held against the definitions of the parameter whoever holds them (its database, the plan, another database: a scope is a set of names); what is of concern narrows what its forms offer and suggest, and its actions name their tables themselves ([chk_impl.md](chk_impl.md#of-concern)). A parameter localized copies the scopes of its database it is narrowed by into the plan;
 - **the migration order of tables** of a database, computed for every table read or for those of a table scope ([dmt_core_database.md](dmt_core_database.md#the-migration-order-of-tables));
-- **a scan result looked at**: a canvas read narrowed to a table scope (or an option set scope, for the scan of option sets) of its database, as the overview of a database shows it ([dmt_core_database.md](dmt_core_database.md#canvases));
+- **every view of tables** narrowed by a table scope ([Narrowing a view](#narrowing-a-view)): a scan result or a canvas read narrowed (`canvas/get`), the other views filtering by `scope/select`;
 - **the suggestions**, given a set of tables ([dmt_impl_suggest.md](dmt_impl_suggest.md)).
+
+## Narrowing a view
+
+**Every visualization of tables can be narrowed to a table scope, and every visualization of option sets alone to an option set scope.** A real database holds thousands of tables; a diagram of all of them is unreadable and slow, and a person works on a part of it at a time. So wherever the app draws tables (an ER diagram, a lookup matrix, the relationships, the index of a scan, the scene of one table, a migration schema, a migration plan, a check plan, a migration order, what is exported of them), a chip in the bar of that view chooses the scope it is narrowed by. **A new view that draws tables gets the chip too**: it is not a feature of some views, it is what a view of tables is ([dmt_core_principle.md](dmt_core_principle.md#the-model)).
+
+- **What the scope keeps is drawn; the rest is not** (it narrows, it does not mark). A lookup or a dependency leaving what is kept stays visible the way the view shows something it does not draw: the table it reaches as a small outside card, a line ending outside. Nothing is dropped silently.
+- **A view of tables takes a table scope alone**; the option sets drawn beside the tables follow them (those their columns use). Only a view of option sets alone (a scan of option sets, the option sets exported) takes an option set scope. (The user's decision of 2026-11-29, for the time being.)
+- **A view of two databases** (a migration schema, a migration plan, a check plan with its database parameters) has **a chip per side**, each offering the scopes of that side's database (and, for a check plan, the plan's own).
+- A scope, or **some of its groups** together (*Lease business:{Places,Leases}*): ticking groups in the panel of the chip.
+- The chip is filled while a scope narrows the view, and says how many are drawn of how many (*Lease business:Places · 6/36*); its panel says how many items of the scope find nothing. A scope that keeps nothing of the view says so in the view's place, never an empty canvas.
+- **The scope chosen is remembered per view** (the remembered state of the app, never the browser's): a scan result or a canvas of a database under `database.readingChosen` (`{database}/{canvas}/scope`, shared by the overview of the database and the page of the canvas), any other view under `scope.viewChosen` (`{view}` to `{holder}/{scope}/{group},{group}`; the views: `mig-schema:{id}:source|target`, `mig-plan:{id}:source|target`, `mig-exec:{id}:source|target`, `check-plan:{id}:{param}`, `check-exec:{id}:{param}`, `order:{database}/{id}`).
+- Narrowing a view changes nothing kept: the canvas, the schema, the plan stay whole. A canvas made by hand is edited whole (its chip is greyed out while it is edited, and says why).
+
+| view | narrowed by | how |
+| --- | --- | --- |
+| a scan result of a database, in its overview and on its page (every view of it: ER diagram, lookup matrix, relationships, index, a table's scene) | a table scope (a scan of option sets: an option set scope) of the database | `canvas/get { tableScope | choiceScope }` reads it narrowed (`DatabaseObject.canvas_view`) |
+| a canvas made by hand, looked at | a table scope of the database | the same |
+| the ER diagram exported as HTML | a table scope, the one the canvas is looked at through to start with | `er-diagram-html/export { tableScope }`: the file says the scope in its title and its source |
+| the option sets exported as Excel | an option set scope | `option-set-excel/export { choiceScope }`, matched against the version exported |
+| a migration schema, a migration plan, a migration execution | a table scope per side (chips *Source*, *Target*) | the app filters what it draws by what `scope/select` answers (`migSchemaScoped`, `migPlanScoped`): a map drawn when both its tables are, a map leading out said on its table's card, a group waited for out of the scope an outside card; the execution's block map and scenes alike ([dmt_core_mig_schema.md](dmt_core_mig_schema.md), [dmt_core_mig_plan.md](dmt_core_mig_plan.md), [dmt_core_mig_exec.md](dmt_core_mig_exec.md)) |
+| a check plan, a check execution and its report | a table scope per database parameter the actions name (of its database, or of the plan's own) | an action drawn when each side with a scope has its table in it, keeping its number; the mappings it goes through; the execution's batches and actions, the report's by action, the figures still of the whole, said so ([chk_impl_ui.md](chk_impl_ui.md)) |
+| a migration order, on its page and in the overview of its database | a table scope of its database | the scope's tables at their levels (empty levels left out, so the gaps show), how many outside tables each looks up or is looked up by, a cycle crossing the scope drawn whole with its outside members as outside cards (`tableOrderNarrow`); the lists of its page follow the same chip ([dmt_core_database.md](dmt_core_database.md#the-migration-order-of-tables)) |
+
+`scope/select { ref: { holder, scope, groupList? }, database? }` answers what a scope named by its reference selects of the database it is held against: the logical names it finds, how many of its items find nothing, its text. A view built in the app filters by it; nothing of the answer is kept.
 
 ## Imported, derived
 
@@ -131,6 +155,7 @@ Example data stays isolated ([dmt_core.md](dmt_core.md#example-data-is-isolated)
 | scopes | `scope/list { holder, database? }` (each with what it matches), `/get { holder, id, database? }` (every item with what it finds, what uses it), `/create { holder, type, name?, itemList? }`, `/update`, `/duplicate`, `/remove` |
 | items | `scope/candidate/list { holder, type }` (the names a scope may take), `scope/item/add { holder, id, itemList, groupList? }`, `/item/remove`, `/item/move { item, before?, after? }` ([Order](#order)), `scope/missing/remove` (the items that find nothing, taken out) |
 | groups | `scope/group/create { holder, id, name?, itemList? }`, `/group/update { group, name?, description? }`, `/group/item/set { group, itemList, isIn }`, `/group/remove`, `scope/ref/resolve { holder, text }` |
+| a view narrowed | `scope/select { ref, database? }`: what a scope named by its reference selects ([Narrowing a view](#narrowing-a-view)) |
 | from another | `scope/import { holder, source: { holder, scope } }`, `scope/import/candidate/list`, `scope/derive { holder, id, kind, groupList?, into? }` |
 
 `holder` is the id of the database or of the check plan; `database` chooses which database of the holder the scope is held against (a parameter id of a plan), its first by default. A scope is renamed by its path, as every resource is.
@@ -144,13 +169,16 @@ scope/ScopeSection.jsx    the scopes of a holder as a section of its page: a tab
 scope/ScopeDetail.jsx     the page of a scope
 scope/ScopeDialog.jsx     its forms: items added from what was read or by names, a group, import, derive, remove
 scope/ScopeRefField.jsx   a field choosing a scope and the groups of it: wherever something names a scope
+scope/ScopeViewChip.jsx   the chip of a view narrowed by a scope (its panel: no scope, a scope, some of its
+                          groups), and useScopeSelect (what a scope selects, for a view filtering by it)
+scope/scope-view.js       the scope of a view remembered, the words of the chip (pure; tested)
 scope/scope-data.js       what they compute (pure; tested), scope-act.js what makes a scope at once
 ```
 
 | where | what |
 | --- | --- |
 | the page of a database, the page of a check plan | **Scopes**: a tight table (what each is a set of, its items, its groups, how many it finds, what is not found); *New table scope*, *New option set scope* (made at once, with a name of its own, and opened), *Import a scope…*; a row opens the scope, and its buttons derive option sets from it, duplicate it, remove it. The overview of a database lists them as a block too, each group one step in under its scope |
-| a scan result in the overview of a database | the scope chip of the bar of the viewport: no scope, a scope of the type of the scan, or a group of it; what it keeps of the reading beside its name (*Members:Core · 2/7*) ([dmt_impl_ui.md](dmt_impl_ui.md#the-overview-of-a-database)) |
+| every view of tables (and of option sets alone) | **the scope chip** (`ScopeViewChip`) in the bar of the view: no scope, a scope of the type the view draws, or some of its groups; what it keeps beside its name (*Members:Core · 2/7*), filled while it narrows ([Narrowing a view](#narrowing-a-view)). Its panel stays where it opened (at the left edge of the chip as it was then) while groups are ticked: the words of the chip change its width, and a panel anchored to it would move sideways at every tick |
 | the page of a scope | what it is (kept under, items, groups, derived or imported from), what it is held against (a plan with several databases chooses which) and what uses it; **its items in the scope's order** (their place, `#`), each with its state and what it finds, under a search and a switch of states, **moved by a handle dragged or by up and down at the end of its row** (`ReorderTable`; shown moved at once, then read again); **the row of its groups** |
 | the row of the groups | *All*, each group with how many items it holds, *In no group*: one chosen narrows the items to its own, and shows its buttons (rename or describe, remove). **+** makes a group at once |
 | an item | the groups it is in, with a menu ticking them; a cross taking it out of the scope |
@@ -161,4 +189,4 @@ Items are added from what was read (a list of names ticked under a search, narro
 
 ## Tests
 
-`backend/tests/test_scope.py`: an item found by logical name, display name or both, a display name several share, a missing item; a scope made, changed, held against what was read, renamed, in the graph; duplicated, imported, derived and derived again; groups (membership, an item leaving its groups, a scope named as a text, a group named not removed); the order (a scope kept without ranks ranked as it was added, an item moved before, after, last, a group in the scope's order, an item added last); what is of concern of a check plan. `app/frontend/tests/scope.test.mjs`: names typed read as items, a reference as a text and as the value of a field, the name of a group, what is of concern in words.
+`backend/tests/test_scope.py`: an item found by logical name, display name or both, a display name several share, a missing item; a scope made, changed, held against what was read, renamed, in the graph; duplicated, imported, derived and derived again; groups (membership, an item leaving its groups, a scope named as a text, a group named not removed); the order (a scope kept without ranks ranked as it was added, an item moved before, after, last, a group in the scope's order, an item added last); what is of concern of a check plan; a scope named by its reference selecting its tables and its groups, the ER diagram and the option sets exported narrowed (`ViewNarrowedCase`). `app/frontend/tests/scope-view.test.mjs`: the scope of a view remembered, the words of the chip and their Japanese. `app/frontend/tests/scope.test.mjs`: names typed read as items, a reference as a text and as the value of a field, the name of a group, what is of concern in words.

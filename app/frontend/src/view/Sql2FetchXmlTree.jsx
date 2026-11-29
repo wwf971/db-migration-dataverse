@@ -64,7 +64,7 @@ export const QueryTree = observer(function QueryTree({ node, isFolded = false, o
   return (
     <TreeView label={word.label} title={t('Queries')} itemList={itemList} selectedId={graph.get(store.path)?.treeKey ?? null}
       foldedIdList={uiState.get('s2f.tree.foldedList')} onFoldedChange={(list) => uiState.set('s2f.tree.foldedList', list)}
-      isHeadFolder isHeadFolded={isFolded} onHeadFoldedChange={onFoldedChange} isHeadArrowShown={SIDE_TREE_HEAD.isHeadArrowShown} rowHeight={SIDE_TREE_HEAD.rowHeight}
+      isHeadFolder isHeadFolded={isFolded} onHeadFoldedChange={onFoldedChange} isHeadArrowShown={SIDE_TREE_HEAD.isHeadArrowShown} isRightClear={SIDE_TREE_HEAD.isRightClear} rowHeight={SIDE_TREE_HEAD.rowHeight}
       isSearchable searchPlaceholder="Search the queries" empty="No query is kept yet."
       onOpen={go} onFolderOpen={go} textOf={(item) => item.text} noteOf={(item) => noteByKey.get(item.id) ?? ''} titleOf={(item) => item.name}
       // a query taking its text from a T-SQL text says so by its mark
@@ -110,7 +110,7 @@ export const TsqlTree = observer(function TsqlTree({ node, isFolded = false, onF
   return (
     <TreeView label="The T-SQL texts kept" title={t('Texts')} itemList={itemList} selectedId={graph.get(store.path)?.treeKey ?? null}
       foldedIdList={uiState.get('s2f.tree.foldedList')} onFoldedChange={(list) => uiState.set('s2f.tree.foldedList', list)}
-      isHeadFolder isHeadFolded={isFolded} onHeadFoldedChange={onFoldedChange} isHeadArrowShown={SIDE_TREE_HEAD.isHeadArrowShown} rowHeight={SIDE_TREE_HEAD.rowHeight}
+      isHeadFolder isHeadFolded={isFolded} onHeadFoldedChange={onFoldedChange} isHeadArrowShown={SIDE_TREE_HEAD.isHeadArrowShown} isRightClear={SIDE_TREE_HEAD.isRightClear} rowHeight={SIDE_TREE_HEAD.rowHeight}
       isSearchable searchPlaceholder="Search the texts" empty="No T-SQL text is kept yet."
       onOpen={go} onFolderOpen={go} textOf={(item) => item.text} noteOf={(item) => noteByKey.get(item.id) ?? ''} titleOf={(item) => item.name}
       iconOf={(item, { isOpen }) => (isVersion(item) ? (item.isFrozen ? <LockOutlined sx={{ fontSize: 14 }} /> : <CommitOutlined sx={{ fontSize: 15 }} />)

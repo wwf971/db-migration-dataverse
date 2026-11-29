@@ -103,7 +103,8 @@ class TestPlan(CheckCase):
         made = out['choiceMap']
         # its own name, where it came from, the schema's pairs on the database parameters standing for the schema's databases
         self.assertEqual(made['name'], '連絡方法の別名')
-        self.assertEqual(made['from'], {'param': 'schema', 'key': key})
+        # where it came from is said (the parameter, the mapping, the schema the parameter was bound to), never followed
+        self.assertEqual(made['from'], {'param': 'schema', 'key': key, 'schema': sid})
         self.assertEqual((made['source']['param'], made['target']['param']), ('source', 'target'))
         self.assertTrue(made['optionList'])
         again = plan_get(self.project, plan['id'])
@@ -120,7 +121,7 @@ class TestPlan(CheckCase):
         self.assertNotEqual(answer['code'], 0)
         self.assertIn('no database parameter', answer['message'])
 
-    def test_what_cannot_be_resolved_is_a_problem_of_the_plan(self):
+    def test_what_cannot_be_resolved_is_a_problem_and_what_is_not_found_is_tolerated(self):
         plan = plan_create(self.project)
         self.assertFalse(plan['isRunnable'])
         plan_param_set(self.project, plan['id'], {'type': 'database', 'database': 'legacy'})
@@ -132,19 +133,32 @@ class TestPlan(CheckCase):
         # proposed from the names: the same name is compared, what the platform writes is not
         compare = {rule.get('source'): rule['compare'] for rule in action['column']['columnList']}
         self.assertEqual((compare['new_name'], compare['createdby']), ('same', 'ignore'))
+        # what it expects of its tables is written with it: each column it names, by its name and its type
+        self.assertEqual(action['expect']['source']['column']['new_name'], {'name': 'エリア名', 'type': 'String'})
         broken = {key: action[key] for key in ('kind', 'source', 'target', 'identify')}
-        broken['column'] = {'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'nope', 'compare': 'same'}, {'source': 'gone', 'target': 'new_name', 'compare': 'pipeline', 'stepList': [{'op': 'upper'}]}]}
+        broken['column'] = {'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'nope', 'compare': 'same'}, {'source': 'gone', 'target': 'new_name', 'compare': 'pipeline', 'stepList': [{'op': 'upper'}]},
+                                                             {'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]}
         broken['filter'] = {'column': 'nowhere', 'op': 'eq', 'value': 1}
         got = plan_action_set(self.project, plan['id'], aid, broken)
+        # a condition on a column that is not there cannot be judged: the action is left out, said, no error
         self.assertFalse(got['isRunnable'])
-        message = [one['message'] for one in got['problemList']]
-        self.assertIn('the target table has no column nope', message)
-        self.assertIn('the source table has no column gone', message)
-        self.assertIn('the table has no column nowhere', message)
+        self.assertTrue(got['isLeftOut'])
+        self.assertFalse([one for one in got['problemList'] if one['level'] == 'error'])
+        found = {(one['kind'], one.get('column')): one for one in got['dependList']}
+        self.assertEqual(found[('column-missing', 'nowhere')]['effect'], 'action')
+        self.assertEqual((found[('column-missing', 'nope')]['effect'], found[('column-missing', 'gone')]['effect']), ('rule', 'rule'))
         answer = api_call('check/exec/create', {'plan': plan['id']}, self.ctx)
         self.assertNotEqual(answer['code'], 0)
-        self.assertIn('cannot run yet', answer['message'])
-        # a rule that is no rule is refused when it is written
+        self.assertIn('no action to run', answer['message'])
+        # without it the action runs: the two rules whose columns are not there are left out, the third compared
+        got = plan_action_set(self.project, plan['id'], aid, {key: value for key, value in broken.items() if key != 'filter'})
+        self.assertTrue(got['isRunnable'])
+        self.assertEqual([(one['source'], one['target']) for one in got['resolved']['leftOutList']], [('new_name', 'nope'), ('gone', 'new_name')])
+        self.assertEqual([one['target'] for one in got['resolved']['columnList']], ['new_name'])
+        made = self.call('check/exec/create', plan=plan['id'])
+        frozen = CheckExec(self.project, made['id']).frozen()
+        self.assertEqual([(one['source'], one['target']) for one in frozen['actionList'][0]['leftOutList']], [('new_name', 'nope'), ('gone', 'new_name')])
+        # what the plan says wrongly is an error, and refused when it is written
         answer = api_call('check/plan/action/set', {'id': plan['id'], 'action': aid, 'data': {**broken, 'column': {'from': 'inline', 'columnList': [{'source': 'a', 'compare': 'roughly'}]}}}, self.ctx)
         self.assertNotEqual(answer['code'], 0)
         # a parameter something uses is not taken out
@@ -185,7 +199,7 @@ class TestExecution(CheckCase):
             'new_propertymaster': '20 rows checked: 20 same', 'new_unit': '60 rows checked: 60 same', 'systemuser': '6 rows checked: 5 same, 1 missing',
             'new_property#count': '30 rows in the source, 30 in the target'})
         got = after.describe()
-        self.assertEqual(got['count'], {'read': 156, 'filtered': 0, 'checked': 156, 'same': 153, 'different': 1, 'missing': 2, 'ambiguous': 0, 'failed': 0})
+        self.assertEqual(got['count'], {'read': 156, 'filtered': 0, 'filteredTarget': 0, 'checked': 156, 'same': 153, 'different': 1, 'missing': 2, 'ambiguous': 0, 'failed': 0})
         self.assertEqual((got['actionCleanCount'], got['progress']['actionTotal']), (4, 7))
         receipt = after.receipt(next(one['id'] for one in after.frozen()['actionList'] if one['source']['table']['logical'] == 'new_area'))
         self.assertEqual(receipt['columnDiffList'], [{'column': 'new_name', 'count': 1}])
@@ -253,7 +267,8 @@ class TestExecution(CheckCase):
         report = self.call('check/exec/report', id=made['id'])
         self.assertEqual((report['isLive'], report['isComplete'], report['isClean'], report['format']), (False, True, False, 'dmt.check-report/1'))
         self.assertEqual(report['count']['different'], 1)
-        self.assertEqual(report['plan']['key'], pid)
+        # where its plan came from is said: the plan, its version
+        self.assertEqual((report['from']['plan'], report['from']['versionNumber']), (pid, 1))
         self.assertEqual(report['paramList'][0]['reading']['tableCount'], 7)
         for kind, load in (('json', json.loads), ('yaml', yaml.safe_load)):
             out = self.call('check/exec/export', id=made['id'], format=kind)
@@ -271,7 +286,8 @@ class TestExecution(CheckCase):
         edge = {(one['source'], one['target'], one['label']) for one in graph['edgeList']}
         self.assertIn((f'/check/plan/{pid}', '/database/legacy', 'source'), edge)
         self.assertIn((f'/check/plan/{pid}', '/connection/cloud-local', 'through'), edge)
-        self.assertIn((f'/check/exec/{made["id"]}', f'/check/plan/{pid}', 'executes'), edge)
+        # an execution froze its plan into a resource of its own: no edge to the plan it came from
+        self.assertFalse([one for one in edge if one[0] == f'/check/exec/{made["id"]}'])
         self.call('resource/rename', path=f'/check/exec/{made["id"]}', name='renamed')
         self.assertEqual(exec_list(self.project)[0]['name'], 'renamed')
         self.call('check/exec/remove', id=made['id'])
@@ -288,6 +304,20 @@ class TestRule(CheckCase):
         self.assertTrue(0 < expected < 60)
         self.assertEqual((receipt['count']['read'], receipt['count']['checked'], receipt['count']['filtered']), (60, expected, 60 - expected))
         self.assertEqual(receipt['filterText'], 'new_layout is one of 1, 2 and not (new_number starts with "1")')
+
+    def test_a_filter_of_the_target_leaves_out_the_rows_found_it_does_not_keep(self):
+        # the one area renamed in Cloud is kept; the other area found is not checked; the areas Cloud lacks are still missing
+        pid = self.plan_of_pair('new_area', 'new_area', column={'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]},
+                                targetFilter={'column': 'new_name', 'op': 'contains', 'value': '改称'})
+        receipt = run_to_end(self.project, pid).report()['actionList'][0]
+        self.assertEqual({key: receipt['count'][key] for key in ('read', 'filtered', 'filteredTarget', 'checked', 'same', 'different', 'missing')},
+                         {'read': 10, 'filtered': 0, 'filteredTarget': 1, 'checked': 9, 'same': 0, 'different': 1, 'missing': 8})
+        self.assertEqual(receipt['targetFilterText'], 'new_name contains "改称"')
+        # both sides at once: the source rows of one name, then the target's conditions on what they find
+        pid_both = self.plan_of_pair('new_area', 'new_area', filter={'column': 'new_name', 'op': 'eq', 'value': '本町エリア'},
+                                     targetFilter={'op': 'not', 'itemList': [{'column': 'new_name', 'op': 'contains', 'value': '改称'}]})
+        count = run_to_end(self.project, pid_both).report()['actionList'][0]['count']
+        self.assertEqual((count['filtered'], count['filteredTarget'], count['checked']), (9, 1, 0))
 
     def test_rows_found_by_a_key_are_missing_or_ambiguous_when_it_is_not_one_row(self):
         cloud = self.store('cloud')
@@ -363,8 +393,8 @@ class TestRule(CheckCase):
         proposed = self.call('check/plan/choice/propose', id=pid_member, source={'param': 'source', 'choice': 'new_contactmethod'}, target={'param': 'target', 'choice': 'new_preferredcontact'})
         self.assertEqual(proposed['optionList'], [{'source': 1, 'target': 10}, {'source': 2, 'target': 20}, {'source': 3, 'target': 30}])  # paired by label: the values differ
         key = self.call('check/plan/choice/set', id=pid_member, map=proposed)['choiceMap']['key']
-        record = self.project.workspace.record(f'{pid_member}.choice.{key}')
-        self.assertEqual(record['kind'], 'mig-choice-map')  # the kind a migration schema keeps its maps as
+        # a part of the plan's document, in the shape a migration schema keeps its maps in
+        self.assertIn(key, [one['key'] for one in plan_get(self.project, pid_member)['choiceMapList']])
         self.assertEqual(choice_of([{**contact, 'choice': {'by': 'map', 'map': {'from': 'plan', 'key': key}}}])[0], 'same')
         self.assertNotEqual(api_call('check/plan/choice/remove', {'id': pid_member, 'key': key}, self.ctx)['code'], 0)
         # a lookup: the same record by its id, then its name too (the area is renamed in Cloud), or its name alone
@@ -376,6 +406,32 @@ class TestRule(CheckCase):
         aid_area = plan_get(self.project, pid_area)['actionList'][0]['id']
         receipt = self.call('check/plan/action/run', id=pid_area, action=aid_area)['receipt']
         self.assertEqual(receipt['sampleList']['different'][0]['diff'], [{'column': 'new_thirdareaid', 'part': 'name', 'source': '本町エリア', 'target': '本町エリア（改称）'}])
+        # a lookup held together by the records it refers to: a pair of their columns, or AND / OR / NOT of several
+        area = {'source': 'new_thirdareaid', 'target': 'new_thirdareaid', 'compare': 'lookup'}
+        record_of = judge_of(pid_area)
+        name_pair, id_pair = {'source': 'new_name', 'target': 'new_name'}, {'source': 'new_areaid', 'target': 'new_areaid'}
+        outcome, diff = record_of([{**area, 'lookup': {'by': 'record', 'match': name_pair}}])
+        self.assertEqual(outcome, 'different')
+        self.assertEqual({key: diff[0][key] for key in ('column', 'part', 'expected', 'actual')},
+                         {'column': 'new_thirdareaid', 'part': 'record', 'expected': 'new_name: 本町エリア', 'actual': 'new_name: 本町エリア（改称）'})
+        self.assertEqual(record_of([{**area, 'lookup': {'by': 'record', 'match': id_pair}}])[0], 'same')
+        self.assertEqual(record_of([{**area, 'lookup': {'by': 'record', 'match': {'op': 'or', 'itemList': [name_pair, id_pair]}}}])[0], 'same')
+        self.assertEqual(record_of([{**area, 'lookup': {'by': 'record', 'match': {'op': 'and', 'itemList': [name_pair, id_pair]}}}])[0], 'different')
+        self.assertEqual(record_of([{**area, 'lookup': {'by': 'record', 'match': {'op': 'not', 'itemList': [name_pair]}}}])[0], 'same')
+        # the records looked for in a table the lookup does not refer to: not there, the row cannot be judged
+        outcome, reason = record_of([{**area, 'lookup': {'by': 'record', 'table': {'target': 'new_estate'}, 'match': name_pair}}])
+        self.assertEqual(outcome, 'failed')
+        self.assertIn('is not in new_estate', reason)
+        # a column the record's table lacks is not found as expected: the rule is left out, said, the action runs
+        plan_action_set(self.project, pid_area, aid_area, {**plan_action_get(self.project, pid_area, aid_area)['action'],
+                                                           'column': {'from': 'inline', 'columnList': [{**area, 'lookup': {'by': 'record', 'match': {'source': 'new_name', 'target': 'new_nothing'}}}]}})
+        got = plan_action_get(self.project, pid_area, aid_area)
+        self.assertTrue(got['isRunnable'])
+        self.assertEqual([one['source'] for one in got['resolved']['leftOutList']], ['new_thirdareaid'])
+        missing = next(one for one in got['dependList'] if one['kind'] == 'column-missing')
+        self.assertEqual((missing['table'], missing['column'], missing['isReferred'], missing['effect']), ('new_area', 'new_nothing', True, 'rule'))
+        # the table a lookup refers to, with its columns, for the form choosing them
+        self.assertEqual(self.call('check/plan/table/get', id=pid_area, param='target', table='new_area')['table']['primaryName'], 'new_name')
 
     def test_an_action_is_a_function_of_what_it_is_given(self):
         spec = {'paramList': [{'id': 'a', 'type': 'database', 'database': 'legacy'}, {'id': 'b', 'type': 'database', 'database': 'cloud'}],
@@ -427,7 +483,7 @@ class TestKind(CheckCase):
         seen = set()
         for record in workspace.records():
             schema = ((kind_by.get(record['kind']) or {}).get('content') or {}).get('schema')
-            if not record['kind'].startswith('check-') and record['kind'] != 'mig-choice-map':
+            if not record['kind'].startswith('check-'):
                 continue
             self.assertIn(record['kind'], kind_by)
             prefix = kind_by[record['kind']].get('pathPrefix')
@@ -436,7 +492,7 @@ class TestKind(CheckCase):
             if schema:
                 self.assertEqual(schema_problem_list(workspace.data(record['key']), schema, schema), [], record['key'])
                 seen.add(record['kind'])
-        self.assertEqual(seen, {'check-plan', 'check-action', 'check-report', 'mig-choice-map'})
+        self.assertEqual(seen, {'check-plan', 'check-report'})
         self.assertEqual(workspace.record(made['exec'])['partition'], 'real')
 
 

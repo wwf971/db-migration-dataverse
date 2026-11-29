@@ -22,7 +22,7 @@ entryList:
     description: the side panel shown beside the page (a narrow window always starts with it folded)
   - key: side.width
     type: number
-    min: 220
+    min: 280
     max: 720
     default: 348
     description: the width of the side panel, dragged at its right edge
@@ -34,6 +34,15 @@ entryList:
     type: string-list
     default: []
     description: the pools folded in the tree of the pools, in the side panel (pool:{id})
+  - key: side.kindStyle
+    type: enum
+    valueList: [file, icon]
+    default: file
+    description: what stands under a kind in the side panel, a file tree (file) or icon nodes joined by lines (icon)
+  - key: side.file.foldedList
+    type: string-list
+    default: []
+    description: the folders folded in the file trees under the kinds, in the side panel (a resource by its path)
 
   - key: overview.view
     type: enum
@@ -50,10 +59,35 @@ entryList:
     valueList: [overview, detail]
     default: overview
     description: how the page of a database is shown - its overview (a canvas of everything read from it and done to it, in scenes) or its details (its sections)
+  - key: check-plan.mode
+    type: enum
+    valueList: [overview, detail]
+    default: overview
+    description: how the page of a check plan is shown - its overview (the plan as scenes, changed where it is drawn) or its details (its sections, without the scenes)
+  - key: check-plan-list.mode
+    type: enum
+    valueList: [icon, list]
+    default: icon
+    description: how the check plans are shown on their page - each as an icon (a document) or one a row of a list (ItemGallery)
+  - key: check-plan-read.mode
+    type: enum
+    valueList: [document, scenes]
+    default: document
+    description: how a check plan read whole (a version of it, the plan an execution froze) is shown in its dialog - as a document or as its scenes, read only
   - key: database.readingChosen
     type: string-map
     default: null
-    description: what a scan result of a database is shown as in its overview - {database}/{canvas}/version a version of it (none - its head), {database}/{canvas}/scope a scope of the database narrowing it ({scope id}, or {scope id}/{group id})
+    description: what a scan result or a canvas of a database is shown as, in its overview and on its page - {database}/{canvas}/version a version of it (none - its head), {database}/{canvas}/scope a scope of the database narrowing it ({scope id}, or {scope id}/{group id},{group id}...)
+
+  - key: scope.viewChosen
+    type: string-map
+    default: null
+    description: the scope a view of tables is narrowed by (doc/dmt_core_scope.md#narrowing-a-view) - {view} (mig-schema:{id}:source, check-plan:{id}:{param}, mig-plan:{id}:target, order:{database}/{id}) to {holder}/{scope id}, or {holder}/{scope id}/{group id},{group id}...
+
+  - key: canvas.relationShape
+    type: string-map
+    default: null
+    description: how the views Relationships of a canvas draw its tables, by canvas id - card, label or square; a canvas not named is automatic (by how many there are)
 
   - key: table.width.{id}
     type: number-map

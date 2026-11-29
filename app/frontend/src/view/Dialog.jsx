@@ -17,6 +17,7 @@ import OpenInNewOutlined from '@mui/icons-material/OpenInNewOutlined';
 import { apiCall } from '../api.js';
 import { ActionButton, DataTable, DetailDialog, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { CheckList, FolderField, NameField, nameDefault } from '../components/FormFields.jsx';
+import { NumberField } from '../components/NumberField.jsx';
 import { sql2FetchXmlDialogs } from './Sql2FetchXmlDialog.jsx';
 import { MessageClear } from './Message.jsx';
 import { UiStateDetail } from './UiStateDialog.jsx';
@@ -320,7 +321,7 @@ function ConnectionOption({ id, onClose }) {
         {Object.keys(optionDefault).map((key) => (typeof optionDefault[key] === 'boolean' ? (
           <SelectField key={key} label={key} value={String(option[key])} optionList={[{ value: 'true', label: 'yes' }, { value: 'false', label: 'no' }]} onChange={(value) => setOption({ ...option, [key]: value === 'true' })} />
         ) : (
-          <TextField key={key} label={key} type="number" value={option[key] ?? ''} onChange={(e) => setOption({ ...option, [key]: Number(e.target.value) })} />
+          <NumberField key={key} label={key} value={option[key] ?? ''} onChange={(value) => setOption({ ...option, [key]: value })} />
         )))}
       </Box>
     </FormDialog>
@@ -417,7 +418,7 @@ function PoolEdit({ id, onClose }) {
     <FormDialog title={t('Pool: {name}', { name: pool?.name ?? id })} actionLabel={t('Save')} busyKey="pool-edit" isDisabled={!form.name} onClose={onClose}
       onAction={() => act('pool-edit', () => store.call('pool/update', { id, ...form, workerPerConnection: Math.max(1, Math.min(16, Number(form.workerPerConnection) || 1)) }), { success: 'Saved.' })}>
       <TextField label={t('Name')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-      <TextField label={t('At once through each connection')} type="number" value={form.workerPerConnection} onChange={(e) => setForm({ ...form, workerPerConnection: e.target.value })}
+      <NumberField label={t('At once through each connection')} value={form.workerPerConnection} min={1} max={16} onChange={(value) => setForm({ ...form, workerPerConnection: value })}
         helperText={t('How many tasks may be in flight through one account at a time: 1 keeps every account within its own limits. The pool carries {count} at once.', { count: form.connectionList.length * (Number(form.workerPerConnection) || 1) })} />
       <Typography variant="body2" color="text.secondary">{t('Its connections')}</Typography>
       <CheckList optionList={connectionCheckList(store.folderOf(pool))} valueList={form.connectionList} onChange={(connectionList) => setForm({ ...form, connectionList })} empty={t('No connection yet.')} />
@@ -519,8 +520,8 @@ function ItemDetail({ database, itemKey, name, onClose }) {
   return (
     <DetailDialog title={t('Data item: {name}', { name: t(name) })} width="md" onClose={onClose}
       headerActions={detail && <>
-        <ActionButton variant="contained" busyKey="version-head" disabled={!version || version.isHead} onClick={() => run('version-head', 'database/item/head/set')}>{t('Make it the head')}</ActionButton>
-        <ActionButton color="error" busyKey="version-remove" disabled={!version || Boolean(removeReason)} onClick={() => run('version-remove', 'database/item/version/remove')}>{t('Remove the version')}</ActionButton>
+        <ActionButton variant="contained" busyKey="version-head" disabled={!version || version.isHead} disabledWhy={t(!version ? 'Choose a version first.' : 'It is the head already.')} onClick={() => run('version-head', 'database/item/head/set')}>{t('Make it the head')}</ActionButton>
+        <ActionButton color="error" busyKey="version-remove" disabled={!version || Boolean(removeReason)} disabledWhy={t(!version ? 'Choose a version first.' : removeReason)} onClick={() => run('version-remove', 'database/item/version/remove')}>{t('Remove the version')}</ActionButton>
       </>}
       lead={error || t('What was read is kept as a data item of the frontend object of the database. Every reading (and every saved drawing) is a version of it; the head is the one read from now on: what is searched, drawn and planned against.')}>
       {detail && (

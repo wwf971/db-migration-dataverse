@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Card from '@mui/material/Card';
@@ -28,6 +29,7 @@ import Dialog from '@mui/material/Dialog';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
 import EditOutlined from '@mui/icons-material/EditOutlined';
+import ExpandMoreOutlined from '@mui/icons-material/ExpandMoreOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import DialogActions from '@mui/material/DialogActions';
@@ -40,16 +42,27 @@ import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { SELECT_SEARCH_FROM, optionShownList, wordListOf } from './name-match.js';
 import { Highlight } from './NameTag.jsx';
+import { SteadyText } from './SteadyText.jsx';
+import { SIDEWAYS_SCROLL_SX, SidewaysBar } from './SidewaysScroll.jsx';
 
 const TONE_COLOR = { blue: '#2563eb', teal: '#0d9488', green: '#16a34a', amber: '#d97706', red: '#dc2626', violet: '#7c3aed', slate: '#64748b' };
 
 // the mark of a resource, as the icon nodes of the diagrams draw it: wherever a resource is named
-// outside a diagram (a title, a menu, a list) it has the same face
-export function ResourceIcon({ kind, status, size = 26 }) {
+// outside a diagram (a title, a menu, a list) it has the same face. isPlain: its icon alone in its tone,
+// size high, without the circle, as a file tree draws the mark of a row (the side panel)
+export function ResourceIcon({ kind, status, size = 26, isPlain = false }) {
   const info = KIND[kind] ?? KIND.home;
   const Icon = CARD_ICON_BY_NAME[info.icon];
   const color = TONE_COLOR[info.tone];
   const statusTone = statusToneOf(status);
+  if (isPlain) {
+    return (
+      <Box component="span" sx={{ position: 'relative', flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, color }}>
+        <Icon size={size} aria-hidden="true" />
+        {statusTone && statusTone !== 'slate' && <Box component="i" sx={{ position: 'absolute', right: -2, bottom: -1, width: 6, height: 6, borderRadius: '50%', bgcolor: TONE_COLOR[statusTone], border: '1px solid', borderColor: 'background.default' }} />}
+      </Box>
+    );
+  }
   return (
     <Box component="span" sx={{ position: 'relative', flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, borderRadius: '50%', color,
       border: `1.5px solid color-mix(in srgb, ${color} 62%, transparent)`, bgcolor: `color-mix(in srgb, ${color} 11%, transparent)` }}>
@@ -71,7 +84,8 @@ export function ResourceIcon({ kind, status, size = 26 }) {
 //   - a form grows when something is added to it and never shrinks while it is open: a field that
 //     goes, or a line that empties, leaves its room
 //   - the width is the one of its size (width: xs, sm, md, lg), whatever it holds
-export const FormDialog = observer(function FormDialog({ title, titleAction, lead, children, actionLabel, actionIcon, busyKey, isDisabled, onAction, onClose, width = 'sm', actionColor, isDetail = false, headerActions, isCloseDisabled = false }) {
+// Its action greyed out (isDisabled) says why under the pointer (actionWhy: what the form still lacks)
+export const FormDialog = observer(function FormDialog({ title, titleAction, lead, children, actionLabel, actionIcon, busyKey, isDisabled, actionWhy, onAction, onClose, width = 'sm', actionColor, isDetail = false, isLarge = false, headerActions, isCloseDisabled = false }) {
   const titleId = useId();
   // the largest height the form had: it never gets smaller while it is open. Watched from the moment
   // its paper is there (the dialog mounts it in a portal, after this component)
@@ -91,11 +105,12 @@ export const FormDialog = observer(function FormDialog({ title, titleAction, lea
     });
     observerRef.current.observe(paper);
   }, [isDetail]);
-  const primaryAction = onAction && <ActionButton variant="contained" color={actionColor} icon={actionIcon} busyKey={busyKey} disabled={isDisabled} onClick={onAction}>{actionLabel}</ActionButton>;
+  const primaryAction = onAction && <ActionButton variant="contained" color={actionColor} icon={actionIcon} busyKey={busyKey} disabled={isDisabled} disabledWhy={actionWhy} onClick={onAction}>{actionLabel}</ActionButton>;
   return (
-    <Dialog open onClose={isCloseDisabled ? undefined : onClose} maxWidth={width} fullWidth aria-labelledby={titleId}
+    <Dialog open onClose={isCloseDisabled ? undefined : onClose} maxWidth={isLarge ? 'xl' : width} fullWidth aria-labelledby={titleId}
       sx={{ '& .MuiDialog-container': { alignItems: 'flex-start' } }}
-      slotProps={{ paper: { ref: paperRef, sx: { mt: `${DIALOG_TOP}px`, mb: `${DIALOG_TOP}px`, maxHeight: `calc(100% - ${DIALOG_TOP * 2}px)`, ...(isDetail ? { height: DETAIL_HEIGHT } : {}) } } }}>
+      slotProps={{ paper: { ref: paperRef, sx: { mt: `${isLarge ? DIALOG_TOP_LARGE : DIALOG_TOP}px`, mb: `${isLarge ? DIALOG_TOP_LARGE : DIALOG_TOP}px`,
+        maxHeight: `calc(100% - ${(isLarge ? DIALOG_TOP_LARGE : DIALOG_TOP) * 2}px)`, ...(isLarge ? { height: LARGE_HEIGHT } : isDetail ? { height: DETAIL_HEIGHT } : {}) } } }}>
       <DialogTitle id={`${titleId}-header`} component="div" sx={{ pb: lead ? 0.5 : 2, display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap' }}>
         {titleAction
           // what is done to the thing the title names (rename it, remove it) stands right after its name
@@ -121,19 +136,23 @@ export const FormDialog = observer(function FormDialog({ title, titleAction, lea
         <Stack spacing={1.75} sx={{ pt: lead ? 0 : 0.75, ...(isDetail ? { flex: 1, minHeight: 0 } : {}) }}>{children}</Stack>
       </DialogContent>
       {!isDetail && <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button variant="text" disabled={isCloseDisabled} onClick={onClose}>{onAction ? t('Cancel') : t('Close')}</Button>
+        <ActionButton variant="text" disabled={isCloseDisabled} disabledWhy={t('Wait until it is done.')} onClick={onClose}>{onAction ? 'Cancel' : 'Close'}</ActionButton>
         {primaryAction}
       </DialogActions>}
     </Dialog>
   );
 });
 
-// where a dialog stands from the top of the window, and the one height of a detail dialog
-const DIALOG_TOP = 56;
+// where a dialog stands from the top of the window, and the one height of a detail dialog; a large one
+// (isLarge: a resource read whole, a document) nearly as large as the window
+export const DIALOG_TOP = 56;
+const DIALOG_TOP_LARGE = 32;
 const DETAIL_HEIGHT = `min(860px, calc(100% - ${DIALOG_TOP * 2}px))`;
+const LARGE_HEIGHT = `calc(100% - ${DIALOG_TOP_LARGE * 2}px)`;
 
 // tables, option sets, versions, changes: a dialog that shows, with its actions at the top right and
-// one height whatever it shows (FormDialog)
+// one height whatever it shows (FormDialog). isLarge: as wide and as high as the window leaves it, for
+// what is read whole (a check plan read as a document)
 export function DetailDialog(props) {
   return <FormDialog {...props} isDetail />;
 }
@@ -181,7 +200,8 @@ export function StatusChip({ status, label, color }) {
 // path: the path of the resource the page is about; one a person names gets a button renaming it
 // isExample: the resource was made by the example. isFill: what it holds fills the height of the page
 // under its head (a canvas), the head standing where it stands on any page
-export const Page = observer(function Page({ kind, status, title, badge, lead, action, children, isWide = false, path, isExample = false, isFill = false }) {
+// sub: what stands under the title, before the lead (the version of a document read and what saves it)
+export const Page = observer(function Page({ kind, status, title, badge, sub, lead, action, children, isWide = false, path, isExample = false, isFill = false }) {
   return (
     <Box sx={{ maxWidth: isWide ? 1480 : 1120, mx: 'auto', px: 4.5, pt: 3.5, pb: isFill ? 3 : 8, ...(isFill ? { height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' } : {}) }}>
       <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -193,6 +213,7 @@ export const Page = observer(function Page({ kind, status, title, badge, lead, a
             {path && pathIsRenamable(path) && <RenameButton path={path} name={title} />}
             {badge}
           </Stack>
+          {sub}
           {lead && <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 760, fontSize: 15 }}>{lead}</Typography>}
         </Box>
         {action && <Stack direction="row" spacing={1} sx={{ flexShrink: 0, pt: 0.5 }}>{action}</Stack>}
@@ -267,6 +288,8 @@ const COLUMN_EDGE_TOLERANCE = 5;
 // - the place a border is taken is the border itself, a few pixels on either side of it
 export function DataTable({ columnList, rowList, rowKey, onRowClick, chosenKey, empty = 'Nothing yet.', tableId }) {
   const [width, setWidth] = useState(() => (tableId ? widthRead(tableId) : null));
+  // the box scrolled sideways: its scrollbar is a SidewaysBar, in sight wherever the table is scrolled up and down
+  const scrollRef = useRef(null);
   const headRef = useRef(null);
   const lineRef = useRef(null);
   const dragRef = useRef(null);
@@ -328,49 +351,55 @@ export function DataTable({ columnList, rowList, rowKey, onRowClick, chosenKey, 
   const widthOthers = isFixed ? columnList.slice(0, -1).reduce((sum, col) => sum + width[col.key], 0) : 0;
   const widthLastLeast = isFixed ? Math.max(COLUMN_WIDTH_MIN, width[columnList.at(-1).key] ?? 0) : 0;
   return (
-    <TableContainer component={Paper} variant="outlined" sx={{ position: 'relative' }}>
-      <Table sx={isFixed ? { tableLayout: 'fixed', width: '100%', minWidth: widthOthers + widthLastLeast } : undefined}>
-        {isFixed && <colgroup>{columnList.map((col, index) => <col key={col.key} style={index < columnList.length - 1 ? { width: width[col.key] } : undefined} />)}</colgroup>}
-        <TableHead>
-          <TableRow ref={headRef}>
-            {columnList.map((col, index) => (
-              <TableCell key={col.key} align={col.isNum ? 'right' : 'left'} sx={{ position: 'relative' }}>
-                <Box component="span" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(col.title)}</Box>
-                {/* the least width of the column: its sample, set as a cell sets it (digits of one width,
-                    as a cell holding numbers that change shows them), unseen and of no height */}
-                {col.widthSample && !isFixed && <Box component="span" aria-hidden sx={{ display: 'block', height: 0, overflow: 'hidden', visibility: 'hidden', whiteSpace: 'nowrap', fontWeight: 400, fontVariantNumeric: 'tabular-nums' }}>{col.widthSample}</Box>}
-                {index < columnList.length - 1 && (
-                  <Box role="separator" aria-orientation="vertical" title={t('Drag to resize; double click to reset')} onPointerDown={(event) => dragStart(event, index)} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
-                    onDoubleClick={() => widthSet(null)} onClick={(event) => event.stopPropagation()}
-                    sx={{ position: 'absolute', zIndex: 1, top: 0, bottom: 0, right: -COLUMN_EDGE_TOLERANCE, width: COLUMN_EDGE_TOLERANCE * 2, cursor: 'col-resize', touchAction: 'none',
-                      '&::after': { content: '""', position: 'absolute', top: '25%', bottom: '25%', left: COLUMN_EDGE_TOLERANCE, width: '1px', bgcolor: 'divider' },
-                      '&:hover::after': { top: 0, bottom: 0, left: COLUMN_EDGE_TOLERANCE - 1, width: '2px', bgcolor: 'primary.main' } }} />
-                )}
-              </TableCell>
-            ))}
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {rowList.map((row, index) => {
-            const key = rowKey ? rowKey(row) : index;
-            return (
-              <TableRow key={key} hover={Boolean(onRowClick)} selected={chosenKey !== undefined && chosenKey === key}
-                onClick={onRowClick ? () => onRowClick(row) : undefined} sx={{ cursor: onRowClick ? 'pointer' : undefined, '&:last-child td': { border: 0 } }}>
-                {columnList.map((col) => (
-                  <TableCell key={col.key} align={col.isNum ? 'right' : 'left'} sx={{ verticalAlign: 'top', fontVariantNumeric: col.isNum ? 'tabular-nums' : undefined, ...(col.isNoWrap || col.isNum ? { whiteSpace: 'nowrap' } : { overflowWrap: 'break-word', wordBreak: 'normal' }),
-                    // in the widths a reader gave, a cell never draws over its neighbour: what does not fit is cut, a line not broken ends in an ellipsis
-                    ...(isFixed ? { overflow: 'hidden', textOverflow: col.isNoWrap || col.isNum ? 'ellipsis' : undefined } : {}) }}>
-                    {col.render ? col.render(row) : cellFormat(row[col.key])}
-                  </TableCell>
-                ))}
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-      {/* where the dragged border will be: moved by hand while the mouse moves, so nothing is drawn again */}
-      <Box ref={lineRef} aria-hidden sx={{ display: 'none', position: 'absolute', top: 0, bottom: 0, width: '2px', bgcolor: 'primary.main', zIndex: 2, pointerEvents: 'none' }} />
-    </TableContainer>
+    // the frame; in it the box scrolled sideways, and under the box its scrollbar, sticking to the bottom of
+    // whatever scrolls the table up and down (a page, a dialog, a box of a fixed height): a table taller than
+    // its view never has its sideways scrollbar out of sight (doc/dmt_impl_ui.md#scrolling-sideways)
+    <Paper variant="outlined" sx={{ position: 'relative' }}>
+      <TableContainer ref={scrollRef} sx={{ position: 'relative', ...SIDEWAYS_SCROLL_SX, borderRadius: 'inherit' }}>
+        <Table sx={isFixed ? { tableLayout: 'fixed', width: '100%', minWidth: widthOthers + widthLastLeast } : undefined}>
+          {isFixed && <colgroup>{columnList.map((col, index) => <col key={col.key} style={index < columnList.length - 1 ? { width: width[col.key] } : undefined} />)}</colgroup>}
+          <TableHead>
+            <TableRow ref={headRef}>
+              {columnList.map((col, index) => (
+                <TableCell key={col.key} align={col.isNum ? 'right' : 'left'} sx={{ position: 'relative' }}>
+                  <Box component="span" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(col.title)}</Box>
+                  {/* the least width of the column: its sample, set as a cell sets it (digits of one width,
+                      as a cell holding numbers that change shows them), unseen and of no height */}
+                  {col.widthSample && !isFixed && <Box component="span" aria-hidden sx={{ display: 'block', height: 0, overflow: 'hidden', visibility: 'hidden', whiteSpace: 'nowrap', fontWeight: 400, fontVariantNumeric: 'tabular-nums' }}>{col.widthSample}</Box>}
+                  {index < columnList.length - 1 && (
+                    <Box role="separator" aria-orientation="vertical" title={t('Drag to resize; double click to reset')} onPointerDown={(event) => dragStart(event, index)} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
+                      onDoubleClick={() => widthSet(null)} onClick={(event) => event.stopPropagation()}
+                      sx={{ position: 'absolute', zIndex: 1, top: 0, bottom: 0, right: -COLUMN_EDGE_TOLERANCE, width: COLUMN_EDGE_TOLERANCE * 2, cursor: 'col-resize', touchAction: 'none',
+                        '&::after': { content: '""', position: 'absolute', top: '25%', bottom: '25%', left: COLUMN_EDGE_TOLERANCE, width: '1px', bgcolor: 'divider' },
+                        '&:hover::after': { top: 0, bottom: 0, left: COLUMN_EDGE_TOLERANCE - 1, width: '2px', bgcolor: 'primary.main' } }} />
+                  )}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rowList.map((row, index) => {
+              const key = rowKey ? rowKey(row) : index;
+              return (
+                <TableRow key={key} hover={Boolean(onRowClick)} selected={chosenKey !== undefined && chosenKey === key}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined} sx={{ cursor: onRowClick ? 'pointer' : undefined, '&:last-child td': { border: 0 } }}>
+                  {columnList.map((col) => (
+                    <TableCell key={col.key} align={col.isNum ? 'right' : 'left'} sx={{ verticalAlign: 'top', fontVariantNumeric: col.isNum ? 'tabular-nums' : undefined, ...(col.isNoWrap || col.isNum ? { whiteSpace: 'nowrap' } : { overflowWrap: 'break-word', wordBreak: 'normal' }),
+                      // in the widths a reader gave, a cell never draws over its neighbour: what does not fit is cut, a line not broken ends in an ellipsis
+                      ...(isFixed ? { overflow: 'hidden', textOverflow: col.isNoWrap || col.isNum ? 'ellipsis' : undefined } : {}) }}>
+                      {col.render ? col.render(row) : cellFormat(row[col.key])}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+        {/* where the dragged border will be: moved by hand while the mouse moves, so nothing is drawn again */}
+        <Box ref={lineRef} aria-hidden sx={{ display: 'none', position: 'absolute', top: 0, bottom: 0, width: '2px', bgcolor: 'primary.main', zIndex: 2, pointerEvents: 'none' }} />
+      </TableContainer>
+      <SidewaysBar scrollRef={scrollRef} />
+    </Paper>
   );
 }
 
@@ -469,26 +498,73 @@ export function RowActions({ slotList }) {
 }
 
 // a button doing an action of the store: its busy state by key
-export const ActionButton = observer(function ActionButton({ busyKey, icon, children, isCompact = false, sx, ...rest }) {
+// A button running an action. **A button that cannot be used says why** (doc/dmt_core_principle.md):
+// disabledWhy, a text (or lines) shown under the pointer and to a screen reader while it is disabled. A
+// disabled button takes no pointer, so the reason is held by a box around it, which takes the focus too
+export const ActionButton = observer(function ActionButton({ busyKey, icon, children, isCompact = false, sx, disabledWhy, ...rest }) {
   const isBusy = Boolean(busyKey && store.busy[busyKey]);
-  return <Button startIcon={icon} loading={isBusy} loadingPosition={icon ? 'start' : undefined}
+  const button = <Button startIcon={icon} loading={isBusy} loadingPosition={icon ? 'start' : undefined}
     sx={[isCompact && { height: 24, minHeight: 24, px: 1, py: 0, fontSize: 12 }, ...(Array.isArray(sx) ? sx : [sx])]} {...rest}>{t(children)}</Button>;
+  if (!rest.disabled || !disabledWhy || isBusy) return button;
+  return <WhyDisabled why={disabledWhy}>{button}</WhyDisabled>;
 });
 
+// A chip of the bar of a viewport, opening a menu or a panel (the version of a scan shown, the scope a
+// view is narrowed by): the look of the bar's own buttons, with words. isActive: what it chooses
+// narrows or changes what is drawn, so it stands out (a filled chip); disabledWhy: greyed out, why
+export function BarChip({ icon, label, title, onClick, isBusy = false, isActive = false, disabled = false, disabledWhy, maxWidth = 240 }) {
+  const chip = (
+    <ButtonBase title={disabled ? undefined : title} aria-label={title} aria-haspopup="true" onClick={onClick} disabled={disabled}
+      sx={{ flex: 'none', height: 26, px: 0.875, gap: 0.5, borderRadius: '6px', border: 1, fontSize: 12.5, whiteSpace: 'nowrap', maxWidth,
+        borderColor: isActive ? 'primary.main' : 'divider', color: isActive ? 'primary.main' : 'text.secondary', bgcolor: isActive ? 'action.selected' : 'transparent',
+        '&:hover': { bgcolor: 'action.hover', color: isActive ? 'primary.main' : 'text.primary' }, '&.Mui-disabled': { opacity: 0.5 } }}>
+      {isBusy ? <CircularProgress size={12} thickness={5} /> : icon}
+      {/* bold while it narrows what is drawn, as wide either way */}
+      <SteadyText isBold={isActive}>{label}</SteadyText>
+      <ExpandMoreOutlined sx={{ fontSize: 15, ml: -0.25 }} />
+    </ButtonBase>
+  );
+  return disabled && disabledWhy ? <WhyDisabled why={disabledWhy}>{chip}</WhyDisabled> : chip;
+}
+
+// what keeps a control from being used, under the pointer, around the control (which takes no pointer
+// while it is disabled): why, a text or a list of lines
+// (describeChild: the reason describes the control, its name stays its own; the box takes the focus,
+// so the reason is read from the keyboard too). sx: the box's own, where it must take the control's
+// place (a field as wide as its form: { display: 'flex', flexDirection: 'column' })
+export function WhyDisabled({ why, children, sx }) {
+  const lineList = (Array.isArray(why) ? why : [why]).filter(Boolean);
+  if (!lineList.length) return children;
+  return (
+    <Tooltip describeChild disableInteractive placement="bottom-end" title={<Box sx={{ whiteSpace: 'pre-line' }}>{lineList.map((line, index) => <Box key={index} sx={{ '& + &': { mt: 0.5 } }}>{line}</Box>)}</Box>}>
+      <Box component="span" tabIndex={0} sx={[{ display: 'inline-flex', cursor: 'not-allowed', borderRadius: 1, '&:focus-visible': { outline: 2, outlineColor: 'primary.main' } }, ...(Array.isArray(sx) ? sx : [sx])]}>
+        {children}
+      </Box>
+    </Tooltip>
+  );
+}
+
 // several actions behind one icon. isNarrow: the menu of a button standing just before it (a caret
-// beside a run button, the other ways to run it), as narrow as the caret, so the two read as one
-export const ActionMenu = observer(function ActionMenu({ label, icon, itemList, onChoose, disabled, isNarrow = false }) {
+// beside a run button, the other ways to run it), as narrow as the caret, so the two read as one.
+// isLabelShown: its words beside the icon, a small button among others saying what it holds.
+// disabledWhy: greyed out, why (said under the pointer instead of its label)
+export const ActionMenu = observer(function ActionMenu({ label, icon, itemList, onChoose, disabled, disabledWhy, isNarrow = false, isLabelShown = false }) {
   const [anchor, setAnchor] = useState(null);
   const id = useId();
   if (!itemList.length) return null;
   return (
     <>
-      <Tooltip title={t(label)} disableInteractive>
-        <span><IconButton id={`${id}-button`} size="small" aria-label={t(label)} aria-haspopup="menu"
-          aria-expanded={Boolean(anchor)} aria-controls={anchor ? `${id}-menu` : undefined}
-          sx={isNarrow ? { width: 18, height: 30, p: 0, borderRadius: '6px', '& svg': { flex: 'none' } } : undefined}
-          disabled={disabled} onClick={(event) => setAnchor(event.currentTarget)}>{icon}</IconButton></span>
-      </Tooltip>
+      {isLabelShown
+        ? <ActionButton id={`${id}-button`} size="small" icon={icon} aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-controls={anchor ? `${id}-menu` : undefined}
+          disabled={disabled} disabledWhy={disabledWhy} onClick={(event) => setAnchor(event.currentTarget)}>{label}</ActionButton>
+        : (
+          <Tooltip title={disabled && disabledWhy ? `${t(label)}: ${disabledWhy}` : t(label)} disableInteractive>
+            <span><IconButton id={`${id}-button`} size="small" aria-label={t(label)} aria-haspopup="menu"
+              aria-expanded={Boolean(anchor)} aria-controls={anchor ? `${id}-menu` : undefined}
+              sx={isNarrow ? { width: 18, height: 30, p: 0, borderRadius: '6px', '& svg': { flex: 'none' } } : undefined}
+              disabled={disabled} onClick={(event) => setAnchor(event.currentTarget)}>{icon}</IconButton></span>
+          </Tooltip>
+        )}
       <Menu id={`${id}-menu`} anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}
         slotProps={{ list: { 'aria-labelledby': `${id}-button` } }}>
         {itemList.map((item) => <MenuItem key={item.id} disabled={disabled || item.disabled}

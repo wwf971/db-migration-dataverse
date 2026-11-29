@@ -134,9 +134,12 @@ const VIEW = {
 test('what is chosen of a scan result is remembered as text, and its head and no scope are forgotten', () => {
   let map = scenes.readingChosenWrite(null, 'db', 'all', { version: 'v1', scope: { scope: 's1', groupList: ['g1'] } });
   assert.deepEqual(map, { 'db/all/version': 'v1', 'db/all/scope': 's1/g1' });
-  assert.deepEqual(scenes.readingChosenRead(map, 'db', 'all'), { version: 'v1', scope: { scope: 's1', groupList: ['g1'] } });
+  assert.deepEqual(scenes.readingChosenRead(map, 'db', 'all'), { version: 'v1', scope: { holder: 'db', scope: 's1', groupList: ['g1'] } });
   map = scenes.readingChosenWrite(map, 'db', 'all', { version: '' });
-  assert.deepEqual(scenes.readingChosenRead(map, 'db', 'all'), { version: '', scope: { scope: 's1', groupList: ['g1'] } });
+  assert.deepEqual(scenes.readingChosenRead(map, 'db', 'all'), { version: '', scope: { holder: 'db', scope: 's1', groupList: ['g1'] } });
+  // some groups of a scope: {scope}/{group},{group}
+  map = scenes.readingChosenWrite(map, 'db', 'all', { scope: { scope: 's1', groupList: ['g1', 'g2'] } });
+  assert.deepEqual(scenes.readingChosenRead(map, 'db', 'all').scope, { holder: 'db', scope: 's1', groupList: ['g1', 'g2'] });
   map = scenes.readingChosenWrite(map, 'db', 'all', { scope: null });
   assert.deepEqual(map, {});
   assert.equal(scenes.scopeRefTextOf(VIEW.scopeList, { scope: 's1', groupList: ['g1'] }), 'Members:Core');

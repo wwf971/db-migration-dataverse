@@ -305,7 +305,7 @@ test('an action is its two tables: each column of the source says how it is comp
   assert.equal(scene.label, '1. Member');
   // a click on a thing starts its edit there, a right-click gives its commands: nothing is a link but the
   // labels of its two basic things, which are no values of the draft and open their form
-  assert.deepEqual(diagram.nodes.filter((one) => one.link).map((one) => [one.id, one.link]), [['identify', 'command:identify-form'], ['filter', 'command:filter-form']]);
+  assert.deepEqual(diagram.nodes.filter((one) => one.link).map((one) => [one.id, one.link]), [['identify', 'command:identify-form'], ['filter', 'command:filter-form'], ['filter-target', 'command:filter-target-form']]);
   assert.ok(!diagram.connections.some((one) => one.link));
   // the settings: a label carrying what the edit card shows beside it, some of it only said
   const settings = node('settings');
@@ -370,7 +370,7 @@ test('an action is its two tables: each column of the source says how it is comp
   // an action whose table is gone: its labels, with what is wrong; nothing of it is a draft
   const unresolvedScene = provider.sceneGet('/plan/actions/a3');
   const unresolved = unresolvedScene.diagram;
-  assert.deepEqual(unresolved.nodes.map((one) => one.id), ['settings', 'identify', 'filter']);
+  assert.deepEqual(unresolved.nodes.map((one) => one.id), ['settings', 'identify', 'filter', 'filter-target']);
   assert.equal(unresolved.nodes[0].data.statusTone, 'red');
   assert.match(unresolved.nodes[0].data.problemText, /no table gone/);
   assert.equal(unresolvedScene.edit, undefined);
@@ -428,7 +428,7 @@ test('what makes, orders or removes something is a command, scene by scene; a va
   // in the scene of an action: what is done with it. Its name, its batch and how a column is compared
   // are values, changed where they are drawn: no command renames, none chooses a way
   const inScene = provider.commandListGet('/plan/actions/a1', { kind: 'canvas' });
-  assert.deepEqual(idsOf(inScene), ['identify', 'filter', 'filter-clear', 'up', 'top', 'down', 'bottom', 'const-new', 'switch', 'remove', 'action-find']);
+  assert.deepEqual(idsOf(inScene), ['identify', 'filter', 'filter-clear', 'filter-target', 'filter-target-clear', 'up', 'top', 'down', 'bottom', 'const-new', 'switch', 'remove', 'action-find']);
   // a constant for a column of the target: the column, then its value typed
   const constState = inScene.list.find((one) => one.id === 'const-new').start({});
   assert.deepEqual((await constState.search('')).entryList.map((one) => one.id), ['m2id', 'town', 'kind2', 'mas']);
@@ -460,12 +460,14 @@ test('how the rows of an action are found and which are checked: a label each be
   assert.equal(node(byId, 'identify').renderer.type, 'card-label');
   assert.equal(node(byId, 'identify').data.title, 'Rows found by: the same id');
   assert.equal(node(byId, 'identify').data.tone, 'amber');
-  assert.equal(node(byId, 'filter').data.title, 'Rows checked: every row');
+  assert.equal(node(byId, 'filter').data.title, 'Rows of the source checked: every row');
   assert.equal(node(byId, 'filter').data.tone, 'slate');
+  // which rows of the target are checked: a label of its own, alike
+  assert.equal(node(byId, 'filter-target').data.title, 'Rows of the target checked: every row');
   // the labels stand one after another over the tables, none over another
-  const labelList = ['settings', 'identify', 'filter'].map((id) => node(byId, id));
+  const labelList = ['settings', 'identify', 'filter', 'filter-target'].map((id) => node(byId, id));
   assert.ok(labelList.every((one) => one.position.y === 0));
-  assert.ok(labelList[0].position.x < labelList[1].position.x && labelList[1].position.x + 150 < labelList[2].position.x);
+  assert.ok(labelList[0].position.x < labelList[1].position.x && labelList[1].position.x + 150 < labelList[2].position.x && labelList[2].position.x + 150 < labelList[3].position.x);
   assert.deepEqual([line(byId, 'identify:0').source, line(byId, 'identify:0').target], [{ nodeId: 'source', handleId: 'k-mid' }, { nodeId: 'target', handleId: 'k-m2id' }]);
   // a look of its own, and its words where its row has no line of a rule beside it
   assert.deepEqual(line(byId, 'identify:0').style, edit.IDENTIFY_LINE_STYLE);
@@ -496,7 +498,7 @@ test('how the rows of an action are found and which are checked: a label each be
   assert.equal(node(withAnd, 'identify').data.title, 'Rows found by: key town, mas, gone ＝ town');
   assert.match(node(withAnd, 'identify').data.valueText, /town ＝ town, mas ＝ mas/);
   // a condition narrows the rows: its label is colored
-  assert.match(node(withAnd, 'filter').data.title, /^Rows checked: /);
+  assert.match(node(withAnd, 'filter').data.title, /^Rows of the source checked: /);
   assert.equal(node(withAnd, 'filter').data.tone, 'blue');
   const and = node(withAnd, 'identify:and');
   assert.deepEqual([and.renderer.type, and.data.title, and.handles.map((handle) => handle.id)], ['card-label', 'AND', ['in', 'out']]);
@@ -558,8 +560,19 @@ test('the labels of an action open their form; a right-click on them changes tha
   assert.deepEqual(act.log.findLast((one) => one[1] === 'check/plan/action/set')[2].data.identify, { from: 'inline', by: 'key', columnList: [{ source: 'town', target: 'town' }, { source: 'kind', target: 'kind2' }] });
   // which rows are checked: its form, a condition added, every row
   const onFilter = provider.commandListGet('/plan/actions/a1', { kind: 'node', node: { id: 'filter' } });
-  assert.equal(onFilter.heading, 'Rows checked');
+  assert.equal(onFilter.heading, 'Rows of the source checked');
   assert.deepEqual(idsOf(onFilter), ['filter-form', 'filter', 'filter-clear']);
+  // and of the target: the same, on the columns of the target table
+  const onFilterTarget = provider.commandListGet('/plan/actions/a1', { kind: 'node', node: { id: 'filter-target' } });
+  assert.equal(onFilterTarget.heading, 'Rows of the target checked');
+  assert.deepEqual(idsOf(onFilterTarget), ['filter-target-form', 'filter-target', 'filter-target-clear']);
+  const targetColumnState = onFilterTarget.list.find((one) => one.id === 'filter-target').start({});
+  const targetColumnList = (await targetColumnState.search('')).entryList;
+  const opState = targetColumnState.choose(targetColumnList[0]);
+  const valueState = opState.choose((await opState.search('')).entryList.find((one) => one.id === 'eq'));
+  valueState.choose({ text: 'x' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(act.log.findLast((one) => one[1] === 'check/plan/action/set')[2].data.targetFilter, { column: targetColumnList[0].id, op: 'eq', value: 'x' });
   // an action found: every word in its name, its tables (the name read or the logical name), its parameters
   const find = provider.commandListGet('/plan/actions', { kind: 'canvas' }).list.find((one) => one.id === 'action-find');
   const findState = find.start({});
@@ -841,4 +854,98 @@ test('every word of the check pages and of the operators has its Japanese', () =
   }
   provider.commandListGet('/plan/actions', { kind: 'canvas' }).list.find((one) => one.id === 'action-find').start({}).search('nothing here');
   assert.deepEqual([...said].filter((text) => !before.has(text) && !(text in ja.JA)), []);
+});
+
+// ---------- adding actions, step by step; why a plan cannot run
+
+test('adding actions asks one question a step, the steps following the answers', () => {
+  // the usual answers: a row comparison of one pair
+  assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'one' }), ['kind', 'count', 'database', 'pair', 'column', 'review']);
+  // several pairs: where they come from is asked; from the tables of concern, the pairs are ticked
+  assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'many', from: 'concern' }), ['kind', 'count', 'from', 'database', 'pair-list', 'column', 'review']);
+  // from the table maps of a schema: no database and no columns are asked, the maps say them
+  assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'many', from: 'table-map' }), ['kind', 'count', 'from', 'table-map', 'review']);
+  // a row count compares no column
+  assert.deepEqual(data.actionAddPathOf({ kind: 'row-count', count: 'one' }), ['kind', 'count', 'database', 'pair', 'review']);
+  for (const stepId of ['kind', 'count', 'from', 'database', 'pair', 'pair-list', 'table-map', 'column', 'review']) assert.ok(data.ACTION_ADD_STEP_LABEL[stepId], stepId);
+});
+
+test('a plan that cannot run says why: no action, every action off, its errors (the first few)', () => {
+  assert.deepEqual(data.planRunWhy({ isRunnable: true }), []);
+  assert.deepEqual(data.planRunWhy({ isRunnable: false, actionList: [], problemList: [] }), ['It has no action yet: add one first.']);
+  assert.deepEqual(data.planRunWhy({ isRunnable: false, actionList: [{ isDisabled: true }], problemList: [] }), ['Every action is switched off.']);
+  const problemList = [1, 2, 3, 4, 5].map((n) => ({ level: 'error', where: `action ${n}`, message: `wrong ${n}` }));
+  const why = data.planRunWhy({ isRunnable: false, actionList: [{}], problemList: [...problemList, { level: 'warning', where: 'x', message: 'only a warning' }] });
+  assert.deepEqual(why, ['5 errors keep it from running:', '・action 1: wrong 1', '・action 2: wrong 2', '・action 3: wrong 3', 'and 2 more: see Problems below.']);
+});
+
+test('every word of adding actions step by step and of a button that cannot be used has its Japanese', () => {
+  const wordList = [...Object.values(data.ACTION_ADD_STEP_LABEL), 'Next', 'Steps', 'Step {at} of {count}',
+    'What should the action check?', 'One pair of tables, or several at once?', 'Where do the pairs come from?', 'Which databases does it read?', 'Which two tables?',
+    'Which pairs of tables?', 'Which table maps?', 'How are the columns compared at first?', 'Add this action?', 'Add these {count} actions?',
+    'It has no action yet: add one first.', 'Every action is switched off.', '{count} errors keep it from running:', 'and {count} more: see Problems below.', 'No action of it can run yet: see their problems.'];
+  assert.deepEqual([...new Set(wordList)].filter((text) => !(text in ja.JA)), []);
+});
+
+// ---------- a plan as a document kept in versions; what it depends on
+
+test('a plan is read in versions: which one, whether its changes are saved, why they cannot be saved', () => {
+  assert.equal(data.versionText({ number: 2, count: 3 }), 'Version 2 of 3');
+  assert.equal(data.versionText({}), '');
+  assert.equal(data.planFromText({ plan: 'p1', planName: 'Areas', versionNumber: 2 }), 'Areas, version 2');
+  assert.equal(data.planFromText({ plan: 'p1', planName: 'Areas', versionNumber: 2, isUnsaved: true }), 'Areas, version 2 with changes not saved');
+  // nothing changed: nothing to save, into it or as a new version
+  assert.equal(data.saveWhy({ number: 1, isDirty: false }, false), 'Nothing changed since it was saved.');
+  assert.match(data.saveWhy({ number: 1, isDirty: false }, true), /nothing to save as a new version/);
+  // a version an execution was made from is kept as it was: only a new version
+  assert.match(data.saveWhy({ number: 2, isDirty: true, isLocked: true }, false), /kept as it was/);
+  assert.equal(data.saveWhy({ number: 2, isDirty: true, isLocked: true }, true), '');
+  assert.equal(data.saveWhy({ number: 2, isDirty: true }, false), '');
+});
+
+test('what is not found as expected says what it names, what was expected, and what can be done', () => {
+  const column = { kind: 'column-missing', effect: 'rule', param: 'target', table: 'new_area', column: 'new_title', expected: { name: 'Title', type: 'String' }, sideList: ['target'],
+    actionList: [{ id: 'a1', name: 'Areas', effect: 'rule' }, { id: 'a2', name: 'Areas 2', effect: 'rule' }] };
+  assert.equal(data.dependWhatOf(column), 'target.new_area.new_title');
+  assert.equal(data.dependExpectedText(column), 'Title · String');
+  assert.equal(data.dependSideOf(column), 'target');
+  assert.deepEqual(data.dependFixListOf(column), ['column-rebind', 'column-drop']);
+  // of a key or a condition: not dropped from there; of one action: its form too
+  assert.deepEqual(data.dependFixListOf({ ...column, actionList: [{ id: 'a1', effect: 'action' }] }), ['column-rebind', 'action']);
+  assert.deepEqual(data.dependFixListOf({ kind: 'table-missing', actionList: [] }), ['table-rebind', 'bind']);
+  assert.deepEqual(data.dependFixListOf({ kind: 'binding-none' }), ['bind']);
+  assert.deepEqual(data.dependFixListOf({ kind: 'column-changed', actionList: [{ id: 'a1' }] }), ['accept', 'action']);
+  assert.deepEqual(data.dependFixListOf({ kind: 'table-map-missing' }), ['localize', 'bind']);
+  assert.equal(data.dependExpectedText({ kind: 'column-changed', changeList: [{ key: 'type', expected: 'String', found: 'Memo' }] }), 'type String → Memo');
+  for (const kind of data.DEPEND_KIND_LIST) assert.ok(data.DEPEND_KIND_LABEL[kind], kind);
+  // every action left out: a plan that cannot run says what they need is not found
+  const why = data.planRunWhy({ isRunnable: false, actionList: [{ isLeftOut: true, leftOutWhy: 'the source table gone is not defined' }], problemList: [] });
+  assert.match(why[0], /not found as expected/);
+  assert.equal(why[1], '・the source table gone is not defined');
+});
+
+test('the board of a plan holds no execution, marks an action left out and a parameter bound to nothing', () => {
+  const variant = structuredClone(plan);
+  variant.actionList[2].isLeftOut = true;
+  variant.paramList[0] = { ...variant.paramList[0], binding: 'none', local: { tableCount: 2 } };
+  variant.execList = [{ id: 'e1', name: 'E' }];
+  const board = scenes.checkPlanProviderBuild(variant, { act: actBuild() }).sceneGet('/plan').viewList[0].diagram;
+  const at = (id) => board.nodes.find((node) => node.id === id);
+  assert.ok(!at('block:exec'));
+  assert.equal(at('action:a3').data.badge, 'left out');
+  assert.equal(at('param:source').data.badge, 'local');
+  assert.equal(at('param:source').data.statusTone, 'amber');
+  // read only (given nothing to do): no command, no edit
+  const read = scenes.checkPlanProviderBuild(variant, {});
+  assert.deepEqual(read.commandListGet('/plan', { kind: 'canvas' }), []);
+  assert.ok(!read.sceneGet('/plan').viewList[0].diagram.nodes.some((node) => node.id.startsWith('ghost:')));
+  assert.equal(read.sceneGet('/plan/actions/a1').edit, undefined);
+});
+
+test('every word of a plan as a document and of what it depends on has its Japanese', () => {
+  const wordList = [...Object.values(data.DEPEND_KIND_LABEL), ...Object.values(data.DEPEND_EFFECT_LABEL), 'Version {number} of {count}', '{name}, version {number}',
+    '{name}, version {number} with changes not saved', 'Nothing changed since it was saved.', 'Nothing changed since version {number}: there is nothing to save as a new version.',
+    'Version {number} is kept as it was: an execution was made from it. Save the changes as a new version.', '{key} {expected} → {found}', 'type', 'choice', 'targetList', 'none',
+    'No action can run: what they need is not found as expected. See What it depends on.', 'left out', 'local', 'Icons', 'List'];
+  assert.deepEqual([...new Set(wordList)].filter((text) => !(text in ja.JA)), []);
 });

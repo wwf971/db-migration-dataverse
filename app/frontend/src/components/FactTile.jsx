@@ -10,7 +10,8 @@
 //
 // A tile with onClick is a button: the whole of it opens what changes its value, a pencil at its
 // right says so (actionLabel: what the pencil is called, under the pointer and to a screen reader).
-// tone: the color of its mark (a color of the theme, or any css color).
+// tone: the color of its mark (a color of the theme, or any css color). isWide: the tile stands over
+// the whole row of the grid (a thing that is of both columns: how a row of one finds its row in the other).
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Tooltip from '@mui/material/Tooltip';
@@ -24,7 +25,8 @@ export function FactTileGrid({ columnCount = 2, children, sx }) {
 // the value on two lines at most (the whole of it under the pointer): every tile keeps one height
 const CLAMP = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', overflowWrap: 'anywhere' };
 
-export function FactTile({ caption, icon, tone = 'text.secondary', main, sub, title, onClick, actionLabel, isDisabled = false }) {
+export function FactTile({ caption, icon, tone = 'text.secondary', main, sub, title, onClick, actionLabel, isDisabled = false, isWide = false }) {
+  const place = { minWidth: 0, ...(isWide ? { gridColumn: '1 / -1' } : {}) };
   const body = (
     <>
       <Box sx={{ flex: 'none', width: 30, height: 30, borderRadius: 1.25, display: 'grid', placeItems: 'center', color: tone, bgcolor: 'action.hover', '& svg': { fontSize: 18 } }}>{icon}</Box>
@@ -37,7 +39,8 @@ export function FactTile({ caption, icon, tone = 'text.secondary', main, sub, ti
       {onClick && <EditOutlined className="fact-tile-edit" sx={{ flex: 'none', fontSize: 17, color: 'text.disabled' }} />}
     </>
   );
-  const frame = { display: 'flex', alignItems: 'center', gap: 1.25, width: '100%', minHeight: 68, px: 1.25, py: 0.75, border: 1, borderColor: 'divider', borderRadius: 1.5, boxSizing: 'border-box' };
+  // as high as the highest tile of its row: tiles side by side read as one row
+  const frame = { display: 'flex', alignItems: 'center', gap: 1.25, width: '100%', height: '100%', minHeight: 68, px: 1.25, py: 0.75, border: 1, borderColor: 'divider', borderRadius: 1.5, boxSizing: 'border-box' };
   const tile = onClick
     ? (
       <ButtonBase onClick={onClick} disabled={isDisabled} aria-label={`${caption}: ${actionLabel ?? ''}`}
@@ -47,5 +50,5 @@ export function FactTile({ caption, icon, tone = 'text.secondary', main, sub, ti
       </ButtonBase>
     )
     : <Box sx={frame}>{body}</Box>;
-  return title ? <Tooltip title={title} disableInteractive enterDelay={500} placement="bottom-start"><Box sx={{ minWidth: 0 }}>{tile}</Box></Tooltip> : <Box sx={{ minWidth: 0 }}>{tile}</Box>;
+  return title ? <Tooltip title={title} disableInteractive enterDelay={500} placement="bottom-start"><Box sx={place}>{tile}</Box></Tooltip> : <Box sx={place}>{tile}</Box>;
 }

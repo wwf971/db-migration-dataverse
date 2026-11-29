@@ -6,6 +6,9 @@
 //                          extract), grouped by step under their phase
 //   verificationBlockMap   the tasks of a verification, grouped by step
 //   poolBlockMap           the connections of a pool, a block each, as its last test found them
+//   workerBlockMap         the workers of a run, a block each, grouped by the database parameter they
+//                          work for: free, at work (on what), not answering (asked again when)
+import { timeShort } from '../components/time-text.js';
 
 // the states of a task of the engine
 export const TASK_STATE_LIST = [
@@ -63,4 +66,72 @@ export function poolBlockMap(pool, connectionList, testRowList) {
       }),
     }],
   }];
+}
+
+// a text with its values in their places, as t() does: the wording when no language is given
+const wordPlain = (text, value) => (value ? text.replace(/\{(\w+)\}/g, (all, key) => (value[key] === undefined ? all : String(value[key]))) : text);
+
+// the states of a worker of a run (doc/chk_impl.md#workers)
+export const WORKER_STATE_LIST = [
+  { id: 'untested', label: 'not asked yet', tone: 'slate', look: 'outline' },
+  { id: 'idle', label: 'answers, free', tone: 'green', look: 'soft' },
+  { id: 'working', label: 'at work', tone: 'blue', look: 'pulse' },
+  { id: 'unhealthy', label: 'does not answer: asked again later', tone: 'red', look: 'fill' },
+];
+
+export function workerStateOf(worker) {
+  if (worker.state === 'unhealthy') return 'unhealthy';
+  if (worker.state !== 'healthy') return 'untested';
+  return worker.doing ? 'working' : 'idle';
+}
+
+// what a worker works on, in words: a batch of an action, or the cutting of its batches
+export function workerDoingText(doing, word = wordPlain) {
+  if (!doing) return '';
+  if (doing.kind === 'batch') return word('{action}: batch {index}', { action: doing.actionName, index: (doing.index ?? 0) + 1 });
+  if (doing.kind === 'prepare') return word('{action}: cutting its batches', { action: doing.actionName });
+  return doing.actionName ?? '';
+}
+
+// workerList: the workers of an execution (check/exec/get); paramList: its parameters (the name of the
+// database of each). A group per parameter, its workers in the order the run made them
+export function workerBlockMap(workerList, paramList, word = wordPlain) {
+  const nameOf = new Map((paramList ?? []).map((one) => [one.id, one.name]));
+  const byParam = new Map();
+  for (const worker of workerList ?? []) {
+    if (!byParam.has(worker.param)) byParam.set(worker.param, []);
+    byParam.get(worker.param).push(worker);
+  }
+  return [{
+    id: 'workers',
+    groupList: [...byParam.entries()].map(([param, list]) => {
+      const answering = list.filter((one) => one.state === 'healthy').length;
+      return {
+        id: param, label: nameOf.get(param) ? `${param}: ${nameOf.get(param)}` : param,
+        note: word('{count} workers, {answering} answering', { count: list.length, answering }),
+        blockList: list.map((worker) => ({
+          id: worker.id, state: workerStateOf(worker), title: worker.label || worker.connectionName || worker.id, connection: worker.connection,
+          fieldList: [
+            { label: 'Account', value: worker.user || undefined }, { label: 'Connection', value: worker.connectionName },
+            { label: 'Works on', value: workerDoingText(worker.doing, word) || undefined }, { label: 'Tasks done', value: worker.taskDone || undefined },
+            { label: 'Batches given back', value: worker.requeueCount || undefined }, { label: 'Failures in a row', value: worker.failCount || undefined },
+            { label: 'Asked', value: timeShort(worker.timeChecked) || undefined }, { label: 'Asked again', value: worker.state === 'unhealthy' ? timeShort(worker.timeNextCheck) || undefined : undefined },
+            { label: 'Error', value: worker.error ? String(worker.error).slice(0, 200) : undefined },
+          ],
+        })),
+      };
+    }),
+  }];
+}
+
+// the parameters none of whose workers answer, while a run waits on them: [{ param, timeNextCheck }]
+export function workerWaitList(workerList) {
+  const byParam = new Map();
+  for (const worker of workerList ?? []) {
+    const one = byParam.get(worker.param) ?? { param: worker.param, isAnswering: false, timeNextCheck: '' };
+    if (worker.state === 'healthy') one.isAnswering = true;
+    if (worker.state === 'unhealthy' && worker.timeNextCheck && (!one.timeNextCheck || worker.timeNextCheck < one.timeNextCheck)) one.timeNextCheck = worker.timeNextCheck;
+    byParam.set(worker.param, one);
+  }
+  return [...byParam.values()].filter((one) => !one.isAnswering && one.timeNextCheck).map(({ param, timeNextCheck }) => ({ param, timeNextCheck }));
 }

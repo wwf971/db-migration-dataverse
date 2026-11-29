@@ -6,12 +6,12 @@
 //     columnList   [{ logical, name }]: columns to offer while typing, and the display name shown
 //                  beside a logical name (作成者 beside createdby)
 import Autocomplete from '@mui/material/Autocomplete';
-import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import RestoreOutlined from '@mui/icons-material/RestoreOutlined';
 import { t } from '../i18n.js';
+import { ActionButton } from '../components/index.jsx';
 
 const sameList = (one, two) => one.length === two.length && one.every((value, index) => value === two[index]);
 
@@ -28,7 +28,7 @@ export function ColumnExcludeField({ valueList, onChange, defaultList = [], colu
           return <Chip key={key} size="small" label={nameOf(option) ? `${nameOf(option)} (${option})` : option} {...itemProps} sx={{ height: 22, fontSize: 12 }} />;
         })}
         renderInput={(params) => <TextField {...params} label={t(label)} helperText={helperText} placeholder={valueList.length ? '' : t('a logical name or a display name, then Enter')} slotProps={{ inputLabel: { shrink: true } }} />} />
-      <Button size="small" startIcon={<RestoreOutlined />} disabled={isDisabled || sameList(valueList, defaultList)} onClick={() => onChange([...defaultList])} sx={{ flex: 'none', mt: 0.25 }}>{t('Restore the default')}</Button>
+      <ActionButton size="small" icon={<RestoreOutlined />} disabled={isDisabled || sameList(valueList, defaultList)} disabledWhy={t(isDisabled ? 'The columns are not matched: none is left out.' : 'These are the defaults already.')} onClick={() => onChange([...defaultList])} sx={{ flex: 'none', mt: 0.25 }}>{t('Restore the default')}</ActionButton>
     </Stack>
   );
 }

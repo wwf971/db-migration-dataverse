@@ -48,7 +48,7 @@ export const AccountTree = observer(function AccountTree({ node, isFolded = fals
   const noteByKey = useMemo(() => sideRelationNoteOf(graph, store.path), [graph, store.path]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <TreeView label="The accounts" title={t('Accounts')} itemList={itemList} selectedId={memberChosenOf(graph) ? null : graph.get(store.path)?.treeKey ?? null}
-      isHeadFolder isHeadFolded={isFolded} onHeadFoldedChange={onFoldedChange} isHeadArrowShown={SIDE_TREE_HEAD.isHeadArrowShown} rowHeight={SIDE_TREE_HEAD.rowHeight}
+      isHeadFolder isHeadFolded={isFolded} onHeadFoldedChange={onFoldedChange} isHeadArrowShown={SIDE_TREE_HEAD.isHeadArrowShown} isRightClear={SIDE_TREE_HEAD.isRightClear} rowHeight={SIDE_TREE_HEAD.rowHeight}
       isSearchable searchPlaceholder="Search the accounts" empty="No connection yet."
       // the row of the account chosen under its pool says it is the same one, where the line from there ends
       onOpen={go} noteOf={(item) => (memberChosenOf(graph) && graph.get(store.path)?.treeKey === item.id ? t('the same account') : noteByKey.get(item.id) ?? '')}
@@ -108,7 +108,7 @@ export const PoolTree = observer(function PoolTree({ node, isFolded = false, onF
     <TreeView label="The connection pools" title={t('Pools')} itemList={itemList}
       selectedId={memberChosenOf(graph) ?? graph.get(store.path)?.treeKey ?? null}
       foldedIdList={uiState.get('side.pool.foldedList')} onFoldedChange={(list) => uiState.set('side.pool.foldedList', list)}
-      isHeadFolder isHeadFolded={isFolded} onHeadFoldedChange={onFoldedChange} isHeadArrowShown={SIDE_TREE_HEAD.isHeadArrowShown} rowHeight={SIDE_TREE_HEAD.rowHeight}
+      isHeadFolder isHeadFolded={isFolded} onHeadFoldedChange={onFoldedChange} isHeadArrowShown={SIDE_TREE_HEAD.isHeadArrowShown} isRightClear={SIDE_TREE_HEAD.isRightClear} rowHeight={SIDE_TREE_HEAD.rowHeight}
       isSearchable searchPlaceholder="Search the pools and their accounts" empty="No pool yet."
       // the pool of the account chosen under it holds it: no word says so beside it
       onOpen={go} onFolderOpen={go} textOf={(item) => item.text} noteOf={(item) => (memberOf(memberChosenOf(graph))?.poolId === item.poolId && !item.isMember ? '' : noteByKey.get(item.id) ?? '')}

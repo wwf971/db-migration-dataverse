@@ -100,8 +100,8 @@ function QueryVersion({ id, onClose }) {
   return (
     <DetailDialog title={t('Versions of {name}', { name: query.name })} width="md" onClose={onClose}
       headerActions={<>
-        <ActionButton variant="contained" busyKey="sql-version-head" disabled={!version || version.isHead || Boolean(headReason)} onClick={() => run('sql2fetchxml/query/head/set')}>Make it the text of the query</ActionButton>
-        <ActionButton color="error" busyKey="sql-version-remove" disabled={!version || Boolean(removeReason)} onClick={() => run('sql2fetchxml/query/version/remove')}>Remove the version</ActionButton>
+        <ActionButton variant="contained" busyKey="sql-version-head" disabled={!version || version.isHead || Boolean(headReason)} disabledWhy={t(!version ? 'Choose a version first.' : version.isHead ? 'It is the text of the query already.' : headReason)} onClick={() => run('sql2fetchxml/query/head/set')}>Make it the text of the query</ActionButton>
+        <ActionButton color="error" busyKey="sql-version-remove" disabled={!version || Boolean(removeReason)} disabledWhy={t(!version ? 'Choose a version first.' : removeReason)} onClick={() => run('sql2fetchxml/query/version/remove')}>Remove the version</ActionButton>
       </>}
       lead={t('Every saved change of the text is a version. The text of the query is one of them (current): a version made its text again stays where it is in the list, and the next save is made from it.')}>
       <Box>
@@ -278,11 +278,11 @@ function SourcePick({ draftKey, onClose }) {
     <DetailDialog title={t('Take the text from a T-SQL text')} width="md" onClose={onClose}
       lead={t('The text becomes the version chosen, frozen here: it is read, not typed. A later version of the T-SQL text changes nothing here until it is taken instead.')}
       headerActions={<>
-        <ActionButton variant="contained" icon={<LockOutlined />} busyKey={`sql-source:${draftKey}`} disabled={!chosen || isSame} onClick={() => sqlStore.sourceSet(draftKey, tsqlId, version)}>
+        <ActionButton variant="contained" icon={<LockOutlined />} busyKey={`sql-source:${draftKey}`} disabled={!chosen || isSame} disabledWhy={t(!chosen ? 'Choose a T-SQL text first.' : 'It takes its text from that one already.')} onClick={() => sqlStore.sourceSet(draftKey, tsqlId, version)}>
           {chosen ? t('Take v{number}', { number: chosen.number }) : t('Take a version')}
         </ActionButton>
         {!draft.source && (
-          <ActionButton icon={<ArticleOutlined />} busyKey={`sql-source:${draftKey}`} disabled={!draft.sql.trim()} onClick={keepNew}>{t('Keep the text written here as a new T-SQL text')}</ActionButton>
+          <ActionButton icon={<ArticleOutlined />} busyKey={`sql-source:${draftKey}`} disabled={!draft.sql.trim()} disabledWhy={t('Write a text first.')} onClick={keepNew}>{t('Keep the text written here as a new T-SQL text')}</ActionButton>
         )}
       </>}>
       <Stack direction="row" spacing={1.5} sx={{ flex: 'none', height: 230 }}>

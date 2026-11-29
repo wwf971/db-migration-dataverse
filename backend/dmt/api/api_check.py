@@ -53,11 +53,64 @@ def api_check_plan_list(ctx):
     return {'planList': plan_list(ctx.project)}
 
 
-@api('check/plan/get', 'a check plan: its parameters with what each stands for, its actions as written and as resolved, its own option set maps, its problems')
-def api_check_plan_get(ctx, id: str):
-    from dmt.check.check_exec import exec_list_of_plan
+@api('check/plan/get', 'a check plan as a person works on it (its changes not saved included): its parameters with what each stands for, its actions as written and as resolved, its own option set maps, its problems and what is not found as expected (dependList); version: a version of it, read alone')
+def api_check_plan_get(ctx, id: str, version: str = ''):
     from dmt.check.check_plan import plan_get
-    return {**plan_get(ctx.project, id), 'execList': exec_list_of_plan(ctx.project, id)}
+    return plan_get(ctx.project, id, version)
+
+
+@api('check/plan/save', 'the changes of a check plan saved: into the version checked out (refused when it is kept as it was: an execution was made from it), or with isNewVersion as a new version, the head from then on')
+def api_check_plan_save(ctx, id: str, isNewVersion: bool = False, note: str = ''):
+    from dmt.check.check_plan import plan_save
+    return plan_save(ctx.project, id, isNewVersion, note)
+
+
+@api('check/plan/discard', 'the changes of a check plan not saved yet thrown away: the version checked out, as it was saved')
+def api_check_plan_discard(ctx, id: str):
+    from dmt.check.check_plan import plan_discard
+    return plan_discard(ctx.project, id)
+
+
+@api('check/plan/version/list', 'the versions of a check plan, the latest first, each numbered: when it was saved, its note, whether it is checked out, whether it is kept as it was')
+def api_check_plan_version_list(ctx, id: str):
+    from dmt.check.check_plan import plan_version_list
+    return plan_version_list(ctx.project, id)
+
+
+@api('check/plan/version/checkout', 'a version of a check plan checked out: what is read and changed from then on (by its id, or v{number}); refused with changes not saved unless isDiscarded')
+def api_check_plan_version_checkout(ctx, id: str, version: str, isDiscarded: bool = False):
+    from dmt.check.check_plan import plan_version_checkout
+    return plan_version_checkout(ctx.project, id, version, isDiscarded)
+
+
+@api('check/plan/localize', 'what a check plan takes from a parameter copied into it: of a database, its tables and option sets (tableList, choiceList; none named: every one the plan uses) and the scopes of the database it is narrowed by; of a migration schema, the rules and mappings its actions take from it. No action changes')
+def api_check_plan_localize(ctx, id: str, param: str, tableList: Optional[List[str]] = None, choiceList: Optional[List[str]] = None, isScopeTaken: bool = True):
+    from dmt.check.check_plan import plan_localize
+    return plan_localize(ctx.project, id, param, tableList, choiceList, isScopeTaken)
+
+
+@api('check/plan/delocalize', 'definitions localized into a check plan taken out (tableList, choiceList; none named: all of the parameter): taken from the database the parameter is bound to again')
+def api_check_plan_delocalize(ctx, id: str, param: str, tableList: Optional[List[str]] = None, choiceList: Optional[List[str]] = None):
+    from dmt.check.check_plan import plan_delocalize
+    return plan_delocalize(ctx.project, id, param, tableList, choiceList)
+
+
+@api('check/plan/depend/rebind', 'a name the actions of a check plan depend on pointed at another: a table of a parameter (to: the table read instead), or with column a column of it (to: the column named instead), on the side said or on either')
+def api_check_plan_depend_rebind(ctx, id: str, param: str, table: str, to: str, column: str = '', side: str = ''):
+    from dmt.check.check_plan import plan_depend_rebind
+    return plan_depend_rebind(ctx.project, id, param, table, to, column, side)
+
+
+@api('check/plan/depend/accept', 'what is found now taken as what the actions of a check plan expect (of one action, of the actions on param.table, or of all): a column changed is no longer said')
+def api_check_plan_depend_accept(ctx, id: str, action: str = '', param: str = '', table: str = ''):
+    from dmt.check.check_plan import plan_depend_accept
+    return plan_depend_accept(ctx.project, id, action, param, table)
+
+
+@api('check/plan/depend/drop', 'the rules naming a column of a table taken out of every action of a check plan on it (a column that is gone); a key or a condition naming it is not')
+def api_check_plan_depend_drop(ctx, id: str, param: str, table: str, column: str, side: str = ''):
+    from dmt.check.check_plan import plan_depend_drop
+    return plan_depend_drop(ctx.project, id, param, table, column, side)
 
 
 @api('check/plan/create', 'a check plan made at once: empty, with paramList, or from a migration schema (schema: its two databases and itself as parameters, an action per table map)')
@@ -73,13 +126,13 @@ def api_check_plan_update(ctx, id: str, name: Optional[str] = None, description:
     return plan_update(ctx.project, id, {'name': name, 'description': description, 'note': note, 'option': option, 'actionIdList': actionIdList})
 
 
-@api('check/plan/remove', 'a check plan taken out with its actions and its option set maps; the executions made from it keep what they froze')
+@api('check/plan/remove', 'a check plan taken out with its versions and its scopes; the executions made from it keep what they froze, and depend on nothing of it')
 def api_check_plan_remove(ctx, id: str):
     from dmt.check.check_plan import plan_remove
     return {'removedList': plan_remove(ctx.project, id)}
 
 
-@api('check/plan/param/set', 'a parameter of a check plan added, or the one of its id replaced: { id?, type: database, database, connection? | pool? } or { id?, type: mig-schema, schema }')
+@api('check/plan/param/set', 'a parameter of a check plan added, or the one of its id bound anew (to another instance of its type, or to none): { id?, type: database, database?, connection? | pool? } or { id?, type: mig-schema, schema? }')
 def api_check_plan_param_set(ctx, id: str, param: dict):
     from dmt.check.check_plan import plan_param_set
     return plan_param_set(ctx.project, id, param)
@@ -95,6 +148,12 @@ def api_check_plan_param_remove(ctx, id: str, param: str):
 def api_check_plan_table_list(ctx, id: str, param: str):
     from dmt.check.check_plan import plan_table_list
     return plan_table_list(ctx.project, id, param)
+
+
+@api('check/plan/table/get', 'one table of a database parameter as read, with its columns: of concern or not (the table a lookup refers to)')
+def api_check_plan_table_get(ctx, id: str, param: str, table: str):
+    from dmt.check.check_plan import plan_table_get
+    return plan_table_get(ctx.project, id, param, table)
 
 
 @api('check/plan/table-map/list', 'the table maps and option set maps of a migration schema parameter: what an action may take its rules from')
@@ -137,10 +196,11 @@ def api_check_plan_action_remove(ctx, id: str, action: str):
 def api_check_plan_action_run(ctx, id: str, action: str, rowMax: Optional[int] = None):
     from dmt.check.check_plan import CheckPlan
     plan = CheckPlan(ctx.project, id)
-    found = dict(plan.action_list()).get(action)
+    found = plan.action_find(action)
     if found is None:
         raise invalid(f'the plan has no action {action}')
-    said = {'paramList': plan.param_list, 'choiceMapList': [{'key': key, **one} for key, one in plan.choice_map_list()], 'option': plan.data.get('option') or {}, 'action': found}
+    said = {'paramList': plan.param_list, 'choiceMapList': [{'key': key, **one} for key, one in plan.choice_map_list()], 'option': plan.data.get('option') or {},
+            'local': plan.data.get('local') or {}, 'action': {key: value for key, value in found.items() if key != 'id'}}
     return _action_run(ctx.project, said, rowMax)
 
 
@@ -214,7 +274,7 @@ def api_check_exec_get(ctx, id: str):
     return CheckExec(ctx.project, id).describe(is_detailed=True)
 
 
-@api('check/exec/create', 'an execution of a check plan as it is now: the plan resolved and frozen into it; refused while the plan has an error')
+@api('check/exec/create', 'an execution of a check plan as it is now: the plan resolved and frozen into a resource of its own, which says where it came from (the plan, its version) and depends on nothing of it; the version is kept as it was from then on; refused while the plan has an error')
 def api_check_exec_create(ctx, plan: str, name: str = ''):
     from dmt.check.check_exec import exec_create
     return exec_create(ctx.project, plan, name)
@@ -239,7 +299,7 @@ def api_check_exec_pause(ctx, id: str):
     return CheckExec(ctx.project, id).pause(ctx.caller)
 
 
-@api('check/exec/frozen', 'the plan a check execution froze: its parameters, the spec of every action')
+@api('check/exec/frozen', 'the plan a check execution froze, a resource of its own: where it came from, its document with every definition it used, its parameters, the spec of every action, what was left out and why, the plan as its page draws it (view)')
 def api_check_exec_frozen(ctx, id: str):
     from dmt.check.check_exec import CheckExec
     return CheckExec(ctx.project, id).frozen()

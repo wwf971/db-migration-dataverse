@@ -115,13 +115,16 @@ def _choice_merge(schema: dict, choice_doc: Optional[dict]) -> tuple:
     return {**schema, 'choiceList': merged}, aside
 
 
-def items_build(doc: dict, db: str, choice_doc: Optional[dict] = None) -> dict:
+def items_build(doc: dict, db: str, choice_doc: Optional[dict] = None, is_scoped: bool = False) -> dict:
     """the items the views of cloud-dev-vis draw, as canvas_view makes them of a canvas, from one version
     of it (and one of the option-set list): { itemList, choiceAsideList, tableCount, choiceCount }.
     Nothing else is read: a table looked up from the canvas and not on it is named by what the canvas holds"""
     # the functions drawing a table and an option set as the migration schema draws them
     from dmt.schema.schema_item import SYSTEM_COLUMN_SKIP, choice_item_build, table_item_build
     schema, aside = _choice_merge(doc.get('schema') or {}, choice_doc)
+    # narrowed by a table scope: the option sets its tables use, none beside them (as the app draws it)
+    if is_scoped:
+        aside = []
     index = SchemaIndex(schema)
     present = [table['logical'] for table in index.table_list()]
     key_by_logical = {logical: f'canvas.{db}.table.{logical}' for logical in present}
@@ -134,7 +137,7 @@ def items_build(doc: dict, db: str, choice_doc: Optional[dict] = None) -> dict:
                                 choice_type_set=CHOICE_TYPE_SET)
         item_list.append({'key': key_by_logical[logical], 'kind': 'schema-table', 'name': data['name'], 'path': f'/canvas/schema/{db}/table/{logical}', 'data': data})
     # a whole scan holds option sets no column of its tables uses: they are drawn too, as the app draws it
-    if doc.get('action') == 'scan-all':
+    if doc.get('action') == 'scan-all' and not is_scoped:
         for choice in index.choice_by_name.values():
             choice_needed.setdefault(choice_key(choice), choice)
     for key, choice in choice_needed.items():
@@ -189,10 +192,11 @@ def _version_of(versions: List[dict], version: Optional[str], what: str) -> dict
 
 def export_run(project, database_id: str, canvas: Optional[str] = None, canvasVersion: Optional[str] = None,
                isChoiceList: bool = True, choiceItemKey: str = KIND_CHOICE_LIST, choiceVersion: Optional[str] = None,
-               fileName: Optional[str] = None, language: str = 'en') -> dict:
+               fileName: Optional[str] = None, language: str = 'en', tableScope: Optional[dict] = None) -> dict:
     """one saved version of a canvas made by a scan, with one version of the option-set list or none,
-    written as one HTML file. Defaults: the main canvas when a scan made it, else the newest made by a
-    scan; its head; the head of the option-set list when there is one"""
+    written as one HTML file. Defaults: the newest canvas made by a scan; its head; the head of the
+    option-set list when there is one. tableScope: a table scope of the database ({ scope, groupList? })
+    narrowing what is drawn to its tables, and the option sets they use (doc/dmt_core_scope.md#narrowing-a-view)"""
     file_name = file_name_check(fileName)
     if not isinstance(isChoiceList, bool):
         raise invalid('isChoiceList is true or false')
@@ -211,6 +215,18 @@ def export_run(project, database_id: str, canvas: Optional[str] = None, canvasVe
     if (doc or {}).get('origin') != 'action':
         raise invalid('only a canvas made by a scan is exported: it is what the database was when it was read')
     detail = known.item_detail(canvas_key, canvas_version['versionId'], preview_max=1)
+    scope_said = None
+    if tableScope:
+        from dmt.scope.scope_set import reading_scoped, scope_ref_check
+        table_ref = scope_ref_check(tableScope, 'table')
+        table_ref = {**table_ref, 'holder': table_ref.get('holder') or known.id}
+        scoped = reading_scoped(project, {'schema': doc.get('schema') or {}, 'tableTime': doc.get('tableTime') or {}}, table_ref, None)
+        if not scoped['schema'].get('tableList'):
+            raise invalid('nothing of the canvas is in the scope chosen: choose another scope, or none')
+        doc = {**doc, 'schema': scoped['schema'], 'tableTime': scoped['tableTime']}
+        concern = scoped.get('concern') or {}
+        scope_said = {'ref': table_ref, 'text': ((concern.get('tableScope') or {}).get('text')) or table_ref['scope'],
+                      'tableCount': concern.get('tableCount'), 'tableTotal': concern.get('tableTotal')}
     choice_doc, choice_source = None, None
     if isChoiceList:
         if choiceItemKey not in KIND_LIST:
@@ -222,15 +238,15 @@ def export_run(project, database_id: str, canvas: Optional[str] = None, canvasVe
             choice_source = {'key': choiceItemKey, 'itemId': known.item_detail(choiceItemKey, picked['versionId'], preview_max=1)['itemId'],
                              'versionId': picked['versionId'], 'time': choice_doc.get('time'), 'scan': {'scope': picked['scope'], 'columns': picked['columns']}}
     db = known.id
-    built = items_build(doc, db, choice_doc)
+    built = items_build(doc, db, choice_doc, is_scoped=bool(scope_said))
     source = {'object': detail['object'], 'objectName': detail['objectName'], 'database': known.id,
               'canvas': {'key': canvas_key, 'itemId': detail['itemId'], 'versionId': canvas_version['versionId'], 'time': doc.get('time'),
                          'action': doc.get('action'), 'name': doc.get('name')},
-              'choiceList': choice_source}
+              'choiceList': choice_source, **({'tableScope': scope_said} if scope_said else {})}
     export_id = id_new()
     data = {'kind': DATA_KIND, 'format': DATA_FORMAT, 'exportId': export_id, 'timeExported': time_now(), 'language': language,
             'database': {'id': known.id, 'name': known.database.get('name') or known.id}, 'db': db,
-            'canvas': {'id': chosen['id'], 'name': doc.get('name') or chosen['name'], 'action': doc.get('action'), 'time': doc.get('time'),
+            'canvas': {'id': chosen['id'], 'name': (doc.get('name') or chosen['name']) + (f' · {scope_said["text"]}' if scope_said else ''), 'action': doc.get('action'), 'time': doc.get('time'),
                        'isSystemColumnShown': bool(doc.get('isSystemColumnShown'))},
             'itemList': built['itemList'], 'choiceAsideList': built['choiceAsideList'], 'source': source}
     js, css = viewer_read()
@@ -246,10 +262,11 @@ def api_input(ctx, id: str):
     return input_get(ctx.project, id)
 
 
-@api('er-diagram-html/export', 'one saved version of a canvas made by a scan, with one saved version of the option-set list or none, written as one HTML file of its scenes')
+@api('er-diagram-html/export', 'one saved version of a canvas made by a scan, with one saved version of the option-set list or none, written as one HTML file of its scenes; tableScope: narrowed to the tables of a scope of the database')
 def api_export(ctx, id: str, canvas: Optional[str] = None, canvasVersion: Optional[str] = None, isChoiceList: bool = True,
-               choiceItemKey: str = KIND_CHOICE_LIST, choiceVersion: Optional[str] = None, fileName: Optional[str] = None, language: str = 'en'):
-    return export_run(ctx.project, id, canvas, canvasVersion, isChoiceList, choiceItemKey, choiceVersion, fileName, language)
+               choiceItemKey: str = KIND_CHOICE_LIST, choiceVersion: Optional[str] = None, fileName: Optional[str] = None, language: str = 'en',
+               tableScope: Optional[dict] = None):
+    return export_run(ctx.project, id, canvas, canvasVersion, isChoiceList, choiceItemKey, choiceVersion, fileName, language, tableScope)
 
 
 @api('er-diagram-html/download', 'an ER diagram made before, as base64, with its file name and its source')

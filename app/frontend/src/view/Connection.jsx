@@ -66,7 +66,7 @@ export const ConnectionDetail = observer(function ConnectionDetail({ id }) {
         </PartCard>
         <PartCard title={authInfo.isSignin ? 'Sign-in and secrets' : 'Secrets'} action={<Stack direction="row" spacing={1}>
           {authInfo.isSignin && <ActionButton icon={<LoginOutlined />} variant={isSignedIn || detail.secretState.password ? 'outlined' : 'contained'} onClick={() => store.dialogOpen('connection-signin', { id })}>{isSignedIn ? 'Sign in again' : 'Sign in'}</ActionButton>}
-          <ActionButton icon={<KeyOutlined />} disabled={secretList.length === 0} onClick={() => store.dialogOpen('connection-secret', { id })}>{t('Store')}</ActionButton>
+          <ActionButton icon={<KeyOutlined />} disabled={secretList.length === 0} disabledWhy={t('Its way of signing in takes no secret.')} onClick={() => store.dialogOpen('connection-secret', { id })}>{t('Store')}</ActionButton>
         </Stack>}>
           {secretList.length === 0 && <Typography variant="body2" color="text.secondary">{t('Its authentication needs none.')}</Typography>}
           <Stack spacing={0.75}>

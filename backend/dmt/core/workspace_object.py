@@ -278,10 +278,14 @@ class WorkspaceObject:
 
     # ---------- the writes
     def put(self, kind: str, key: str, data: Any, partition: Optional[str] = None, lang: str = 'yaml', name: Optional[str] = None,
-            path_list: Optional[List[str]] = None, note: str = '') -> dict:
+            path_list: Optional[List[str]] = None, note: str = '', mode: str = 'version') -> dict:
         """an item written: made when absent (in the data folder named, else real), else a new version
-        when its text changed. Answers { key, versionId, isChanged }. Every write passes the rule of the
-        data folders: what it names lies in its own folder when either is an example (dmt/core/isolation.py)"""
+        when its text changed (mode version), or its head rewritten where it is (mode in-place, the asset
+        layer's save in place: a new version only when the head is locked). Answers { key, versionId,
+        isChanged }. Every write passes the rule of the data folders: what it names lies in its own
+        folder when either is an example (dmt/core/isolation.py)"""
+        if mode not in ('version', 'in-place'):
+            raise invalid(f'an item is written as a new version or in place, not {mode}')
         text = text_of(data, lang)
         before = self.record(key)
         folder = (before.get('partition') or PARTITION_DEFAULT) if before else folder_check(partition)
@@ -299,13 +303,34 @@ class WorkspaceObject:
             raise invalid(f'the item {key} is a {record.get("kind")}, not a {kind}')
         folder = writer.obj.item_dir_of(record['itemId'])
         head_before = (yaml_read(os.path.join(folder, 'item.yaml'), {}) or {}).get('versionIdHead') if folder else None
-        version = writer.asset_update(key, text, note=note or 'changed')
+        if mode == 'in-place':
+            version = writer.asset_write(key, text, note=note or 'changed')['version']
+        else:
+            version = writer.asset_update(key, text, note=note or 'changed')
         if (name is not None and name != (record.get('name') or '')) or (path_list is not None and list(path_list) != list(record.get('pathList') or [])):
             writer.asset_meta_set(key, name=name, path_list=path_list)
         self.reread(writer)
         version_id = (version or {}).get('versionId') if isinstance(version, dict) else None
         head = self.version_head(key)
         return {'key': key, 'versionId': head, 'isChanged': bool(version_id) and head != head_before}
+
+    def meta_set(self, key: str, name: Optional[str] = None, path_list: Optional[List[str]] = None) -> None:
+        """what the list says of an item (its name, its paths), its versions left as they are"""
+        record = self.record(key)
+        if not record:
+            raise not_found(f'the workspace has no item {key}')
+        if (name is None or name == (record.get('name') or '')) and (path_list is None or list(path_list) == list(record.get('pathList') or [])):
+            return
+        writer = self.writer()
+        writer.asset_meta_set(key, name=name, path_list=path_list)
+        self.reread(writer)
+
+    def version_lock_set(self, key: str, version_id: str, is_locked: bool, note: Optional[str] = None) -> None:
+        """a version of an item kept as it was (locked: never rewritten in place, never removed), or no
+        longer"""
+        writer = self.writer()
+        writer.asset_version_lock_set(key, version_id, is_locked, note)
+        self.reread(writer)
 
     def head_set(self, key: str, version_id: str) -> None:
         writer = self.writer()

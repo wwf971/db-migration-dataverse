@@ -14,7 +14,9 @@ project (dmt/core/graph.py; doc/chk_impl.md#as-resources):
     plan      -> a database           {param}        the id of the parameter the database is (source, target)
     plan      -> a connection, pool   through        what the database of a parameter is reached through
     plan      -> a migration schema   rules from     a schema given to the plan (drawn where the schema is)
-    execution -> its plan             executes
+
+An execution has no edge to the plan it was made from: it froze it into a resource of its own and says
+where it came from (its text), following none of it (doc/chk_impl.md#the-execution).
 """
 from __future__ import annotations
 
@@ -48,16 +50,18 @@ def check_graph(project: Project) -> dict:
     node_list.append({'path': PLAN_PATH, 'parent': ROOT_PATH, 'kind': 'check-plan', 'label': 'Check plans', 'text': _count(len(plans), 'plan'), 'isCollection': True})
     for one in plans:
         path = f'{PLAN_PATH}/{one["id"]}'
-        node_list.append({'path': path, 'parent': PLAN_PATH, 'kind': 'check-plan', 'label': one.get('name') or one['id'], 'text': one.get('problem') or _count(one.get('actionCount') or 0, 'action'),
+        version = one.get('version') or {}
+        text = one.get('problem') or _count(one.get('actionCount') or 0, 'action') + (f' · v{version["number"]}' if version.get('number') else '') + (' · not saved' if version.get('isDirty') else '')
+        node_list.append({'path': path, 'parent': PLAN_PATH, 'kind': 'check-plan', 'label': one.get('name') or one['id'], 'text': text,
                           **example_mark(one), **({'status': 'failed'} if one.get('problem') else {})})
         for param in one.get('paramList') or []:
-            if param.get('type') == 'database':
+            if param.get('type') == 'database' and param.get('database'):
                 edge_list.append({'source': path, 'target': f'/database/{param.get("database")}', 'label': str(param.get('id'))})
                 if param.get('pool'):
                     edge_list.append({'source': path, 'target': f'/pool/{param["pool"]}', 'label': 'through'})
                 elif param.get('connection'):
                     edge_list.append({'source': path, 'target': f'/connection/{param["connection"]}', 'label': 'through'})
-            elif param.get('type') == 'mig-schema':
+            elif param.get('type') == 'mig-schema' and param.get('schema'):
                 edge_list.append({'source': path, 'target': f'/mig-schema/{param.get("schema")}', 'label': 'rules from'})
         # the scopes of the plan's own: what it holds, as a database holds its own
         if not one.get('problem'):
@@ -71,9 +75,6 @@ def check_graph(project: Project) -> dict:
         text = one.get('problem') or (f'{progress.get("actionDone", 0)} of {progress.get("actionTotal", 0)} actions' if progress else '')
         node_list.append({'path': path, 'parent': EXEC_PATH, 'kind': 'check-exec', 'label': one.get('name') or one['id'], 'text': text, 'status': 'failed' if one.get('problem') else exec_status_of(one),
                           'state': one.get('state'), **example_mark(one)})
-        plan = (one.get('plan') or {}).get('key')
-        if plan:
-            edge_list.append({'source': path, 'target': f'{PLAN_PATH}/{plan}', 'label': 'executes'})
         if one.get('hasReport'):
             node_list.append({'path': f'{path}/report', 'parent': path, 'kind': 'check-report', 'label': 'Report', 'text': 'clean' if one.get('isClean') else 'with differences',
                               'status': 'completed' if one.get('isClean') else 'warning', **example_mark(one)})

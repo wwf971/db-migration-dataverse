@@ -43,6 +43,7 @@ import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import { ActionButton, COMPACT_FIELD_SX, DataTable, DetailDialog, SelectField, StatusChip, timeShort } from '../components/index.jsx';
+import { NumberField } from '../components/NumberField.jsx';
 import { isApp } from '../api.js';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
@@ -77,17 +78,9 @@ function StringListCell({ value, label, onCommit }) {
 }
 
 function NumberCell({ value, declare, disabled, onCommit }) {
-  const [text, setText] = useState(String(value ?? ''));
-  useEffect(() => { setText(String(value ?? '')); }, [value]);
-  const commit = () => {
-    const number = Number(text);
-    if (text.trim() === '' || !Number.isFinite(number)) { setText(String(value ?? '')); return; }
-    if (number !== value) onCommit(number);
-  };
   return (
-    <TextField size="small" type="number" value={text} disabled={disabled} onChange={(event) => setText(event.target.value)} onBlur={commit}
-      onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} sx={{ width: 110, ...COMPACT_FIELD_SX }}
-      slotProps={{ htmlInput: { min: declare.min, max: declare.max, 'aria-label': t(declare.label || declare.key) } }} />
+    <NumberField size="small" value={value ?? ''} disabled={disabled} min={declare.min} max={declare.max} onChange={onCommit}
+      ariaLabel={t(declare.label || declare.key)} sx={{ width: 130, ...COMPACT_FIELD_SX }} />
   );
 }
 
@@ -227,7 +220,7 @@ const ExampleSection = observer(function ExampleSection({ section, state, onChan
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                   <ScienceOutlined sx={{ fontSize: 20, color: 'text.secondary' }} />
                   <Typography variant="body2" sx={{ fontWeight: 600, flex: 1 }}>{t(type.label)}</Typography>
-                  <ActionButton icon={<AddOutlined />} busyKey={`example-add:${type.id}`} disabled={Object.keys(store.busy).some((key) => key.startsWith('example-'))}
+                  <ActionButton icon={<AddOutlined />} busyKey={`example-add:${type.id}`} disabled={Object.keys(store.busy).some((key) => key.startsWith('example-'))} disabledWhy={t('An example is being made or removed: wait until it is done.')}
                     onClick={() => act(`example-add:${type.id}`, 'example/add', { type: type.id }, (out) => t('The example {name} is added.', { name: store.exampleLabel({ example: { type: out.type, number: out.instance.split('-')[1] } }) }))}>Add</ActionButton>
                 </Stack>
                 <Typography variant="caption" color="text.secondary" component="div">{t(type.what)}</Typography>
@@ -254,7 +247,7 @@ const ExampleSection = observer(function ExampleSection({ section, state, onChan
                     </Typography>
                     {sure !== `reset:${one.instance}` && sure !== `remove:${one.instance}` && (
                       <Stack direction="row" spacing={0.5}>
-                        <Button size="small" startIcon={<RestartAltOutlined />} disabled={!one.isTypeKnown} onClick={() => setSure(`reset:${one.instance}`)}>{t('Reset…')}</Button>
+                        <ActionButton size="small" icon={<RestartAltOutlined />} disabled={!one.isTypeKnown} disabledWhy={t('This version of the app makes no example of its type: it can only be removed.')} onClick={() => setSure(`reset:${one.instance}`)}>Reset…</ActionButton>
                         <Button size="small" color="error" startIcon={<DeleteOutline />} onClick={() => setSure(`remove:${one.instance}`)}>{t('Remove…')}</Button>
                       </Stack>
                     )}
@@ -359,7 +352,7 @@ const LayerSection = observer(function LayerSection({ section, layer, setLayer }
           <SelectField label={t('Partition')} value={layerNew.partition} onChange={(partition) => setLayerNew({ ...layerNew, partition })} isCompact sx={{ minWidth: 220 }}
             optionList={['shared', 'local'].map((one) => ({ value: one, label: t(PARTITION_TEXT[one]) }))} />
           <TextField size="small" label={t('Name')} value={layerNew.label} placeholder={t('Layer')} onChange={(event) => setLayerNew({ ...layerNew, label: event.target.value })} sx={COMPACT_FIELD_SX} />
-          <TextField size="small" type="number" label={t('Order in its partition')} value={layerNew.order} onChange={(event) => setLayerNew({ ...layerNew, order: event.target.value })} sx={{ width: 150, ...COMPACT_FIELD_SX }} />
+          <NumberField size="small" label={t('Order in its partition')} value={layerNew.order} onChange={(value) => setLayerNew({ ...layerNew, order: value })} sx={{ width: 170, ...COMPACT_FIELD_SX }} />
           <ActionButton variant="contained" busyKey="config-layer-create" onClick={layerCreate}>Make</ActionButton>
           <ActionButton onClick={() => setLayerNew(null)}>Cancel</ActionButton>
         </Stack>

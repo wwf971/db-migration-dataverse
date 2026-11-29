@@ -11,7 +11,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
-import ButtonBase from '@mui/material/ButtonBase';
 import CircularProgress from '@mui/material/CircularProgress';
 import Divider from '@mui/material/Divider';
 import ListItemIcon from '@mui/material/ListItemIcon';
@@ -19,20 +18,20 @@ import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import CheckOutlined from '@mui/icons-material/CheckOutlined';
-import ExpandMoreOutlined from '@mui/icons-material/ExpandMoreOutlined';
-import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
-import { timeShort } from '../components/index.jsx';
+import { BarChip, timeShort } from '../components/index.jsx';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
 import {
   DATABASE_SCENE_ROOT, databaseProviderBuild, orderPathOf, readingChosenRead, readingChosenWrite, scanPathOf, scanTypeOf, scopeRefTextOf,
 } from '../graph/database-scenes.js';
-import { tableOrderProviderBuild } from '../graph/mig-table-order-scenes.js';
+import { tableOrderNarrow, tableOrderProviderBuild } from '../graph/mig-table-order-scenes.js';
+import { OrderScopeChip } from './MigTableOrder.jsx';
 import { scopeNew } from '../scope/scope-act.js';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { language, t } from '../i18n.js';
 import { canvasProviderBuild } from './Canvas.jsx';
+import { ScopeViewChip } from '../scope/ScopeViewChip.jsx';
 import { databaseScan, scanRunningOf } from './database-act.js';
 
 const CHOSEN = 'database.readingChosen';
@@ -48,21 +47,9 @@ function mountOfPath(path) {
 // what a scan result is read as: which version, which scope, and when its head last changed
 const readingKeyOf = (canvas, chosen, refreshCount) => JSON.stringify([canvas.id, chosen.version || `head:${canvas.time}:${canvas.versionCount}`, chosen.scope ?? null, refreshCount]);
 
-// a chip of the bar of the viewport, opening a menu: the look of its own buttons, with words
-const BarChip = ({ icon, label, title, onClick, isBusy }) => (
-  <ButtonBase title={title} aria-label={title} aria-haspopup="menu" onClick={onClick}
-    sx={{ flex: 'none', height: 26, px: 0.875, gap: 0.5, borderRadius: '6px', border: 1, borderColor: 'divider', color: 'text.secondary', fontSize: 12.5, whiteSpace: 'nowrap', maxWidth: 200,
-      '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } }}>
-    {isBusy ? <CircularProgress size={12} thickness={5} /> : icon}
-    <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</Box>
-    <ExpandMoreOutlined sx={{ fontSize: 15, ml: -0.25 }} />
-  </ButtonBase>
-);
-
 // the version and the scope a scan result is shown with, in the bar while it is shown
-const ReadingChips = observer(function ReadingChips({ database, canvas, reading, scopeList, isLoading, onChoose }) {
+const ReadingChips = observer(function ReadingChips({ database, databaseName, canvas, reading, scopeList, isLoading, onChoose }) {
   const [versionAnchor, setVersionAnchor] = useState(null);
-  const [scopeAnchor, setScopeAnchor] = useState(null);
   const [versionList, setVersionList] = useState(null);
   const chosen = readingChosenRead(uiState.get(CHOSEN), database, canvas.id);
   const type = scanTypeOf(canvas);
@@ -73,17 +60,15 @@ const ReadingChips = observer(function ReadingChips({ database, canvas, reading,
   const versionShown = reading?.reading;
   // short, so the path before them keeps its room: the day and the minute; the whole time in the menu
   const versionLabel = !chosen.version ? t('Head') : versionShown?.versionTime ? t('Version {time}', { time: timeShort(versionShown.versionTime).slice(5, 16) }) : t('An older version');
-  const concern = reading?.concern;
-  const concernText = concern ? (type === 'choice' ? `${concern.choiceCount}/${concern.choiceTotal}` : `${concern.tableCount}/${concern.tableTotal}`) : '';
-  const scopeLabel = chosen.scope ? [scopeRefTextOf(scopeList, chosen.scope), concernText].filter(Boolean).join(' · ') : t('No scope');
-  const scopeOfType = scopeList.filter((one) => one.type === type);
-  const isChosen = (ref) => (ref?.scope ?? '') === (chosen.scope?.scope ?? '') && (ref?.groupList?.[0] ?? '') === (chosen.scope?.groupList?.[0] ?? '');
-  const choose = (patch) => { setVersionAnchor(null); setScopeAnchor(null); onChoose(patch); };
+  const choose = (patch) => { setVersionAnchor(null); onChoose(patch); };
   const mark = (isOn) => <ListItemIcon>{isOn ? <CheckOutlined sx={{ fontSize: 17 }} /> : null}</ListItemIcon>;
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mr: 0.5 }}>
       <BarChip icon={<HistoryOutlined sx={{ fontSize: 15 }} />} label={versionLabel} isBusy={isLoading} title={t('Which version of the scan result is shown')} onClick={versionOpen} />
-      <BarChip icon={<FilterAltOutlined sx={{ fontSize: 15 }} />} label={scopeLabel} title={t(type === 'choice' ? 'The option sets shown: those of a scope, or every one' : 'The tables shown: those of a scope, or every one')} onClick={(event) => setScopeAnchor(event.currentTarget)} />
+      {/* the scope it is narrowed by: a table scope for a scan of tables, an option set scope for one of option sets alone */}
+      <ScopeViewChip type={type} holderList={[{ holder: database, label: databaseName, scopeList, path: `/database/${database}` }]} value={chosen.scope}
+        countText={concernCountOf(reading?.concern, type)} selected={reading?.concern ? { missingCount: (reading.problemList ?? []).filter((one) => one.level === 'warning').length } : null}
+        onChange={(scope) => onChoose({ scope })} />
       <Menu anchorEl={versionAnchor} open={Boolean(versionAnchor)} onClose={() => setVersionAnchor(null)} slotProps={{ paper: { sx: { maxHeight: 420, minWidth: 300 } } }}>
         <MenuItem dense onClick={() => choose({ version: '' })}>{mark(!chosen.version)}<ListItemText primary={t('Head')} secondary={t('The latest reading, following every new scan')} /></MenuItem>
         <Divider />
@@ -96,28 +81,19 @@ const ReadingChips = observer(function ReadingChips({ database, canvas, reading,
           </MenuItem>
         ))}
       </Menu>
-      <Menu anchorEl={scopeAnchor} open={Boolean(scopeAnchor)} onClose={() => setScopeAnchor(null)} slotProps={{ paper: { sx: { maxHeight: 420, minWidth: 280 } } }}>
-        <MenuItem dense onClick={() => choose({ scope: null })}>{mark(!chosen.scope)}<ListItemText primary={t('No scope')} secondary={t(type === 'choice' ? 'Every option set read' : 'Every table read')} /></MenuItem>
-        {scopeOfType.length > 0 && <Divider />}
-        {scopeOfType.flatMap((scope) => [
-          <MenuItem key={scope.id} dense onClick={() => choose({ scope: { scope: scope.id } })}>
-            {mark(isChosen({ scope: scope.id }))}<ListItemText primary={scope.name} secondary={t('{count} items', { count: scope.itemCount ?? 0 })} />
-          </MenuItem>,
-          ...(scope.groupList ?? []).map((group) => (
-            <MenuItem key={`${scope.id}/${group.id}`} dense onClick={() => choose({ scope: { scope: scope.id, groupList: [group.id] } })} sx={{ pl: 4 }}>
-              {mark(isChosen({ scope: scope.id, groupList: [group.id] }))}<ListItemText primary={group.name} secondary={t('{count} items', { count: group.itemCount ?? 0 })} />
-            </MenuItem>
-          )),
-        ])}
-        {scopeOfType.length === 0 && <MenuItem dense disabled sx={{ whiteSpace: 'normal', maxWidth: 320 }}>{t(type === 'choice' ? 'The database has no option set scope yet.' : 'The database has no table scope yet.')}</MenuItem>}
-      </Menu>
     </Box>
   );
 });
 
+// how many of how many a scope keeps of a reading, as the chip says it: 6/36
+export const concernCountOf = (concern, type) => (!concern ? '' : type === 'choice' ? `${concern.choiceCount}/${concern.choiceTotal}` : `${concern.tableCount}/${concern.tableTotal}`);
+
 // detail, actionList: what the page read (database/get, database/action/list); onMode: the other mode
 export const DatabaseOverview = observer(function DatabaseOverview({ id, detail, actionList, onMode }) {
   const [extra, setExtra] = useState({ scopeList: [], orderList: [] });
+  // an order mounted, narrowed by a table scope (doc/dmt_core_scope.md#narrowing-a-view): what the scope chosen keeps, by order
+  const [orderSelectedById, setOrderSelectedById] = useState({});
+  const onOrderSelected = useCallback((orderId, selected) => setOrderSelectedById((old) => (old[orderId] === selected ? old : { ...old, [orderId]: selected })), []);
   const [switchStore, setSwitchStore] = useState(null);
   // what was read of each mount: { [mount path]: { key, data?, order?, message } }, kept while another reading of it is read
   const [readingByPath, setReadingByPath] = useState({});
@@ -209,13 +185,15 @@ export const DatabaseOverview = observer(function DatabaseOverview({ id, detail,
       const entry = readingByPath[mount.path];
       if (!entry) return { mount, message: t('Reading the migration order…') };
       if (entry.message) return { mount, message: t(entry.message) };
-      return { mount, provider: cached(`${mount.path}|${entry.key}|${language.code}`, () => tableOrderProviderBuild(entry.order.result, { word: t, title: order.name, signature: entry.key,
+      const logicalSet = orderSelectedById[order.id]?.logicalSet ?? null;
+      const narrowKey = logicalSet ? [...logicalSet].sort().join(',') : '*';
+      return { mount, provider: cached(`${mount.path}|${entry.key}|${narrowKey}|${language.code}`, () => tableOrderProviderBuild(tableOrderNarrow(entry.order.result, logicalSet), { word: t, title: order.name, signature: `${entry.key}|${narrowKey}`,
         act: { tableOpen: (logical) => store.dialogOpen('table-detail', { database: id, table: logical }) } })) };
     });
     // only the providers of what is mounted now are kept
     for (const key of [...providerCache.current.keys()]) if (!usedKeySet.has(key)) providerCache.current.delete(key);
     return [...scanMountList, ...orderMountList];
-  }, [canvasList, extra.orderList, readingByPath, language.code]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [canvasList, extra.orderList, readingByPath, orderSelectedById, language.code]); // eslint-disable-line react-hooks/exhaustive-deps
   const chooseOf = useCallback((canvasId) => (patch) => uiState.set(CHOSEN, readingChosenWrite(uiState.get(CHOSEN), id, canvasId, patch)), [id]);
   // what a link or a command of the scenes does
   const act = useMemo(() => ({
@@ -255,9 +233,9 @@ export const DatabaseOverview = observer(function DatabaseOverview({ id, detail,
   // what the bar of a viewport holds: the scene it shows said to the page, and while that is a scan result,
   // the version and the scope it is shown with
   const barTrailing = useCallback((viewStore) => (
-    <OverviewBar viewStore={viewStore} database={id} canvasList={canvasList} readingByPath={readingByPath} scopeList={extra.scopeList} loadingKey={loadingKey}
+    <OverviewBar viewStore={viewStore} database={id} databaseName={detail.name} canvasList={canvasList} readingByPath={readingByPath} scopeList={extra.scopeList} loadingKey={loadingKey} onOrderSelected={onOrderSelected}
       wantedKey={wanted?.key ?? ''} onPath={setPathShown} onChooseOf={chooseOf} />
-  ), [id, canvasList, readingByPath, extra.scopeList, loadingKey, wanted?.key, chooseOf]);
+  ), [id, canvasList, readingByPath, extra.scopeList, loadingKey, wanted?.key, chooseOf, onOrderSelected]);
   return (
     <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <DiagramScenes provider={provider} pathInitial={DATABASE_SCENE_ROOT} onStore={setSwitchStore} barTrailing={barTrailing} title={detail.name} />
@@ -265,11 +243,14 @@ export const DatabaseOverview = observer(function DatabaseOverview({ id, detail,
   );
 });
 
-const OverviewBar = observer(function OverviewBar({ viewStore, database, canvasList, readingByPath, scopeList, loadingKey, wantedKey, onPath, onChooseOf }) {
+const OverviewBar = observer(function OverviewBar({ viewStore, database, databaseName, canvasList, readingByPath, scopeList, loadingKey, wantedKey, onPath, onChooseOf, onOrderSelected }) {
   const pathCurrent = viewStore.pathCurrent;
   useEffect(() => { onPath(pathCurrent); }, [pathCurrent, onPath]);
   const mount = mountOfPath(pathCurrent);
+  // an order: the table scope it is narrowed by, as on its page
+  const orderRead = mount?.kind === 'order' ? readingByPath[mount.path]?.order : null;
+  if (orderRead) return <OrderScopeChip database={database} databaseName={databaseName} orderId={mount.id} scopeList={scopeList} logicalList={orderRead.result.tableList.map((one) => one.logical)} onSelected={onOrderSelected} />;
   const canvas = mount?.kind === 'scan' ? canvasList.find((one) => one.id === mount.id) : null;
   if (!canvas) return null;
-  return <ReadingChips database={database} canvas={canvas} reading={readingByPath[mount.path]?.data} scopeList={scopeList} isLoading={Boolean(wantedKey) && loadingKey === wantedKey} onChoose={onChooseOf(canvas.id)} />;
+  return <ReadingChips database={database} databaseName={databaseName} canvas={canvas} reading={readingByPath[mount.path]?.data} scopeList={scopeList} isLoading={Boolean(wantedKey) && loadingKey === wantedKey} onChoose={onChooseOf(canvas.id)} />;
 });

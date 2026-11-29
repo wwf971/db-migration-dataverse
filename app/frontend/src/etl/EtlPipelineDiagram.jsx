@@ -4,8 +4,8 @@
 //
 //   <EtlPipelineDiagram source target stepList targetStepList? isJudged? isAbandoned? />
 import { useMemo } from 'react';
-import Box from '@mui/material/Box';
 import { DiagramStill } from '../diagram/DiagramHost.jsx';
+import { SidewaysScroll } from '../components/SidewaysScroll.jsx';
 import { language, t } from '../i18n.js';
 import { etlPipelineDiagramBuild } from './etl-diagram.js';
 
@@ -19,8 +19,9 @@ export function EtlPipelineDiagram({ source, target, stepList, targetStepList, i
   const widthNatural = diagram.nodes.reduce((right, node) => Math.max(right, node.position.x + node.size.width), 0);
   const isFit = widthNatural <= FIT_WIDTH_MAX;
   return (
-    <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.default', px: 1.5, py: 1.25, overflowX: isFit ? 'hidden' : 'auto', minHeight: 92 }}>
+    // a long one scrolls sideways, its scrollbar in sight wherever the page around it is scrolled
+    <SidewaysScroll isOff={isFit} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.default' }} scrollSx={{ px: 1.5, py: 1.25, minHeight: 92 }}>
       <DiagramStill key={key} diagram={diagram} padding={2} isFit={isFit} />
-    </Box>
+    </SidewaysScroll>
   );
 }

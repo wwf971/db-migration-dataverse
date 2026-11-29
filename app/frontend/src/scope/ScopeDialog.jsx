@@ -59,7 +59,7 @@ function ScopeItemAdd({ holder, id, database = '', type, group: groupGiven = '',
   const entryBy = useMemo(() => new Map((data?.entryList ?? []).map((entry) => [entry.logical, entry])), [data]);
   const isTable = type === 'table';
   return (
-    <FormDialog title={t(isTable ? 'Add tables to the scope' : 'Add option sets to the scope')} width="md" busyKey="scope-item-add" isDisabled={!valueList.length} onClose={onClose}
+    <FormDialog title={t(isTable ? 'Add tables to the scope' : 'Add option sets to the scope')} width="md" busyKey="scope-item-add" isDisabled={!valueList.length} actionWhy={t('Tick at least one first.')} onClose={onClose}
       actionLabel={t(isTable ? 'Add {count} tables' : 'Add {count} option sets', { count: valueList.length })}
       lead={data?.database ? t(isTable
         ? 'The tables of {database}: every table whose name was listed, and those read with their columns. Tick those of concern.'
@@ -89,7 +89,7 @@ function ScopeItemType({ holder, id, type, group: groupGiven = '', onClose }) {
   const parsed = useMemo(() => scopeItemListParse(text), [text]);
   const logicalCount = parsed.itemList.filter((one) => one.logical).length;
   return (
-    <FormDialog title={t('Add items by their names')} width="sm" busyKey="scope-item-add" isDisabled={!parsed.itemList.length} onClose={onClose}
+    <FormDialog title={t('Add items by their names')} width="sm" busyKey="scope-item-add" isDisabled={!parsed.itemList.length} actionWhy={t('Paste or type at least one name first.')} onClose={onClose}
       actionLabel={t('Add {count} items', { count: parsed.itemList.length })}
       lead={t('One name per line: a logical name (new_member), a display name (会員情報), or both on one line, set apart by a tab or a comma (a row copied from a sheet). A name need not be read yet: it is found once the database is read.')}
       onAction={() => act('scope-item-add', () => store.call('scope/item/add', { holder, id, itemList: parsed.itemList, ...(group ? { groupList: [group] } : {}) }), { success: (out) => t('{count} items added.', { count: out.scope.addedCount }) })}>
@@ -114,7 +114,7 @@ function ScopeImport({ holder, onClose }) {
   const rowList = data?.scopeList ?? [];
   const one = rowList.find((row) => `${row.holder}:${row.id}` === chosen);
   return (
-    <FormDialog title={t('Import a scope')} width="md" busyKey="scope-import" isDisabled={!one} actionLabel={t('Import')} onClose={onClose}
+    <FormDialog title={t('Import a scope')} width="md" busyKey="scope-import" isDisabled={!one} actionWhy={t('Choose a scope first.')} actionLabel={t('Import')} onClose={onClose}
       lead={t('A scope of another resource copied here: of a database into a check plan given that database, of a check plan into its database. A copy: what becomes of the scope it was taken from changes nothing of it.')}
       onAction={() => act('scope-import', () => store.call('scope/import', { holder, source: { holder: one.holder, scope: one.id }, name: name.trim() }), { go: (out) => out.scope.path })}>
       {data?.error && <Alert severity="error">{data.error}</Alert>}
@@ -146,7 +146,7 @@ function ScopeDerive({ holder, id, name, groupList: groupGiven = [], onClose }) 
   const databaseList = info?.databaseList ?? [];
   const against = database || (info?.database?.param ?? info?.database?.id ?? '');
   return (
-    <FormDialog title={t('Derive an option set scope from {name}', { name: name ?? info?.scope?.name ?? '' })} busyKey="scope-derive" actionLabel={t('Derive')} isDisabled={!info || Boolean(info.error) || !against} onClose={onClose}
+    <FormDialog title={t('Derive an option set scope from {name}', { name: name ?? info?.scope?.name ?? '' })} busyKey="scope-derive" actionLabel={t('Derive')} isDisabled={!info || Boolean(info.error) || !against} actionWhy={t(!against ? 'There is no database to take its names from yet.' : info?.error ? 'It cannot be derived: see the error.' : 'Reading…')} onClose={onClose}
       lead={t('A new option set scope holding the option sets the columns of these tables use, as the database was read. It remembers what it was derived from, and is derived again from its page when the tables change.')}
       onAction={() => act('scope-derive', () => store.call('scope/derive', { holder, id, kind, database: against, groupList: groupIdList }), { go: (out) => out.scope.path, success: (out) => t(SCOPE_COUNT_TEXT.choice, { count: out.scope.itemCount }) })}>
       {info?.error && <Alert severity="error">{info.error}</Alert>}
@@ -183,7 +183,7 @@ function ScopeGroup({ holder, id, group, onClose }) {
   useEffect(() => { if (found && !form) setForm({ name: found.name, description: found.description ?? '' }); }, [found, form]);
   const problem = form ? groupNameProblem(form.name, groupList, group) : '';
   return (
-    <FormDialog title={t('Group {name}', { name: found?.name ?? '' })} busyKey="scope-group" actionLabel={t('Save')} isDisabled={!form || Boolean(problem)} onClose={onClose}
+    <FormDialog title={t('Group {name}', { name: found?.name ?? '' })} busyKey="scope-group" actionLabel={t('Save')} isDisabled={!form || Boolean(problem)} actionWhy={problem ? t(problem) : t('Reading…')} onClose={onClose}
       lead={t('A group is a subset of the items of its scope, with a name: a way of sorting what is of concern. What names the scope may name the group alone, or several groups together.')}
       onAction={() => act('scope-group', () => store.call('scope/group/update', { holder, id, group, name: form.name.trim(), description: form.description }), { success: 'Saved.' })}>
       <TextField autoFocus label={t('Name')} value={form?.name ?? ''} onChange={(event) => setForm({ ...form, name: event.target.value })} error={Boolean(form && problem)}

@@ -913,7 +913,7 @@ sceneList:
 | 1 | **Connection** | Say how a database is reached and as whom. For Dataverse online: a Microsoft account, by user and password or by signing in on Microsoft's page. |
 | 2 | **Database** | Register a database instance, choosing the API system the tool speaks to it (kept for good), and read from it what is needed: the names of its tables, its option sets, its tables with their columns (a scan). It is neither source nor target: that is said by a migration schema. |
 | 3 | **Canvas** | Look at tables of a database together; download its ER diagram as one HTML file. |
-| 4 | **Scope** | Say which tables and option sets of a database are of concern, sorted into groups when wanted; plan the order its tables are migrated in, from their lookups. |
+| 4 | **Scope** | Say which tables and option sets of a database are of concern, sorted into groups when wanted; plan the order its tables are migrated in, from their lookups. **Every view of tables can be narrowed to a scope**: the filter chip in the bar of the view (a scan, a canvas, a migration schema or plan, a check plan, a migration order, the ER diagram exported) chooses a scope or some of its groups, and only their tables are drawn; it is filled while it narrows, and says how many of how many are drawn. |
 | 5 | **Migration schema** | Make it from two databases (the same one may be both): it freezes what was read of them. Then decide what the names could not tell: the target table of each source table, how each column is processed (copied, through an option set map, a constant, or left out: 移管対象外), how each option set maps. |
 | 6 | **Migration plan** | Derive it from a schema: checks, batches of records by ranges of ids, checks after; add manual actions; read its problems before anything runs. |
 | 7 | **Connection pool** | When one account is too slow: many accounts, worked side by side. |
@@ -938,7 +938,7 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 0, y: 0}
       size: {width: 240, height: auto}
-      data: {title: 'Database: the source', text: 'A parameter of the plan. Its tables are those read of it last; the plan also says which connection or pool reaches it when it runs.', tone: blue}
+      data: {title: 'Database: the source', text: 'A parameter of the plan: a name and a type, bound to a database, bound to another at any time. Its tables are those read of it last, or those copied into the plan; the plan also says which connection or pool reaches it when it runs.', tone: blue}
       handles:
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: target
@@ -966,7 +966,7 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 400, y: 190}
       size: {width: 270, height: auto}
-      data: {title: Check plan, text: 'A series of check actions, each about one source table and one target table: which rows are checked, how a row finds its row (the same id, or a key), how each column is judged the same.', tone: teal}
+      data: {title: Check plan, text: 'A document kept in versions: a series of check actions, each about one source table and one target table (which rows are checked, how a row finds its row, how each column is judged the same), each naming its tables and columns and saying what it expects of them.', tone: teal}
       handles:
       - {id: in1, direction: in, anchor: {side: left, offset: 0.14}, isMarkerHidden: true}
       - {id: in2, direction: in, anchor: {side: left, offset: 0.38}, isMarkerHidden: true}
@@ -977,7 +977,7 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 830, y: 40}
       size: {width: 260, height: auto}
-      data: {title: Check execution, text: 'The plan as it was when the execution was made, run table by table in batches of rows. Paused and resumed; a batch is done whole or done again.', tone: green}
+      data: {title: Check execution, text: 'The plan as it was when the execution was made, frozen into a resource of its own: it says which version of which plan it came from, and follows none of it. Run table by table in batches of rows; paused and resumed; a batch is done whole or done again.', tone: green}
       handles:
       - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
       - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
@@ -1008,7 +1008,7 @@ sceneList:
     - id: plan-execution
       source: {nodeId: plan, handleId: right}
       target: {nodeId: execution, handleId: left}
-      label: {text: frozen by}
+      label: {text: 'frozen by (a copy)'}
     - id: execution-report
       source: {nodeId: execution, handleId: bottom}
       target: {nodeId: report, handleId: top}
@@ -1019,11 +1019,14 @@ sceneList:
 | --- | --- |
 | **Make a plan** | *New check plan* makes one at once; *From a migration schema…* makes one with the two databases of the schema, the schema itself, and an action for every table it migrates. On its page, **Parameters** says which databases it works on and through what each is reached. The tables are those read of each database last: read it again on its page to check against what it holds now. |
 | **Say what is of concern** | A database of thousands of tables is narrowed first: on the page of the database (or of the plan), **Scopes** makes a set of tables or of option sets (*Add tables…* ticks them under a search, or names are pasted), sorted into **groups** when wanted. *Change…* of a parameter then chooses its tables and option sets of concern: a scope, the whole of it or some of its groups (*Facility:{Masters,Ledgers}*). From then on the plan offers, names and suggests those alone. |
-| **Add actions** | *Add actions…*: the table maps of a migration schema given to the plan; or **the tables of concern, paired**: every source table with the target table it most likely corresponds to (by their names, also without the prefix of their publisher, and their columns), each pair ticked or changed, with how likely it is; or one pair of tables. The columns of each pair are matched and compared the way their types call for, but the columns left out (作成者, 作成日, 更新者, 更新日 unless you say otherwise). The diagram **Check mapping** draws every action as a line from its source table to its target table; a line opens its columns. |
-| **Say which rows** | In an action, **Rows checked** (its tile at the top of the form of the action, or its label in the scene of the action): a condition on a column (`state is 0`), or conditions joined by *All of*, *Any of*, *None of*, nested as deep as needed. |
+| **Add actions** | *Add actions…* asks one question at a time, the steps shown at its top: what the action checks (rows compared, or rows counted), one pair of tables or several at once, and then for several where they come from: **the tables of concern, paired** (every source table with the target table it most likely corresponds to, by their names, also without the prefix of their publisher, and their columns, each pair ticked or changed, with how likely it is) or the table maps of a migration schema given to the plan; the databases, the tables, how the columns are compared at first, and a last look at what will be added. The columns of each pair are matched and compared the way their types call for, but the columns left out (作成者, 作成日, 更新者, 更新日 unless you say otherwise). The diagram **Check mapping** draws every action as a line from its source table to its target table; a line opens its columns. |
+| **Say which rows** | In an action, **Rows of the source checked** and **Rows of the target checked** (their tiles at the top of the form of the action, or their labels in the scene of the action): a condition on a column (`state is 0`), or conditions joined by *All of*, *Any of*, *None of*, nested as deep as needed, drawn under them as you write them. *Common conditions* adds the usual ones at once: changed after a time, not changed since a time, made after a time, active rows only. A row of the source whose row in the target the target's conditions leave out is not checked; a row with no row in the target is still missing. |
 | **Say how a row is found** | **Rows found by**, beside it: *The same id* (the default), or *Found by key*: the columns whose values name the row. A row with no row of that key is **missing**; several rows of one key are **ambiguous**, an abnormality of the target. The scene of the action draws it in amber: a line from the id of the source table to the id of the target table, or from the columns of the key, through **AND** when there are several. |
+| **Keep versions** | Under the title of a plan, the line of its version: a change is kept as *not saved* until **Save into version N** or **Save as a new version…**; **Discard…** throws it away; **Versions** lists them, each read whole or checked out. A version an execution was made from is kept as it was (a lock): the changes after it are saved as a new version. *Run* with changes not saved asks first whether to save them. The list of the plans shows them as documents, as icons or as a list. |
+| **When a table or a column is gone** | A plan names what it takes from its databases: a table by its name, a column by its name with what it expects of it (its type, its option set). Bound to another database, or after a database was read again, what is not found is listed under **What it depends on** (the details of the plan): the action or the rule that needs it is left out, the rest runs. **Another table…**, **Another column…** point the actions at another name; **Take it as it is** accepts a column changed; **Bind…** binds the parameter to another database; **Localize…** copies the tables the plan uses into the plan, so the database changed or gone changes nothing of it. |
+| **Read what an execution ran** | On the page of an execution, the badge *Plan: …, version N* opens the plan as it was frozen, read only, as a document or as its scenes: never the plan itself, which may have changed since. |
 | **Find an action, a table, a column** | The list **Actions** is searched by a name or a table; in the scenes, *Find an action…* (the **+** of the bar) goes to the scene of the one chosen. A dropdown of many tables, columns or options has a search at its top. |
-| **Say when a column is the same** | A row of the table of rules opens it. *The same value*; *Through steps* (the source value is first trimmed, made half-width, cut to digits …: the same operators a migration schema writes a column through, with a value to try and the steps drawn); *Lookup* (the same record by its id, or by its name when the ids differ on purpose); *Option set* (the same value, the same label, or through an option set map); *Not compared* (廃棄). |
+| **Say when a column is the same** | A row of the table of rules opens it. *The same value*; *Through steps* (the source value is first trimmed, made half-width, cut to digits …: the same operators a migration schema writes a column through, with a value to try and the steps drawn); *Lookup* (the same record by its id, or by its name when the ids differ on purpose, or **the same values in the records referred to**: the columns of the two records said the same, one, several, any of them, as deep as needed, with the conditions drawn); *Option set* (the same value, the same label, or through an option set map); *Not compared* (廃棄). |
 | **Change it where it is drawn** | **The plan in scenes** draws the plan; an action opens as its two tables, each column of the source saying how it is compared. Click the cell *Compared as* of a column to choose its way; drag from a row to a row of the other table to say which column it is held against (pull a line off to drop the rule); click **Settings** for its name, its batch and whether it runs; click its title to rename it; then *Save*. An option set mapping the same way, by the cell *Paired with* of an option or its line. What makes, orders or removes something is under the **+** of the bar and a right-click. |
 | **Try it** | *Try it* in an action runs it on its first rows and shows what it would report, keeping nothing. |
 | **Run it** | *Run* makes an **execution**: the plan frozen as it is, then checked table by table, each cut into batches of rows (the size is an option of the plan). Its page shows every batch as a block in its state; *Pause* and *Resume* at any time. |

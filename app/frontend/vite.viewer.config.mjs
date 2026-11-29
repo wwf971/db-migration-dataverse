@@ -10,10 +10,12 @@ import { fileURLToPath } from 'node:url';
 // cloud-dev-vis by the alias @react-doc, its common ui answered by the app, every library the app's
 // copy. Built after the renderer, whose build empties dist/: npm run build:viewer.
 const requireHere = createRequire(import.meta.url);
-const { reactDocLocate } = requireHere('../script-build/app-config.js');
+const { reactCompMiscLocate, reactDocLocate } = requireHere('../script-build/app-config.js');
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const reactDoc = reactDocLocate();
+// the components a doc page gives the diagrams (property editor, color picker, path bar): src/diagram/DiagramHost.jsx
+const reactCompMisc = reactCompMiscLocate({ reactDoc });
 
 export default defineConfig({
   root: here,
@@ -24,6 +26,10 @@ export default defineConfig({
     alias: [
       { find: /^.*\/frontend\/UICommon\.js$/, replacement: path.join(here, 'src/diagram/diagram-ui-common.jsx') },
       { find: '@react-doc', replacement: reactDoc },
+      { find: '@react-comp-misc', replacement: reactCompMisc },
+      // what a module of react-doc imports of it by its name (its index), the same copy: never one found
+      // only through a workspace above the checkouts
+      { find: /^@wwf971\/react-comp-misc$/, replacement: path.join(reactCompMisc, 'src', 'index.js') },
     ],
     dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit',
       // the markdown and MDX libraries of react-doc's editing modules, as in vite.config.mjs

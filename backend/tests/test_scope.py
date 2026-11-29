@@ -231,22 +231,26 @@ class ConcernCase(ApiCase):
         self.assertEqual([one['logical'] for one in self.call('check/plan/table/list', id=plan, param='source')['tableList']], ['new_area', 'new_memberbasic'])
         pair_list = self.call('suggest/table/pair', source={'plan': plan, 'param': 'source'}, target={'plan': plan, 'param': 'target'})['pairList']
         self.assertEqual([(one['source']['logical'], one['target']['logical']) for one in pair_list], [('new_area', 'new_area'), ('new_memberbasic', 'new_member')])
-        # actions added for the pairs at once, their columns matched; a table out of concern is refused
+        # actions added for the pairs at once, their columns matched; an action names its tables itself, so one out of concern is said, not refused
         added = self.call('check/plan/action/add', id=plan, add={'pairList': [{'source': {'param': 'source', 'table': one['source']['logical']}, 'target': {'param': 'target', 'table': one['target']['logical']}} for one in pair_list]})
         self.assertEqual((len(added['addedList']), added['isRunnable']), (2, True))
-        self.assertIn('is not among the tables of concern of the parameter target', self.refused('check/plan/action/add', id=plan, add={'source': {'param': 'source', 'table': 'new_area'}, 'target': {'param': 'target', 'table': 'new_room'}}))
+        out_of = self.call('check/plan/action/add', id=plan, add={'source': {'param': 'source', 'table': 'new_area'}, 'target': {'param': 'target', 'table': 'new_room'}})
+        said = next(one for one in out_of['actionList'] if one['id'] == out_of['addedList'][0])['problemList']
+        self.assertTrue(any(one['level'] == 'warning' and 'is not among the tables of concern of the parameter target' in one['message'] for one in said), said)
+        self.call('check/plan/action/remove', id=plan, action=out_of['addedList'][0])
         # an execution freezes what was of concern with the plan
         frozen = plan_freeze(self.project, plan)
         self.assertEqual(frozen['paramList'][0]['concern']['tableScope']['name'], 'Members')
-        # a scope a parameter names is not removed; one that is gone, or finds nothing, keeps the plan from running
+        # a scope a parameter names is not removed; one that finds nothing narrows nothing: said, and the plan runs on what its actions name
         self.assertIn('choose another scope there first', self.refused('scope/remove', holder='legacy', id=of_database['id']))
         self.call('scope/update', holder='legacy', id=of_database['id'], itemList=['new_nothing'])
         broken = self.call('check/plan/get', id=plan)
-        self.assertFalse(broken['isRunnable'])
-        self.assertTrue(any(one['level'] == 'error' and 'nothing is of concern' in one['message'] for one in broken['problemList']))
-        # a scope of another database, or of another kind, is no scope a parameter may name
+        self.assertTrue(broken['isRunnable'])
+        self.assertIn('scope-missing', [one['kind'] for one in broken['dependList']])
+        self.assertEqual(broken['paramList'][0]['concern']['tableCount'], broken['paramList'][0]['concern']['tableTotal'])
+        # a scope is a set of names: one of another database is held against this one; a scope of another kind is refused
         other = self.call('scope/create', holder='cloud', type='table')['scope']
-        self.assertIn('a scope of its database or of the plan itself', self.refused('check/plan/param/set', id=plan, param={'id': 'source', 'type': 'database', 'database': 'legacy', 'tableScope': {'holder': 'cloud', 'scope': other['id']}}))
+        self.assertEqual(self.call('check/plan/param/set', id=plan, param={'id': 'source', 'type': 'database', 'database': 'legacy', 'tableScope': {'holder': 'cloud', 'scope': other['id']}})['paramList'][0]['tableScope']['holder'], 'cloud')
         self.assertIn('not of option sets', self.refused('check/plan/param/set', id=plan, param={'id': 'source', 'type': 'database', 'database': 'legacy', 'choiceScope': {'scope': of_database['id']}}))
         # the scopes of a plan go with it
         self.call('check/plan/remove', id=plan)
@@ -532,6 +536,53 @@ class ScanResultScopedCase(ApiCase):
         # the main canvas is no more: neither said of a database nor an api
         self.assertNotIn('canvasMain', self.call('database/get', id='legacy'))
         self.assertIn('canvas/main/set', self.refused('canvas/main/set', database='legacy', id=canvas['id']))
+
+
+
+class ViewNarrowedCase(ApiCase):
+    """a view of tables narrowed by a table scope, of option sets alone by an option set scope
+    (doc/dmt_core_scope.md#narrowing-a-view): what a scope named by its reference selects, and the
+    exports drawn of a database narrowed alike"""
+
+    def test_a_scope_named_by_its_reference_selects_its_tables_and_its_groups(self):
+        scope = self.call('scope/create', holder='legacy', type='table', name='Members', itemList=['new_memberbasic', 'new_area', 'new_gone'])['scope']
+        core = self.call('scope/group/create', holder='legacy', id=scope['id'], name='Core', itemList=['new_area'])['scope']['groupList'][0]
+        more = self.call('scope/group/create', holder='legacy', id=scope['id'], name='More', itemList=['new_memberbasic'])['scope']['groupList'][1]
+        whole = self.call('scope/select', ref={'holder': 'legacy', 'scope': scope['id']})
+        self.assertEqual((sorted(whole['logicalList']), whole['missingCount'], whole['text']), (['new_area', 'new_memberbasic'], 1, 'Members'))
+        one = self.call('scope/select', ref={'holder': 'legacy', 'scope': scope['id'], 'groupList': [core['id']]})
+        self.assertEqual((one['logicalList'], one['text']), (['new_area'], 'Members:Core'))
+        both = self.call('scope/select', ref={'holder': 'legacy', 'scope': scope['id'], 'groupList': [core['id'], more['id']]})
+        self.assertEqual((sorted(both['logicalList']), both['text']), (['new_area', 'new_memberbasic'], 'Members:{Core,More}'))
+        self.assertIn('holder', self.refused('scope/select', ref={'scope': scope['id']}))
+
+    def test_the_er_diagram_exported_is_narrowed_by_a_table_scope(self):
+        from dmt.plugins.er_diagram_html import export_run
+        whole = export_run(self.project, 'legacy')
+        scope = self.call('scope/create', holder='legacy', type='table', name='Members', itemList=['new_memberbasic', 'new_area'])['scope']
+        narrowed = export_run(self.project, 'legacy', tableScope={'scope': scope['id']})
+        self.assertEqual(narrowed['tableCount'], 2)
+        self.assertLess(narrowed['tableCount'], whole['tableCount'])
+        self.assertEqual(narrowed['choiceAsideCount'], 0)
+        self.assertEqual((narrowed['source']['tableScope']['text'], narrowed['source']['tableScope']['tableCount']), ('Members', 2))
+        empty = self.call('scope/create', holder='legacy', type='table', itemList=['new_gone'])['scope']
+        with self.assertRaises(Exception) as caught:
+            export_run(self.project, 'legacy', tableScope={'scope': empty['id']})
+        self.assertIn('nothing of the canvas is in the scope', str(caught.exception))
+
+    def test_the_option_sets_exported_are_narrowed_by_an_option_set_scope(self):
+        from dmt.plugins.option_set_excel import export_run, snapshot_read
+        from dmt.schema.database_object import DatabaseObject
+        known = DatabaseObject(self.project, 'legacy')
+        snapshot, _ = snapshot_read(known)
+        name_list = [one['name'] for one in snapshot['itemList']][:2]
+        self.assertEqual(len(name_list), 2)
+        scope = self.call('scope/create', holder='legacy', type='choice', name='Two sets', itemList=name_list)['scope']
+        whole = export_run(self.project, 'legacy')
+        narrowed = export_run(self.project, 'legacy', choice_scope={'scope': scope['id']})
+        self.assertEqual(narrowed['optionSetCount'], 2)
+        self.assertLess(narrowed['optionSetCount'], whole['optionSetCount'])
+        self.assertEqual((narrowed['choiceScope']['text'], narrowed['choiceScope']['count']), ('Two sets', 2))
 
 
 if __name__ == '__main__':

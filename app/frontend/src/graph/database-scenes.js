@@ -46,7 +46,9 @@ export const scanTypeOf = (canvas) => (canvas?.action === CHOICE_SCAN ? 'choice'
 
 // ---------- what is chosen of a scan result, remembered (uiState database.readingChosen)
 //   {database}/{canvas}/version   a version of it; none: its head, which follows every new scan
-//   {database}/{canvas}/scope     a scope of the database narrowing it: {scope id}, or {scope id}/{group id}
+//   {database}/{canvas}/scope     a scope of the database narrowing it (doc/dmt_core_scope.md#narrowing-a-view):
+//                                 {scope id}, or {scope id}/{group id},{group id}... (some of its groups)
+// The overview of the database and the page of the canvas show it with what is chosen here, alike
 
 export const readingChosenKeyOf = (database, canvas, what) => `${database}/${canvas}/${what}`;
 
@@ -54,7 +56,8 @@ export function readingChosenRead(map, database, canvas) {
   const value = map ?? {};
   const version = value[readingChosenKeyOf(database, canvas, 'version')] || '';
   const [scope, group] = String(value[readingChosenKeyOf(database, canvas, 'scope')] || '').split('/');
-  return { version, scope: scope ? { scope, ...(group ? { groupList: [group] } : {}) } : null };
+  const groupList = String(group || '').split(',').filter(Boolean);
+  return { version, scope: scope ? { holder: database, scope, ...(groupList.length ? { groupList } : {}) } : null };
 }
 
 // the map with what is chosen of one scan result: version '' (the head) and scope null are forgotten
@@ -62,17 +65,17 @@ export function readingChosenWrite(map, database, canvas, { version, scope }) {
   const next = { ...(map ?? {}) };
   const set = (what, text) => { if (text) next[readingChosenKeyOf(database, canvas, what)] = text; else delete next[readingChosenKeyOf(database, canvas, what)]; };
   if (version !== undefined) set('version', version);
-  if (scope !== undefined) set('scope', scope ? [scope.scope, scope.groupList?.[0]].filter(Boolean).join('/') : '');
+  if (scope !== undefined) set('scope', scope?.scope ? [scope.scope, (scope.groupList ?? []).join(',')].filter(Boolean).join('/') : '');
   return next;
 }
 
-// a scope as it is named: its name, with the group of it when one is named (Members:Core)
+// a scope as it is named: its name, with the groups of it named (Members:Core, Members:{Core,Ledgers})
 export function scopeRefTextOf(scopeList, ref) {
   if (!ref?.scope) return '';
   const scope = (scopeList ?? []).find((one) => one.id === ref.scope);
   if (!scope) return ref.scope;
-  const group = ref.groupList?.length ? (scope.groupList ?? []).find((one) => one.id === ref.groupList[0]) : null;
-  return group ? `${scope.name}:${group.name}` : scope.name;
+  const nameList = (scope.groupList ?? []).filter((one) => (ref.groupList ?? []).includes(one.id)).map((one) => one.name);
+  return nameList.length === 0 ? scope.name : nameList.length === 1 ? `${scope.name}:${nameList[0]}` : `${scope.name}:{${nameList.join(',')}}`;
 }
 
 // the words saying which reading of a scan result is shown, after how many it holds

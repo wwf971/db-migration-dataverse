@@ -117,6 +117,11 @@ def api_scope_ref_resolve(ctx, holder: str, text: str, database: str = ''):
     return scope_store.scope_ref_resolve(ctx.project, holder, text, database)
 
 
+@api('scope/select', 'what a scope named by its reference ({ holder, scope, groupList? }) selects of the database it is held against (database: one of the holder, by its id or its parameter; else its first): the logical names it finds, how many of its items find nothing, its text; what a view narrows its drawing by')
+def api_scope_select(ctx, ref: dict, database: str = ''):
+    return scope_store.scope_ref_select(ctx.project, ref, database)
+
+
 @api('scope/remove', 'a scope removed; one a check plan takes its tables or option sets of concern from is not')
 def api_scope_remove(ctx, holder: str, id: str):
     return scope_store.scope_remove(ctx.project, holder, id)

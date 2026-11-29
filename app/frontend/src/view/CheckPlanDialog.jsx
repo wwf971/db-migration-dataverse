@@ -3,7 +3,7 @@
 // tables, how its rows are found, which rows are checked, the last two each opening a form of its own;
 // its settings, its column rules, a trial of it), a column rule, an option set mapping of the plan, its
 // options, removing it. Gathered in checkPlanDialogs, which Check.jsx hands to the dialogs of the app.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
@@ -31,9 +31,22 @@ import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
 import KeyOutlined from '@mui/icons-material/KeyOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
 import TableChartOutlined from '@mui/icons-material/TableChartOutlined';
-import { ActionButton, DataTable, DetailDialog, FormDialog, SelectField, TwoLine } from '../components/index.jsx';
+import { ActionButton, ActionMenu, DataTable, DetailDialog, FormDialog, KeyValue, SelectField, TwoLine } from '../components/index.jsx';
+import { ChoiceCards, StepDialog } from '../components/StepDialog.jsx';
 import { FactTile, FactTileGrid } from '../components/FactTile.jsx';
 import { CheckList } from '../components/FormFields.jsx';
+import { NumberField } from '../components/NumberField.jsx';
+import { LogicDiagram } from '../components/LogicDiagram.jsx';
+import { LogicEditor } from '../components/LogicEditor.jsx';
+import { logicEditEnd, logicEditStart, logicIsEmpty, logicProblem } from '../components/logic-expr.js';
+import BoltOutlined from '@mui/icons-material/BoltOutlined';
+import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
+import CompareArrowsOutlined from '@mui/icons-material/CompareArrowsOutlined';
+import LibraryAddOutlined from '@mui/icons-material/LibraryAddOutlined';
+import LooksOneOutlined from '@mui/icons-material/LooksOneOutlined';
+import NumbersOutlined from '@mui/icons-material/NumbersOutlined';
+import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import { EtlFilterEditor } from '../etl/EtlFilterEditor.jsx';
 import { EtlPipelineDiagram } from '../etl/EtlPipelineDiagram.jsx';
 import { EtlStepEditor } from '../etl/EtlStepEditor.jsx';
@@ -44,8 +57,9 @@ import { t } from '../i18n.js';
 import { checkPlanNew } from './check-act.js';
 import {
   ACTION_KIND_LABEL, ACTION_KIND_LIST, ACTION_KIND_WHAT, CHOICE_BY_LABEL, CHOICE_BY_LIST, CHOICE_MAP_FROM_LABEL, COMPARE_LABEL, COMPARE_LIST, IDENTIFY_BY_LIST, IDENTIFY_LABEL,
-  CHOICE_ON_MISSING_LABEL, LOOKUP_BY_LABEL, LOOKUP_BY_LIST, filterWords, identifyText, ruleText,
+  ACTION_ADD_STEP_LABEL, CHOICE_ON_MISSING_LABEL, LOOKUP_BY_LABEL, LOOKUP_BY_LIST, actionAddPathOf, filterPresetAdd, filterPresetListOf, filterWords, identifyText, lookupMatchStart, lookupMatchText, ruleText,
 } from './check-data.js';
+import { conditionText } from '../etl/etl-op.js';
 import { CompareChip } from './CheckPlan.jsx';
 import { ReceiptView } from './CheckReceipt.jsx';
 import { act } from './dialog-act.js';
@@ -82,7 +96,7 @@ const databaseOptionList = (folder) => store.listShown(store.listOfFolder(store.
 function CheckPlanFromSchema({ schema: schemaGiven = '', onClose }) {
   const [schema, setSchema] = useState(schemaGiven || store.listShown(store.schemaList)[0]?.id || '');
   return (
-    <FormDialog title={t('New check plan from a migration schema')} actionLabel={t('Make the plan')} busyKey="check-plan-create" isDisabled={!schema} onClose={onClose}
+    <FormDialog title={t('New check plan from a migration schema')} actionLabel={t('Make the plan')} busyKey="check-plan-create" isDisabled={!schema} actionWhy={t('Choose a migration schema first.')} onClose={onClose}
       lead={t('Its two databases and the schema itself become the parameters of the plan, and every table map that can be checked an action: how its rows are found and how each column is judged are taken from the map, so the check expects what the migration writes.')}
       onAction={() => checkPlanNew({ schema })}>
       <SelectField label={t('Migration schema')} value={schema} onChange={setSchema} optionList={schemaOptionList()} emptyLabel={t('choose one')} />
@@ -100,6 +114,17 @@ function throughOptionList(database) {
   ];
 }
 const throughOf = (value) => (value.startsWith('pool:') ? { pool: value.slice(5) } : value.startsWith('connection:') ? { connection: value.slice(11) } : {});
+
+// the workers a database parameter has when the plan runs (doc/chk_impl.md#workers): each connection it is
+// reached through (one, or the members of its pool), as many times at once as said (the parameter, else
+// the pool, else once). { connectionCount, perConnection, perDefault, count }
+function workerCountOf(database, through, perSaid) {
+  const pool = through.startsWith('pool:') ? store.poolList.find((one) => one.id === through.slice(5)) : null;
+  const connectionCount = pool ? (pool.connectionList ?? []).length : through || store.databaseList.find((one) => one.id === database)?.connection ? 1 : 0;
+  const perDefault = pool ? pool.workerPerConnection ?? 1 : 1;
+  const perConnection = perSaid === '' || perSaid === undefined || perSaid === null ? perDefault : Number(perSaid) || perDefault;
+  return { connectionCount, perConnection, perDefault, count: connectionCount * perConnection };
+}
 
 // the scopes a database parameter may take what is of concern from: those of the plan itself, and those of its database
 function useScopeHolderList(planId, database) {
@@ -120,18 +145,20 @@ const CheckPlanParam = observer(function CheckPlanParam({ id, param, onClose }) 
   const isNew = !param;
   const [form, setForm] = useState(() => ({ type: param?.type ?? 'database', database: param?.database ?? '', schema: param?.schema ?? '',
     through: param?.pool ? `pool:${param.pool}` : param?.connection && !param.isConnectionDefault ? `connection:${param.connection}` : '', paramId: param?.id ?? '',
-    tableScope: param?.tableScope ?? null, choiceScope: param?.choiceScope ?? null }));
+    tableScope: param?.tableScope ?? null, choiceScope: param?.choiceScope ?? null, workerPerConnection: param?.workerPerConnection ?? '' }));
   const [isRemoving, setIsRemoving] = useState(false);
+  const worker = workerCountOf(form.database, form.through, form.workerPerConnection);
   const isDatabase = form.type === 'database';
   const folder = store.folderOf(store.checkPlanList.find((one) => one.id === id));
   const holderList = useScopeHolderList(id, isDatabase ? form.database : '');
-  const said = isDatabase ? { type: 'database', database: form.database, ...throughOf(form.through), ...(form.tableScope ? { tableScope: form.tableScope } : {}), ...(form.choiceScope ? { choiceScope: form.choiceScope } : {}) }
+  const said = isDatabase ? { type: 'database', database: form.database, ...throughOf(form.through), ...(form.tableScope ? { tableScope: form.tableScope } : {}), ...(form.choiceScope ? { choiceScope: form.choiceScope } : {}),
+    ...(form.workerPerConnection !== '' ? { workerPerConnection: Number(form.workerPerConnection) } : {}) }
     : { type: 'mig-schema', schema: form.schema };
   // another database: a scope of the one before is no longer one it may name
   const databaseSet = (database) => setForm({ ...form, database, through: '',
     tableScope: form.tableScope?.holder === id ? form.tableScope : null, choiceScope: form.choiceScope?.holder === id || form.choiceScope?.from === 'tables' ? form.choiceScope : null });
   return (
-    <FormDialog title={isNew ? t('Add a parameter') : t('Parameter {id}', { id: param.id })} actionLabel={t('Save')} busyKey="check-plan-param" isDisabled={isDatabase ? !form.database : !form.schema} onClose={onClose}
+    <FormDialog title={isNew ? t('Add a parameter') : t('Parameter {id}', { id: param.id })} actionLabel={t('Save')} busyKey="check-plan-param" isDisabled={isDatabase ? !form.database : !form.schema} actionWhy={t(isDatabase ? 'Choose a database first.' : 'Choose a migration schema first.')} onClose={onClose}
       lead={t('A parameter is something the plan is given and its actions name by its id: a database instance, with the connection it is reached through when the plan runs, or a migration schema whose table maps and option set mappings the actions may take their rules from.')}
       onAction={() => act('check-plan-param', () => store.call('check/plan/param/set', { id, param: { ...(form.paramId ? { id: form.paramId } : {}), ...said } }), { success: 'Saved.' })}>
       {isNew && (
@@ -147,6 +174,12 @@ const CheckPlanParam = observer(function CheckPlanParam({ id, param, onClose }) 
         <>
           <SelectField label={t('Database')} value={form.database} onChange={databaseSet} optionList={databaseOptionList(folder)} emptyLabel={t('choose one')} />
           <SelectField label={t('Reached through, when the plan runs')} value={form.through} onChange={(through) => setForm({ ...form, through })} emptyLabel={t('its first connection')} optionList={throughOptionList(form.database)} disabled={!form.database} />
+          {/* its workers: how many batches may read it at once */}
+          <NumberField label={t('Workers on each connection')} value={form.workerPerConnection} disabled={!form.database} disabledWhy={t('Choose its database first: the workers are those of its connections.')} isEmptyAllowed min={1} max={16}
+            onChange={(value) => setForm({ ...form, workerPerConnection: value })} placeholder={String(worker.perDefault)}
+            helperText={worker.connectionCount
+              ? t('{count} workers: {each} at once on each of its connections ({connections}). A batch reading this database starts once one of them is free.', { count: worker.count, connections: worker.connectionCount, each: worker.perConnection })
+              : t('No connection reaches it yet: no worker.')} />
           {/* what is of concern of it: everything read, or what a scope keeps of it (the whole scope, or groups of it) */}
           <ScopeRefField label={t('Tables of concern')} type="table" value={form.tableScope} onChange={(tableScope) => setForm({ ...form, tableScope })} holderList={holderList} emptyLabel={t('every table read')} disabled={!form.database}
             helperText={t('A scope of the database, or of this plan.')} />
@@ -221,30 +254,37 @@ function ColumnOptionFields({ option, onChange, columnList }) {
   );
 }
 
-// the modes of adding actions: where the pairs of tables come from
-const ADD_MODE_LIST = [['table-map', 'The table maps of a migration schema'], ['concern', 'The tables of concern, paired'], ['pair', 'One pair of tables']];
+// Adding actions, as a questionnaire (doc/dmt_core_principle.md, doc/chk_impl_ui.md#adding-actions):
+// what kind of action, one pair or several, where the pairs come from, which databases, which tables,
+// how the columns are matched, then what will be made. One question a step (StepDialog); the steps
+// asked follow the answers (actionAddPathOf, view/check-data.js); an answer changed on going back
+// keeps the others
+const ACTION_KIND_ICON = { 'row-compare': <CompareArrowsOutlined />, 'row-count': <NumbersOutlined /> };
+const REVIEW_PAIR_MAX = 8;
 
 const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose }) {
   const [plan] = usePlan(id);
   const databaseParamList = (plan?.paramList ?? []).filter((one) => one.type === 'database' && !one.isMissing);
   const schemaParamList = (plan?.paramList ?? []).filter((one) => one.type === 'mig-schema' && !one.isMissing);
-  const [mode, setMode] = useState('');
+  // the answers so far: the usual ones to start with, each changed by a person
+  const [answer, setAnswer] = useState({ kind: 'row-compare', count: 'one', from: 'concern' });
+  const answerSet = (patch) => setAnswer((old) => ({ ...old, ...patch }));
   const [schemaParam, setSchemaParam] = useState('');
   const [mapInfo, setMapInfo] = useState(null);
   const [tableList, setTableList] = useState([]);
-  const [pair, setPair] = useState({ kind: 'row-compare', sourceParam: '', sourceTable: '', targetParam: '', targetTable: '' });
+  const [pair, setPair] = useState({ sourceParam: '', sourceTable: '', targetParam: '', targetTable: '' });
   const [columnOption, setColumnOption] = useColumnOption();
   // the tables of concern paired: what was suggested, and what a person keeps of it
   const [pairInfo, setPairInfo] = useState(null);
   const [pairValue, setPairValue] = useState({});
   // the tables a source table most likely corresponds to, for one pair
   const [candidateList, setCandidateList] = useState([]);
-  // it starts on what the plan can offer: the table maps of its schema when it has one, else its tables of concern paired
+  const mode = answer.count === 'one' ? 'pair' : answer.from === 'table-map' ? 'table-map' : 'concern';
+  // the databases start as the plan gives them: the first read from, the second looked into
   useEffect(() => {
-    if (!plan || plan.error || mode) return;
-    setMode(schemaParamList.length ? 'table-map' : 'concern');
-    setSchemaParam(schemaParamList[0]?.id ?? '');
-    setPair((old) => ({ ...old, sourceParam: databaseParamList[0]?.id ?? '', targetParam: (databaseParamList[1] ?? databaseParamList[0])?.id ?? '' }));
+    if (!plan || plan.error) return;
+    setSchemaParam((old) => old || schemaParamList[0]?.id || '');
+    setPair((old) => (old.sourceParam ? old : { ...old, sourceParam: databaseParamList[0]?.id ?? '', targetParam: (databaseParamList[1] ?? databaseParamList[0])?.id ?? '' }));
   }, [plan]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!schemaParam) return;
@@ -260,7 +300,7 @@ const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose })
   const usedSet = useMemo(() => new Set(sourceTableList.filter((one) => one.isSource).map((one) => one.logical)), [sourceTableList]);
   // every source table of concern with the target table it most likely corresponds to
   useEffect(() => {
-    if (mode !== 'concern' || !pair.sourceParam || !pair.targetParam) return;
+    if (mode !== 'concern' || !pair.sourceParam || !pair.targetParam) return undefined;
     setPairInfo(null);
     let isLive = true;
     store.call('suggest/table/pair', { source: { plan: id, param: pair.sourceParam }, target: { plan: id, param: pair.targetParam } })
@@ -271,7 +311,7 @@ const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose })
   // one pair: the source table chosen, its likeliest target tables; the likeliest is taken while none is chosen
   useEffect(() => {
     setCandidateList([]);
-    if (mode !== 'pair' || !pair.sourceTable || !pair.targetParam) return;
+    if (mode !== 'pair' || !pair.sourceTable || !pair.targetParam) return undefined;
     let isLive = true;
     store.call('suggest/table/match', { source: { plan: id, param: pair.sourceParam }, table: pair.sourceTable, target: { plan: id, param: pair.targetParam }, limit: 4 }).then((out) => {
       if (!isLive) return;
@@ -284,64 +324,70 @@ const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose })
   const offered = (mapInfo?.tableMapList ?? []).filter((one) => !one.reason);
   const refused = (mapInfo?.tableMapList ?? []).filter((one) => one.reason);
   const chosenList = mode === 'concern' ? pairChosenList(pairInfo?.pairList, pairValue) : [];
-  const isReady = mode === 'table-map' ? tableList.length > 0 : mode === 'concern' ? chosenList.length > 0 : Boolean(pair.sourceParam && pair.sourceTable && pair.targetParam && pair.targetTable);
-  const columnSaid = pair.kind === 'row-compare' ? { isColumnMatched: columnOption.isMatched, ...(columnOption.isMatched && columnOption.excludeList ? { columnExcludeList: columnOption.excludeList } : {}) } : {};
+  const isCompare = answer.kind === 'row-compare';
+  const columnSaid = isCompare ? { isColumnMatched: columnOption.isMatched, ...(columnOption.isMatched && columnOption.excludeList ? { columnExcludeList: columnOption.excludeList } : {}) } : {};
   const add = mode === 'table-map' ? { from: 'table-map', param: schemaParam, tableList }
-    : mode === 'concern' ? { kind: pair.kind, pairList: chosenList.map((one) => ({ source: { param: pair.sourceParam, table: one.source }, target: { param: pair.targetParam, table: one.target } })), ...columnSaid }
-      : { kind: pair.kind, source: { param: pair.sourceParam, table: pair.sourceTable }, target: { param: pair.targetParam, table: pair.targetTable }, ...columnSaid };
+    : mode === 'concern' ? { kind: answer.kind, pairList: chosenList.map((one) => ({ source: { param: pair.sourceParam, table: one.source }, target: { param: pair.targetParam, table: one.target } })), ...columnSaid }
+      : { kind: answer.kind, source: { param: pair.sourceParam, table: pair.sourceTable }, target: { param: pair.targetParam, table: pair.targetTable }, ...columnSaid };
   const count = mode === 'table-map' ? tableList.length : mode === 'concern' ? chosenList.length : 1;
   const run = () => act('check-plan-action-add', async () => {
     // what is left out is kept for the next time, when it was changed here
     const { excludeList, savedList } = columnOption;
-    if (mode !== 'table-map' && columnOption.isMatched && excludeList && JSON.stringify(excludeList) !== JSON.stringify(savedList ?? [])) await store.configSet(COLUMN_EXCLUDE_KEY, excludeList);
+    if (mode !== 'table-map' && isCompare && columnOption.isMatched && excludeList && JSON.stringify(excludeList) !== JSON.stringify(savedList ?? [])) await store.configSet(COLUMN_EXCLUDE_KEY, excludeList);
     return store.call('check/plan/action/add', { id, add });
   }, { success: (out) => t('{count} actions added.', { count: out.addedList.length }) });
   const paramOptionList = databaseParamList.map((one) => ({ value: one.id, label: `${one.id} · ${one.name}` }));
   const concernOf = (param) => tableBy[param]?.concern;
-  return (
-    <FormDialog title={t('Add actions')} width="md" busyKey="check-plan-action-add" isDisabled={!isReady} onClose={onClose}
-      actionLabel={mode === 'pair' ? t('Add the action') : t('Add {count} actions', { count })}
-      lead={t('An action checks one pair of tables. Its rules are taken from a table map of a migration schema given to the plan, or written in it: proposed by matching the columns of the two tables, then yours to change.')}
-      onAction={run}>
-      {plan?.error && <Alert severity="error">{plan.error}</Alert>}
-      <Box>
-        <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>{t('Where the pairs of tables come from')}</Typography>
-        <ToggleButtonGroup exclusive size="small" value={mode} onChange={(event, next) => next && setMode(next)}>
-          {ADD_MODE_LIST.map(([value, label]) => <ToggleButton key={value} value={value} disabled={value === 'table-map' && !schemaParamList.length} sx={{ textTransform: 'none', px: 1.5 }}>{t(label)}</ToggleButton>)}
-        </ToggleButtonGroup>
-        {!schemaParamList.length && <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>{t('The plan is given no migration schema: add one as a parameter to take rules from its table maps.')}</Typography>}
-      </Box>
-      {mode === 'table-map' && (
-        <>
-          {schemaParamList.length > 1 && <SelectField label={t('Migration schema parameter')} value={schemaParam} onChange={setSchemaParam} optionList={schemaParamList.map((one) => ({ value: one.id, label: `${one.id} · ${one.name}` }))} />}
-          {mapInfo?.error && <Alert severity="error">{mapInfo.error}</Alert>}
-          {!mapInfo ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : (
-            <CheckList valueList={tableList} onChange={setTableList} empty={t('No table map of the schema can be checked.')}
-              optionList={offered.map((one) => ({ value: one.source, label: `${one.source} → ${one.target}`, note: [t(IDENTIFY_LABEL[one.match === 'key' ? 'key' : 'guid']), t('{count} columns', { count: one.columnCount }), one.isUsed ? t('an action of the plan takes its rules from it already') : ''].filter(Boolean).join(' · ') }))} />
-          )}
-          {refused.length > 0 && <Typography variant="caption" color="text.secondary">{t('Not offered')}: {refused.map((one) => `${one.source} (${t(one.reason)})`).join(', ')}</Typography>}
-        </>
-      )}
-      {mode !== 'table-map' && mode !== '' && (
-        <>
-          <SelectField label={t('What it checks')} value={pair.kind} onChange={(kind) => setPair({ ...pair, kind })} optionList={ACTION_KIND_LIST.map((one) => ({ value: one, label: `${t(ACTION_KIND_LABEL[one])}: ${t(ACTION_KIND_WHAT[one])}` }))} />
-          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
-            <SelectField label={t('Read from')} value={pair.sourceParam} onChange={(sourceParam) => setPair({ ...pair, sourceParam, sourceTable: '', targetTable: '' })} optionList={paramOptionList} sx={{ flex: 1 }}
-              helperText={concernOf(pair.sourceParam) ? t('{count} tables of concern', { count: concernOf(pair.sourceParam).tableCount }) : ' '} />
-            <SelectField label={t('Looked for in')} value={pair.targetParam} onChange={(targetParam) => setPair({ ...pair, targetParam, targetTable: '' })} optionList={paramOptionList} sx={{ flex: 1 }}
-              helperText={concernOf(pair.targetParam) ? t('{count} tables of concern', { count: concernOf(pair.targetParam).tableCount }) : ' '} />
-          </Stack>
-        </>
-      )}
-      {mode === 'concern' && (
-        <>
-          {pairInfo?.error && <Alert severity="error">{pairInfo.error}</Alert>}
-          {/* one height while the pairs are read, so the form does not jump when they come */}
-          {!pairInfo ? <Box sx={{ height: 398 }}><Typography variant="body2" color="text.secondary">{t('Pairing the tables of concern…')}</Typography></Box>
-            : <TablePairList pairList={pairInfo.pairList} targetTableList={targetTableList} value={pairValue} onChange={setPairValue} usedSet={usedSet} />}
-        </>
-      )}
-      {mode === 'pair' && (
+  // a pair as the review says it: the names people read, and the logical names beside them
+  const pairShown = (source, target) => ({ source: sourceTableList.find((one) => one.logical === source)?.name || source, sourceLogical: source,
+    target: targetTableList.find((one) => one.logical === target)?.name || target, targetLogical: target });
+  // a row count takes no rules: its pairs never come from table maps
+  const fromMapWhy = !schemaParamList.length ? t('The plan is given no migration schema: add one as a parameter to take rules from its table maps.')
+    : !isCompare ? t('A row count takes no rules from a table map: its pairs are the tables of concern.') : '';
+  const kindSet = (kind) => answerSet({ kind, ...(kind !== 'row-compare' && answer.from === 'table-map' ? { from: 'concern' } : {}) });
+
+  const stepOf = {
+    kind: {
+      title: t('What should the action check?'),
+      lead: t('An action is one check of a table of one database against a table of another (or of the same one). Most actions compare rows; a row count only says whether the two tables hold as many rows.'),
+      isReady: Boolean(answer.kind), why: t('Choose what it checks.'),
+      body: <ChoiceCards label={t('What it checks')} value={answer.kind} onChange={kindSet}
+        optionList={ACTION_KIND_LIST.map((one) => ({ value: one, label: t(ACTION_KIND_LABEL[one]), description: t(ACTION_KIND_WHAT[one]), icon: ACTION_KIND_ICON[one] }))} />,
+    },
+    count: {
+      title: t('One pair of tables, or several at once?'),
+      lead: t('An action checks one pair of tables. Add one, choosing the two tables yourself; or several at once, from pairs proposed to you.'),
+      isReady: Boolean(answer.count), why: t('Choose one pair or several.'),
+      body: <ChoiceCards label={t('How many pairs')} value={answer.count} onChange={(next) => answerSet({ count: next })}
+        optionList={[{ value: 'one', label: t('One pair of tables'), description: t('You choose the source table and the target table; the likeliest target tables are proposed.'), icon: <LooksOneOutlined /> },
+          { value: 'many', label: t('Several pairs at once'), description: t('Pairs are proposed for every table of concern, or taken from the table maps of a migration schema; you keep those you tick.'), icon: <LibraryAddOutlined /> }]} />,
+    },
+    from: {
+      title: t('Where do the pairs come from?'),
+      isReady: answer.from === 'concern' || (answer.from === 'table-map' && !fromMapWhy), why: t('Choose where the pairs come from.'),
+      body: <ChoiceCards label={t('Where the pairs of tables come from')} value={answer.from} onChange={(next) => answerSet({ from: next })}
+        optionList={[{ value: 'concern', label: t('The tables of concern, paired'), description: t('Every source table of concern with the target table it most likely corresponds to, by their names (also without the prefix of their publisher) and their columns.'), icon: <AutoAwesomeOutlined /> },
+          { value: 'table-map', label: t('The table maps of a migration schema'), description: t('An action per table map: how its rows are found and how each column is judged are taken from the schema, so what the migration writes is what the check expects.'), icon: <AccountTreeOutlined />, isDisabled: Boolean(fromMapWhy), why: fromMapWhy }]} />,
+    },
+    database: {
+      title: t('Which databases does it read?'),
+      lead: t('A row of the source is read from the first database and looked for in the second. They may be the same database. Only their tables of concern are offered.'),
+      isReady: Boolean(pair.sourceParam && pair.targetParam), why: t('Choose the two databases.'),
+      body: (
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+          <SelectField label={t('Read from')} value={pair.sourceParam} onChange={(sourceParam) => setPair({ ...pair, sourceParam, sourceTable: '', targetTable: '' })} optionList={paramOptionList} sx={{ flex: 1 }}
+            helperText={concernOf(pair.sourceParam) ? t('{count} tables of concern', { count: concernOf(pair.sourceParam).tableCount }) : ' '} />
+          <EastOutlined sx={{ fontSize: 18, color: 'text.disabled', flex: 'none', mt: 1.25 }} />
+          <SelectField label={t('Looked for in')} value={pair.targetParam} onChange={(targetParam) => setPair({ ...pair, targetParam, targetTable: '' })} optionList={paramOptionList} sx={{ flex: 1 }}
+            helperText={concernOf(pair.targetParam) ? t('{count} tables of concern', { count: concernOf(pair.targetParam).tableCount }) : ' '} />
+        </Stack>
+      ),
+    },
+    pair: {
+      title: t('Which two tables?'),
+      lead: t('The table read from, then the table looked into: once the first is chosen, the tables of the target it most likely corresponds to are proposed.'),
+      isReady: Boolean(pair.sourceTable && pair.targetTable), why: t('Choose the source table and the target table.'),
+      body: (
         <>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
             <TablePick label={t('Source table')} tableList={sourceTableList} value={pair.sourceTable} onChange={(sourceTable) => setPair({ ...pair, sourceTable, targetTable: '' })} />
@@ -358,11 +404,95 @@ const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose })
           </Stack>
           {[pair.sourceParam, pair.targetParam].map((param) => tableBy[param]?.error).filter(Boolean).map((error) => <Alert key={error} severity="warning">{error}</Alert>)}
         </>
-      )}
-      {mode !== 'table-map' && mode !== '' && pair.kind === 'row-compare' && <ColumnOptionFields option={columnOption} onChange={setColumnOption} columnList={COLUMN_EXCLUDE_OFFER_LIST} />}
-    </FormDialog>
+      ),
+    },
+    'pair-list': {
+      title: t('Which pairs of tables?'),
+      lead: t('Every source table of concern with the target table it most likely corresponds to, and how likely. Tick the pairs to add; a target is changed by clicking it.'),
+      isReady: chosenList.length > 0, why: pairInfo ? t('Tick at least one pair.') : t('Pairing the tables of concern…'),
+      body: (
+        <>
+          {pairInfo?.error && <Alert severity="error">{pairInfo.error}</Alert>}
+          {/* one height while the pairs are read, so the step does not jump when they come */}
+          {!pairInfo ? <Box sx={{ height: 398 }}><Typography variant="body2" color="text.secondary">{t('Pairing the tables of concern…')}</Typography></Box>
+            : <TablePairList pairList={pairInfo.pairList} targetTableList={targetTableList} value={pairValue} onChange={setPairValue} usedSet={usedSet} />}
+        </>
+      ),
+    },
+    'table-map': {
+      title: t('Which table maps?'),
+      lead: t('An action per table map ticked; its rules and how its rows are found follow the map.'),
+      isReady: tableList.length > 0, why: t('Tick at least one table map.'),
+      body: (
+        <>
+          {schemaParamList.length > 1 && <SelectField label={t('Migration schema parameter')} value={schemaParam} onChange={setSchemaParam} optionList={schemaParamList.map((one) => ({ value: one.id, label: `${one.id} · ${one.name}` }))} />}
+          {mapInfo?.error && <Alert severity="error">{mapInfo.error}</Alert>}
+          {!mapInfo ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : (
+            <CheckList valueList={tableList} onChange={setTableList} empty={t('No table map of the schema can be checked.')}
+              optionList={offered.map((one) => ({ value: one.source, label: `${one.source} → ${one.target}`, note: [t(IDENTIFY_LABEL[one.match === 'key' ? 'key' : 'guid']), t('{count} columns', { count: one.columnCount }), one.isUsed ? t('an action of the plan takes its rules from it already') : ''].filter(Boolean).join(' · ') }))} />
+          )}
+          {refused.length > 0 && <Typography variant="caption" color="text.secondary">{t('Not offered')}: {refused.map((one) => `${one.source} (${t(one.reason)})`).join(', ')}</Typography>}
+        </>
+      ),
+    },
+    column: {
+      title: t('How are the columns compared at first?'),
+      lead: t('The columns of the two tables are matched by their names and types, and each pair compared the way its types call for. Every rule is yours to change afterwards, in the action.'),
+      isReady: true,
+      body: <ColumnOptionFields option={columnOption} onChange={setColumnOption} columnList={COLUMN_EXCLUDE_OFFER_LIST} />,
+    },
+    review: {
+      title: count === 1 ? t('Add this action?') : t('Add these {count} actions?', { count }),
+      lead: t('Nothing is read from a database until the plan runs. Each action is changed afterwards in its form, or where it is drawn.'),
+      isReady: count > 0, why: t('There is nothing to add: go back and choose.'),
+      body: <ActionAddReview answer={answer} mode={mode} isCompare={isCompare} pairList={mode === 'pair' ? [pairShown(pair.sourceTable, pair.targetTable)]
+        : mode === 'concern' ? chosenList.map((one) => pairShown(one.source, one.target))
+          : tableList.map((one) => ({ source: one, target: offered.find((found) => found.source === one)?.target ?? '' }))}
+        databaseText={mode === 'table-map' ? schemaParamList.find((one) => one.id === schemaParam)?.name ?? schemaParam
+          : `${databaseParamList.find((one) => one.id === pair.sourceParam)?.name ?? pair.sourceParam} → ${databaseParamList.find((one) => one.id === pair.targetParam)?.name ?? pair.targetParam}`}
+        columnOption={columnOption} />,
+    },
+  };
+  const stepList = actionAddPathOf(answer).map((stepId) => ({ id: stepId, label: t(ACTION_ADD_STEP_LABEL[stepId]), ...stepOf[stepId] }));
+  if (plan?.error) return <FormDialog title={t('Add actions')} onClose={onClose}><Alert severity="error">{plan.error}</Alert></FormDialog>;
+  return (
+    <StepDialog title={t('Add actions')} stepList={stepList} busyKey="check-plan-action-add" onFinish={run} onClose={onClose}
+      finishIcon={<PlaylistAddOutlined />} finishLabel={mode === 'pair' ? t('Add the action') : t('Add {count} actions', { count })} />
   );
 });
+
+// what the questionnaire will make, said before it is made: what is checked, between which databases,
+// the pairs (the first few, and how many more), how the columns are compared at first
+function ActionAddReview({ answer, mode, isCompare, pairList, databaseText, columnOption }) {
+  const shown = pairList.slice(0, REVIEW_PAIR_MAX);
+  return (
+    <Stack spacing={1.5}>
+      <KeyValue item={[
+        ['What it checks', t(ACTION_KIND_LABEL[answer.kind])],
+        [mode === 'table-map' ? 'Migration schema' : 'Databases', databaseText],
+        ['Pairs of tables', t('{count} pairs', { count: pairList.length })],
+        ...(mode === 'table-map' ? [['Columns compared', t('as the table maps say')]]
+          : isCompare ? [['Columns compared', columnOption.isMatched ? t('matched by their names and types, but {list}', { list: (columnOption.excludeList ?? []).join(', ') || t('none left out') }) : t('none compared yet')]] : []),
+      ]} />
+      <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, px: 1.5, py: 1 }}>
+        {shown.map((one, index) => (
+          <Stack key={index} direction="row" spacing={1} sx={{ alignItems: 'center', py: 0.375 }}>
+            {['source', 'target'].map((side) => (
+              <Fragment key={side}>
+                {side === 'target' && <EastOutlined sx={{ fontSize: 15, color: 'text.disabled', flex: 'none' }} />}
+                <Typography sx={{ fontSize: 13, flex: 1, minWidth: 0 }} noWrap>
+                  {one[side]}{one[`${side}Logical`] && one[`${side}Logical`] !== one[side] && <Typography component="span" color="text.secondary" sx={{ fontSize: 12, ml: 0.75 }}>{one[`${side}Logical`]}</Typography>}
+                </Typography>
+              </Fragment>
+            ))}
+          </Stack>
+        ))}
+        {pairList.length > REVIEW_PAIR_MAX && <Typography variant="caption" color="text.secondary">{t('and {count} more', { count: pairList.length - REVIEW_PAIR_MAX })}</Typography>}
+        {pairList.length === 0 && <Typography variant="body2" color="text.secondary">{t('No pair yet.')}</Typography>}
+      </Box>
+    </Stack>
+  );
+}
 
 // the columns every table has, offered while typing what is left out, with the names the platform gives them
 const COLUMN_EXCLUDE_OFFER_LIST = [
@@ -384,21 +514,31 @@ export function ruleRowList(ruleList, sourceTable, targetTable) {
   return rowList;
 }
 
-// a filter edited in a form of its own: the conditions, and what they read as
-function FilterDialog({ title, lead, value, table, choiceList, onSave, onClose }) {
+// a filter edited in a form of its own: the conditions (with those said at once: a time, active rows),
+// what they read as, and the expression drawn. note: what the side it filters means for the rows
+function FilterDialog({ title, lead, note = '', value, table, choiceList, onSave, onClose }) {
   const [node, setNode] = useState(() => filterEditStart(value));
   const problem = filterProblem(node);
   const choiceByName = useMemo(() => Object.fromEntries((choiceList ?? []).map((one) => [one.name, one])), [choiceList]);
   const columnLabelOf = (logical) => (table?.columnList ?? []).find((one) => one.logical === logical)?.name || logical;
   const words = filterText(filterEditEnd(node), { word: t, columnLabelOf });
+  const presetList = filterPresetListOf(table);
+  // a condition said at once: added to the others; its time is typed in its line
+  const presetMenu = presetList.length > 0 && (
+    <ActionMenu isLabelShown label="Common conditions" icon={<BoltOutlined sx={{ fontSize: 18 }} />} itemList={presetList.map((one) => ({ id: one.id, label: one.label }))}
+      onChoose={(item) => setNode(filterEditStart(filterPresetAdd(filterEditEnd(node), presetList.find((one) => one.id === item.id))))} />
+  );
   return (
-    <FormDialog title={title} width="md" actionLabel={t('Save')} busyKey="check-plan-action-set" isDisabled={Boolean(problem)} onClose={onClose} lead={lead}
+    <FormDialog title={title} width="md" actionLabel={t('Save')} busyKey="check-plan-action-set" isDisabled={Boolean(problem)} actionWhy={t('Not complete yet: a condition lacks its column or its value.')} onClose={onClose} lead={lead}
       onAction={() => onSave(filterEditEnd(node))}>
-      <EtlFilterEditor value={node} onChange={setNode} columnList={table?.columnList ?? []} choiceByName={choiceByName} />
+      {note && <Alert severity="info" sx={{ py: 0 }}>{t(note)}</Alert>}
+      <EtlFilterEditor value={node} onChange={setNode} columnList={table?.columnList ?? []} choiceByName={choiceByName} topAction={presetMenu} />
       {/* what the filter reads as: one line, there in every state */}
       <Typography variant="body2" color={problem ? 'warning.main' : 'text.secondary'} sx={{ minHeight: 40, overflowWrap: 'anywhere' }}>
         {problem ? t('Not complete yet: a condition lacks its column or its value.') : words ? `${t('Rows kept')}: ${words}` : t('Every row is kept.')}
       </Typography>
+      <LogicDiagram value={filterEditEnd(node)} emptyText="No condition: every row." result={{ title: t('Kept'), text: t('the rows checked'), tone: 'green' }}
+        leafCardOf={(leaf) => ({ title: leaf.column ? columnLabelOf(leaf.column) : t('Column'), text: leaf.column ? conditionText(leaf, { word: t, columnLabelOf: () => leaf.column }) : '', tone: 'blue' })} />
     </FormDialog>
   );
 }
@@ -454,7 +594,7 @@ function IdentifyDialog({ plan, detail, onSave, onClose }) {
   const isKeyOpen = value.by === 'key' && (value.columnList.length === 0 || value.columnList.some((one) => !one.source || !one.target || (one.stepList ?? []).some(stepProblem)));
   const schemaName = (param) => plan?.paramList?.find((one) => one.id === param)?.name ?? param;
   return (
-    <FormDialog title={t('Rows found by')} width="md" actionLabel={t('Save')} busyKey="check-plan-action-set" isDisabled={isKeyOpen} onClose={onClose}
+    <FormDialog title={t('Rows found by')} width="md" actionLabel={t('Save')} busyKey="check-plan-action-set" isDisabled={isKeyOpen} actionWhy={t('Not complete yet: a key names a column of each side for every line of it.')} onClose={onClose}
       lead={t('Every row of the source checked is looked for in the target: by its id, the same on both sides after a migration that keeps ids, or by a key, the columns whose values together name one row.')}
       onAction={() => onSave(identifyClean(value))}>
       {isFromMap && <Alert severity="info" sx={{ py: 0 }}>{t('Taken from the table map {table} of {schema}. Saved here, it is written in the action, and follows the map no more.', { table: action.identify.table, schema: schemaName(action.identify.param) })}</Alert>}
@@ -465,9 +605,10 @@ function IdentifyDialog({ plan, detail, onSave, onClose }) {
   );
 }
 
-// The four basic things of an action, as tiles alike: the table read from and the table looked
-// into (given when it was made), then **how a row finds its row** and **which rows are checked**,
-// each a button opening its form (a row count: the rows counted on each side)
+// The basic things of an action, as tiles alike, the source at the left and the target at the
+// right: the table read from and the table looked into (given when it was made), **which rows are
+// checked** of each, then **how a row finds its row** across both; each but the tables a button
+// opening its form (a row count: the rows counted on each side)
 function ActionBasics({ plan, detail, onIdentify, onFilter }) {
   const { action } = detail;
   const isCompare = action.kind === 'row-compare';
@@ -486,14 +627,16 @@ function ActionBasics({ plan, detail, onIdentify, onFilter }) {
     <FactTileGrid columnCount={2}>
       {tableTile('source', 'Source table')}
       {tableTile('target', 'Target table')}
-      {isCompare
-        ? <FactTile caption={t('Rows found by')} icon={<KeyOutlined />} tone="warning.main" main={found} title={found} onClick={onIdentify} actionLabel={t('Change')}
-          sub={action.identify?.from === 'table-map' ? t('as the table map {table} finds them', { table: action.identify.table }) : detail.resolved?.identify?.by === 'key' ? t('the row holding the same values') : t('the row with the id of the source row')} />
-        : filterTile('filter', 'Rows of the source counted')}
-      {isCompare ? filterTile('filter', 'Rows checked') : filterTile('targetFilter', 'Rows of the target counted')}
+      {filterTile('filter', isCompare ? 'Rows of the source checked' : 'Rows of the source counted')}
+      {filterTile('targetFilter', isCompare ? 'Rows of the target checked' : 'Rows of the target counted')}
+      {isCompare && <FactTile isWide caption={t('Rows found by')} icon={<KeyOutlined />} tone="warning.main" main={found} title={found} onClick={onIdentify} actionLabel={t('Change')}
+        sub={action.identify?.from === 'table-map' ? t('as the table map {table} finds them', { table: action.identify.table }) : detail.resolved?.identify?.by === 'key' ? t('the row holding the same values') : t('the row with the id of the source row')} />}
     </FactTileGrid>
   );
 }
+
+// what the conditions of the target mean for a row comparison: the rows they leave out are not checked
+const TARGET_FILTER_NOTE = 'A row of the source whose row in the target these conditions leave out is not checked. A row of the source with no row in the target at all is still missing.';
 
 // the settings of an action: its batch size, whether it runs, its note. Its name is changed and it is
 // removed from the line of its title (ActionTitleAction)
@@ -506,13 +649,13 @@ function ActionSettings({ plan, detail, onSave }) {
   const save = () => onSave({ ...action, batchSize: form.batchSize === '' ? undefined : Number(form.batchSize), isDisabled: form.isDisabled || undefined, note: form.note || undefined });
   return (
     <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1.25, border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5, pt: 2, flex: 'none' }}>
-      {isCompare && <TextField size="small" type="number" label={t('Rows per batch')} value={form.batchSize} onChange={(event) => setForm({ ...form, batchSize: event.target.value })} placeholder={String(plan.option?.batchSize ?? '')}
-        slotProps={{ inputLabel: { shrink: true } }} sx={{ flex: '0 1 150px' }} />}
+      {isCompare && <NumberField size="small" label={t('Rows per batch')} value={form.batchSize} isEmptyAllowed min={1} onChange={(value) => setForm({ ...form, batchSize: value })} placeholder={String(plan.option?.batchSize ?? '')}
+        sx={{ flex: '0 1 170px' }} />}
       <TextField size="small" label={t('Note')} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder={t('What is worth knowing of this action')}
         slotProps={{ inputLabel: { shrink: true } }} sx={{ flex: '1 1 260px' }} />
       <FormControlLabel sx={{ mr: 0 }} control={<Switch size="small" checked={form.isDisabled} onChange={(event) => setForm({ ...form, isDisabled: event.target.checked })} />}
         label={<Typography sx={{ fontSize: 13.5 }}>{t('Switched off: left out when the plan runs')}</Typography>} />
-      <ActionButton variant="contained" busyKey="check-plan-action-set" disabled={!isDirty} onClick={save} sx={{ ml: 'auto' }}>Save the settings</ActionButton>
+      <ActionButton variant="contained" busyKey="check-plan-action-set" disabled={!isDirty} disabledWhy={t('Nothing changed yet.')} onClick={save} sx={{ ml: 'auto' }}>Save the settings</ActionButton>
     </Stack>
   );
 }
@@ -593,7 +736,8 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
   const schemaName = (param) => plan?.paramList.find((one) => one.id === param)?.name ?? param;
   const title = detail?.resolved?.name || action?.name || (action ? `${action.source.table} → ${action.target.table}` : t('Reading…'));
   const filterSide = filterKey === 'targetFilter' ? 'target' : 'source';
-  const filterTitle = t(filterKey === 'targetFilter' ? 'Rows of the target counted' : isCompare ? 'Rows of the source checked' : 'Rows of the source counted');
+  const filterTitle = t(filterKey === 'targetFilter' ? (isCompare ? 'Rows of the target checked' : 'Rows of the target counted') : isCompare ? 'Rows of the source checked' : 'Rows of the source counted');
+  const filterNote = isCompare && filterKey === 'targetFilter' ? TARGET_FILTER_NOTE : '';
   // opened at one thing: found once the action is read
   const [isSole, setIsSole] = useState(Boolean(filterKeyInitial) || isIdentifyInitial);
   useEffect(() => {
@@ -612,7 +756,7 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
       <>
         {editing && <RuleEditor plan={plan} detail={detail} row={editing} onSave={(rule) => { const list = [...(action.column?.columnList ?? [])]; if (editing.index === null) list.push(rule); else list[editing.index] = rule; save({ ...action, column: { from: 'inline', columnList: list } }, onClose); }}
           onRemove={editing.index === null ? null : () => save({ ...action, column: { from: 'inline', columnList: (action.column?.columnList ?? []).filter((_, at) => at !== editing.index) } }, onClose)} onClose={onClose} />}
-        {filterKey && <FilterDialog title={filterTitle} value={action[filterKey]} table={detail.table[filterSide]} choiceList={detail.choice[filterSide]} lead={t(FILTER_LEAD)}
+        {filterKey && <FilterDialog title={filterTitle} note={filterNote} value={action[filterKey]} table={detail.table[filterSide]} choiceList={detail.choice[filterSide]} lead={t(FILTER_LEAD)}
           onSave={(node) => save({ ...action, [filterKey]: node ?? undefined }, onClose)} onClose={onClose} />}
         {isIdentify && isCompare && <IdentifyDialog plan={plan} detail={detail} onSave={(identify) => save({ ...action, identify }, onClose)} onClose={onClose} />}
       </>
@@ -661,7 +805,7 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
         </>
       )}
       {editing && <RuleEditor plan={plan} detail={detail} row={editing} onSave={(rule) => ruleSave(editing, rule)} onRemove={editing.index === null ? null : () => ruleRemove(editing)} onClose={() => setEditing(null)} />}
-      {filterKey && <FilterDialog title={filterTitle} value={action[filterKey]} table={detail.table[filterSide]} choiceList={detail.choice[filterSide]} lead={t(FILTER_LEAD)}
+      {filterKey && <FilterDialog title={filterTitle} note={filterNote} value={action[filterKey]} table={detail.table[filterSide]} choiceList={detail.choice[filterSide]} lead={t(FILTER_LEAD)}
         onSave={(node) => save({ ...action, [filterKey]: node ?? undefined }, () => setFilterKey(''))} onClose={() => setFilterKey('')} />}
       {isIdentify && isCompare && <IdentifyDialog plan={plan} detail={detail} onSave={(identify) => save({ ...action, identify }, () => setIsIdentify(false))} onClose={() => setIsIdentify(false)} />}
       {trial && (
@@ -689,7 +833,13 @@ export function ruleClean(rule, { isTargetStepShown = false } = {}) {
     if (rule.stepList?.length) out.stepList = rule.stepList;
     if (isTargetStepShown && rule.targetStepList?.length) out.targetStepList = rule.targetStepList;
   }
-  if (rule.compare === 'lookup') out.lookup = { by: rule.lookup?.by ?? 'id', ...(rule.lookup?.isNameChecked && (rule.lookup?.by ?? 'id') === 'id' ? { isNameChecked: true } : {}) };
+  if (rule.compare === 'lookup') {
+    const by = rule.lookup?.by ?? 'id';
+    out.lookup = { by, ...(rule.lookup?.isNameChecked && by === 'id' ? { isNameChecked: true } : {}) };
+    // the records referred to: the tables named (a lookup of several) and the expression as it is
+    // edited, kept whole while it is made (a group of one item keeps how it is joined)
+    if (by === 'record') out.lookup = { ...out.lookup, ...(rule.lookup?.table ? { table: rule.lookup.table } : {}), match: rule.lookup?.match ?? { op: 'and', itemList: [] } };
+  }
   if (rule.compare === 'choice') out.choice = choiceBy === 'map' ? { by: 'map', map: rule.choice.map } : { by: choiceBy };
   if (rule.compare === 'ignore' && rule.reason) out.reason = rule.reason;
   if (rule.note) out.note = rule.note;
@@ -788,6 +938,7 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
             ))}
           </RadioGroup>
           {!(LOOKUP_TYPE_SET.has(sourceColumn?.type) && LOOKUP_TYPE_SET.has(targetColumn?.type)) && targetColumn && <Alert severity="warning" sx={{ py: 0 }}>{t('Not a lookup on both sides: a name is only known of a lookup.')}</Alert>}
+          {rule.lookup?.by === 'record' && <LookupRecordFields plan={plan} detail={detail} rule={rule} sourceColumn={sourceColumn} targetColumn={targetColumn} onChange={setRule} />}
         </Stack>
       )}
       {rule.compare === 'choice' && (
@@ -819,6 +970,78 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
   );
 }
 
+// what a pair of columns of the records referred to lacks before it can be kept
+const recordPairProblem = (leaf) => (leaf.source && leaf.target ? '' : 'a pair names a column of each record');
+export const lookupRecordProblem = (lookup) => (logicIsEmpty(lookup?.match) ? 'no pair of columns yet' : logicProblem(lookup.match, recordPairProblem));
+
+// The table of the records a lookup refers to, read when it is needed (it may be out of the tables of
+// concern): { [logical]: table | null while it is read | { error } }
+function useRecordTable(planId, param, logical) {
+  const [found, setFound] = useState(null);
+  useEffect(() => {
+    if (!param || !logical) { setFound(null); return undefined; }
+    let isCurrent = true;
+    setFound(null);
+    store.call('check/plan/table/get', { id: planId, param, table: logical }).then((out) => { if (isCurrent) setFound(out.table); }).catch((error) => { if (isCurrent) setFound({ error: error.message }); });
+    return () => { isCurrent = false; };
+  }, [planId, param, logical]);
+  return found;
+}
+
+// A lookup compared by the records it refers to (doc/chk_impl_action.md#column-rules): the table of
+// each side (the one its lookup refers to; a lookup of several tables names one), the pairs of
+// their columns that hold the same values, joined by all of / any of / none of as deep as needed (the
+// general LogicEditor: components/LogicEditor.jsx), and the expression drawn
+function LookupRecordFields({ plan, detail, rule, sourceColumn, targetColumn, onChange }) {
+  const lookup = rule.lookup ?? {};
+  const tableNameOf = (side, column) => lookup.table?.[side] || column?.targetList?.[0] || '';
+  const tableName = { source: tableNameOf('source', sourceColumn), target: tableNameOf('target', targetColumn) };
+  const table = { source: useRecordTable(plan.id, detail.action?.source?.param, tableName.source), target: useRecordTable(plan.id, detail.action?.target?.param, tableName.target) };
+  const isRead = table.source && !table.source.error && table.target && !table.target.error;
+  const match = logicEditStart(lookup.match);
+  const set = (patch) => onChange({ ...rule, lookup: { ...lookup, by: 'record', ...patch } });
+  // the first expression, once both tables are read: their primary names
+  useEffect(() => {
+    if (isRead && logicIsEmpty(lookup.match)) set({ match: { op: 'and', itemList: [lookupMatchStart(table.source, table.target)] } });
+  }, [Boolean(isRead)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const columnOptionOf = (side) => (table[side]?.columnList ?? []).map((column) => ({ value: column.logical, label: columnOptionLabel(column) }));
+  const tableField = (side, column) => {
+    const targetList = column?.targetList ?? [];
+    if (targetList.length < 2) return null;
+    return <SelectField isCompact label={t(side === 'source' ? 'Table of the records of the source' : 'Table of the records of the target')} value={tableName[side]} sx={{ flex: 1, minWidth: 0 }}
+      onChange={(logical) => set({ table: { ...lookup.table, [side]: logical }, match: { op: 'and', itemList: [] } })} optionList={targetList.map((one) => ({ value: one, label: one }))} />;
+  };
+  const columnName = (side, logical) => (table[side]?.columnList ?? []).find((one) => one.logical === logical)?.name || logical;
+  return (
+    <Stack spacing={1} sx={{ pl: 3.5 }}>
+      {(tableField('source', sourceColumn) || tableField('target', targetColumn)) && <Stack direction="row" spacing={1}>{tableField('source', sourceColumn)}{tableField('target', targetColumn)}</Stack>}
+      <Typography variant="body2" color="text.secondary">
+        {t('The record the source refers to (in {source}) and the one the target refers to (in {target}) are the same when these columns of theirs hold the same values.', { source: tableName.source || '?', target: tableName.target || '?' })}
+      </Typography>
+      {[table.source, table.target].map((one, index) => (one?.error ? <Alert key={index} severity="warning" sx={{ py: 0 }}>{one.error}</Alert> : null))}
+      {isRead && (
+        <LogicEditor value={match} onChange={(next) => set({ match: next })} leafNew={() => ({ source: '', target: '' })} leafAddLabel="Pair of columns"
+          emptyText="No pair of columns yet." groupEmptyText="An empty group always holds."
+          renderLeaf={({ leaf, onChange: leafChange, onRemove }) => (
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <SelectField isCompact label={t('Column of the source record')} value={leaf.source} onChange={(source) => leafChange({ ...leaf, source })} sx={{ flex: 1, minWidth: 0 }} optionList={columnOptionOf('source')} />
+              <Typography color="text.secondary" sx={{ flex: 'none', fontSize: 14 }}>＝</Typography>
+              <SelectField isCompact label={t('Column of the target record')} value={leaf.target} onChange={(target) => leafChange({ ...leaf, target })} sx={{ flex: 1, minWidth: 0 }} optionList={columnOptionOf('target')} />
+              <IconButton size="small" aria-label={t('Remove')} onClick={onRemove}><CloseOutlined sx={{ fontSize: 16 }} /></IconButton>
+            </Stack>
+          )} />
+      )}
+      {isRead && (
+        <LogicDiagram value={logicEditEnd(match)} emptyText="No pair of columns yet."
+          leafCardOf={(leaf) => ({ title: leaf.source === leaf.target ? columnName('source', leaf.source) || '…' : `${columnName('source', leaf.source) || '…'} ＝ ${columnName('target', leaf.target) || '…'}`,
+            text: leaf.source && leaf.target ? `${leaf.source === leaf.target ? leaf.source : `${leaf.source} ＝ ${leaf.target}`} · ${t('the same in both records')}` : t('choose the two columns'), tone: 'violet' })}
+          result={{ title: t('The same record'), text: t('the lookups refer alike'), tone: 'green' }} />
+      )}
+      {!logicIsEmpty(lookup.match) && !lookupRecordProblem(lookup) && <Typography variant="caption" color="text.secondary">{lookupMatchText(logicEditEnd(match), t)}</Typography>}
+    </Stack>
+  );
+}
+
 // the form of one rule, in the action dialog. row: { index, rule, sourceColumn, targetColumn, isConst }
 function RuleEditor({ plan, detail, row, onSave, onRemove, onClose }) {
   const [rule, setRule] = useState(() => ({ ...row.rule, compare: row.isImplicit ? '' : row.rule.compare ?? 'same' }));
@@ -829,10 +1052,14 @@ function RuleEditor({ plan, detail, row, onSave, onRemove, onClose }) {
   const isCompared = rule.compare && rule.compare !== 'ignore';
   const choiceBy = rule.choice?.by ?? 'value';
   const isStepOpen = [...(rule.stepList ?? []), ...(isTargetStepShown ? rule.targetStepList ?? [] : [])].some(stepProblem);
-  const isDisabled = !rule.compare || (isCompared && !rule.target) || isStepOpen || (rule.compare === 'choice' && choiceBy === 'map' && !rule.choice?.map?.from) || (row.isConst && !rule.target);
+  const isDisabled = !rule.compare || (isCompared && !rule.target) || isStepOpen || (rule.compare === 'choice' && choiceBy === 'map' && !rule.choice?.map?.from) || (row.isConst && !rule.target)
+    || (rule.compare === 'lookup' && rule.lookup?.by === 'record' && Boolean(lookupRecordProblem(rule.lookup)));
+  // what the rule still lacks, said on its greyed-out Save
+  const ruleWhy = t(!rule.compare ? 'Choose how the column is compared.' : (isCompared || row.isConst) && !rule.target ? 'Choose the column of the target.' : isStepOpen ? 'A step lacks a value.'
+    : rule.compare === 'choice' ? 'Choose the option set mapping.' : 'Name both columns of every pair of the records referred to.');
   const title = row.isConst || !rule.source ? t('A target column held against a constant') : `${sourceColumn?.name || rule.source}`;
   return (
-    <FormDialog title={title} width="md" busyKey="check-plan-action-set" actionLabel={t('Save')} isDisabled={isDisabled} onAction={() => onSave(ruleClean(rule, { isTargetStepShown }))} onClose={onClose}
+    <FormDialog title={title} width="md" busyKey="check-plan-action-set" actionLabel={t('Save')} isDisabled={isDisabled} actionWhy={ruleWhy} onAction={() => onSave(ruleClean(rule, { isTargetStepShown }))} onClose={onClose}
       lead={rule.source ? `${sourceTable?.logical} · ${sourceColumn ? columnInfo(sourceColumn) : rule.source}` : t('{table}: a column of the target that must hold a value of its own.', { table: targetTable?.logical })}>
       <RuleFields plan={plan} detail={detail} row={row} rule={rule} onRuleChange={setRule} isTargetStepShown={isTargetStepShown} onTargetStepShow={() => setIsTargetStepShown(true)} />
       {onRemove && <Box><Button color="error" startIcon={<DeleteOutline />} onClick={onRemove}>{t('Remove the rule')}</Button></Box>}
@@ -867,7 +1094,7 @@ const CheckPlanChoice = observer(function CheckPlanChoice({ id, mapKey = '', onC
   const propose = () => { if (choiceDetail.proposed) setForm({ ...form, name: form.name || choiceDetail.proposed.name, optionList: choiceDetail.proposed.optionList }); };
   return (
     <FormDialog title={existing ? t('Option set mapping {name}', { name: existing.name || existing.key }) : t('New option set mapping of the plan')} width="md" busyKey="check-plan-choice" actionLabel={t('Save')}
-      isDisabled={!form.source || !form.target} onClose={onClose}
+      isDisabled={!form.source || !form.target} actionWhy={t('Choose the two option sets first.')} onClose={onClose}
       lead={t('Two option sets taken from the database parameters of the plan, as their active readings have them, and each option of the first written as one of the second. A column of an option set compared through a map of the plan names it.')}
       onAction={() => act('check-plan-choice', () => store.call('check/plan/choice/set', { id, key: mapKey, map: { name: form.name || form.source, source: { param: form.sourceParam, choice: form.source }, target: { param: form.targetParam, choice: form.target }, optionList: form.optionList, onMissing: form.onMissing } }), { success: 'Saved.' })}>
       <TextField label={t('Name')} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder={form.source || t('Name')} slotProps={{ inputLabel: { shrink: true } }} />
@@ -911,7 +1138,8 @@ function ChoicePairFields({ id, form, onChange, onPropose }) {
 
 const OPTION_FIELD_LIST = [
   ['batchSize', 'Rows per batch', 'A table is cut into batches of so many rows when it is about to be checked: its ids are scanned once, a batch every so many.'],
-  ['maxConcurrency', 'Batches at once', 'How many batches are worked on side by side.'],
+  ['maxConcurrency', 'Batches at once, at most', 'An upper bound: a batch starts once it has a worker of each database it reads, so with one connection on each side one batch goes at a time. More workers: a pool, or a connection working several times at once (a database parameter says it).'],
+  ['workerCheckMaxSec', 'Longest wait to ask a worker again (seconds)', 'A worker that does not answer is asked again after 2 seconds, then twice as long each time it still does not, never longer than this. Its batch is checked by another worker meanwhile.'],
   ['pageSize', 'Rows per read', 'The rows of a batch read from the source in one request.'],
   ['sampleMax', 'Rows a receipt lists', 'Of each outcome that is a problem, the first rows a receipt and a report carry; every row stays in the run folder.'],
 ];
@@ -927,8 +1155,8 @@ function CheckPlanOption({ id, onClose }) {
       lead={t('How the plan runs. Left empty, an option takes the setting of the workspace, shown in grey; an action may say its own batch size.')}
       onAction={() => act('check-plan-option', () => store.call('check/plan/update', { id, option }), { success: 'Saved.' })}>
       {OPTION_FIELD_LIST.map(([key, label, helper]) => (
-        <TextField key={key} type="number" label={t(label)} value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} placeholder={String(plan.option?.[key] ?? '')}
-          helperText={t(helper)} slotProps={{ inputLabel: { shrink: true } }} />
+        <NumberField key={key} label={t(label)} value={form[key]} isEmptyAllowed min={0} onChange={(value) => setForm({ ...form, [key]: value })} placeholder={String(plan.option?.[key] ?? '')}
+          helperText={t(helper)} />
       ))}
     </FormDialog>
   );

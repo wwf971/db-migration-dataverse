@@ -117,4 +117,11 @@ export const JA_DATA = {
   'Show lines': '線を表示',
   'The lines of what uses what, in both views': '何が何を使っているかの線を、両方の表示で描きます',
   'What can be made': '作成できるもの',
+  // a migration order narrowed by a table scope (doc/dmt_core_scope.md#narrowing-a-view)
+  'looks up {count} outside the scope': 'スコープ外の {count} 件を参照',
+  'looked up by {count} outside the scope': 'スコープ外の {count} 件から参照',
+  'Cycle of {count} tables, {outside} of them outside the scope': '{count} テーブルの循環（うち {outside} 件はスコープ外）',
+  'outside the scope': 'スコープ外',
+  'Nothing in the scope chosen': 'スコープ内のものはありません',
+  'None of its {total} tables is in the scope chosen': '{total} 件のテーブルのうち、選んだスコープに含まれるものはありません',
 };

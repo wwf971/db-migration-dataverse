@@ -21,6 +21,13 @@ const filterShown = (filter, text) => filterShownOf(filter, text, t);
 
 // one count: a word over a number, the number in the tone of its outcome when it is not zero. With
 // onClick it is a button choosing its outcome, marked while it is the one chosen
+// what the conditions of each side left out of the rows read, under the count of the rows checked
+export function leftOutHint(count) {
+  if (!count.filtered && !count.filteredTarget) return t('The rows of the source the conditions of both sides keep');
+  const part = [count.filtered ? t('{count} left out by the conditions of the source', { count: count.filtered }) : '', count.filteredTarget ? t('{count} left out by the conditions of the target', { count: count.filteredTarget }) : ''].filter(Boolean);
+  return `${t('{read} read', { read: count.read })}: ${part.join(', ')}`;
+}
+
 function CountFigure({ label, value, color, hint, isChosen, onClick }) {
   const sx = { minWidth: 92, flex: '1 1 92px', px: 1.25, py: 0.75, border: 1, borderColor: isChosen ? 'text.primary' : 'divider', borderRadius: 1.5, textAlign: 'left', display: 'block',
     bgcolor: isChosen ? 'action.selected' : 'transparent', ...(onClick ? { '&:hover': { bgcolor: isChosen ? 'action.selected' : 'action.hover' } } : {}) };
@@ -47,7 +54,7 @@ export function CountFigureRow({ count, outcome, onOutcome }) {
   }
   return (
     <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-      <CountFigure label="Checked" value={count.checked} color="text.primary" hint={count.filtered ? t('{read} read, {filtered} left out by the filter', { read: count.read, filtered: count.filtered }) : t('The rows of the source the filter keeps')} />
+      <CountFigure label="Checked" value={count.checked} color="text.primary" hint={leftOutHint(count)} />
       {OUTCOME_LIST.map((key) => <CountFigure key={key} label={OUTCOME_SHORT[key]} value={count[key]} color={OUTCOME_COLOR[key]} hint={`${t(OUTCOME_LABEL[key])}: ${t(OUTCOME_WHAT[key])}`}
         isChosen={outcome === key} onClick={onOutcome ? () => onOutcome(key) : undefined} />)}
     </Stack>
@@ -98,8 +105,8 @@ export function ReceiptView({ receipt, outcomeLoad }) {
         ['Check', t(ACTION_KIND_LABEL[receipt.kind] ?? receipt.kind)],
         ['Tables', `${receipt.source?.tableName} (${receipt.source?.databaseName}) → ${receipt.target?.tableName} (${receipt.target?.databaseName})`],
         !isCount && ['Rows found by', identifyText(receipt.identify, t)],
-        ['Checked rows', filterShown(receipt.filter, receipt.filterText)],
-        isCount && ['Rows of the target counted', filterShown(receipt.targetFilter, receipt.targetFilterText)],
+        [isCount ? 'Rows of the source counted' : 'Rows of the source checked', filterShown(receipt.filter, receipt.filterText)],
+        [isCount ? 'Rows of the target counted' : 'Rows of the target checked', filterShown(receipt.targetFilter, receipt.targetFilterText)],
         ['Result', <Box key="result" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           {receipt.state === 'done' ? <StatusChip status={receipt.isClean ? 'done' : 'warning'} label={receipt.isClean ? 'clean' : 'not clean'} /> : <StatusChip status={receipt.state === 'failed' ? 'failed' : 'pending'} label={ACTION_STATE_LABEL[receipt.state] ?? receipt.state} />}
           {(receipt.batchList ?? []).length > 0 && <Typography component="span" variant="body2" color="text.secondary">{t('{done} of {count} batches done', { done: batchDone, count: receipt.batchList.length })}</Typography>}

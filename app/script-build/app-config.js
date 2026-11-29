@@ -7,6 +7,11 @@
 //   reactDocLocate({ env?, dataDir?, repositoryRoot?, marker? })
 //                                   the folder of react-doc's checkout: DMT_REACT_DOC, then
 //                                   reactDoc.pathCandidateList, the first holding `marker`
+//   reactCompMiscLocate({ env?, reactDoc? })
+//                                   the folder of react-comp-misc, the components a doc page gives
+//                                   the diagrams (its property editor, color picker, path bar):
+//                                   DMT_REACT_COMP_MISC, else the copy react-doc itself uses (the
+//                                   link of its frontend's dependency @wwf971/react-comp-misc)
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -82,4 +87,16 @@ function reactDocLocate({ env = process.env, dataDir = dataDirOf(env), repositor
     + `Set DMT_REACT_DOC, or reactDoc.pathCandidateList in ${path.join(dataDir, 'config.yaml')} (doc/dmt_impl_config.md).`);
 }
 
-module.exports = { appConfigRead, reactDocLocate, REPOSITORY_ROOT, SETTING_FILE };
+function reactCompMiscLocate({ env = process.env, reactDoc = null } = {}) {
+  const marker = path.join('src', 'app', 'prop-editor', 'PropEditor.jsx');
+  const candidateList = [
+    ...(env.DMT_REACT_COMP_MISC ? [path.resolve(env.DMT_REACT_COMP_MISC)] : []),
+    path.join(reactDoc ?? reactDocLocate({ env }), 'main', 'frontend', 'node_modules', '@wwf971', 'react-comp-misc'),
+  ];
+  const found = candidateList.find((dir) => fs.existsSync(path.join(dir, marker)));
+  if (found) return fs.realpathSync(found);
+  throw new Error(`react-comp-misc is not found (the diagrams of the app take their property editor from it). Tried, in order:\n${candidateList.map((dir) => `  ${dir}`).join('\n')}\n`
+    + 'Set DMT_REACT_COMP_MISC, or install the dependencies of react-doc\'s frontend (doc/dmt_impl_ui.md#the-diagrams).');
+}
+
+module.exports = { appConfigRead, reactDocLocate, reactCompMiscLocate, REPOSITORY_ROOT, SETTING_FILE };

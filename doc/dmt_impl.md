@@ -40,6 +40,7 @@ the workspace folder (dmt_impl_project.md)
 | doc page | the doc page of a workspace through react-doc: made, served; objects written in its files by the tool itself; the package declaring their types | [dmt_impl_doc_page.md](dmt_impl_doc_page.md) |
 | execution | the engine running a graph of steps with a journal: pause, stop, crash, resume, per-run steps; the actions of a plan as its steps | [dmt_impl_execution.md](dmt_impl_execution.md) |
 | ETL operators | what is common to carrying values and to comparing them: the operators of a value and pipelines of them, values compared as their type means it, row filters; declared once for the backend and the app; the step editor, the filter editor, a pipeline drawn | [dmt_impl_etl_ops.md](dmt_impl_etl_ops.md) |
+| logic expressions | AND, OR and NOT over leaves of an owner's, nested: judged, said, checked, edited (`LogicEditor`) and drawn (`LogicDiagram`) by one module; the row filters and the lookups held together by their records are its users | [dmt_impl_logic.md](dmt_impl_logic.md) |
 | data check | whether the rows of a source table are in a target table, and the same: check actions as functions answering a receipt, check plans on the databases they are given, executions in batches on the same engine, reports. A tool of the app beside the migration, and an executable of its own | [chk_impl.md](chk_impl.md), and its parts `chk_impl_{part}.md` |
 | suggestions | what the tool tells from the names and types of tables and columns, proposed and never decided: the table of a target a source table corresponds to, the columns of two tables matched, the option sets some tables use | [dmt_impl_suggest.md](dmt_impl_suggest.md) |
 | message | what was asked of the tool and what it answered, as one log: a request sent to a resource, its reply under it | [dmt_impl_message.md](dmt_impl_message.md) |
@@ -59,14 +60,7 @@ What is left for later is in one place, [dmt_impl_TODO.md](dmt_impl_TODO.md).
 
 ## Principles
 
-The principles of the model are in [dmt_core.md](dmt_core.md#principles) (freeze what is built on, roles belong to the relation, reading is an action, a problem never an exception, never overwrite in the target). Those of the implementation:
-
-- **The files are the truth.** A resource is an item of a frontend object, an execution's state the replay of its journal. Nothing is kept in a process: the ui, the cli and a run read the same files, so any of them can be closed, killed or started again at any time.
-- **One way to each capability.** The ui, the cli, another program and an agent all go through the same apis ([dmt_impl_api.md](dmt_impl_api.md)); a transport adds no logic.
-- **Decoupled at the two ends.** How a database is reached is a driver behind one interface (the Web API now; SQL Server, the SOAP service, the TDS endpoint later: [Drivers](dmt_impl_connection.md#drivers)); how a client reaches the tool is a transport of the api registry ([Transports](dmt_impl_api.md#transports)).
-- **The tool writes react-doc's files itself.** Every object of a workspace is written in the files of react-doc's asset layer by the tool (`dmt/schema/frontend_object_write.py`), a version per change, so react-doc reads them as any object and none has to run ([dmt_impl_doc_page.md](dmt_impl_doc_page.md#objects-the-tool-writes-itself)). The views of what it draws are those of react-doc's package cloud-dev-vis, bundled from its source ([The diagrams](dmt_impl_ui.md#the-diagrams)).
-- **Nothing is taken from the doc page it started from.** The tool was first designed beside the doc page `react-doc-db-migration`, which illustrates a migration; it reads, imports and copies nothing of it unless a person imports one of its diagrams ([dmt_core_diagram.md](dmt_core_diagram.md)). Its types, its example and its data are its own.
-- **Every action can be done twice.** A run that died is resumed by doing again what it had not journaled as done; a record found in the target is compared, never written twice ([dmt_core_mig_exec.md](dmt_core_mig_exec.md#a-record)).
+**The principles of the tool are one document, [dmt_core_principle.md](dmt_core_principle.md)**: of the model, of the implementation ([The implementation](dmt_core_principle.md#the-implementation): the files are the truth, one way to each capability, decoupled at the two ends, the tool writes react-doc's files itself, nothing taken from the doc page it started from, every action can be done twice), of the app and of how a person is led through it. Every change keeps them.
 
 ## The code
 

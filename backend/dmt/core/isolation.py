@@ -106,10 +106,15 @@ REFERENCE_BY_KIND: Dict[str, Callable[[Any], List[Ref]]] = {
     'mig-exec': lambda data: _key(_of(data, 'plan', 'key')) + _binding(data.get('binding')),
     'diagram': lambda data: [('path', one) for one in data.get('attachList') or [] if isinstance(one, str)] + _key(_of(data, 'import', 'source')),
     'diagram-source': lambda data: [('file', str(data.get('path') or ''))] if data.get('path') else [],
+    # a plan is one document (its actions, mappings and local definitions in it); its draft names what
+    # it names. What a local definition says it was copied from is said, never followed: no relation
     'check-plan': _check_plan,
-    'check-action': _none,
-    'check-exec': lambda data: _key(_of(data, 'plan', 'key')) + _binding(data.get('binding')),
-    'check-plan-frozen': _none,
+    'check-plan-draft': lambda data: _check_plan(data.get('document') or {}),
+    # an execution says where its plan came from, and follows none of it; what it froze names what a
+    # run reaches (the databases, connections, pools of its parameters)
+    'check-exec': _none,
+    'check-plan-frozen': lambda data: _check_plan({'paramList': [{key: one.get(key) for key in ('database', 'connection', 'pool') if one.get(key)} for one in data.get('paramList') or []
+                                                                 if isinstance(one, dict) and one.get('type') == 'database']}),
     'check-report': _none,
     # a scope is held by a database or a check plan and lies in its folder; imported, it says where from
     'scope': lambda data: _key(_of(data, 'from', 'holder')),

@@ -17,7 +17,8 @@ pipeline; doc/chk_impl_action.md#the-spec):
     env   { source, target: drivers; pageSize; cancel_check(); prepared: what prepare answered; rowMax? }
 
 Start reading at RowCompare.batch_run: a page of source rows filtered, their target rows found
-(by id, or by key), each pair judged column by column (column_judge).
+(by id, or by key) and filtered, the records lookups refer to read, each pair judged column by
+column (column_judge).
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from dmt.driver.base import lookup_name_key
 from dmt.etl import RowError, filter_eval, filter_is_empty, is_empty, step_list_apply, value_equal
+from dmt.logic import logic_leaf_list, logic_trace
 from dmt.run.id_range import SCAN_PAGE_SIZE, range_list_scan
 from dmt.util.ids import time_now
 
@@ -34,7 +36,9 @@ RECEIPT_FORMAT = 'dmt.check-receipt/1'
 OUTCOME_LIST = ['same', 'different', 'missing', 'ambiguous', 'failed']
 # the outcomes that make a check not clean
 OUTCOME_PROBLEM_LIST = ['different', 'missing', 'ambiguous', 'failed']
-COUNT_KEY_LIST = ['read', 'filtered', 'checked', *OUTCOME_LIST]
+# read: the source rows read; filtered: those the conditions of the source leave out; filteredTarget:
+# those whose row of the target the conditions of the target leave out; checked: the rest
+COUNT_KEY_LIST = ['read', 'filtered', 'filteredTarget', 'checked', *OUTCOME_LIST]
 KEY_SEPARATOR = '\u0001'
 ID_GROUP_SIZE = 200
 
@@ -52,13 +56,17 @@ def count_add(total: Dict[str, int], more: Optional[Dict[str, int]]) -> Dict[str
 
 # ---------- judging a pair of rows
 
-def column_judge(column: dict, source_row: dict, target_row: dict) -> Optional[dict]:
+def column_judge(column: dict, source_row: dict, target_row: dict, record_by: Optional[Dict[Tuple[str, str], Dict[str, dict]]] = None) -> Optional[dict]:
     """one column of a pair of rows: None when it is the same (or not compared), else what differs:
-    { column, source, expected?, target, actual?, part? }. A step refusing a value raises RowError"""
+    { column, source, expected?, target, actual?, part? }. A step refusing a value raises RowError.
+    record_by: for a lookup compared by the records it refers to, those records read, by (column id,
+    side) and id"""
     if column.get('judge') == 'ignore':
         return None
     lookup = column.get('lookup') or {}
     name = column.get('target') or column.get('source')
+    if lookup.get('by') == 'record':
+        return _record_judge(column, lookup, name, source_row, target_row, record_by or {})
     if lookup.get('by') == 'name':
         expected = source_row.get(lookup_name_key(column['source']))
         actual = target_row.get(lookup_name_key(column['target']))
@@ -81,11 +89,53 @@ def column_judge(column: dict, source_row: dict, target_row: dict) -> Optional[d
     return None
 
 
-def row_judge(spec: dict, source_row: dict, target_row: dict) -> List[dict]:
+def _record_judge(column: dict, lookup: dict, name: str, source_row: dict, target_row: dict, record_by: Dict[Tuple[str, str], Dict[str, dict]]) -> Optional[dict]:
+    """two lookups held together by the records they refer to: none on both sides is the same, one
+    side alone is a difference, a record that is not where its lookup says cannot be judged"""
+    source_id, target_id = source_row.get(column['source']), target_row.get(column['target'])
+    if is_empty(source_id) and is_empty(target_id):
+        return None
+    if is_empty(source_id) or is_empty(target_id):
+        return {'column': name, 'part': 'record', 'source': source_id, 'target': target_id}
+    record = {}
+    for side, rid in (('source', source_id), ('target', target_id)):
+        record[side] = (record_by.get((column['id'], side)) or {}).get(str(rid).lower())
+        if record[side] is None:
+            raise RowError(f'{name}: the record {rid} the {side} refers to is not in {lookup[f"{side}Table"]["logical"]}')
+    trace = logic_trace(lookup['match'], lambda leaf: value_equal(record['source'].get(leaf['source']), record['target'].get(leaf['target']), leaf.get('kind') or ''))
+    if trace['result']:
+        return None
+    # what differs: every pair of columns that is not the same, in the words of each side
+    differ = [leaf for leaf in logic_leaf_list(lookup['match']) if not value_equal(record['source'].get(leaf['source']), record['target'].get(leaf['target']), leaf.get('kind') or '')]
+    shown = differ or logic_leaf_list(lookup['match'])
+    return {'column': name, 'part': 'record', 'source': source_id, 'target': target_id,
+            'expected': ', '.join(f'{leaf["source"]}: {_shown(record["source"].get(leaf["source"]))}' for leaf in shown),
+            'actual': ', '.join(f'{leaf["target"]}: {_shown(record["target"].get(leaf["target"]))}' for leaf in shown)}
+
+
+def _shown(value: Any) -> str:
+    return '—' if is_empty(value) else str(value)
+
+
+def record_by_read(spec: dict, source, target, pair_list: List[Tuple[dict, dict]], cancel_check: Callable[[], None]) -> Dict[Tuple[str, str], Dict[str, dict]]:
+    """the records the lookups of a page refer to, for the columns compared by them: read in groups,
+    each side in the table its lookup refers to, only the columns the expression holds together"""
+    out: Dict[Tuple[str, str], Dict[str, dict]] = {}
+    for column in spec['columnList']:
+        lookup = column.get('lookup') or {}
+        if column.get('judge') == 'ignore' or lookup.get('by') != 'record':
+            continue
+        for side, driver, at in (('source', source, 0), ('target', target, 1)):
+            id_list = [str(pair[at].get(column[side])).lower() for pair in pair_list if not is_empty(pair[at].get(column[side]))]
+            out[(column['id'], side)] = _row_get_many(driver, lookup[f'{side}Table'], id_list, lookup[f'{side}Read'], cancel_check)
+    return out
+
+
+def row_judge(spec: dict, source_row: dict, target_row: dict, record_by: Optional[Dict[Tuple[str, str], Dict[str, dict]]] = None) -> List[dict]:
     """every column of a pair of rows that differs"""
     out = []
     for column in spec['columnList']:
-        found = column_judge(column, source_row, target_row)
+        found = column_judge(column, source_row, target_row, record_by)
         if found:
             out.append(found)
     return out
@@ -172,13 +222,21 @@ class RowCompare(ActionKind):
                 else:
                     pending.append((row, rid, found['targetId']))
             target_by = _row_get_many(target, target_table, [tid for _, _, tid in pending], spec['readTarget'], cancel_check)
+            # the conditions of the target: a row found that they leave out is not checked (a row not
+            # found at all is still missing: nothing of it is there to leave out)
+            judged: List[Tuple[dict, str, Optional[str], dict]] = []
             for row, rid, tid in pending:
                 target_row = target_by.get(tid)
                 if target_row is None:
                     outcome_list.append({'id': rid, 'outcome': 'missing', **({'targetId': tid} if is_by_key else {})})
-                    continue
+                elif not filter_eval(spec.get('targetFilter'), target_row, spec.get('targetFilterTypeByColumn')):
+                    count['filteredTarget'] += 1
+                else:
+                    judged.append((row, rid, tid, target_row))
+            record_by = record_by_read(spec, source, target, [(row, target_row) for row, _, _, target_row in judged], cancel_check)
+            for row, rid, tid, target_row in judged:
                 try:
-                    diff = row_judge(spec, row, target_row)
+                    diff = row_judge(spec, row, target_row, record_by)
                 except RowError as error:
                     outcome_list.append({'id': rid, 'outcome': 'failed', 'targetId': tid, 'reason': str(error)})
                     continue
@@ -193,7 +251,7 @@ class RowCompare(ActionKind):
                 break
         for one in outcome_list:
             count[one['outcome']] += 1
-        count['checked'] = count['read'] - count['filtered']
+        count['checked'] = count['read'] - count['filtered'] - count['filteredTarget']
         return {'index': batch.get('index', 0), 'count': count, 'columnDiff': column_diff, 'timeStart': time_start, 'timeEnd': time_now()}, outcome_list
 
     def receipt_finish(self, receipt: dict) -> None:
@@ -349,6 +407,7 @@ def receipt_build(spec: dict, prepared: Optional[dict], batch_state_list: List[d
         'batchList': batch_list, 'sampleList': sample, 'sampleMax': sample_max,
         **({'error': error} if error else {}),
         **({'identify': spec.get('identify'), 'filter': spec.get('filter'), 'filterText': spec.get('filterText') or '',
+            'targetFilter': spec.get('targetFilter'), 'targetFilterText': spec.get('targetFilterText') or '',
             'columnList': [{key: column.get(key) for key in ('id', 'source', 'target', 'compare', 'judge', 'label') if column.get(key) is not None} for column in spec.get('columnList') or []]}
            if spec['kind'] == RowCompare.id else {'filter': spec.get('filter'), 'filterText': spec.get('filterText') or '',
                                                  'targetFilter': spec.get('targetFilter'), 'targetFilterText': spec.get('targetFilterText') or ''}),

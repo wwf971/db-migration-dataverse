@@ -12,13 +12,20 @@
 //   ⊟──🗀 Things  🔍 ＋       a slot: a box the caller fills (another tree), joined by a branch at
 //        🗋 one               its anchor (the mark of its head), folded like any item
 //
-// itemList: [{ id, parentId, isFoldable?, isDescendantFoldable?, slot? }], every item in the order
-//   it stands among those of its parent (parentId null: a root). Anything else an item holds is the
-//   caller's and comes back with it.
+// itemList: [{ id, parentId, isFoldable?, isDescendantFoldable?, isCompact?, slot? }], every item in
+//   the order it stands among those of its parent (parentId null: a root). Anything else an item holds
+//   is the caller's and comes back with it.
+//   isCompact: a row of a list (the icon node's isCompact: a smaller mark, its words on one line):
+//   lower (option.compact.row), its mark's middle nearer its left (option.compact.markMiddle), and not
+//   moved when shown (its mark keeps its size). What hangs under it stands as far from its mark as
+//   under any other: a step is measured from the middle of the parent's mark
 //   slot: { mark: { x, y, radius } }  the item is a box the caller fills, as high as the caller
-//   measured it (slotHeightById). mark: the middle of its mark inside the box (put where the mark of
-//   a node would be), and how far from that middle its branch stops (the mark has no ground of its
-//   own to hide the line under).
+//   measured it (slotHeightById), as wide as a node (rightRoom kept clear at its right too). mark: the
+//   middle of its mark inside the box (put where the mark of a node would be), and how far from that
+//   middle its branch stops (the mark has no ground of its own to hide the line under).
+//   slot.isBranchless: no branch comes to it (what fills it has no head for one to enter: rows of a file
+//   tree straight under their parent), so it has no fork and no fold either; it is placed as any slot,
+//   its rows where the marks of its siblings would be, and folded with its parent.
 //
 // Whether an item has a fold, by priority (the first that says something decides):
 //   1. its own isFoldable: true or false. Only this one acts on an item holding nothing (a leaf):
@@ -39,10 +46,15 @@ export const ICON_TREE_OPTION = {
                          // child must clear the root's mark), else 0
   markMiddle: 13,        // the middle of the mark of a node, from its left
   focusShift: 3,         // the mark of the one shown is larger: its node moves left by this, so its middle stays
-  rightRoom: 0,          // room kept right of every node (for lines the caller draws there)
+  rightRoom: 0,          // room kept right of every node and slot (a lane for lines the caller draws there)
   slotGap: 6,            // room under a slot
+  // an item isCompact: its row, the middle of its mark (CARD_ICON_MARK_SIZE_COMPACT / 2), its shift when shown
+  compact: { row: 26, markMiddle: 9, focusShift: 0 },
   lineStyle: LINE,
 };
+
+// the measures of one item: those of the tree, or of a compact row
+const measureOf = (option, item) => (item?.isCompact ? { ...ICON_TREE_OPTION.compact, ...option.compact } : { row: option.row, markMiddle: option.markMiddle, focusShift: option.focusShift });
 
 // The top left corner of the drawing of a tree, whichever item is shown: a root stands at x 0, and the
 // node of the one shown moves left by focusShift (its mark is larger, its middle stays). A drawing
@@ -59,7 +71,8 @@ export function iconTreeFoldOf(itemList, isFoldableTree = true) {
   for (const item of itemList) {
     const isHolding = Boolean(item.slot) || (childCount.get(item.id) ?? 0) > 0;
     let isFoldable = null;
-    if (item.parentId == null) isFoldable = false;
+    // a root, and a slot no branch comes to, have no fork: no fold
+    if (item.parentId == null || item.slot?.isBranchless) isFoldable = false;
     else if (typeof item.isFoldable === 'boolean') isFoldable = item.isFoldable;
     else if (isHolding) {
       for (let up = itemById.get(item.parentId); up; up = itemById.get(up.parentId)) {
@@ -74,8 +87,9 @@ export function iconTreeFoldOf(itemList, isFoldableTree = true) {
 
 // option: ICON_TREE_OPTION and { width, foldedIdSet, focusId, slotHeightById, anchorById }.
 // Answers { rowList, slotList, branchList, foldList, shownIdOf, focusShownId, height, anchorById }:
-//   rowList    [{ item, level, x, y, middle, isFocus }]: the items drawn as nodes, x the left of the mark
-//   slotList   [{ item, level, x, y, width, height, isFolded, isFocus }]
+//   rowList    [{ item, level, x, y, middle, height, focusShift, isFocus }]: the items drawn as nodes, x the
+//              left of the mark, height its row (a compact one is lower), focusShift how far it moves shown
+//   slotList   [{ item, level, x, y, width, height, isFolded, isFocus }]: width up to rightRoom from the right
 //   branchList [{ id, from, fork, to }]: down from the middle of the parent's mark to the fork, then into
 //              the middle of the child's mark (to the edge of the mark of a slot)
 //   foldList   [{ id, x, y, isFolded, isDot }]: on the fork of each item that has one
@@ -83,7 +97,7 @@ export function iconTreeFoldOf(itemList, isFoldableTree = true) {
 //   anchorById      the places inside the slots a line can end at, as the tree measured them (IconTree.jsx)
 export function iconTreeLayout(itemList, optionGiven = {}) {
   const option = { ...ICON_TREE_OPTION, ...optionGiven };
-  const { isSlant, row, rowGap, indent, foldIndent, markMiddle, slotGap, width = 0, foldedIdSet = new Set(), focusId = null, slotHeightById = {} } = option;
+  const { isSlant, rowGap, indent, foldIndent, markMiddle, slotGap, rightRoom = 0, width = 0, foldedIdSet = new Set(), focusId = null, slotHeightById = {} } = option;
   const rootGap = option.rootGap ?? (isSlant ? 20 : 0);
   const foldById = iconTreeFoldOf(itemList, option.isFoldable);
   const childListById = new Map();
@@ -111,34 +125,36 @@ export function iconTreeLayout(itemList, optionGiven = {}) {
   const placeById = new Map();
   let y = 0;
   const fork = (parentPlace, to) => {
-    const xDown = parentPlace.x + markMiddle;
+    const xDown = parentPlace.x + parentPlace.markMiddle;
     return { x: xDown, y: isSlant ? to.y - (to.x - xDown) : to.y };
   };
   const place = (item, level, x, parentPlace) => {
+    const measure = measureOf(option, item);
     let to;
     if (item.slot) {
-      const mark = { x: markMiddle, y: row / 2, radius: 0, ...item.slot.mark };
-      const left = x + markMiddle - mark.x;
+      const mark = { x: measure.markMiddle, y: measure.row / 2, radius: 0, ...item.slot.mark };
+      const left = x + measure.markMiddle - mark.x;
       const height = Math.max(0, slotHeightById[item.id] ?? 0);
       const isFolded = isFoldedOf(item);
-      slotList.push({ item, level, x: left, y, width: Math.max(0, width - left), height, isFolded, isFocus: focusShownId === item.id });
-      to = { x: x + markMiddle, y: y + mark.y, radius: mark.radius };
-      placeById.set(item.id, { x, y, middle: to.y });
+      // as wide as a node: the lane at the right (rightRoom) is the caller's lines', never a row's
+      slotList.push({ item, level, x: left, y, width: Math.max(0, width - rightRoom - left), height, isFolded, isFocus: focusShownId === item.id });
+      to = { x: x + measure.markMiddle, y: y + mark.y, radius: mark.radius };
+      placeById.set(item.id, { x, y, middle: to.y, markMiddle: measure.markMiddle });
       y += height + (height > 0 ? slotGap : 0);
     } else {
-      const middle = y + row / 2;
-      rowList.push({ item, level, x, y, middle, isFocus: focusShownId === item.id });
-      to = { x: x + markMiddle, y: middle };
-      placeById.set(item.id, { x, y, middle });
-      y += row + rowGap;
+      const middle = y + measure.row / 2;
+      rowList.push({ item, level, x, y, middle, height: measure.row, focusShift: measure.focusShift, isFocus: focusShownId === item.id });
+      to = { x: x + measure.markMiddle, y: middle };
+      placeById.set(item.id, { x, y, middle, markMiddle: measure.markMiddle });
+      y += measure.row + rowGap;
     }
-    if (parentPlace) {
+    if (parentPlace && !item.slot?.isBranchless) {
       const at = fork(parentPlace, to);
       // stopped short of the middle by the radius of the mark, along the last stretch
       const length = Math.hypot(to.x - at.x, to.y - at.y);
       const cut = to.radius && length > to.radius ? to.radius / length : 0;
       const end = { x: to.x - (to.x - at.x) * cut, y: to.y - (to.y - at.y) * cut };
-      branchList.push({ id: item.id, from: { x: parentPlace.x + markMiddle, y: parentPlace.middle }, fork: at, to: end });
+      branchList.push({ id: item.id, from: { x: parentPlace.x + parentPlace.markMiddle, y: parentPlace.middle }, fork: at, to: end });
       const fold = foldById.get(item.id);
       if (fold) foldList.push({ id: item.id, ...at, isFolded: isFoldedOf(item), isDot: fold === 'dot' });
     }
@@ -146,9 +162,11 @@ export function iconTreeLayout(itemList, optionGiven = {}) {
     const childList = childListById.get(item.id) ?? [];
     if (childList.length === 0) return;
     if (level === 0) y += rootGap;
-    // siblings stand under each other: one step for all, wider when one of them has a fold or a dot
-    const step = childList.some((child) => foldById.get(child.id)) ? foldIndent : indent;
+    // siblings stand under each other: one step for all, wider when one of them has a fold or a dot. The
+    // step is the tree's from the middle of a mark of its own size, so under a compact mark (nearer its
+    // left) the children stand as far from the line coming down as under any other
     const self = placeById.get(item.id);
+    const step = (childList.some((child) => foldById.get(child.id)) ? foldIndent : indent) - markMiddle + self.markMiddle;
     for (const child of childList) place(child, level + 1, x + step, self);
   };
   for (const root of rootList) place(root, 0, 0, null);
@@ -161,11 +179,11 @@ export function iconTreeLayout(itemList, optionGiven = {}) {
 // layout.rowList then holds the node of each row (row.node).
 export function iconTreeBuild(itemList, { nodeOf, diagramFinish, defaults, ...option } = {}) {
   const layout = iconTreeLayout(itemList, option);
-  const { focusShift, rightRoom, row: rowHeight, lineStyle } = layout.option;
+  const { rightRoom, lineStyle } = layout.option;
   const xRight = Math.max(0, (option.width ?? 0) - rightRoom);
   const nodes = layout.rowList.map((row) => {
-    const shift = row.isFocus ? focusShift : 0;
-    const node = { ...nodeOf(row.item, { isFocus: row.isFocus }), id: row.item.id, position: { x: row.x - shift, y: row.y }, size: { width: Math.max(0, xRight - row.x + shift), height: rowHeight } };
+    const shift = row.isFocus ? row.focusShift : 0;
+    const node = { ...nodeOf(row.item, { isFocus: row.isFocus }), id: row.item.id, position: { x: row.x - shift, y: row.y }, size: { width: Math.max(0, xRight - row.x + shift), height: row.height } };
     row.node = node;
     return node;
   });

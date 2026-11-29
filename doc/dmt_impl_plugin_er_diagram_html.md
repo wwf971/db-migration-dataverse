@@ -35,6 +35,7 @@ the page of a database (its details)
 | canvas (`canvas`) | a canvas of the database made by a scan | the newest made by a scan of tables (the scan of option sets alone holds none) |
 | its version (`canvasVersion`) | a saved version of that canvas | its head |
 | option sets (`isChoiceList`, `choiceItemKey`, `choiceVersion`) | none (the sets the canvas holds), or a saved version of `choice-list` (or of the earlier `option-set-list`) | the head of `choice-list` when there is one, else none |
+| the tables drawn (`tableScope`) | none (every table of the canvas), or a table scope of the database, the whole of it or some of its groups: its tables are drawn with the option sets they use, the tables they look up outside it as outside cards, no global set beside them; the title of the page and the source say the scope ([Narrowing a view](dmt_core_scope.md#narrowing-a-view)). A scope keeping nothing of the canvas is refused | the panel: the scope the canvas is looked at through; the api: none |
 | file name (`fileName`) | a Windows file name, by the rules of every export ([dmt_impl_export_file.md](dmt_impl_export_file.md#the-export-file)); `.html` added when missing | the panel: `er-{database}-{yyyymmdd-hhmm}`; the api: `er-{database}-{exportId}.html` |
 | language (`language`) | `en`, `ja`: the few words of the page around the diagram | the language of the app |
 
@@ -79,7 +80,7 @@ A change of the diagrams of cloud-dev-vis reaches exported files only after the 
 | | |
 | --- | --- |
 | `er-diagram-html/input { id }` | `database`, `canvasList` (the canvases made by a scan, those holding tables first, the newest first: `id`, `name`, `action`, `time`, `tableCount`, `versionList`), `choiceVersionList` (as the Excel export lists them), `canvasDefault`, `choiceDefault` |
-| `er-diagram-html/export { id, canvas?, canvasVersion?, isChoiceList?, choiceItemKey?, choiceVersion?, fileName?, language? }` | `exportId`, `fileName`, `tableCount`, `choiceCount`, `choiceAsideCount`, `source` |
+| `er-diagram-html/export { id, canvas?, canvasVersion?, isChoiceList?, choiceItemKey?, choiceVersion?, fileName?, language?, tableScope? }` | `exportId`, `fileName`, `tableCount`, `choiceCount`, `choiceAsideCount`, `source` |
 | `er-diagram-html/download { exportId }` | `fileName`, `mimeType`, `base64`, `source` of a file exported before |
 | action `database.er.export` | the same parameters, sent to `/database/{id}`; its reply is the component `er-diagram-html` with the result, never the file ([dmt_impl_message.md](dmt_impl_message.md)) |
 

@@ -12,6 +12,11 @@
 //
 // planScenesBuild(plan, { actionById?, registry?, title? }) answers the provider; actionById (of
 // mig-exec/get) colours it. The rest is exported for the pages and the tests.
+//
+// A view of a plan may be narrowed by a table scope of each side (migPlanScoped,
+// doc/dmt_core_scope.md#narrowing-a-view): the groups and actions of the tables of the scopes, the
+// actions of no table (the checks of a connection) kept; a group they wait for that is out of the
+// scopes stands as a card saying so, so what a kept group waits for is never hidden.
 import { diagramArrangeApply } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrange.js';
 import { diagramArrangerLayers } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrangeLayers.js';
 import { cardMatrixWidthGet } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CardMatrixData.js';
@@ -218,10 +223,73 @@ function groupNoteBuild(plan, group, actionById, stateById) {
   return { title: groupLabelOf(plan, group), text, tone: state ? actionStateToneOf(state) : (GROUP_TONE[group.kind] || 'slate') };
 }
 
+// A plan narrowed by a table scope of each side (doc/dmt_core_scope.md#narrowing-a-view). selected:
+// { source, target }, each a Set of logical names of that side's database, or null. A table of the
+// plan (plan.table[key]) is kept when its source table is of the source scope and its target table
+// of the target scope (a side without a scope keeps every one). Answers { plan, count: { table:
+// { shown, total } } }:
+//   - an action naming a table (param.table) is kept with its table; one naming none is kept
+//   - a group of one table (group.table) is kept with its table; a group of several keeps the
+//     actions kept, and goes when none is left
+//   - a group that a kept group of one table, or a kept action of one table, waits for and that is not
+//     kept stands as an outside group (isOutside: no actions, waiting for nothing), and the kept group
+//     waits for it, so its line is drawn. What a group of no table waits for in general (the checks
+//     after the migration wait for every table) makes no outside group: it goes with the tables
+export function migPlanScoped(plan, selected = {}) {
+  const tableKeyList = Object.keys(plan.table || {});
+  const sourceSet = selected.source ?? null;
+  const targetSet = selected.target ?? null;
+  if (!sourceSet && !targetSet) return { plan, count: { table: { shown: tableKeyList.length, total: tableKeyList.length } } };
+  const isTableKept = (key) => {
+    const table = plan.table?.[key];
+    if (!table) return false;
+    return (!sourceSet || sourceSet.has(table.source?.logical)) && (!targetSet || (Boolean(table.target?.logical) && targetSet.has(table.target.logical)));
+  };
+  const keptTableSet = new Set(tableKeyList.filter(isTableKept));
+  const isActionKept = (action) => !action.param?.table || keptTableSet.has(action.param.table);
+  const actionKeptList = (plan.actionList || []).filter(isActionKept);
+  const actionKeptSet = new Set(actionKeptList.map((action) => action.id));
+  const groupOfAction = new Map((plan.actionList || []).map((action) => [action.id, action.group]));
+  const groupById = new Map((plan.groupList || []).map((group) => [group.id, group]));
+  const groupKeptList = [];
+  for (const group of plan.groupList || []) {
+    if (group.table) { if (keptTableSet.has(group.table)) groupKeptList.push({ ...group, actionIdList: (group.actionIdList || []).filter((id) => actionKeptSet.has(id)) }); continue; }
+    const actionIdList = (group.actionIdList || []).filter((id) => actionKeptSet.has(id));
+    if (actionIdList.length) groupKeptList.push({ ...group, actionIdList });
+  }
+  const keptGroupSet = new Set(groupKeptList.map((group) => group.id));
+  // what a kept group waits for (its own dependencies and those of its actions), as groups
+  const outsideSet = new Set();
+  const actionById = new Map((plan.actionList || []).map((action) => [action.id, action]));
+  const withWait = groupKeptList.map((group) => {
+    const actionList = (group.actionIdList || []).map((id) => actionById.get(id)).filter(Boolean);
+    const waitList = group.table ? [...(group.dependsOn || []), ...actionList.flatMap((action) => action.dependsOn || [])]
+      : actionList.filter((action) => action.param?.table).flatMap((action) => action.dependsOn || []);
+    const outsideList = [];
+    for (const dep of waitList) {
+      const depGroup = groupById.has(dep) ? dep : groupOfAction.get(dep);
+      if (!depGroup || depGroup === group.id || keptGroupSet.has(depGroup)) continue;
+      outsideSet.add(depGroup);
+      outsideList.push(depGroup);
+    }
+    return outsideList.length ? { ...group, dependsOn: [...new Set([...(group.dependsOn || []), ...outsideList])] } : group;
+  });
+  const outsideList = [...outsideSet].map((id) => ({ ...groupById.get(id), actionIdList: [], dependsOn: [], isOutside: true }));
+  return {
+    plan: { ...plan, groupList: [...withWait, ...outsideList], actionList: actionKeptList, tableList: (plan.tableList || []).filter((one) => keptTableSet.has(one.key)) },
+    count: { table: { shown: keptTableSet.size, total: tableKeyList.length } },
+  };
+}
+
 // the root scene: the groups by their dependencies
 export function planRootDiagramBuild(plan, { actionById: stateById, registry, root = PLAN_ROOT } = {}) {
   const actionById = new Map((plan.actionList || []).map((action) => [action.id, action]));
   const nodes = (plan.groupList || []).map((group) => {
+    // a group waited for and out of the scopes: a card saying so, opening nothing
+    if (group.isOutside) {
+      return { id: `group:${group.id}`, renderer: { type: 'card-note' }, position: { x: 0, y: 0 }, size: { width: 240, height: 'auto' },
+        data: { title: groupLabelOf(plan, group), text: t('outside the scope: waited for'), tone: 'slate' }, handles: [handleIn, handleOut] };
+    }
     if (isBatchGroup(group)) {
       const data = groupMatrixBuild(plan, group, actionById, stateById, root);
       return { id: `group:${group.id}`, renderer: { type: 'card-matrix' }, position: { x: 0, y: 0 }, size: { width: cardMatrixWidthGet(data), height: 'auto' }, data, handles: [handleIn, handleOut] };
@@ -346,7 +414,7 @@ export function planScenesBuild(plan, { actionById, registry, title, root = PLAN
   const childPathList = (path) => {
     const segment = segmentOf(path);
     if (!segment) return [];
-    if (segment.length === 0) return [...groupById.keys()].map((id) => groupPathOf(id, root));
+    if (segment.length === 0) return [...groupById.values()].filter((group) => !group.isOutside).map((group) => groupPathOf(group.id, root));
     if (segment.length === 1) return (groupById.get(segment[0])?.actionIdList || []).map((id) => `${path}/${id}`);
     return [];
   };
@@ -361,6 +429,7 @@ export function planScenesBuild(plan, { actionById, registry, title, root = PLAN
       if (!segment || segment.length > 2) return null;
       if (segment.length === 0) return { path, label: labelGet(path), title: title ?? plan.name, diagram: planRootDiagramBuild(plan, { actionById, registry, root }) };
       if (segment.length === 1) {
+        if (groupById.get(segment[0])?.isOutside) return null;
         const diagram = planGroupDiagramBuild(plan, segment[0], { actionById, root });
         return diagram ? { path, label: labelGet(path), title: labelGet(path), diagram } : null;
       }

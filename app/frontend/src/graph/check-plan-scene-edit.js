@@ -36,6 +36,7 @@ import { labelBandWidthOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/card
 import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/power-platform-node-registry.js';
 import { SWITCH_TITLE_EDIT_ID } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram-switch/SwitchData.js';
 import { stepListIsAbandoned, stepListText } from '../etl/etl-op.js';
+import { logicText } from '../components/logic-expr.js';
 
 export const SCENE_DEFAULTS = { connection: { renderer: { type: 'smoothstep' }, markerEnd: 'none' } };
 export const SETTINGS_ID = 'settings';
@@ -108,6 +109,8 @@ export function compareShortOf(column, word = (text) => text) {
   if (compare === 'same') return word('same value');
   if (compare === 'lookup') {
     if (column.lookup?.by === 'name') return word('same name');
+    // by the records referred to: the columns held together, in a few words
+    if (column.lookup?.by === 'record') return shorten(word('records alike: {columns}', { columns: logicText(column.lookup.match, (leaf) => leaf.source || '…', { word }) }));
     return column.lookup?.isNameChecked ? word('same id and name') : word('same record');
   }
   if (compare === 'choice') {
@@ -147,7 +150,8 @@ export function ruleWayOf(rule, plan) {
   const compare = rule.judge === 'ignore' ? 'ignore' : rule.compare ?? 'same';
   if (compare === 'ignore' || stepListIsAbandoned(rule.stepList)) return WAY_IGNORE;
   if (compare === 'same') return 'same';
-  if (compare === 'lookup') return rule.lookup?.by === 'name' ? 'lookup-name' : rule.lookup?.isNameChecked ? 'lookup-id-name' : 'lookup-id';
+  // a lookup held together by the records it refers to is kept as written: its expression is changed in its form
+  if (compare === 'lookup') return rule.lookup?.by === 'record' ? WAY_KEPT : rule.lookup?.by === 'name' ? 'lookup-name' : rule.lookup?.isNameChecked ? 'lookup-id-name' : 'lookup-id';
   if (compare === 'choice') {
     const by = rule.choice?.by ?? 'value';
     if (by === 'label') return 'choice-label';

@@ -116,19 +116,22 @@ typeList:
       - { id: mig-exec, label: 移行実行, content: { form: data, langList: [yaml] }, pathPrefix: /mig-exec/, isIncomingRefused: true }
       - { id: diagram, label: 図, content: { form: data, langList: [yaml] }, pathPrefix: /diagram/, isIncomingRefused: true }
       - { id: diagram-source, label: 図の取り込み元, content: { form: data, langList: [yaml] }, pathPrefix: /diagram-source/, isIncomingRefused: true }
-      # The tool Data check (doc/chk_impl.md): a check plan with its actions, its executions, their
-      # reports. Apart from the pipeline of a migration, and on the same databases and readings. An
-      # action is the parameters of a function (doc/chk_impl_action.md): what a schema says of it here
-      # is what the backend refuses to write otherwise (backend/dmt/check/check_plan.py action_check)
+      # The tool Data check (doc/chk_impl.md): a check plan, one document kept in versions (its actions,
+      # its own option set mappings, the definitions localized into it), the changes not saved yet beside
+      # it, its executions, their reports. An action is the parameters of a function (doc/chk_impl_action.md):
+      # what a schema says of it here is what the backend refuses to write otherwise
+      # (backend/dmt/check/check_plan.py action_check). What a plan depends on is named, never followed
+      # by identity alone (doc/chk_impl.md#dependencies)
       - id: check-plan
         label: 検証計画
         content:
           form: data
-          langList: [yaml]
+          langList: [json]
           schema:
             type: object
-            required: [name, paramList]
+            required: [format, name, paramList, actionList]
             properties:
+              format: { const: dmt.check-plan/2 }
               name: { type: string }
               description: { type: string }
               note: { type: string }
@@ -140,15 +143,31 @@ typeList:
                   properties:
                     id: { type: string, pattern: "^[a-z][a-z0-9-]*$" }
                     type: { enum: [database, mig-schema] }
-                    database: { type: string }
+                    # what it is bound to: an instance of its type, or none (null)
+                    database: { type: [string, "null"] }
                     connection: { type: string }
                     pool: { type: string }
-                    schema: { type: string }
+                    schema: { type: [string, "null"] }
                     # the scopes saying which of its tables and option sets are of concern (kind scope)
                     tableScope: { $ref: "#/$defs/scopeRef" }
                     choiceScope: { $ref: "#/$defs/scopeRef" }
+              # the definitions localized, by parameter: copied into the plan, each saying where from
+              local:
+                type: object
               option: { type: object }
-              actionIdList: { type: array, items: { type: string } }
+              actionList: { type: array, items: { $ref: "#/$defs/action" } }
+              choiceMapList:
+                type: array
+                items:
+                  type: object
+                  required: [key, source, target]
+                  properties:
+                    key: { type: string }
+                    name: { type: string }
+                    source: { $ref: "#/$defs/choiceSide" }
+                    target: { $ref: "#/$defs/choiceSide" }
+                    optionList: { type: array, items: { type: object } }
+                    onMissing: { enum: [fail, "null", keep] }
             $defs:
               scopeRef:
                 type: object
@@ -159,40 +178,46 @@ typeList:
                   groupList: { type: array, items: { type: string } }
                   from: { enum: [tables] }
                   kind: { enum: [both, local, global] }
-        pathPrefix: /check/plan/
-        isIncomingRefused: true
-      - id: check-action
-        label: 検証アクション
-        content:
-          form: data
-          langList: [yaml]
-          schema:
-            type: object
-            required: [kind, source, target]
-            properties:
-              kind: { enum: [row-compare, row-count] }
-              name: { type: string }
-              source: { $ref: "#/$defs/tableRef" }
-              target: { $ref: "#/$defs/tableRef" }
-              filter: { $ref: "#/$defs/filter" }
-              targetFilter: { $ref: "#/$defs/filter" }
-              identify:
+              choiceSide: { type: object, required: [param, choice], properties: { param: { type: string }, choice: { type: string } } }
+              action:
                 type: object
-                required: [from]
+                required: [id, kind, source, target]
                 properties:
-                  from: { enum: [inline, table-map] }
-                  by: { enum: [guid, key] }
-                  columnList: { type: array, items: { type: object, required: [source, target] } }
-              column:
+                  id: { type: string }
+                  kind: { enum: [row-compare, row-count] }
+                  name: { type: string }
+                  source: { $ref: "#/$defs/tableRef" }
+                  target: { $ref: "#/$defs/tableRef" }
+                  filter: { $ref: "#/$defs/filter" }
+                  targetFilter: { $ref: "#/$defs/filter" }
+                  identify:
+                    type: object
+                    required: [from]
+                    properties:
+                      from: { enum: [inline, table-map] }
+                      by: { enum: [guid, key] }
+                      columnList: { type: array, items: { type: object, required: [source, target] } }
+                  column:
+                    type: object
+                    required: [from]
+                    properties:
+                      from: { enum: [inline, table-map] }
+                      columnList: { type: array, items: { $ref: "#/$defs/rule" } }
+                  batchSize: { type: integer, minimum: 1 }
+                  isDisabled: { type: boolean }
+                  note: { type: string }
+                  # what it expects of its two tables, written by the plan: each table and column it names
+                  expect:
+                    type: object
+                    properties:
+                      source: { $ref: "#/$defs/expectSide" }
+                      target: { $ref: "#/$defs/expectSide" }
+              expectSide:
                 type: object
-                required: [from]
+                required: [table, column]
                 properties:
-                  from: { enum: [inline, table-map] }
-                  columnList: { type: array, items: { $ref: "#/$defs/rule" } }
-              batchSize: { type: integer, minimum: 1 }
-              isDisabled: { type: boolean }
-              note: { type: string }
-            $defs:
+                  table: { type: object, required: [logical], properties: { logical: { type: string }, name: { type: string } } }
+                  column: { type: object }
               tableRef: { type: object, required: [param, table], properties: { param: { type: string }, table: { type: string } } }
               filter:
                 type: object
@@ -211,13 +236,16 @@ typeList:
                   compare: { enum: [same, pipeline, lookup, choice, ignore] }
                   stepList: { type: array, items: { type: object, required: [op] } }
                   targetStepList: { type: array, items: { type: object, required: [op] } }
-                  lookup: { type: object, properties: { by: { enum: [id, name] }, isNameChecked: { type: boolean } } }
+                  lookup: { type: object, properties: { by: { enum: [id, name, record] }, isNameChecked: { type: boolean } } }
                   choice: { type: object, properties: { by: { enum: [value, label, map] }, map: { type: object, required: [from] } } }
                   reason: { type: string }
                   note: { type: string }
         pathPrefix: /check/plan/
         isIncomingRefused: true
+      # what is changed of a plan and not saved yet: written in place, never in versions; document null when nothing is
+      - { id: check-plan-draft, label: 検証計画の未保存の変更, content: { form: data, langList: [json] }, isIncomingRefused: true, isInternal: true }
       - { id: check-exec, label: 検証実行, content: { form: data, langList: [yaml] }, pathPrefix: /check/exec/, isIncomingRefused: true }
+      # the plan an execution froze: a resource of its own, depending on nothing (where it came from is said)
       - { id: check-plan-frozen, label: 固定した検証計画, content: { form: data, langList: [json] }, pathPrefix: /check/exec/, isIncomingRefused: true, isInternal: true }
       - id: check-report
         label: 検証レポート

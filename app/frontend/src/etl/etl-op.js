@@ -10,6 +10,7 @@
 //   filterText(filter)     a row filter in words
 import YAML from 'yaml';
 import declareText from '../../../../backend/dmt/etl/etl_op.yaml?raw';
+import { LOGIC_LABEL, LOGIC_NOT_SENTENCE, LOGIC_OP_LIST, logicEditEnd, logicEditStart, logicIsEmpty, logicIsGroup, logicLeafList, logicProblem, logicText } from '../components/logic-expr.js';
 
 const DECLARE = YAML.parse(declareText);
 
@@ -22,8 +23,10 @@ export const ETL_TYPE_CLASS_LIST = DECLARE.typeClassList;
 const TYPE_CLASS_BY_TYPE = Object.fromEntries(ETL_TYPE_CLASS_LIST.flatMap((one) => one.typeList.map((type) => [type, one.id])));
 // the operator that carries nothing over (廃棄): a column not migrated, a column not compared
 export const ETL_OP_ABANDON = 'abandon';
-export const ETL_LOGIC_OP_LIST = ['and', 'or', 'not'];
-export const ETL_LOGIC_LABEL = { and: 'All of', or: 'Any of', not: 'None of' };
+// a row filter is a logic expression whose leaves are conditions (components/logic-expr.js): its
+// and / or / not are that module's
+export const ETL_LOGIC_OP_LIST = LOGIC_OP_LIST;
+export const ETL_LOGIC_LABEL = LOGIC_LABEL;
 
 export const typeClassOf = (type) => TYPE_CLASS_BY_TYPE[type] ?? '';
 
@@ -94,14 +97,12 @@ export const stepListIsAbandoned = (stepList) => (stepList ?? []).some((step) =>
 
 // ---------- row filters
 
-export const filterIsGroup = (node) => ETL_LOGIC_OP_LIST.includes(node?.op);
-export const filterIsEmpty = (node) => !node || !node.op || (filterIsGroup(node) && !(node.itemList ?? []).length);
+export const filterIsGroup = logicIsGroup;
+export const filterIsEmpty = (node) => !node || !node.op || logicIsEmpty(node);
 
 // the columns a filter reads, each once
 export function filterColumnList(node, out = []) {
-  if (filterIsEmpty(node)) return out;
-  if (filterIsGroup(node)) for (const item of node.itemList ?? []) filterColumnList(item, out);
-  else if (node.column && !out.includes(node.column)) out.push(node.column);
+  for (const leaf of logicLeafList(node)) if (leaf.column && !out.includes(leaf.column)) out.push(leaf.column);
   return out;
 }
 
@@ -112,20 +113,11 @@ const valueText = (value) => (typeof value === 'string' ? `"${value}"` : typeof 
 // The order of the words of a condition is a language's own (English: column, condition, value;
 // Japanese: column, value, condition), so a sentence is a template the language words, filled here:
 // a value holding braces is never read as a place
-const FILTER_SENTENCE = { valued: '{column} {op} {value}', bare: '{column} {op}', not: 'not ({text})' };
+const FILTER_SENTENCE = { valued: '{column} {op} {value}', bare: '{column} {op}', not: LOGIC_NOT_SENTENCE };
 const sentenceFill = (template, param) => template.replace(/\{(\w+)\}/g, (found, key) => (key in param ? String(param[key]) : found));
 
-export function filterText(node, option = {}, isTop = true) {
+export function conditionText(node, option = {}) {
   const { word = (text) => text, columnLabelOf = (logical) => logical } = option;
-  if (filterIsEmpty(node)) return '';
-  if (filterIsGroup(node)) {
-    const partList = (node.itemList ?? []).map((item) => filterText(item, option, false)).filter(Boolean);
-    if (!partList.length) return '';
-    if (node.op === 'not') return sentenceFill(word(FILTER_SENTENCE.not), { text: partList.length === 1 ? partList[0] : partList.join(` ${word('or')} `) });
-    if (partList.length === 1) return partList[0];
-    const joined = partList.join(` ${word(node.op)} `);
-    return isTop ? joined : `(${joined})`;
-  }
   const declared = ETL_FILTER_OP_BY[node.op] ?? { label: node.op };
   const column = columnLabelOf(node.column);
   if (declared.isValued === false) return sentenceFill(word(FILTER_SENTENCE.bare), { column, op: word(declared.label) });
@@ -133,20 +125,15 @@ export function filterText(node, option = {}, isTop = true) {
   return sentenceFill(word(FILTER_SENTENCE.valued), { column, op: word(declared.label), value });
 }
 
+export const filterText = (node, option = {}) => (filterIsEmpty(node) ? '' : logicText(node, (leaf) => conditionText(leaf, option), option));
+
 // a filter as the editor holds it: always a group at the top; and back, nothing when it holds nothing
-export const filterEditStart = (node) => (filterIsEmpty(node) ? { op: 'and', itemList: [] } : filterIsGroup(node) ? node : { op: 'and', itemList: [node] });
-export function filterEditEnd(node) {
-  if (filterIsEmpty(node)) return null;
-  if (!filterIsGroup(node)) return node;
-  const itemList = (node.itemList ?? []).map(filterEditEnd).filter(Boolean);
-  if (!itemList.length) return null;
-  return node.op !== 'not' && itemList.length === 1 ? itemList[0] : { ...node, itemList };
-}
+export const filterEditStart = logicEditStart;
+export const filterEditEnd = logicEditEnd;
 
 // what a condition lacks before it can be kept: its column, its value
-export function filterProblem(node) {
-  if (filterIsEmpty(node)) return '';
-  if (filterIsGroup(node)) return (node.itemList ?? []).map(filterProblem).find(Boolean) ?? '';
+export const filterProblem = (node) => (filterIsEmpty(node) ? '' : logicProblem(node, conditionProblem));
+export function conditionProblem(node) {
   if (!node.column) return 'a condition names its column';
   const declared = ETL_FILTER_OP_BY[node.op];
   if (!declared) return `unknown condition ${node.op}`;

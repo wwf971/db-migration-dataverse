@@ -167,8 +167,8 @@ const PlaygroundPage = observer(function PlaygroundPage({ target }) {
   return (
     <WorkPage kind={FEATURE_BY_ID[target].kind} title={t(store.graph.get(FEATURE_PATH[target])?.label ?? '')} badge={<PlaygroundChip />} lead={t(PLAYGROUND_LEAD[target])}>
       <Toolbar draftKey={key}>
-        <ActionButton variant="contained" icon={<BookmarkAddOutlined />} busyKey="sql-query-create" disabled={!draft?.sql.trim()} onClick={() => sqlStore.queryKeep(key)}>Save as a query</ActionButton>
-        <ActionButton icon={<DeleteOutlined />} disabled={!draft?.sql || Boolean(draft?.source)} onClick={() => sqlStore.sqlSet(key, '')}>Clear</ActionButton>
+        <ActionButton variant="contained" icon={<BookmarkAddOutlined />} busyKey="sql-query-create" disabled={!draft?.sql.trim()} disabledWhy={t('Write a query first.')} onClick={() => sqlStore.queryKeep(key)}>Save as a query</ActionButton>
+        <ActionButton icon={<DeleteOutlined />} disabled={!draft?.sql || Boolean(draft?.source)} disabledWhy={t(draft?.source ? 'It takes its text from a T-SQL text: let it go first.' : 'There is nothing to clear.')} onClick={() => sqlStore.sqlSet(key, '')}>Clear</ActionButton>
         <ExampleMenu draftKey={key} />
       </Toolbar>
       <Workbench draftKey={key} />
@@ -207,7 +207,7 @@ const QueryPage = observer(function QueryPage({ id }) {
         <Tooltip title={isFrozen ? t('The text is a version of a T-SQL text, frozen here: let it go to change it here, or save the T-SQL text as a new version.') : ''} disableInteractive>
           <span><ActionButton variant="contained" icon={<SaveOutlined />} busyKey={`sql-query-save:${id}`} disabled={!isDirty} onClick={() => sqlStore.querySave(id)}>Save</ActionButton></span>
         </Tooltip>
-        <ActionButton icon={<UndoOutlined />} disabled={!isDirty} onClick={() => sqlStore.queryRevert(id)}>Revert</ActionButton>
+        <ActionButton icon={<UndoOutlined />} disabled={!isDirty} disabledWhy={t('Nothing changed yet.')} onClick={() => sqlStore.queryRevert(id)}>Revert</ActionButton>
         <ExampleMenu draftKey={id} />
         <TextField value={sqlStore.noteById[id] ?? ''} disabled={!isDirty} onChange={(event) => sqlStore.noteSet(id, event.target.value)} placeholder={t('What changed (a note of the version)')}
           slotProps={{ htmlInput: { 'aria-label': t('What changed (a note of the version)') } }} sx={{ ...COMPACT_FIELD_SX, width: 260 }} />
@@ -282,7 +282,7 @@ const ExampleMenu = observer(function ExampleMenu({ draftKey }) {
   const exampleList = sqlStore.exampleListOf(sqlStore.targetOf(draftKey));
   return (
     <>
-      <ActionButton icon={<ArticleOutlined />} disabled={exampleList.length === 0 || sqlStore.isFrozen(draftKey)} onClick={(event) => setAnchor(event.currentTarget)} aria-haspopup="menu">Example…</ActionButton>
+      <ActionButton icon={<ArticleOutlined />} disabled={exampleList.length === 0 || sqlStore.isFrozen(draftKey)} disabledWhy={t(exampleList.length === 0 ? 'There is no example.' : 'It takes its text from a T-SQL text: let it go first.')} onClick={(event) => setAnchor(event.currentTarget)} aria-haspopup="menu">Example…</ActionButton>
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} slotProps={{ paper: { sx: { maxWidth: 460 } } }}>
         <Typography color="text.secondary" sx={{ px: 2, pt: 0.5, pb: 1, fontSize: 12.5 }}>{t('Fill the text with an example')}</Typography>
         {exampleList.map((one) => (
@@ -320,7 +320,7 @@ const Toolbar = observer(function Toolbar({ draftKey, children }) {
         </ToggleButtonGroup>
         <Tooltip title={t(isAuto ? word.isAuto : word.now)} disableInteractive placement="top">
           <span>
-            <ActionButton variant={!isAuto && sqlStore.isStale(draftKey) ? 'contained' : 'outlined'} icon={<PlayArrowOutlined />} disabled={isAuto || !draft} onClick={() => sqlStore.translate(draftKey)}>{word.act}</ActionButton>
+            <ActionButton variant={!isAuto && sqlStore.isStale(draftKey) ? 'contained' : 'outlined'} icon={<PlayArrowOutlined />} disabled={isAuto || !draft} disabledWhy={t(isAuto ? 'It is translated as you type already.' : 'Write a query first.')} onClick={() => sqlStore.translate(draftKey)}>{word.act}</ActionButton>
           </span>
         </Tooltip>
       </Stack>
@@ -470,7 +470,7 @@ const SourceBar = observer(function SourceBar({ draftKey, source }) {
       </Typography>
       {!source.isHead && source.headNumber > 0 && <StatusChip label={t('latest: v{number}', { number: source.headNumber })} color="warning" />}
       <Box sx={{ flex: 1 }} />
-      <Button size="small" variant="text" disabled={isBusy} onClick={() => store.dialogOpen('sql-source-pick', { draftKey })} sx={SOURCE_BUTTON_SX}>{t('Another version…')}</Button>
+      <ActionButton size="small" variant="text" disabled={isBusy} disabledWhy={t('Wait until it is done.')} onClick={() => store.dialogOpen('sql-source-pick', { draftKey })} sx={SOURCE_BUTTON_SX}>{t('Another version…')}</ActionButton>
       <Tooltip title={t('The text stays as it is, written here from now on')} disableInteractive>
         <span><Button size="small" variant="text" disabled={isBusy} onClick={() => sqlStore.sourceRelease(draftKey)} sx={SOURCE_BUTTON_SX}>{t('Let go')}</Button></span>
       </Tooltip>

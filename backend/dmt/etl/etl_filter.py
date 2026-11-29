@@ -15,6 +15,8 @@ the database is reached through.
 
 The conditions are declared in etl_op.yaml (filterOpList: label, the type classes each is for,
 whether it takes a value); a value is read as the type of its column means it (etl_compare.py).
+A filter is a logic expression (dmt/logic) whose leaves are the conditions: the and / or / not of it
+are that module's, never written here again.
 """
 from __future__ import annotations
 
@@ -22,35 +24,24 @@ from typing import Any, Callable, Dict, List, Optional
 
 from dmt.etl.etl_compare import is_empty, type_class_of, value_equal, value_order
 from dmt.etl.etl_op import FILTER_OP_DECLARE_LIST
+from dmt.logic import LOGIC_OP_LIST, logic_check, logic_eval, logic_is_empty, logic_is_group, logic_leaf_list, logic_text  # noqa: F401
 
-LOGIC_OP_LIST = ['and', 'or', 'not']
 FILTER_OP_BY_ID: Dict[str, dict] = {one['id']: one for one in FILTER_OP_DECLARE_LIST}
+filter_is_empty = logic_is_empty
+filter_is_group = logic_is_group
 
 
-def filter_is_empty(node: Optional[dict]) -> bool:
-    return not node or (node.get('op') in LOGIC_OP_LIST and not node.get('itemList'))
-
-
-def filter_is_group(node: dict) -> bool:
-    return node.get('op') in LOGIC_OP_LIST
+def condition_eval(node: dict, row: dict, type_by_column: Optional[Dict[str, str]] = None) -> bool:
+    """whether a row holds one condition"""
+    column = node.get('column')
+    kind = (type_by_column or {}).get(column) or ''
+    return FILTER_FN[node.get('op')](row.get(column), node.get('value'), kind, bool(node.get('isCaseIgnored')))
 
 
 def filter_eval(node: Optional[dict], row: dict, type_by_column: Optional[Dict[str, str]] = None) -> bool:
     """whether a row passes a filter. type_by_column: the type of each column (Dataverse's), by which
     a value is read; a column without one is compared as it is"""
-    if filter_is_empty(node):
-        return True
-    op = node.get('op')
-    if op in LOGIC_OP_LIST:
-        result_list = (filter_eval(item, row, type_by_column) for item in node.get('itemList') or [])
-        if op == 'and':
-            return all(result_list)
-        if op == 'or':
-            return any(result_list)
-        return not any(result_list)
-    column = node.get('column')
-    kind = (type_by_column or {}).get(column) or ''
-    return FILTER_FN[op](row.get(column), node.get('value'), kind, bool(node.get('isCaseIgnored')))
+    return logic_eval(node, lambda leaf: condition_eval(leaf, row, type_by_column))
 
 
 # ---------- the conditions
@@ -110,40 +101,22 @@ FILTER_FN: Dict[str, Callable[[Any, Any, str, bool], bool]] = {
 
 def filter_column_list(node: Optional[dict]) -> List[str]:
     """the columns a filter reads, each once, in the order they are met"""
-    out: List[str] = []
-
-    def walk(one: Optional[dict]) -> None:
-        if filter_is_empty(one):
-            return
-        if filter_is_group(one):
-            for item in one.get('itemList') or []:
-                walk(item)
-        elif one.get('column') and one['column'] not in out:
-            out.append(one['column'])
-    walk(node)
-    return out
+    return list(dict.fromkeys(leaf['column'] for leaf in logic_leaf_list(node) if leaf.get('column')))
 
 
-def filter_check(node: Optional[dict], type_by_column: Optional[Dict[str, str]] = None, depth: int = 0) -> List[dict]:
+def filter_check(node: Optional[dict], type_by_column: Optional[Dict[str, str]] = None) -> List[dict]:
     """what is wrong with a filter as it is written: [{ level, message }]. type_by_column: the columns
     of its table with their types; without it, the columns are not looked for"""
+    return logic_check(node, lambda leaf: condition_check(leaf, type_by_column), what='a filter')
+
+
+def condition_check(node: dict, type_by_column: Optional[Dict[str, str]] = None) -> List[dict]:
+    """what is wrong with one condition"""
     out: List[dict] = []
 
     def add(level: str, message: str) -> None:
         out.append({'level': level, 'message': message})
-    if filter_is_empty(node):
-        return out
-    if not isinstance(node, dict):
-        add('error', 'a filter is a condition { column, op, value } or a group { op: and | or | not, itemList }')
-        return out
     op = node.get('op')
-    if op in LOGIC_OP_LIST:
-        if depth > 12:
-            add('error', 'a filter is nested no deeper than 12 groups')
-            return out
-        for item in node.get('itemList') or []:
-            out.extend(filter_check(item, type_by_column, depth + 1))
-        return out
     declared = FILTER_OP_BY_ID.get(op)
     if not declared:
         add('error', f'a condition is one of {", ".join(FILTER_OP_BY_ID)}, not {op}')
@@ -170,23 +143,13 @@ def filter_check(node: Optional[dict], type_by_column: Optional[Dict[str, str]] 
     return out
 
 
-def filter_text(node: Optional[dict], is_top: bool = True) -> str:
+def filter_text(node: Optional[dict]) -> str:
     """a filter in words: new_state is 0 and not (new_name contains "x")"""
-    if filter_is_empty(node):
-        return ''
-    op = node.get('op')
-    if op in LOGIC_OP_LIST:
-        part_list = [text for text in (filter_text(item, False) for item in node.get('itemList') or []) if text]
-        if not part_list:
-            return ''
-        if op == 'not':
-            inner = part_list[0] if len(part_list) == 1 else ' or '.join(part_list)
-            return f'not ({inner})'
-        if len(part_list) == 1:
-            return part_list[0]
-        joined = f' {op} '.join(part_list)
-        return joined if is_top else f'({joined})'
-    declared = FILTER_OP_BY_ID.get(op) or {'label': op}
+    return logic_text(node, condition_text)
+
+
+def condition_text(node: dict) -> str:
+    declared = FILTER_OP_BY_ID.get(node.get('op')) or {'label': node.get('op')}
     if not declared.get('isValued', True):
         return f'{node.get("column")} {declared["label"]}'
     value = node.get('value')

@@ -8,9 +8,9 @@ export const pluginList = [optionSetExcel, erDiagramHtml, migTableOrderExcel];
 export const pluginDialogs = Object.assign({}, ...pluginList.map((plugin) => plugin.dialogs));
 export const pluginMessageComponents = Object.assign({}, ...pluginList.map((plugin) => plugin.messageComponents));
 
-export function PluginActionMenu({ resource, slot, context, disabled, label, icon }) {
+export function PluginActionMenu({ resource, slot, context, disabled, disabledWhy, label, icon }) {
   const actions = pluginList.flatMap((plugin) => plugin.actions)
     .filter((action) => action.resource === resource && action.slot === slot);
-  return <ActionMenu label={label} icon={icon} disabled={disabled} itemList={actions}
+  return <ActionMenu label={label} icon={icon} disabled={disabled} disabledWhy={disabledWhy} itemList={actions}
     onChoose={(action) => store.dialogOpen(action.dialog, context)} />;
 }

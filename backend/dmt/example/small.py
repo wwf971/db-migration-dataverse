@@ -198,12 +198,13 @@ def example_check_create(project: Project, schema_id: str, is_run: bool = True, 
                          an option set map of the plan's own
         the properties   counted as well (row-count)
 
-    and one execution of it, run: before the migration, most rows are missing in Cloud; an area is the
+    saved as its second version (the first: as made from the schema), and one execution of it, run:
+    before the migration, most rows are missing in Cloud; an area is the
     same, another renamed since (different), the masters and the users found by their keys. name_of:
     how an instance names what it makes (ExampleBuild.name)"""
     name_of = name_of or (lambda base: f'Example {base[0].lower()}{base[1:]}' if base != 'Check' else 'Example check')
     from dmt.check.check_exec import CheckExec, exec_create
-    from dmt.check.check_plan import plan_action_add, plan_action_inline, plan_action_set, plan_choice_propose, plan_choice_set, plan_create, plan_update
+    from dmt.check.check_plan import plan_action_add, plan_action_inline, plan_action_set, plan_choice_propose, plan_choice_set, plan_create, plan_save, plan_update
     plan = plan_create(project, name_of('Check'), 'Whether the rows of Legacy are in Cloud, and the same: the tables the example schema migrates, by its own rules', schema=schema_id)
     pid = plan['id']
     # small batches, so the tables of the example are checked in several
@@ -227,6 +228,8 @@ def example_check_create(project: Project, schema_id: str, is_run: bool = True, 
             rule['choice'] = {'by': 'map', 'map': {'from': 'plan', 'key': 'contact-method'}}
     plan_action_set(project, pid, action_by['new_memberbasic'], member)
     plan_action_add(project, pid, {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_property'}, 'target': {'param': 'target', 'table': 'new_estate'}}})
+    # version 1 is the plan as made from the schema; what was changed since is version 2, run (and so kept as it was)
+    plan_save(project, pid, is_new_version=True, note='the users found by their sign-in name, the members through the mapping of the contact method, the properties counted')
     execution = exec_create(project, pid, name_of('Check execution'))
     if is_run:
         CheckExec(project, execution['id']).run()

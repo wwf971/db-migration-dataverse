@@ -362,4 +362,8 @@ export const JA_MIG_RUN = {
   'Rows in conflict': '競合',
   'Rows failed': '失敗',
   'Import source': '取り込み元',
+  // a plan, an execution narrowed by the table scope of each side (doc/dmt_core_scope.md#narrowing-a-view)
+  'outside the scope: waited for': 'スコープ外：待機先',
+  'No table of the plan is in the scopes chosen.': '選んだスコープに含まれる計画のテーブルがありません。',
+  'The plan names no database of this side.': '計画にこの側のデータベースがありません。',
 };

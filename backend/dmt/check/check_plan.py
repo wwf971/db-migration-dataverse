@@ -1,32 +1,39 @@
 """The check plan (doc/chk_impl.md#the-check-plan): a series of check actions, each fully said, on the
-databases the plan is given. Items of the workspace object, in one partition:
+parameters the plan is given. **A plan is one document, kept in versions** (doc/chk_impl.md#a-document-in-versions):
 
-    {id}                  check-plan       { name, description, note, paramList, option, actionIdList }
-    {id}.action.{action}  check-action     one action: what it checks and how (doc/chk_impl_action.md)
-    {id}.choice.{map}     mig-choice-map   an option set map of the plan's own: the kind a migration
-                                           schema keeps its maps as, between option sets of two database
-                                           parameters
+    {id}           check-plan        the plan as saved: one version per save as a new version, the head
+                                     the version checked out. { format, name, description, note,
+                                     paramList, local, option, actionList, choiceMapList, timeCreated }
+    {id}.draft     check-plan-draft  what is changed and not saved yet: { base, document }, document
+                                     None when nothing is; written in place, never in versions
+    {id}.scope.{s} scope             a scope of the plan's own (dmt/scope), kept beside its versions
 
-    {id}.scope.{scope}    scope            a scope of the plan's own (dmt/scope): tables, or option sets
+    parameter   { id, type: database, database | None, connection? | pool?,   a name and a type, bound
+                  workerPerConnection?, tableScope?, choiceScope? }            to an instance of that
+                { id, type: mig-schema, schema | None }                        type (or to none)
+    local       { param: { tableList, choiceList } }      definitions localized: copied into the plan
+                                                          (each with localFrom), no longer taken from
+                                                          the database its parameter is bound to
+    action      { id, kind, name, source: { param, table }, target, filter?, targetFilter?, identify,
+                  column, batchSize?, isDisabled?, note?, expect }   (doc/chk_impl_action.md)
+    choice map  { key, name, source: { param, choice }, target, optionList, onMissing, from? }
 
-    parameter   { id, type: database, database, connection? | pool? }    a database instance, and what it
-                  tableScope?, choiceScope?                               is reached through when the plan runs;
-                                                                          the scopes saying which of its tables
-                                                                          and option sets are of concern
-                { id, type: mig-schema, schema }                          a migration schema, whose table
-                                                                          maps and option set maps the
-                                                                          actions may take their rules from
+**What a plan depends on is declared by name** (dmt/check/check_depend.py; doc/chk_impl.md#dependencies):
+an action names a table of a parameter (source.new_member) and says what it expects of it (expect);
+the tables and option sets of a database parameter are its definitions, those localized into the
+plan first, else those of the active reading of the database it is bound to (DatabaseObject.
+reading_active). Resolving a plan (PlanResolver) follows every name and compiles every action into
+its spec. **What is not found as expected is an abnormality**: said, tolerated (a rule whose column is
+gone is left out, an action whose table is gone is not run), processed by a person (another instance
+bound, another name pointed at, the expectation accepted, the definition localized). What the plan
+itself says wrongly (a filter of no operator, a key of no column) is an error, and an error keeps it
+from running.
 
-A plan reads nothing from a database: the tables and option sets it names are those **of concern** of
-each database parameter, the active reading of its database (DatabaseObject.reading_active) narrowed
-by the scopes the parameter names (dmt/scope/scope_set.py; none: everything read), computed each time
-the plan is resolved. Everything of the plan works on them: what an action may name, what a form
-offers, what is suggested. What an action takes from a
-parameter it names by reference (from: table-map), and what it defines itself is inline; resolving
-a plan (PlanResolver) follows every reference and compiles every action into its spec, with the
-problems met: what an execution freezes, and what the pages draw.
+What is of concern of a database parameter (its scopes, doc/dmt_core_scope.md) narrows what a form
+offers and suggests; an action names its tables itself, so a scope gone narrows nothing and an action
+on a table out of concern is said, not refused.
 
-Start reading at PlanResolver.action_resolve; the store (CheckPlan) and the calls of the apis follow.
+Start reading at PlanResolver.action_resolve; the document (CheckPlan) and the calls of the apis follow.
 """
 from __future__ import annotations
 
@@ -35,6 +42,8 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from dmt.check.check_action import ACTION_KIND_BY_ID, step_list_column_list
+from dmt.check.check_depend import (SIDE_LIST, abnormal, abnormality_group_list, action_column_drop, action_column_rename, action_name_list, action_table_rename,
+                                    column_change_list, expect_update)
 from dmt.check.check_rule import (RuleContext, compare_count_of, identify_check, identify_compile, identify_of_table_map, rule_check, rule_compile,
                                   rule_list_of_table_map, rule_list_propose)
 from dmt.core.error import conflict, invalid, not_found
@@ -45,7 +54,7 @@ from dmt.scope.scope_group import group_id_list_resolve
 from dmt.scope.scope_set import reading_scoped, scope_ref_check
 from dmt.scope.scope_store import ScopeStore
 from dmt.etl import filter_check, filter_column_list, filter_is_empty, filter_text
-from dmt.mig.mig_schema import KIND_CHOICE_MAP, KIND_SCHEMA, ON_MISSING_LIST, MigSchema, choice_map_build, map_id_of
+from dmt.mig.mig_schema import KIND_SCHEMA, ON_MISSING_LIST, MigSchema, choice_map_build, map_id_of
 from dmt.schema.database_object import DatabaseObject
 from dmt.schema.snapshot_format import LOOKUP_TYPE_SET, SchemaIndex
 from dmt.suggest import EXCLUDE_DEFAULT
@@ -53,23 +62,26 @@ from dmt.util.fileio import hash_data
 from dmt.util.ids import id_new, name_default, time_now
 
 KIND_PLAN = 'check-plan'
-KIND_ACTION = 'check-action'
+KIND_DRAFT = 'check-plan-draft'
+PLAN_FORMAT = 'dmt.check-plan/2'
+DRAFT_FORMAT = 'dmt.check-plan-draft/1'
+FROZEN_FORMAT = 'dmt.check-plan-frozen/2'
 ROOT_PATH = '/check'
 PARAM_TYPE_LIST = ['database', 'mig-schema']
 PARAM_ID_REGEX = re.compile(r'^[a-z][a-z0-9-]{0,31}$')
-OPTION_DEFAULT = {'batchSize': 1000, 'pageSize': 500, 'maxConcurrency': 4, 'sampleMax': 100, 'retryMax': 3}
-OPTION_LIMIT = {'batchSize': (1, 100000), 'pageSize': (1, 5000), 'maxConcurrency': (1, 64), 'sampleMax': (0, 5000), 'retryMax': (1, 10)}
+OPTION_DEFAULT = {'batchSize': 1000, 'pageSize': 500, 'maxConcurrency': 4, 'sampleMax': 100, 'retryMax': 3, 'workerCheckMaxSec': 120}
+OPTION_LIMIT = {'batchSize': (1, 100000), 'pageSize': (1, 5000), 'maxConcurrency': (1, 64), 'sampleMax': (0, 5000), 'retryMax': (1, 10), 'workerCheckMaxSec': (5, 3600)}
+# how many times a connection of a database parameter works at once (its workers: doc/chk_impl.md#workers)
+WORKER_PER_CONNECTION_MAX = 16
 RULE_FROM_LIST = ['inline', 'table-map']
 SCOPE_KEY_BY_TYPE = {'table': 'tableScope', 'choice': 'choiceScope'}
 CONFIG_COLUMN_EXCLUDE = 'check.columnMatchExcludeList'
+# the words a version locked by an execution says (doc/chk_impl.md#a-document-in-versions)
+LOCK_WHY = 'an execution was made from it'
 
 
-def key_action(pid: str, aid: str) -> str:
-    return f'{pid}.action.{aid}'
-
-
-def key_choice(pid: str, map_id: str) -> str:
-    return f'{pid}.choice.{map_id}'
+def key_draft(pid: str) -> str:
+    return f'{pid}.draft'
 
 
 def plan_path(pid: str, *part: str) -> str:
@@ -115,57 +127,151 @@ def column_exclude_list(project, said: Optional[List[str]] = None) -> List[str]:
     return list(EXCLUDE_DEFAULT)
 
 
-# ---------- resolving: every reference followed, every action compiled
+# ---------- the document
+
+def document_of(data: Any) -> dict:
+    """a plan as one document, its parts in their places (what is compared to say whether it changed)"""
+    data = data if isinstance(data, dict) else {}
+    action_list = []
+    for one in data.get('actionList') or []:
+        if isinstance(one, dict) and one.get('id'):
+            action_list.append({key: value for key, value in one.items() if value is not None})
+    local = {}
+    for param, said in (data.get('local') or {}).items():
+        table_list, choice_list = list((said or {}).get('tableList') or []), list((said or {}).get('choiceList') or [])
+        if table_list or choice_list:
+            local[str(param)] = {'tableList': sorted(table_list, key=lambda one: one.get('logical') or ''), 'choiceList': sorted(choice_list, key=lambda one: one.get('name') or '')}
+    return {'format': PLAN_FORMAT, 'name': str(data.get('name') or ''), 'description': str(data.get('description') or ''), 'note': str(data.get('note') or ''),
+            'paramList': [dict(one) for one in data.get('paramList') or [] if isinstance(one, dict)], 'local': local,
+            'option': dict(data.get('option') or {}), 'actionList': action_list,
+            'choiceMapList': sorted((dict(one) for one in data.get('choiceMapList') or [] if isinstance(one, dict) and one.get('key')), key=lambda one: one['key']),
+            'timeCreated': data.get('timeCreated')}
+
+
+def definition_merge(external: Optional[dict], local: Optional[dict]) -> Optional[dict]:
+    """The definitions of a database parameter: what is localized into the plan, over the active
+    reading of the database it is bound to (external): { schema, tableTime, tableFrom, choiceFrom, meta }
+    as a reading is, each table and option set saying where it is from (tableFrom[logical].isLocal).
+    None when there is neither"""
+    local = local or {}
+    local_table, local_choice = list(local.get('tableList') or []), list(local.get('choiceList') or [])
+    if external is None and not local_table and not local_choice:
+        return None
+    schema = (external or {}).get('schema') or {}
+    table_set, choice_set = {one['logical'] for one in local_table}, {one['name'] for one in local_choice}
+    table_list = [one for one in schema.get('tableList') or [] if one['logical'] not in table_set] + local_table
+    choice_list = [one for one in schema.get('choiceList') or [] if one['name'] not in choice_set] + local_choice
+    table_from = {key: value for key, value in ((external or {}).get('tableFrom') or {}).items() if key not in table_set}
+    table_from.update({one['logical']: {'isLocal': True, **(one.get('localFrom') or {})} for one in local_table})
+    choice_from = {key: value for key, value in ((external or {}).get('choiceFrom') or {}).items() if key not in choice_set}
+    choice_from.update({one['name']: {'isLocal': True, **(one.get('localFrom') or {})} for one in local_choice})
+    meta_read = (external or {}).get('meta') or {}
+    meta = {'hash': hash_data({'read': meta_read.get('hash'), 'local': [[one['logical'], (one.get('localFrom') or {}).get('time')] for one in local_table]
+                               + [[one['name'], (one.get('localFrom') or {}).get('time')] for one in local_choice]}),
+            'time': meta_read.get('time'), 'tableCount': len(table_list), 'choiceCount': len(choice_list), 'canvasCount': meta_read.get('canvasCount') or 0,
+            'readTableCount': meta_read.get('tableCount') or 0, 'readChoiceCount': meta_read.get('choiceCount') or 0,
+            'localTableCount': len(local_table), 'localChoiceCount': len(local_choice), 'isBound': external is not None}
+    table_time = {key: value for key, value in ((external or {}).get('tableTime') or {}).items() if key not in table_set}
+    return {'schema': {**schema, 'tableList': table_list, 'choiceList': choice_list}, 'tableTime': table_time, 'tableFrom': table_from, 'choiceFrom': choice_from, 'meta': meta}
+
+
+# ---------- resolving: every name followed, every action compiled
 
 class PlanResolver:
-    """a plan against what it is given: its parameters looked up, its actions compiled. Whatever
-    cannot be resolved is a problem ({ level, where, message }), never an exception"""
+    """a plan against what it is given: its parameters followed, its actions compiled. Whatever the
+    plan says wrongly is a problem ({ level, where, message }); whatever is not found as expected an
+    abnormality besides (check_depend.abnormal), said as a warning; never an exception"""
 
-    def __init__(self, project, param_list: List[dict], choice_map_by_key: Optional[Dict[str, dict]] = None, option: Optional[dict] = None):
+    def __init__(self, project, param_list: List[dict], choice_map_by_key: Optional[Dict[str, dict]] = None, option: Optional[dict] = None,
+                 local: Optional[Dict[str, dict]] = None):
         self.project = project
         self.param_list = list(param_list or [])
         self.param_by_id = {str(one.get('id')): one for one in self.param_list}
         self.choice_map_by_key = dict(choice_map_by_key or {})
         self.option = option or dict(OPTION_DEFAULT)
+        self.local = dict(local or {})
         self.problem_list: List[dict] = []
+        self.abnormal_list: List[dict] = []
+        self._definition: Dict[str, Optional[dict]] = {}
+        self._index: Dict[str, Optional[SchemaIndex]] = {}
         self._reading: Dict[str, Optional[dict]] = {}
-        self._reading_all: Dict[str, Optional[dict]] = {}
         self._schema: Dict[str, Optional[MigSchema]] = {}
+        # the tables the actions name, and those their lookups refer to, by parameter: what is drawn, frozen, localized
         self.table_used: Dict[str, Dict[str, dict]] = {}
+        self.table_referred: Dict[str, Dict[str, dict]] = {}
+        # a parameter its actions cannot run through, and why (an abnormality of effect run)
+        self.param_unrunnable: Dict[str, str] = {}
+        # the action being resolved (who meets an abnormality), and why the last one resolved is left out
+        self._now: Dict[str, Any] = {}
+        self.left_out_why = ''
 
-    def problem(self, level: str, where: str, message: str) -> None:
-        self.problem_list.append({'level': level, 'where': where, 'message': message})
+    def problem(self, level: str, where: str, message: str, **extra: Any) -> None:
+        self.problem_list.append({'level': level, 'where': where, 'message': message, **extra})
+
+    def abnormal_add(self, one: dict, where: str) -> None:
+        """an abnormality met: kept, and said as a warning where it is"""
+        self.abnormal_list.append({**one, 'where': where})
+        self.problem('warning', where, one['message'], abnormal=one['kind'])
 
     @property
     def error_count(self) -> int:
         return sum(1 for one in self.problem_list if one['level'] == 'error')
 
     # ----- parameters
-    def reading_all(self, param_id: str) -> Optional[dict]:
-        """everything read of the database of a parameter, its active reading: { schema, tableFrom,
-        choiceFrom, meta }; None when it is none"""
-        if param_id not in self._reading_all:
+    def definition(self, param_id: str) -> Optional[dict]:
+        """the tables and option sets of a database parameter: those localized into the plan, over the
+        active reading of the database it is bound to (definition_merge); None when there is neither"""
+        if param_id not in self._definition:
             param = self.param_by_id.get(param_id) or {}
             found = None
             if param.get('type') == 'database':
-                try:
-                    found = DatabaseObject(self.project, str(param.get('database') or '')).reading_active()
-                except Exception:
-                    found = None
-            self._reading_all[param_id] = found
-        return self._reading_all[param_id]
+                external = None
+                database_id = str(param.get('database') or '')
+                if database_id and DatabaseStore(self.project).folder.find(database_id):
+                    try:
+                        external = DatabaseObject(self.project, database_id).reading_active()
+                    except Exception:
+                        external = None
+                found = definition_merge(external, self.local.get(param_id))
+            self._definition[param_id] = found
+        return self._definition[param_id]
+
+    # the name callers of a reading know it by
+    reading_all = definition
+
+    def index(self, param_id: str) -> Optional[SchemaIndex]:
+        if param_id not in self._index:
+            found = self.definition(param_id)
+            self._index[param_id] = SchemaIndex(found['schema']) if found else None
+        return self._index[param_id]
 
     def reading(self, param_id: str) -> Optional[dict]:
-        """What is of concern of a database parameter (doc/chk_impl.md#of-concern): its active reading
-        narrowed by the scopes the parameter names: { schema, tableFrom, choiceFrom, meta, index,
-        concern, problemList }; None when nothing was read. Every table and option set the plan names,
-        offers or suggests is taken from here"""
+        """What is of concern of a database parameter (doc/chk_impl.md#of-concern): its definitions
+        narrowed by the scopes it names: { schema, tableFrom, choiceFrom, meta, index, concern,
+        problemList }; None when nothing is defined. What a form offers and what is suggested come
+        from here. A scope that is gone, or keeps nothing, narrows nothing: said, never an empty side"""
         if param_id not in self._reading:
             param = self.param_by_id.get(param_id) or {}
-            read = self.reading_all(param_id)
+            read = self.definition(param_id)
             found = None
             if read is not None:
-                found = reading_scoped(self.project, read, param.get('tableScope'), param.get('choiceScope'))
+                table_ref, choice_ref = param.get('tableScope'), param.get('choiceScope')
+                found = reading_scoped(self.project, read, table_ref, choice_ref)
+                lost = []
+
+                def has_error(one: dict) -> bool:
+                    return any(each['level'] == 'error' for each in one['problemList'])
+                if has_error(found):
+                    if table_ref and has_error(reading_scoped(self.project, read, table_ref, None)):
+                        lost.append(('tableScope', table_ref))
+                        table_ref = None
+                        found = reading_scoped(self.project, read, table_ref, choice_ref)
+                    if choice_ref and has_error(found):
+                        lost.append(('choiceScope', choice_ref))
+                        found = reading_scoped(self.project, read, table_ref, None)
+                for key, ref in lost:
+                    found['concern'][key] = {**ref, 'isMissing': True}
+                found['lostList'] = lost
                 found['index'] = SchemaIndex(found['schema'])
             self._reading[param_id] = found
         return self._reading[param_id]
@@ -174,7 +280,7 @@ class PlanResolver:
         if param_id not in self._schema:
             param = self.param_by_id.get(param_id) or {}
             found = None
-            if param.get('type') == 'mig-schema':
+            if param.get('type') == 'mig-schema' and param.get('schema'):
                 try:
                     found = MigSchema(self.project, str(param.get('schema') or ''))
                 except Exception:
@@ -183,90 +289,128 @@ class PlanResolver:
         return self._schema[param_id]
 
     def param_describe_list(self) -> List[dict]:
-        """the parameters with what each stands for, its problems said: a database with what it is
-        reached through and its active reading, a schema with its two databases"""
+        """the parameters with what each stands for, what is not as expected said: a database with what
+        it is reached through, its definitions (read and local) and what of them is of concern; a
+        schema with its two databases"""
         out = []
         databases, connections, pools = DatabaseStore(self.project), ConnectionStore(self.project), PoolStore(self.project)
         for param in self.param_list:
-            where = f'parameter {param.get("id")}'
+            pid = str(param.get('id'))
+            where = f'parameter {pid}'
             one = dict(param)
             if param.get('type') == 'database':
-                database = databases.folder.find(str(param.get('database') or ''))
-                if not database:
-                    self.problem('error', where, f'no database {param.get("database")}')
-                    out.append({**one, 'name': str(param.get('database') or ''), 'isMissing': True})
-                    continue
-                database = databases.describe(database)
-                one.update({'name': database.get('name') or database['id'], 'isExample': bool(database.get('isExample')), 'api': database.get('api')})
-                if param.get('pool'):
-                    pool = pools.folder.find(param['pool'])
-                    if not pool:
-                        self.problem('error', where, f'no connection pool {param["pool"]}')
-                    elif pool.get('database') != database['id']:
-                        self.problem('error', where, f'the pool {pool.get("name")} is of another database')
-                    else:
-                        one.update({'throughName': pool.get('name') or param['pool'], 'throughPath': f'/pool/{param["pool"]}'})
+                database_id = str(param.get('database') or '')
+                database = databases.folder.find(database_id) if database_id else None
+                if not database_id:
+                    one.update({'name': '', 'binding': 'none'})
+                    self._unrunnable(pid, abnormal('binding-none', 'run', f'the parameter {pid} is bound to no database: bind it to one to run its actions', param=pid), where)
+                elif not database:
+                    one.update({'name': database_id, 'binding': 'missing', 'isMissing': True})
+                    self._unrunnable(pid, abnormal('binding-missing', 'run', f'the database {database_id} the parameter {pid} is bound to is gone: bind it to another', param=pid, expected={'database': database_id}), where)
                 else:
-                    connection_id = param.get('connection') or database.get('connection')
-                    connection = connections.folder.find(connection_id) if connection_id else None
-                    if not connection_id:
-                        self.problem('error', where, f'the database {one["name"]} is reached through no connection: bind one to it, or name one here')
-                    elif not connection:
-                        self.problem('error', where, f'no connection {connection_id}')
-                    elif connection_id not in database.get('connectionList', []):
-                        self.problem('error', where, f'the connection {connection.get("name") or connection_id} does not reach the database {one["name"]}')
-                    else:
-                        one.update({'connection': connection_id, 'throughName': connection.get('name') or connection_id, 'throughPath': f'/connection/{connection_id}',
-                                    'isConnectionDefault': not param.get('connection')})
-                reading = self.reading(param['id'])
-                meta = (reading or {}).get('meta') or {}
-                one['reading'] = {key: meta.get(key) for key in ('time', 'tableCount', 'choiceCount', 'canvasCount', 'hash')}
-                # what is of concern of it: everything read, or what its scopes keep of it
+                    database = databases.describe(database)
+                    one.update({'name': database.get('name') or database['id'], 'isExample': bool(database.get('isExample')), 'api': database.get('api'), 'binding': 'bound'})
+                    self._through_describe(param, one, database, connections, pools, where)
+                definition = self.definition(pid)
+                meta = (definition or {}).get('meta') or {}
+                reading = self.reading(pid)
+                one['reading'] = {key: meta.get(key) for key in ('time', 'tableCount', 'choiceCount', 'canvasCount', 'hash', 'readTableCount', 'readChoiceCount')}
+                one['local'] = {'tableCount': meta.get('localTableCount') or 0, 'choiceCount': meta.get('localChoiceCount') or 0}
+                # what is of concern of it: everything defined, or what its scopes keep of it
                 one['concern'] = (reading or {}).get('concern') or {'tableCount': 0, 'tableTotal': 0, 'choiceCount': 0, 'choiceTotal': 0}
-                if not ((self.reading_all(param['id']) or {}).get('meta') or {}).get('tableCount'):
-                    self.problem('error', where, f'nothing was read of the tables of {one["name"]}: run a scan of tables on it first')
+                if not meta.get('tableCount'):
+                    self.abnormal_add(abnormal('definition-none', 'action', f'no table of {one.get("name") or pid} is known: run a scan of tables on its database, or localize its tables', param=pid), where)
+                for key, ref in (reading or {}).get('lostList') or []:
+                    self.abnormal_add(abnormal('scope-missing', 'none', f'the scope of its {"tables" if key == "tableScope" else "option sets"} of concern is gone or keeps nothing: it narrows nothing',
+                                               param=pid, scope=ref.get('scope'), expected=dict(ref)), where)
                 for said in (reading or {}).get('problemList') or []:
-                    self.problem(said['level'], where, said['message'])
+                    self.problem('warning' if said['level'] == 'error' else said['level'], where, said['message'])
             elif param.get('type') == 'mig-schema':
-                schema = self.schema(param['id'])
+                schema = self.schema(pid)
                 if not schema:
-                    self.problem('error', where, f'no migration schema {param.get("schema")}')
-                    out.append({**one, 'name': str(param.get('schema') or ''), 'isMissing': True})
+                    one.update({'name': str(param.get('schema') or ''), 'isMissing': True, 'binding': 'missing' if param.get('schema') else 'none'})
+                    self.abnormal_add(abnormal('binding-missing' if param.get('schema') else 'binding-none', 'none',
+                                               f'the migration schema {param.get("schema")} the parameter {pid} is bound to is gone: bind it to another, or localize what the actions take from it'
+                                               if param.get('schema') else f'the parameter {pid} is bound to no migration schema', param=pid), where)
+                    out.append(one)
                     continue
                 one.update({'name': schema.data.get('name') or schema.id, 'isExample': folder_is_example(schema.partition), 'source': schema.database_of('source'), 'target': schema.database_of('target'),
-                            'tableMapCount': len(schema.table_map_list()), 'choiceMapCount': len(schema.choice_map_list()), 'versionByKey': schema.version_by_key()})
+                            'tableMapCount': len(schema.table_map_list()), 'choiceMapCount': len(schema.choice_map_list()), 'versionByKey': schema.version_by_key(), 'binding': 'bound'})
             else:
                 self.problem('error', where, f'a parameter is one of {PARAM_TYPE_LIST}')
             out.append(one)
         return out
 
+    def _unrunnable(self, pid: str, one: dict, where: str) -> None:
+        self.param_unrunnable.setdefault(pid, one['message'])
+        self.abnormal_add(one, where)
+
+    def _through_describe(self, param: dict, one: dict, database: dict, connections, pools, where: str) -> None:
+        """what a bound database parameter is reached through, and its workers"""
+        pid = str(param['id'])
+        if param.get('pool'):
+            pool = pools.folder.find(param['pool'])
+            if not pool or pool.get('database') != database['id']:
+                self._unrunnable(pid, abnormal('through-missing', 'run', f'the pool {param["pool"]} the parameter {pid} is reached through is gone, or reaches another database', param=pid), where)
+            else:
+                one.update({'throughName': pool.get('name') or param['pool'], 'throughPath': f'/pool/{param["pool"]}'})
+        else:
+            connection_id = param.get('connection') or database.get('connection')
+            connection = connections.folder.find(connection_id) if connection_id else None
+            if not connection_id:
+                self._unrunnable(pid, abnormal('through-missing', 'run', f'the database {one["name"]} is reached through no connection: bind one to it, or name one here', param=pid), where)
+            elif not connection or connection_id not in database.get('connectionList', []):
+                self._unrunnable(pid, abnormal('through-missing', 'run', f'the connection {connection_id} the parameter {pid} is reached through is gone, or reaches {one["name"]} no more', param=pid), where)
+            else:
+                one.update({'connection': connection_id, 'throughName': connection.get('name') or connection_id, 'throughPath': f'/connection/{connection_id}',
+                            'isConnectionDefault': not param.get('connection')})
+        # its workers when the plan runs: each connection it is reached through, so many times at once
+        # (doc/chk_impl.md#workers; dmt/check/check_exec.py worker_count_of counts them the same way)
+        pool_found = pools.folder.find(param['pool']) if param.get('pool') else None
+        per = int(param.get('workerPerConnection') or (pool_found or {}).get('workerPerConnection') or 1)
+        connection_count = len((pool_found or {}).get('connectionList') or []) if param.get('pool') else (1 if one.get('connection') else 0)
+        one['worker'] = {'connectionCount': connection_count, 'perConnection': per, 'count': connection_count * per, 'isOwn': bool(param.get('workerPerConnection'))}
+
     # ----- what an action names
     def table_side(self, ref: Optional[dict], side: str, where: str) -> Optional[dict]:
-        """a table of a database parameter, as its active reading has it: { param, database,
-        databaseName, table, from }; None when it cannot be found (said)"""
+        """a table of a database parameter, as it is defined: { param, database, databaseName, table,
+        from }; None when it cannot be found (said: an error when the action names no database
+        parameter, an abnormality when the table is not defined)"""
         param = self.param_by_id.get(str((ref or {}).get('param') or ''))
         if not param or param.get('type') != 'database':
             self.problem('error', where, f'the {side} table names a database parameter of the plan, not {(ref or {}).get("param") or "nothing"}')
             return None
-        reading = self.reading(param['id'])
+        pid = str(param['id'])
         logical = str((ref or {}).get('table') or '')
-        table = reading['index'].table(logical) if reading else None
+        index = self.index(pid)
+        table = index.table(logical) if index else None
         if not table:
-            read = self.reading_all(param['id'])
-            scope = ((reading or {}).get('concern') or {}).get('tableScope') or {}
-            if read and any(one['logical'] == logical for one in read['schema']['tableList']):
-                self.problem('error', where, f'the table {logical} is not among the tables of concern of the parameter {param["id"]}: its scope {scope.get("text") or scope.get("name") or scope.get("scope") or ""} leaves it out')
-            else:
-                self.problem('error', where, f'the active reading of the parameter {param["id"]} has no table {logical}' + ('' if reading else ' (nothing was read of it)'))
+            expected = ((self._now.get('expect') or {}).get(side) or {}).get('table') or {'logical': logical}
+            self.abnormal_add(abnormal('table-missing', 'action', f'the {side} table {logical} is not defined in the parameter {pid}' + ('' if index else ' (nothing is known of its tables)'),
+                                       param=pid, side=side, table=logical, expected=expected, action=self._now.get('id'), actionName=self._now.get('name')), where)
             return None
-        self.table_used.setdefault(param['id'], {})[table['logical']] = table
+        self.table_used.setdefault(pid, {})[table['logical']] = table
+        reading = self.reading(pid)
+        if reading and not reading['index'].table(logical):
+            scope = (reading.get('concern') or {}).get('tableScope') or {}
+            self.problem('warning', where, f'the table {logical} is not among the tables of concern of the parameter {pid}: its scope {scope.get("text") or scope.get("name") or scope.get("scope") or ""} leaves it out')
         database = DatabaseStore(self.project).folder.find(str(param.get('database') or '')) or {}
-        return {'param': param['id'], 'database': param.get('database'), 'databaseName': database.get('name') or param.get('database'),
-                'table': {key: table.get(key) for key in ('logical', 'name', 'entitySet', 'primaryId', 'primaryName')}, 'from': reading['tableFrom'].get(table['logical'])}
+        definition = self.definition(pid) or {}
+        return {'param': pid, 'database': param.get('database'), 'databaseName': database.get('name') or param.get('database') or pid,
+                'table': {key: table.get(key) for key in ('logical', 'name', 'entitySet', 'primaryId', 'primaryName')}, 'from': (definition.get('tableFrom') or {}).get(table['logical'])}
+
+    def table_read(self, param_id: str, logical: str) -> Optional[dict]:
+        """a table of a parameter as defined, of concern or not: the table a lookup refers to is read for
+        its records whatever the scope of the plan says"""
+        index = self.index(param_id)
+        found = index.table(logical) if index else None
+        if found:
+            self.table_referred.setdefault(param_id, {})[found['logical']] = found
+        return found
 
     def choice_by(self, param_id: str) -> Dict[str, dict]:
-        reading = self.reading(param_id)
-        return reading['index'].choice_by_name if reading else {}
+        index = self.index(param_id)
+        return index.choice_by_name if index else {}
 
     def choice_map_get(self, ref: dict) -> Tuple[Optional[dict], str]:
         """an option set map by how a rule names it: (the map, '') or (None, why not)"""
@@ -277,57 +421,81 @@ class PlanResolver:
             found = self.choice_map_by_key.get(str(ref.get('key') or ''))
             return (found, '') if found else (None, f'the plan has no option set map {ref.get("key")}')
         if source == 'schema':
+            if str(ref.get('param') or '') not in self.param_by_id:
+                return None, f'the plan has no migration schema parameter {ref.get("param")}'
             schema = self.schema(str(ref.get('param') or ''))
             if not schema:
-                return None, f'the plan has no migration schema parameter {ref.get("param")}'
+                return None, f'the migration schema of the parameter {ref.get("param")} is gone: its option set map {ref.get("key")} is not known'
             found = dict(schema.choice_map_list()).get(str(ref.get('key') or ''))
             return (found, '') if found else (None, f'the migration schema {schema.data.get("name") or schema.id} has no option set map {ref.get("key")}')
         return None, ''
 
     def table_map(self, ref: dict, where: str) -> Optional[Tuple[MigSchema, dict]]:
         """the table map a rule set is taken from: (the schema, the map); None when it is not there (said)"""
-        schema = self.schema(str((ref or {}).get('param') or ''))
-        if not schema:
-            self.problem('error', where, f'its rules come from the parameter {(ref or {}).get("param")}, which is no migration schema of the plan')
+        param_id = str((ref or {}).get('param') or '')
+        if (self.param_by_id.get(param_id) or {}).get('type') != 'mig-schema':
+            self.problem('error', where, f'its rules come from the parameter {param_id}, which is no migration schema of the plan')
             return None
-        found = schema.table_map(str((ref or {}).get('table') or ''))
-        if not found:
-            self.problem('error', where, f'the migration schema {schema.data.get("name") or schema.id} has no table map of {(ref or {}).get("table")}')
+        schema = self.schema(param_id)
+        table = str((ref or {}).get('table') or '')
+        if not schema or not schema.table_map(table):
+            said = f'the migration schema of the parameter {param_id} is gone' if not schema else f'the migration schema {schema.data.get("name") or schema.id} has no table map of {table}'
+            self.abnormal_add(abnormal('table-map-missing', 'action', f'{said}: write its rules into the action, or bind the parameter to another schema', param=param_id, table=table,
+                                       action=self._now.get('id'), actionName=self._now.get('name')), where)
             return None
-        return schema, found
+        return schema, schema.table_map(table)
 
     # ----- an action
     def action_resolve(self, aid: str, action: dict) -> Optional[dict]:
-        """An action compiled into its spec (doc/chk_impl_action.md#the-spec): its two tables as read,
-        its filter checked, how a row is found, every column rule a pipeline, what is read of each
-        side. None when it cannot run (the problems say why)"""
+        """An action compiled into its spec (doc/chk_impl_action.md#the-spec): its two tables as defined,
+        its filters checked, how a row is found, every column rule a pipeline, what is read of each side.
+        None when it cannot run: an error of the plan, or what it needs is not there (the action left
+        out: self.left_out_why). A rule whose column is gone is left out of the spec (leftOutList), the
+        rest compared"""
         kind = action.get('kind') or 'row-compare'
         name = action.get('name') or ''
         where = f'action {name or aid}'
+        self.left_out_why = ''
         if kind not in ACTION_KIND_BY_ID:
             self.problem('error', where, f'an action is one of {", ".join(ACTION_KIND_BY_ID)}, not {kind}')
             return None
-        error_before = self.error_count
+        error_before, abnormal_before = self.error_count, len(self.abnormal_list)
+        self._now = {'id': aid, 'name': name or f'{(action.get("source") or {}).get("table")} → {(action.get("target") or {}).get("table")}', 'expect': action.get('expect') or {},
+                     'effect': 'action'}
         source = self.table_side(action.get('source'), 'source', where)
         target = self.table_side(action.get('target'), 'target', where)
         if not source or not target:
-            return None
-        source_table = self.reading(source['param'])['index'].table(source['table']['logical'])
-        target_table = self.reading(target['param'])['index'].table(target['table']['logical'])
+            return self._left_out(abnormal_before)
+        source_index, target_index = self.index(source['param']), self.index(target['param'])
+        source_table = source_index.table(source['table']['logical'])
+        target_table = target_index.table(target['table']['logical'])
         if not name:
             name = f'{source["table"]["name"] or source["table"]["logical"]} → {target["table"]["name"] or target["table"]["logical"]}'
             where = f'action {name}'
-        spec: Dict[str, Any] = {'id': aid, 'kind': kind, 'name': name, 'source': source, 'target': target, 'noteList': []}
+            self._now['name'] = name
+        param_of = {'source': source['param'], 'target': target['param']}
+        table_of = {'source': source_table, 'target': target_table}
+        spec: Dict[str, Any] = {'id': aid, 'kind': kind, 'name': name, 'source': source, 'target': target, 'noteList': [], 'leftOutList': []}
+        self._expect_check(action, table_of, param_of, where)
         source_type = {column['logical']: column.get('type') for column in source_table.get('columnList') or []}
         target_type = {column['logical']: column.get('type') for column in target_table.get('columnList') or []}
-        spec.update(self._filter_resolve(action.get('filter'), source_type, 'filter', where))
+        # which rows are checked: a filter of the source rows, and one of the rows of the target. A
+        # condition on a column that is gone cannot be judged: the action is left out
+        for key, side, type_by in (('filter', 'source', source_type), ('targetFilter', 'target', target_type)):
+            missing = [logical for logical in filter_column_list(action.get(key)) if logical not in type_by]
+            for logical in missing:
+                self._missing('column-missing', f'{side} filter', f'the {side} table has no column {logical} (a condition of its rows checked)', side=side, column=logical, use='filter')
+            spec.update(self._filter_resolve(action.get(key), type_by, key, where, is_column_checked=not missing))
         if kind == 'row-count':
-            spec.update(self._filter_resolve(action.get('targetFilter'), target_type, 'targetFilter', where))
-            spec['readSource'] = [_read_of(source_table, logical) for logical in filter_column_list(spec.get('filter'))]
-            spec['readTarget'] = [_read_of(target_table, logical) for logical in filter_column_list(spec.get('targetFilter'))]
-            return spec if self.error_count == error_before else None
+            spec['readSource'] = [_read_of(source_table, logical) for logical in filter_column_list(spec.get('filter')) if logical in source_type]
+            spec['readTarget'] = [_read_of(target_table, logical) for logical in filter_column_list(spec.get('targetFilter')) if logical in target_type]
+            if self.error_count != error_before:
+                return None
+            return self._left_out(abnormal_before) if self._is_action_left_out(abnormal_before) else spec
         ctx = RuleContext(source_table, target_table, self.choice_by(source['param']), self.choice_by(target['param']), self.choice_map_get,
-                          lambda level, column, message: self.problem(level, f'{where} · {column}', message))
+                          lambda level, column, message: self.problem(level, f'{where} · {column}', message),
+                          table_get=lambda side, logical: self.table_read(param_of[side], logical),
+                          missing_add=lambda kind_of, at, message, **detail: self._missing(kind_of, at, message, **detail))
         # how a row of the source finds its row of the target, and how each column is judged: as the action says, or as a table map does
         identify_said = action.get('identify') or {'from': 'inline', 'by': 'guid'}
         column_said = action.get('column') or {'from': 'inline', 'columnList': []}
@@ -340,6 +508,7 @@ class PlanResolver:
             except Exception as error:
                 self.problem('error', where, str(getattr(error, 'message', error)))
                 identify = None
+        self._now['effect'] = 'action'
         spec['identify'] = identify_compile(identify, ctx) if identify else None
         rule_list = list(column_said.get('columnList') or [])
         if spec['columnFrom'] == 'table-map':
@@ -355,18 +524,74 @@ class PlanResolver:
                         self.problem('warning', where, f'its rules come from the table map {table_map.get("source")} → {table_map.get("target")}, and it checks {source["table"]["logical"]} → {target["table"]["logical"]}')
                         break
         spec['ruleList'] = rule_list
-        spec['columnList'] = [compiled for compiled in (rule_compile(rule, index, ctx) for index, rule in enumerate(rule_list)) if compiled]
-        if not any(column['judge'] == 'equal' for column in spec['columnList']) and self.error_count == error_before:
+        spec['columnList'] = []
+        self._now['effect'] = 'rule'
+        for index, rule in enumerate(rule_list):
+            missing_before = len(self.abnormal_list)
+            compiled = rule_compile(rule, index, ctx)
+            if compiled:
+                spec['columnList'].append(compiled)
+            elif len(self.abnormal_list) > missing_before:
+                # what it needs is not there: the rule is left out, not compared, and said with why
+                spec['leftOutList'].append({'index': index, 'source': rule.get('source'), 'target': rule.get('target'), 'compare': rule.get('compare') or 'same',
+                                            'why': self.abnormal_list[-1]['message'], 'kind': self.abnormal_list[-1]['kind']})
+        self._now['effect'] = 'action'
+        if not any(column['judge'] == 'equal' for column in spec['columnList']) and self.error_count == error_before and not self._is_action_left_out(abnormal_before):
             self.problem('warning', where, 'no column is compared: a row is only looked for in the target')
         spec['batchSize'] = int(action.get('batchSize') or self.option['batchSize'])
         if spec['identify']:
             spec['readSource'], spec['readTarget'] = _read_list_of(spec, source_table, target_table)
-        return spec if self.error_count == error_before and spec['identify'] else None
+        if self.error_count != error_before:
+            return None
+        if self._is_action_left_out(abnormal_before) or not spec['identify']:
+            return self._left_out(abnormal_before)
+        return spec
 
-    def _filter_resolve(self, node: Optional[dict], type_by: Dict[str, str], key: str, where: str) -> dict:
+    def _is_action_left_out(self, abnormal_before: int) -> bool:
+        return any(one['effect'] == 'action' for one in self.abnormal_list[abnormal_before:])
+
+    def _left_out(self, abnormal_before: int) -> None:
+        found = next((one for one in self.abnormal_list[abnormal_before:] if one['effect'] == 'action'), None)
+        self.left_out_why = found['message'] if found else ''
+        return None
+
+    def _missing(self, kind: str, at: str, message: str, side: Optional[str] = None, param: Optional[str] = None, use: Optional[str] = None,
+                 isIgnored: bool = False, isReferred: bool = False, **detail: Any) -> None:
+        """a dependency an action needs, not there: of a rule (left out), of its key or of a condition
+        of its rows (the action left out), of a rule that compares nothing anyway (nothing left out)"""
+        now = self._now
+        effect = 'action' if use in ('key', 'filter') else 'none' if isIgnored else now.get('effect') or 'rule'
+        side_param = (now.get('param') or {}).get(side) if side else None
+        column = detail.pop('column', None)
+        table = detail.pop('table', None)
+        if not isReferred and side and table is None:
+            table = ((now.get('expect') or {}).get(side) or {}).get('table', {}).get('logical')
+        expected = None
+        if column and side and not isReferred:
+            expected = (((now.get('expect') or {}).get(side) or {}).get('column') or {}).get(column)
+        self.abnormal_add(abnormal(kind, effect, message, param=param or side_param, side=side, table=table, column=column, expected=expected or None,
+                                   action=now.get('id'), actionName=now.get('name'), use=use, isReferred=isReferred or None, **detail),
+                          f'action {now.get("name") or now.get("id")} · {at}')
+
+    def _expect_check(self, action: dict, table_of: Dict[str, dict], param_of: Dict[str, str], where: str) -> None:
+        """the columns an action expects, held against its tables as they are defined now: one there but
+        not as expected (its type, its option set, the tables it refers to) is said, compared still"""
+        self._now['param'] = dict(param_of)
+        for side in SIDE_LIST:
+            column_by = {one['logical']: one for one in table_of[side].get('columnList') or []}
+            for logical, expected in (((action.get('expect') or {}).get(side) or {}).get('column') or {}).items():
+                found = column_by.get(logical)
+                change_list = column_change_list(expected or {}, found) if found else []
+                if change_list:
+                    said = ', '.join(f'its {one["key"]} {one["expected"] or "none"} → {one["found"] or "none"}' for one in change_list)
+                    self.abnormal_add(abnormal('column-changed', 'none', f'the {side} column {logical} is not as expected: {said}', param=param_of[side], side=side, table=table_of[side]['logical'],
+                                               column=logical, expected=expected, found={key: found.get(key) for key in ('name', 'type', 'choice', 'targetList') if found.get(key)},
+                                               changeList=change_list, action=self._now.get('id'), actionName=self._now.get('name')), f'{where} · {logical}')
+
+    def _filter_resolve(self, node: Optional[dict], type_by: Dict[str, str], key: str, where: str, is_column_checked: bool = True) -> dict:
         if filter_is_empty(node):
             return {key: None, f'{key}Text': '', f'{key}TypeByColumn': {}}
-        for one in filter_check(node, type_by):
+        for one in filter_check(node, type_by if is_column_checked else None):
             self.problem(one['level'], f'{where} · filter', one['message'])
         return {key: node, f'{key}Text': filter_text(node), f'{key}TypeByColumn': {logical: type_by.get(logical) for logical in filter_column_list(node)}}
 
@@ -403,6 +628,8 @@ def _read_list_of(spec: dict, source_table: dict, target_table: dict) -> Tuple[L
             add('source', logical)
     for logical in filter_column_list(spec.get('filter')):
         add('source', logical)
+    for logical in filter_column_list(spec.get('targetFilter')):
+        add('target', logical)
     source_known = {column['logical'] for column in source_table.get('columnList') or []}
     target_known = {column['logical'] for column in target_table.get('columnList') or []}
     return ([_read_of(source_table, logical, is_name) for logical, is_name in wanted['source'].items() if logical in source_known and logical != source_table.get('primaryId')],
@@ -412,7 +639,8 @@ def _read_list_of(spec: dict, source_table: dict, target_table: dict) -> Tuple[L
 # ---------- an action as it is written
 
 def action_check(action: dict) -> dict:
-    """an action as it may be written: refused otherwise. Answers it in its full form"""
+    """an action as it may be written: refused otherwise. Answers it in its full form (what it expects
+    of its tables is the plan's to write: action_write)"""
     if not isinstance(action, dict):
         raise invalid('an action is { kind, source: { param, table }, target: { param, table }, ... }')
     kind = action.get('kind') or 'row-compare'
@@ -424,7 +652,7 @@ def action_check(action: dict) -> dict:
         if not ref.get('param') or not ref.get('table'):
             raise invalid(f'an action names its {side} table: {{ param, table }}')
         out[side] = {'param': str(ref['param']), 'table': str(ref['table'])}
-    for key in ('filter', 'targetFilter') if kind == 'row-count' else ('filter',):
+    for key in ('filter', 'targetFilter'):
         node = action.get(key)
         if not filter_is_empty(node):
             problem = next((one for one in filter_check(node) if one['level'] == 'error'), None)
@@ -458,10 +686,18 @@ def action_check(action: dict) -> dict:
     return out
 
 
-# ---------- the plan as a whole
+def action_written_of(action: dict) -> dict:
+    """an action as the apis answer it: as written, without its id"""
+    return {key: value for key, value in action.items() if key != 'id'}
+
+
+# ---------- the plan as a document
 
 class CheckPlan:
-    def __init__(self, project, pid: str):
+    """A check plan, read as a person works on it: its changes not saved yet (the draft) over the
+    version checked out (the head of its item); with version, that version alone, read and never written"""
+
+    def __init__(self, project, pid: str, version: str = ''):
         self.project = project
         self.workspace = project.workspace
         self.id = pid
@@ -469,61 +705,161 @@ class CheckPlan:
         if not record or record.get('kind') != KIND_PLAN:
             raise not_found(f'no check plan {pid}')
         self.partition = record.get('partition') or 'real'
-        self.data = dict(self.workspace.data(pid) or {})
+        self.head = self.workspace.version_head(pid)
+        self.version_view = ''
+        self.is_dirty = False
+        if version:
+            self.version_view = self.version_id_of(version)
+            self.data = document_of(copy.deepcopy(self.workspace.data_of_version(pid, self.version_view)))
+            return
+        draft = self.workspace.data(key_draft(pid)) if self.workspace.has(key_draft(pid)) else None
+        document = (draft or {}).get('document')
+        if isinstance(document, dict):
+            self.data = document_of(copy.deepcopy(document))
+            self.is_dirty = True
+        else:
+            self.data = document_of(copy.deepcopy(self.workspace.data(pid) or {}))
 
+    # ----- what it is made of
     @property
     def param_list(self) -> List[dict]:
         return list(self.data.get('paramList') or [])
 
     def action_list(self) -> List[Tuple[str, dict]]:
-        """its actions in the order the plan keeps them; one the order forgot stands last"""
-        prefix = f'{self.id}.action.'
-        found = {one['key'][len(prefix):]: self.workspace.data(one['key']) or {} for one in self.workspace.records(KIND_ACTION) if one['key'].startswith(prefix)}
-        order = [aid for aid in self.data.get('actionIdList') or [] if aid in found]
-        return [(aid, found[aid]) for aid in order + sorted(aid for aid in found if aid not in order)]
+        """its actions in the order they run"""
+        return [(one['id'], action_written_of(one)) for one in self.data.get('actionList') or []]
+
+    def action_find(self, aid: str) -> Optional[dict]:
+        return next((one for one in self.data.get('actionList') or [] if one.get('id') == aid), None)
 
     def choice_map_list(self) -> List[Tuple[str, dict]]:
-        prefix = f'{self.id}.choice.'
-        return sorted(((one['key'][len(prefix):], self.workspace.data(one['key']) or {}) for one in self.workspace.records(KIND_CHOICE_MAP) if one['key'].startswith(prefix)),
-                      key=lambda pair: pair[0])
+        return [(one['key'], {key: value for key, value in one.items() if key != 'key'}) for one in self.data.get('choiceMapList') or []]
 
     def option(self) -> dict:
         return option_resolve(self.project, self.data.get('option'))
 
-    def item_key_list(self) -> List[str]:
-        return [one['key'] for one in self.workspace.records() if one['key'] == self.id or one['key'].startswith(f'{self.id}.')]
-
-    def version_by_key(self) -> Dict[str, str]:
-        return {key: self.workspace.version_head(key) for key in self.item_key_list()}
-
     def resolver(self) -> PlanResolver:
-        return PlanResolver(self.project, self.param_list, dict(self.choice_map_list()), self.option())
+        return PlanResolver(self.project, self.param_list, dict(self.choice_map_list()), self.option(), self.data.get('local') or {})
 
-    def describe(self, is_detailed: bool = False) -> dict:
+    # ----- its versions
+    def version_list(self) -> List[dict]:
+        """its versions, the first first, each numbered: [{ versionId, number, time, note, isHead, isLocked }]"""
+        out = []
+        for number, one in enumerate(reversed(self.workspace.version_list(self.id)), 1):
+            out.append({'versionId': one['versionId'], 'number': number, 'time': one.get('time'), 'note': one.get('note') or '', 'isHead': bool(one.get('isHead')), 'isLocked': bool(one.get('isLocked'))})
+        return out
+
+    def version_id_of(self, said: str) -> str:
+        """a version by its id, or by v{number}"""
+        found = self.version_list()
+        text = str(said or '')
+        number = int(text[1:]) if text[:1] == 'v' and text[1:].isdigit() else None
+        one = next((one for one in found if one['versionId'] == text or (number is not None and one['number'] == number)), None)
+        if not one:
+            raise not_found(f'the check plan {self.data.get("name") or self.id} has no version {said}')
+        return one['versionId']
+
+    def version_info(self) -> dict:
+        """the version read: { id, number, count, time, note, isLocked, isHead, isDirty, isView }"""
+        found = self.version_list()
+        chosen = self.version_view or self.head
+        one = next((one for one in found if one['versionId'] == chosen), found[-1] if found else {})
+        return {'id': one.get('versionId'), 'number': one.get('number') or 0, 'count': len(found), 'time': one.get('time'), 'note': one.get('note') or '',
+                'isLocked': bool(one.get('isLocked')), 'isHead': chosen == self.head, 'isDirty': self.is_dirty, 'isView': bool(self.version_view)}
+
+    # ----- writes
+    def _writable(self) -> None:
+        if self.version_view:
+            raise invalid('a version of a check plan is read, never changed: check it out to change it')
+
+    def write(self, note: str = 'changed') -> None:
+        """the plan as it is now kept as its changes not saved yet (the draft); none when it is as saved"""
+        self._writable()
+        document = document_of(self.data)
+        is_same = hash_data(document) == hash_data(document_of(self.workspace.data(self.id) or {}))
+        has_draft = self.workspace.has(key_draft(self.id))
+        if is_same and not (has_draft and (self.workspace.data(key_draft(self.id)) or {}).get('document') is not None):
+            self.is_dirty = False
+            return
+        self.workspace.put(KIND_DRAFT, key_draft(self.id), {'format': DRAFT_FORMAT, 'base': self.head, 'time': time_now(), 'document': None if is_same else document},
+                           partition=self.partition, lang='json', name=f'{document.get("name") or self.id}: changes not saved', path_list=[], note=note, mode='in-place')
+        self.is_dirty = not is_same
+
+    def _draft_clear(self) -> None:
+        if self.workspace.has(key_draft(self.id)) and (self.workspace.data(key_draft(self.id)) or {}).get('document') is not None:
+            self.workspace.put(KIND_DRAFT, key_draft(self.id), {'format': DRAFT_FORMAT, 'base': self.head, 'time': time_now(), 'document': None},
+                               partition=self.partition, lang='json', path_list=[], note='saved', mode='in-place')
+        self.is_dirty = False
+
+    def save(self, is_new_version: bool = False, note: str = '') -> None:
+        """the changes saved: into the version checked out (unless it is kept as it was: locked, as a
+        version an execution was made from is), or as a new version, the head from then on"""
+        self._writable()
+        info = self.version_info()
+        document = document_of(self.data)
+        name = document.get('name') or self.id
+        if not is_new_version:
+            if not self.is_dirty:
+                return
+            if info['isLocked']:
+                raise conflict(f'version {info["number"]} of {name} is kept as it was, {LOCK_WHY}: save the changes as a new version')
+            self.workspace.put(KIND_PLAN, self.id, document, partition=self.partition, lang='json', name=name, path_list=[plan_path(self.id)], note=note or 'saved', mode='in-place')
+        else:
+            if not self.is_dirty:
+                raise invalid(f'nothing changed since version {info["number"]}: there is nothing to save as a new version')
+            self.workspace.put(KIND_PLAN, self.id, document, partition=self.partition, lang='json', name=name, path_list=[plan_path(self.id)], note=note or 'saved as a new version')
+        self.head = self.workspace.version_head(self.id)
+        self._draft_clear()
+
+    def discard(self) -> None:
+        self._writable()
+        self._draft_clear()
+        self.data = document_of(copy.deepcopy(self.workspace.data(self.id) or {}))
+
+    def checkout(self, version: str, is_discarded: bool = False) -> None:
+        """another version made the head: what is read and changed from now on"""
+        self._writable()
+        if self.is_dirty and not is_discarded:
+            raise conflict('the plan has changes not saved: save them, or discard them, before checking out another version')
+        chosen = self.version_id_of(version)
+        if chosen != self.head:
+            self.workspace.head_set(self.id, chosen)
+            self.head = chosen
+        self._draft_clear()
+        self.data = document_of(copy.deepcopy(self.workspace.data(self.id) or {}))
+        self.workspace.meta_set(self.id, name=self.data.get('name') or self.id)
+
+    def version_lock(self, version_id: str) -> None:
+        """a version kept as it was from now on: an execution was made from it, and says so"""
+        self.workspace.version_lock_set(self.id, version_id, True)
+
+    # ----- what the apis answer
+    def describe(self, is_detailed: bool = False, resolved: Optional[dict] = None) -> dict:
         action_list = self.action_list()
         out = {'id': self.id, 'name': self.data.get('name') or self.id, 'description': self.data.get('description') or '', 'note': self.data.get('note') or '',
                **folder_describe(self.partition), 'timeCreated': self.data.get('timeCreated'), 'paramList': self.param_list,
-               'actionCount': len(action_list), 'actionDisabledCount': sum(1 for _, one in action_list if one.get('isDisabled')), 'choiceMapCount': len(self.choice_map_list())}
+               'actionCount': len(action_list), 'actionDisabledCount': sum(1 for _, one in action_list if one.get('isDisabled')), 'choiceMapCount': len(self.data.get('choiceMapList') or []),
+               'localCount': {'table': sum(len(one.get('tableList') or []) for one in (self.data.get('local') or {}).values()),
+                              'choice': sum(len(one.get('choiceList') or []) for one in (self.data.get('local') or {}).values())},
+               'version': self.version_info()}
         if not is_detailed:
             return out
-        resolver = self.resolver()
-        out['paramList'] = resolver.param_describe_list()
+        found = resolved or self.resolve()
+        resolver = found['resolver']
+        out['paramList'] = found['paramList']
         out['option'] = resolver.option
         out['optionSaid'] = dict(self.data.get('option') or {})
-        out['actionList'] = []
-        for aid, action in action_list:
-            before = len(resolver.problem_list)
-            spec = resolver.action_resolve(aid, action)
-            out['actionList'].append({'id': aid, **action, 'isRunnable': bool(spec) and not action.get('isDisabled'), 'resolved': _spec_summary(spec) if spec else None,
-                                      'problemList': resolver.problem_list[before:]})
+        out['actionList'] = found['actionList']
         out['choiceMapList'] = [{'key': key, **one} for key, one in self.choice_map_list()]
         # the scopes of the plan's own, for whoever chooses one (those of its databases are the databases')
         store = ScopeStore(self.project, self.id)
         out['scopeList'] = [store.describe(scope) for scope in store.list()]
-        _choice_map_check(self, resolver)
         out['problemList'] = resolver.problem_list
+        out['dependList'] = abnormality_group_list(resolver.abnormal_list)
         out['isRunnable'] = resolver.error_count == 0 and any(one['isRunnable'] for one in out['actionList'])
-        out['versionByKey'] = self.version_by_key()
+        # what the drawings follow: the plan as it is now, the definitions it is resolved against
+        out['revision'] = hash_data([document_of(self.data), [one.get('reading', {}).get('hash') for one in found['paramList']]])
+        out['versionByKey'] = {self.id: out['revision']}
         # the tables the actions name, and the option sets their columns use: what the pages draw
         out['tableByParam'] = resolver.table_used
         out['choiceByParam'] = {param_id: {name: choice for name, choice in resolver.choice_by(param_id).items() if name in _choice_used(table_by)}
@@ -532,19 +868,30 @@ class CheckPlan:
         for one in out['choiceMapList']:
             for side in ('source', 'target'):
                 param_id, name = str((one.get(side) or {}).get('param') or ''), str((one.get(side) or {}).get('choice') or '')
-                found = resolver.choice_by(param_id).get(name) if param_id and name else None
-                if found:
-                    out['choiceByParam'].setdefault(param_id, {})[name] = found
+                choice = resolver.choice_by(param_id).get(name) if param_id and name else None
+                if choice:
+                    out['choiceByParam'].setdefault(param_id, {})[name] = choice
         return out
 
-    # ----- writes
-    def write(self, note: str = 'changed') -> None:
-        body = {key: value for key, value in self.data.items() if value is not None}
-        self.workspace.put(KIND_PLAN, self.id, body, partition=self.partition, name=body.get('name') or self.id, path_list=[plan_path(self.id)], note=note)
-
-    def action_write(self, aid: str, action: dict, note: str = 'changed') -> None:
-        name = action.get('name') or f'{action["source"]["table"]} → {action["target"]["table"]}'
-        self.workspace.put(KIND_ACTION, key_action(self.id, aid), action, partition=self.partition, name=name, path_list=[plan_path(self.id, 'action', aid)], note=note)
+    def resolve(self) -> dict:
+        """every action resolved once: { resolver, paramList, actionList (as the page reads them), specById }"""
+        resolver = self.resolver()
+        param_list = resolver.param_describe_list()
+        action_out, spec_by = [], {}
+        for aid, action in self.action_list():
+            before = len(resolver.problem_list)
+            abnormal_before = len(resolver.abnormal_list)
+            spec = resolver.action_resolve(aid, action)
+            if spec:
+                spec_by[aid] = spec
+            param_used = [str((action.get(side) or {}).get('param') or '') for side in SIDE_LIST]
+            unreachable = next((resolver.param_unrunnable[one] for one in param_used if one in resolver.param_unrunnable), '')
+            left_out = resolver.left_out_why or (unreachable if spec else '')
+            action_out.append({'id': aid, **action, 'isRunnable': bool(spec) and not action.get('isDisabled') and not unreachable,
+                               'isLeftOut': bool(left_out), 'leftOutWhy': left_out, 'resolved': _spec_summary(spec) if spec else None,
+                               'problemList': resolver.problem_list[before:], 'dependCount': len(resolver.abnormal_list) - abnormal_before})
+        _choice_map_check(self, resolver)
+        return {'resolver': resolver, 'paramList': param_list, 'actionList': action_out, 'specById': spec_by}
 
 
 def _choice_used(table_by: Dict[str, dict]) -> set:
@@ -553,7 +900,8 @@ def _choice_used(table_by: Dict[str, dict]) -> set:
 
 def _spec_summary(spec: dict) -> dict:
     """a spec as a page reads it: without what only a batch needs"""
-    out = {key: spec.get(key) for key in ('name', 'source', 'target', 'filter', 'filterText', 'targetFilter', 'targetFilterText', 'identify', 'identifyFrom', 'columnFrom', 'ruleList', 'columnList', 'batchSize', 'noteList')
+    out = {key: spec.get(key) for key in ('name', 'source', 'target', 'filter', 'filterText', 'targetFilter', 'targetFilterText', 'identify', 'identifyFrom', 'columnFrom', 'ruleList', 'columnList',
+                                          'leftOutList', 'batchSize', 'noteList')
            if spec.get(key) is not None}
     if spec.get('columnList') is not None:
         out['compareCount'] = compare_count_of(spec['columnList'])
@@ -561,7 +909,8 @@ def _spec_summary(spec: dict) -> dict:
 
 
 def _choice_map_check(plan: CheckPlan, resolver: PlanResolver) -> None:
-    """the plan's own option set maps against the option sets they name"""
+    """the plan's own option set maps against the option sets they name: a map is value to value, so an
+    option set not defined is said and the map still works"""
     for key, one in plan.choice_map_list():
         where = f'option set map {key}'
         found = {}
@@ -569,12 +918,13 @@ def _choice_map_check(plan: CheckPlan, resolver: PlanResolver) -> None:
             said = one.get(side) or {}
             found[side] = resolver.choice_by(str(said.get('param') or '')).get(str(said.get('choice') or ''))
             if not found[side]:
-                resolver.problem('error', where, f'the active reading of the parameter {said.get("param")} has no option set {said.get("choice")}')
+                resolver.abnormal_add(abnormal('choice-missing', 'none', f'the option set {said.get("choice")} of the parameter {said.get("param")} is not defined: the mapping {one.get("name") or key} still maps its values',
+                                               param=said.get('param'), choice=said.get('choice'), map=key), where)
         if found['target']:
             value_set = {option.get('value') for option in found['target'].get('optionList') or []}
             for pair in one.get('optionList') or []:
                 if pair.get('target') is not None and pair.get('target') not in value_set:
-                    resolver.problem('error', where, f'{pair.get("source")} maps to {pair.get("target")}, which the target option set lacks')
+                    resolver.problem('warning', where, f'{pair.get("source")} maps to {pair.get("target")}, which the target option set lacks')
 
 
 def plan_list(project) -> List[dict]:
@@ -587,40 +937,80 @@ def plan_list(project) -> List[dict]:
     return out
 
 
-def plan_get(project, pid: str) -> dict:
-    return CheckPlan(project, pid).describe(is_detailed=True)
+def plan_get(project, pid: str, version: str = '') -> dict:
+    return CheckPlan(project, pid, version).describe(is_detailed=True)
+
+
+def plan_document_of(project, pid: str) -> dict:
+    """the plan as a person works on it now (its changes not saved included): for another module reading
+    what it names (dmt/scope)"""
+    try:
+        return CheckPlan(project, pid).data
+    except Exception:
+        return {}
+
+
+# ----- versions
+
+def plan_save(project, pid: str, is_new_version: bool = False, note: str = '') -> dict:
+    plan = CheckPlan(project, pid)
+    plan.save(is_new_version, note)
+    return plan_get(project, pid)
+
+
+def plan_discard(project, pid: str) -> dict:
+    CheckPlan(project, pid).discard()
+    return plan_get(project, pid)
+
+
+def plan_version_list(project, pid: str) -> dict:
+    plan = CheckPlan(project, pid)
+    return {'versionList': list(reversed(plan.version_list())), 'version': plan.version_info()}
+
+
+def plan_version_checkout(project, pid: str, version: str, is_discarded: bool = False) -> dict:
+    CheckPlan(project, pid).checkout(version, is_discarded)
+    return plan_get(project, pid)
 
 
 # ----- parameters
 
 def _param_check(project, param: dict, taken: List[str], plan_id: str = '') -> dict:
+    """a parameter as it may be written: a name, a type, and what it is bound to (an instance of the
+    type that is there, or none)"""
     kind = param.get('type')
     if kind not in PARAM_TYPE_LIST:
         raise invalid(f'a parameter of a check plan is one of {PARAM_TYPE_LIST}')
     out: Dict[str, Any] = {'type': kind}
     if kind == 'database':
-        database = DatabaseStore(project).get(str(param.get('database') or ''))
-        out['database'] = database['id']
-        if param.get('pool'):
+        database = DatabaseStore(project).get(str(param['database'])) if param.get('database') else None
+        out['database'] = database['id'] if database else None
+        if database and param.get('pool'):
             pool = PoolStore(project).get(str(param['pool']))
             if pool['database'] != database['id']:
                 raise invalid(f'the pool {pool["name"]} is of another database than {database.get("name") or database["id"]}')
             out['pool'] = pool['id']
-        else:
+        elif database:
             connection = str(param.get('connection') or database.get('connection') or '')
             if connection:
                 found = ConnectionStore(project).get(connection)
                 if database['id'] not in (found.get('databaseList') or []):
                     raise invalid(f'the connection {found["name"]} does not reach the database {database.get("name") or database["id"]}')
                 out['connection'] = connection
-        # the scopes saying which of its tables and option sets are of concern: a scope of the database
-        # itself, or one of the plan's own; the option sets may be derived from the tables of concern
+        # how many times each of its connections works at once: its workers (none said: once, or as its pool says)
+        per = param.get('workerPerConnection')
+        if per not in (None, ''):
+            if not isinstance(per, int) or isinstance(per, bool) or not 1 <= per <= WORKER_PER_CONNECTION_MAX:
+                raise invalid(f'workerPerConnection is a whole number from 1 to {WORKER_PER_CONNECTION_MAX}')
+            out['workerPerConnection'] = per
+        # the scopes saying which of its tables and option sets are of concern: a scope is a set of names,
+        # held against the definitions of the parameter whoever holds it (a database, the plan itself)
         for scope_type, key in SCOPE_KEY_BY_TYPE.items():
             ref = scope_ref_check(param.get(key), scope_type)
             if ref and ref.get('scope'):
-                holder = ref.get('holder') or database['id']
-                if holder not in (database['id'], plan_id):
-                    raise invalid(f'the {key} of a parameter is a scope of its database or of the plan itself')
+                holder = ref.get('holder') or (database or {}).get('id') or plan_id
+                if not holder:
+                    raise invalid(f'the {key} of a parameter names the holder of its scope')
                 scope = ScopeStore(project, holder).get(ref['scope'], scope_type)
                 # the groups of it named (doc/dmt_core_scope.md#groups): kept by their ids; none: the whole scope
                 group_list = group_id_list_resolve(scope, ref.get('groupList'))
@@ -629,10 +1019,13 @@ def _param_check(project, param: dict, taken: List[str], plan_id: str = '') -> d
                 out[key] = ref
         word = 'source' if 'source' not in taken else 'target' if 'target' not in taken else 'database'
     else:
-        record = project.workspace.record(str(param.get('schema') or ''))
-        if not record or record.get('kind') != KIND_SCHEMA:
-            raise not_found(f'no migration schema {param.get("schema")}')
-        out['schema'] = record['key']
+        if param.get('schema'):
+            record = project.workspace.record(str(param['schema']))
+            if not record or record.get('kind') != KIND_SCHEMA:
+                raise not_found(f'no migration schema {param.get("schema")}')
+            out['schema'] = record['key']
+        else:
+            out['schema'] = None
         word = 'schema'
     pid = str(param.get('id') or '')
     if not pid:
@@ -647,10 +1040,11 @@ def _param_check(project, param: dict, taken: List[str], plan_id: str = '') -> d
 
 
 def plan_create(project, name: str = '', description: str = '', schema: str = '', param_list: Optional[List[dict]] = None) -> dict:
-    """A check plan made at once: empty, with the parameters given, or from a migration schema (its
-    two databases and itself as parameters, an action for every table map that can be checked, its
-    rules taken from the map). It lies in the data folder of what its parameters name (all of one
-    example instance, or all your data: doc/dmt_core.md#example-data-is-isolated); with none, your data"""
+    """A check plan made at once, its first version: empty, with the parameters given, or from a
+    migration schema (its two databases and itself as parameters, an action for every table map that
+    can be checked, its rules taken from the map). It lies in the data folder of what its parameters
+    name (all of one example instance, or all your data: doc/dmt_core.md#example-data-is-isolated);
+    with none, your data"""
     workspace = project.workspace
     said: List[dict] = []
     found_schema = None
@@ -664,13 +1058,27 @@ def plan_create(project, name: str = '', description: str = '', schema: str = ''
     pid = id_new()
     name = (name or '').strip() or name_default('Check plan', [one.get('name') for one in plan_list(project)])
     partition = folder_for(project, references_of(KIND_PLAN, {'paramList': checked}), f'the check plan {name}')
-    data = {'format': 'dmt.check-plan/1', 'name': name, 'description': description or '', 'note': '', 'paramList': checked, 'option': {}, 'actionIdList': [], 'timeCreated': time_now()}
-    workspace.put(KIND_PLAN, pid, data, partition=partition, name=name, path_list=[plan_path(pid)], note='made')
+    data = document_of({'name': name, 'description': description or '', 'paramList': checked, 'timeCreated': time_now()})
     if found_schema:
         table_list = [source for source, one in sorted(found_schema.table_map_list()) if not one.get('isSkipped') and one.get('target') and (one.get('match') or 'guid') != 'pair']
+        plan = _PlanMade(project, pid, partition, data)
         if table_list:
-            plan_action_add(project, pid, {'from': 'table-map', 'param': 'schema', 'tableList': table_list})
+            _action_add(plan, {'from': 'table-map', 'param': 'schema', 'tableList': table_list})
+        data = plan.data
+    workspace.put(KIND_PLAN, pid, document_of(data), partition=partition, lang='json', name=name, path_list=[plan_path(pid)], note='made')
     return plan_get(project, pid)
+
+
+class _PlanMade(CheckPlan):
+    """a plan being made, not written yet: what is added to it goes into its first version"""
+
+    def __init__(self, project, pid: str, partition: str, data: dict):
+        self.project, self.workspace, self.id, self.partition = project, project.workspace, pid, partition
+        self.head, self.version_view, self.is_dirty = None, '', False
+        self.data = data
+
+    def write(self, note: str = 'changed') -> None:
+        pass
 
 
 def plan_update(project, pid: str, patch: dict) -> dict:
@@ -684,8 +1092,9 @@ def plan_update(project, pid: str, patch: dict) -> dict:
         option_resolve(project, patch['option'])
         plan.data['option'] = {key: value for key, value in patch['option'].items() if value not in (None, '')}
     if patch.get('actionIdList') is not None:
-        known = {aid for aid, _ in plan.action_list()}
-        plan.data['actionIdList'] = [aid for aid in patch['actionIdList'] if aid in known] + [aid for aid, _ in plan.action_list() if aid not in patch['actionIdList']]
+        by_id = {one['id']: one for one in plan.data['actionList']}
+        order = [aid for aid in patch['actionIdList'] if aid in by_id]
+        plan.data['actionList'] = [by_id[aid] for aid in order] + [one for one in plan.data['actionList'] if one['id'] not in set(order)]
     plan.write()
     return plan_get(project, pid)
 
@@ -696,7 +1105,8 @@ def plan_remove(project, pid: str) -> List[str]:
 
 
 def plan_param_set(project, pid: str, param: dict) -> dict:
-    """a parameter added, or the one of its id replaced"""
+    """a parameter added, or the one of its id bound anew (its type is kept: another instance of the
+    same type, or none)"""
     plan = CheckPlan(project, pid)
     current = plan.param_list
     existing = next((one for one in current if one['id'] == param.get('id')), None)
@@ -716,6 +1126,7 @@ def plan_param_remove(project, pid: str, param_id: str) -> dict:
     if used:
         raise conflict(f'the parameter {param_id} is used by {", ".join(used[:6])}: change or remove them first')
     plan.data['paramList'] = [one for one in plan.param_list if one['id'] != param_id]
+    plan.data.get('local', {}).pop(param_id, None)
     plan.write(f'parameter {param_id} removed')
     return plan_get(project, pid)
 
@@ -725,6 +1136,31 @@ def plan_param_remove(project, pid: str, param_id: str) -> dict:
 def _database_param_of(plan: CheckPlan, database: str, prefer: str) -> Optional[str]:
     found = [one['id'] for one in plan.param_list if one.get('type') == 'database' and one.get('database') == database]
     return prefer if prefer in found else (found[0] if found else None)
+
+
+def action_write(plan: CheckPlan, aid: str, action: dict, resolver: Optional[PlanResolver] = None, is_accepted: bool = False) -> dict:
+    """an action put into the plan (replacing the one of its id, else last), with what it expects of its
+    tables written by the plan: what it named before keeps what was expected of it"""
+    resolver = resolver or plan.resolver()
+    before = plan.action_find(aid)
+    table_by = {}
+    for side in SIDE_LIST:
+        index = resolver.index(str((action.get(side) or {}).get('param') or ''))
+        table_by[side] = index.table(str((action.get(side) or {}).get('table') or '')) if index else None
+    rule_list = None
+    if (action.get('column') or {}).get('from') == 'table-map':
+        found = resolver.table_map(action['column'], 'action') if table_by['source'] and table_by['target'] else None
+        if found:
+            schema, table_map = found
+            by_target = {one.get('target'): one for _, one in schema.table_map_list() if one.get('target') and not one.get('isSkipped')}
+            rule_list = rule_list_of_table_map(table_map, table_by['source'], table_by['target'], by_target, str(action['column'].get('param')))[0]
+    written = {'id': aid, **{key: value for key, value in action.items() if key not in ('id', 'expect')}}
+    written['expect'] = expect_update((before or action).get('expect'), written, table_by, rule_list, is_accepted)
+    if before:
+        plan.data['actionList'] = [written if one['id'] == aid else one for one in plan.data['actionList']]
+    else:
+        plan.data['actionList'] = [*plan.data['actionList'], written]
+    return written
 
 
 def plan_action_add(project, pid: str, add: dict) -> dict:
@@ -744,12 +1180,20 @@ def plan_action_add(project, pid: str, add: dict) -> dict:
         { action }                                 one, written whole
     """
     plan = CheckPlan(project, pid)
+    made = _action_add(plan, add)
+    plan.write('actions added')
+    return {**plan_get(project, pid), 'addedList': made}
+
+
+def _action_add(plan: CheckPlan, add: dict) -> List[str]:
+    project = plan.project
     made: List[Tuple[str, dict]] = []
+    resolver = plan.resolver()
     if add.get('from') == 'table-map':
         param_id = str(add.get('param') or '')
         param = next((one for one in plan.param_list if one['id'] == param_id and one['type'] == 'mig-schema'), None)
-        if not param:
-            raise invalid(f'the plan has no migration schema parameter {param_id}')
+        if not param or not param.get('schema'):
+            raise invalid(f'the plan has no migration schema parameter {param_id} bound to a schema')
         schema = MigSchema(project, param['schema'])
         side = {'source': _database_param_of(plan, schema.database_of('source'), 'source'), 'target': _database_param_of(plan, schema.database_of('target'), 'target')}
         for key, param_found in side.items():
@@ -774,40 +1218,40 @@ def plan_action_add(project, pid: str, add: dict) -> dict:
             raise invalid('actions of pairs of tables name their pairs: pairList: [{ source: { param, table }, target: { param, table } }]')
         is_matched = add.get('isColumnMatched', True) is not False
         exclude_list = column_exclude_list(project, add.get('columnExcludeList')) if is_matched else []
-        resolver = plan.resolver()
         for pair in pair_list:
             action = action_check({'kind': add.get('kind') or 'row-compare', 'source': (pair or {}).get('source'), 'target': (pair or {}).get('target')})
             if action['kind'] == 'row-compare':
                 source, target = resolver.table_side(action['source'], 'source', 'action'), resolver.table_side(action['target'], 'target', 'action')
                 if not source or not target:
                     raise invalid(resolver.problem_list[-1]['message'])
-                rule_list = rule_list_propose(resolver.reading(source['param'])['index'].table(source['table']['logical']),
-                                              resolver.reading(target['param'])['index'].table(target['table']['logical']), exclude_list) if is_matched else []
+                rule_list = rule_list_propose(resolver.index(source['param']).table(source['table']['logical']),
+                                              resolver.index(target['param']).table(target['table']['logical']), exclude_list) if is_matched else []
                 action['column'] = {'from': 'inline', 'columnList': rule_list}
             made.append((id_new(), action))
     for aid, action in made:
-        plan.action_write(aid, action, 'made')
-    plan.data['actionIdList'] = [aid for aid, _ in plan.action_list() if aid not in {one for one, _ in made}] + [aid for aid, _ in made]
-    plan.write('actions added')
-    return {**plan_get(project, pid), 'addedList': [aid for aid, _ in made]}
+        action_write(plan, aid, action, resolver)
+    return [aid for aid, _ in made]
 
 
 def plan_action_get(project, pid: str, aid: str) -> dict:
-    """one action as its form reads it: as written, as resolved, its problems, and the two tables with
-    the option sets their columns use"""
+    """one action as its form reads it: as written, as resolved, its problems, what it expects and the
+    two tables (as defined, of concern or not) with the option sets their columns use"""
     plan = CheckPlan(project, pid)
-    action = dict(plan.action_list()).get(aid)
-    if action is None:
+    found = plan.action_find(aid)
+    if found is None:
         raise not_found(f'the plan has no action {aid}')
+    action = action_written_of(found)
     resolver = plan.resolver()
     resolver.param_describe_list()
-    before = len(resolver.problem_list)
+    before, abnormal_before = len(resolver.problem_list), len(resolver.abnormal_list)
     spec = resolver.action_resolve(aid, action)
-    out = {'id': aid, 'plan': pid, 'action': action, 'resolved': _spec_summary(spec) if spec else None, 'isRunnable': bool(spec), 'problemList': resolver.problem_list[before:], 'table': {}, 'choice': {}}
+    out = {'id': aid, 'plan': pid, 'action': action, 'resolved': _spec_summary(spec) if spec else None, 'isRunnable': bool(spec), 'isLeftOut': bool(resolver.left_out_why),
+           'leftOutWhy': resolver.left_out_why, 'problemList': resolver.problem_list[before:], 'dependList': abnormality_group_list(resolver.abnormal_list[abnormal_before:]),
+           'table': {}, 'choice': {}}
     for side in ('source', 'target'):
         ref = action.get(side) or {}
-        reading = resolver.reading(str(ref.get('param') or ''))
-        table = reading['index'].table(str(ref.get('table') or '')) if reading else None
+        index = resolver.index(str(ref.get('param') or ''))
+        table = index.table(str(ref.get('table') or '')) if index else None
         out['table'][side] = table
         used = {column.get('choice') for column in (table or {}).get('columnList') or [] if column.get('choice')}
         out['choice'][side] = [choice for name, choice in resolver.choice_by(str(ref.get('param') or '')).items() if name in used]
@@ -816,20 +1260,18 @@ def plan_action_get(project, pid: str, aid: str) -> dict:
 
 def plan_action_set(project, pid: str, aid: str, action: dict) -> dict:
     plan = CheckPlan(project, pid)
-    if aid not in dict(plan.action_list()):
+    if plan.action_find(aid) is None:
         raise not_found(f'the plan has no action {aid}')
-    plan.action_write(aid, action_check(action))
+    action_write(plan, aid, action_check(action))
+    plan.write(f'action {aid}')
     return plan_action_get(project, pid, aid)
 
 
-def plan_action_inline(project, pid: str, aid: str) -> dict:
-    """what an action takes from a table map written into it, so it can be changed: its rules and how
-    rows are found, as the map means them now"""
-    plan = CheckPlan(project, pid)
-    action = dict(plan.action_list()).get(aid)
-    if action is None:
-        raise not_found(f'the plan has no action {aid}')
-    resolver = plan.resolver()
+def _action_inline(plan: CheckPlan, resolver: PlanResolver, aid: str) -> None:
+    """what an action takes from a table map written into it: its rules and how rows are found, as the
+    map means them now"""
+    found_action = plan.action_find(aid)
+    action = action_written_of(found_action)
     spec = resolver.action_resolve(aid, action)
     next_action = copy.deepcopy(action)
     for key in ('identify', 'column'):
@@ -844,18 +1286,25 @@ def plan_action_inline(project, pid: str, aid: str) -> dict:
         else:
             rule_list = (spec or {}).get('ruleList')
             if rule_list is None:
-                raise invalid('the action cannot be resolved as it is: see its problems')
+                raise invalid(f'the action {action.get("name") or aid} cannot be resolved as it is: see its problems')
             next_action[key] = {'from': 'inline', 'columnList': rule_list}
-    plan.action_write(aid, action_check(next_action), 'rules written into the action')
+    action_write(plan, aid, action_check(next_action), resolver)
+
+
+def plan_action_inline(project, pid: str, aid: str) -> dict:
+    plan = CheckPlan(project, pid)
+    if plan.action_find(aid) is None:
+        raise not_found(f'the plan has no action {aid}')
+    _action_inline(plan, plan.resolver(), aid)
+    plan.write('rules written into the action')
     return plan_action_get(project, pid, aid)
 
 
 def plan_action_remove(project, pid: str, aid: str) -> dict:
     plan = CheckPlan(project, pid)
-    if aid not in dict(plan.action_list()):
+    if plan.action_find(aid) is None:
         raise not_found(f'the plan has no action {aid}')
-    project.workspace.remove(key_action(pid, aid))
-    plan.data['actionIdList'] = [one for one in plan.data.get('actionIdList') or [] if one != aid]
+    plan.data['actionList'] = [one for one in plan.data['actionList'] if one['id'] != aid]
     plan.write('action removed')
     return plan_get(project, pid)
 
@@ -864,18 +1313,33 @@ def plan_action_remove(project, pid: str, aid: str) -> dict:
 
 def plan_table_list(project, pid: str, param: str) -> dict:
     """the tables and option sets of concern of a database parameter: what a form of the plan offers.
-    Each table says whether an action of the plan reads it already (as its source, or as its target)"""
+    Each table says whether an action of the plan reads it already (as its source, or as its target),
+    and whether it is local"""
     plan = CheckPlan(project, pid)
     reading = plan.resolver().reading(param)
     if not reading:
-        raise invalid(f'the plan has no database parameter {param}, or nothing was read of its database')
+        raise invalid(f'the plan has no database parameter {param}, or nothing is known of its tables')
     used = {side: {(action.get(side) or {}).get('table') for _, action in plan.action_list() if (action.get(side) or {}).get('param') == param} for side in ('source', 'target')}
     return {'time': reading['meta'].get('time'), 'concern': reading.get('concern'),
             'tableList': [{'logical': table['logical'], 'name': table.get('name') or table['logical'], 'isCustom': bool(table.get('isCustom')), 'isIntersect': bool(table.get('isIntersect')),
                            'columnCount': len(table.get('columnList') or []), 'timeRead': (reading['tableFrom'].get(table['logical']) or {}).get('timeRead'),
+                           'isLocal': bool((reading['tableFrom'].get(table['logical']) or {}).get('isLocal')),
                            'isSource': table['logical'] in used['source'], 'isTarget': table['logical'] in used['target']} for table in reading['schema']['tableList']],
-            'choiceList': [{'name': choice['name'], 'displayName': choice.get('displayName') or '', 'isGlobal': bool(choice.get('isGlobal')), 'optionCount': len(choice.get('optionList') or [])}
+            'choiceList': [{'name': choice['name'], 'displayName': choice.get('displayName') or '', 'isGlobal': bool(choice.get('isGlobal')), 'optionCount': len(choice.get('optionList') or []),
+                            'isLocal': bool((reading['choiceFrom'].get(choice['name']) or {}).get('isLocal'))}
                            for choice in reading['schema']['choiceList']]}
+
+
+def plan_table_get(project, pid: str, param: str, table: str) -> dict:
+    """one table of a database parameter as defined, with its columns: of concern, or else from every
+    definition (the table a lookup refers to, whose records a rule holds together)"""
+    plan = CheckPlan(project, pid)
+    resolver = plan.resolver()
+    reading = resolver.reading(param)
+    found = resolver.table_read(param, table)
+    if not found:
+        raise not_found(f'nothing defined of the parameter {param} is a table {table}')
+    return {'param': param, 'table': found, 'isOfConcern': bool(reading and reading['index'].table(table))}
 
 
 def plan_table_map_list(project, pid: str, param: str) -> dict:
@@ -883,7 +1347,7 @@ def plan_table_map_list(project, pid: str, param: str) -> dict:
     plan = CheckPlan(project, pid)
     schema = plan.resolver().schema(param)
     if not schema:
-        raise invalid(f'the plan has no migration schema parameter {param}')
+        raise invalid(f'the plan has no migration schema parameter {param} bound to a schema that is there')
     used = {(action.get('column') or {}).get('table') for _, action in plan.action_list() if (action.get('column') or {}).get('param') == param}
     out = []
     for source, one in sorted(schema.table_map_list()):
@@ -895,55 +1359,57 @@ def plan_table_map_list(project, pid: str, param: str) -> dict:
 
 # ----- the option set maps of the plan
 
-def _choice_of(plan: CheckPlan, said: dict, side: str) -> dict:
-    found = plan.resolver().choice_by(str((said or {}).get('param') or '')).get(str((said or {}).get('choice') or ''))
+def _choice_of(resolver: PlanResolver, said: dict, side: str) -> dict:
+    found = resolver.choice_by(str((said or {}).get('param') or '')).get(str((said or {}).get('choice') or ''))
     if not found:
-        raise invalid(f'the {side} of an option set map names an option set of a database parameter: {{ param, choice }} (as its active reading has it)')
+        raise invalid(f'the {side} of an option set map names an option set of a database parameter: {{ param, choice }} (as it is defined)')
     return found
 
 
 def plan_choice_get(project, pid: str, param: str, choice: str) -> dict:
-    """an option set of a database parameter, with its options, as its active reading has it"""
-    return _choice_of(CheckPlan(project, pid), {'param': param, 'choice': choice}, 'side')
+    """an option set of a database parameter, with its options, as it is defined"""
+    return _choice_of(CheckPlan(project, pid).resolver(), {'param': param, 'choice': choice}, 'side')
 
 
 def plan_choice_propose(project, pid: str, source: dict, target: dict) -> dict:
-    plan = CheckPlan(project, pid)
-    source_choice, target_choice = _choice_of(plan, source, 'source'), _choice_of(plan, target, 'target')
+    resolver = CheckPlan(project, pid).resolver()
+    source_choice, target_choice = _choice_of(resolver, source, 'source'), _choice_of(resolver, target, 'target')
     proposed = choice_map_build(source_choice.get('displayName') or source_choice['name'], source_choice, target_choice)
     return {**proposed, 'source': {'param': source['param'], 'choice': source_choice['name']}, 'target': {'param': target['param'], 'choice': target_choice['name']}}
+
+
+def _choice_put(plan: CheckPlan, data: dict, map_id: str = '', resolver: Optional[PlanResolver] = None) -> dict:
+    resolver = resolver or plan.resolver()
+    source_choice, target_choice = _choice_of(resolver, data.get('source') or {}, 'source'), _choice_of(resolver, data.get('target') or {}, 'target')
+    if data.get('onMissing', 'fail') not in ON_MISSING_LIST:
+        raise invalid(f'onMissing is one of {ON_MISSING_LIST}')
+    map_id = map_id or map_id_of(source_choice['name'])
+    if not re.match(r'^[a-z0-9][a-z0-9-]*$', map_id):
+        raise invalid('the key of an option set map is lowercase letters, digits and "-"')
+    body = {'key': map_id, 'name': data.get('name') or source_choice.get('displayName') or source_choice['name'],
+            'source': {'choice': source_choice['name'], 'param': str(data['source']['param'])}, 'target': {'choice': target_choice['name'], 'param': str(data['target']['param'])},
+            'optionList': [{'source': pair.get('source'), 'target': pair.get('target')} for pair in data.get('optionList') or []], 'onMissing': data.get('onMissing') or 'fail'}
+    # where a mapping imported from a migration schema came from: its name is an alias of its own
+    said_from = data.get('from') or {}
+    if said_from.get('param') and said_from.get('key'):
+        body['from'] = {'param': str(said_from['param']), 'key': str(said_from['key']), **({'schema': said_from['schema']} if said_from.get('schema') else {})}
+    plan.data['choiceMapList'] = [one for one in plan.data['choiceMapList'] if one['key'] != map_id] + [body]
+    return body
 
 
 def plan_choice_set(project, pid: str, data: dict, map_id: str = '') -> dict:
     """an option set map of the plan made or replaced: two option sets taken from its database
     parameters, value to value"""
     plan = CheckPlan(project, pid)
-    source_choice, target_choice = _choice_of(plan, data.get('source') or {}, 'source'), _choice_of(plan, data.get('target') or {}, 'target')
-    if data.get('onMissing', 'fail') not in ON_MISSING_LIST:
-        raise invalid(f'onMissing is one of {ON_MISSING_LIST}')
-    map_id = map_id or map_id_of(source_choice['name'])
-    if not re.match(r'^[a-z0-9][a-z0-9-]*$', map_id):
-        raise invalid('the key of an option set map is lowercase letters, digits and "-"')
-    body = {'name': data.get('name') or source_choice.get('displayName') or source_choice['name'],
-            'source': {'choice': source_choice['name'], 'param': str(data['source']['param'])}, 'target': {'choice': target_choice['name'], 'param': str(data['target']['param'])},
-            'optionList': [{'source': pair.get('source'), 'target': pair.get('target')} for pair in data.get('optionList') or []], 'onMissing': data.get('onMissing') or 'fail'}
-    # where a mapping imported from a migration schema came from: its name is an alias of its own
-    said_from = data.get('from') or {}
-    if said_from.get('param') and said_from.get('key'):
-        body['from'] = {'param': str(said_from['param']), 'key': str(said_from['key'])}
-    project.workspace.put(KIND_CHOICE_MAP, key_choice(pid, map_id), body, partition=plan.partition, name=body['name'], path_list=[plan_path(pid, 'choice', map_id)], note='changed')
-    return {'choiceMap': {'key': map_id, **body}}
+    body = _choice_put(plan, data, map_id)
+    plan.write(f'option set map {body["key"]}')
+    return {'choiceMap': body}
 
 
-def plan_choice_import(project, pid: str, param: str, key: str, name: str = '') -> dict:
-    """an option set mapping of a migration schema given to the plan, copied into the plan under a name
-    of its own (name: its alias; else the schema's name): its two option sets are those of the database
-    parameters of the plan standing for the schema's two databases, its pairs and what a value without
-    a pair does as the schema has them; it remembers where it came from (from: { param, key })"""
-    plan = CheckPlan(project, pid)
-    schema = plan.resolver().schema(param)
+def _choice_import(plan: CheckPlan, resolver: PlanResolver, param: str, key: str, name: str = '') -> dict:
+    schema = resolver.schema(param)
     if not schema:
-        raise invalid(f'the plan has no migration schema parameter {param}')
+        raise invalid(f'the plan has no migration schema parameter {param} bound to a schema that is there')
     found = dict(schema.choice_map_list()).get(key)
     if found is None:
         raise not_found(f'the migration schema has no option set mapping {key}')
@@ -953,18 +1419,29 @@ def plan_choice_import(project, pid: str, param: str, key: str, name: str = '') 
         for one in plan.data.get('paramList') or []:
             if one.get('type') == 'database' and one.get('database') == database:
                 return str(one['id'])
-        name_of = (DatabaseStore(project).folder.find(database) or {}).get('name') or database
+        name_of = (DatabaseStore(plan.project).folder.find(database) or {}).get('name') or database
         raise invalid(f'the plan is given no database parameter for {name_of}, the {side} of the migration schema: add it first')
     data = {'name': name or found.get('name') or key,
             'source': {'param': param_of('source'), 'choice': (found.get('source') or {}).get('choice')},
             'target': {'param': param_of('target'), 'choice': (found.get('target') or {}).get('choice')},
             'optionList': [{'source': pair.get('source', pair.get('from')), 'target': pair.get('target', pair.get('to'))} for pair in found.get('optionList') or []],
-            'onMissing': found.get('onMissing') or 'fail', 'from': {'param': param, 'key': key}}
+            'onMissing': found.get('onMissing') or 'fail', 'from': {'param': param, 'key': key, 'schema': schema.id}}
     taken = {one_key for one_key, _ in plan.choice_map_list()}
     map_id = map_id_of(data['name'])
     while map_id in taken:
         map_id = f'{map_id}-2' if not re.search(r'-\d+$', map_id) else re.sub(r'-(\d+)$', lambda m: f'-{int(m.group(1)) + 1}', map_id)
-    return plan_choice_set(project, pid, data, map_id)
+    return _choice_put(plan, data, map_id, resolver)
+
+
+def plan_choice_import(project, pid: str, param: str, key: str, name: str = '') -> dict:
+    """an option set mapping of a migration schema given to the plan, copied into the plan under a name
+    of its own (name: its alias; else the schema's name): its two option sets are those of the database
+    parameters of the plan standing for the schema's two databases, its pairs and what a value without
+    a pair does as the schema has them; it remembers where it came from (from: { param, key, schema })"""
+    plan = CheckPlan(project, pid)
+    body = _choice_import(plan, plan.resolver(), param, key, name)
+    plan.write(f'option set map {body["key"]} imported')
+    return {'choiceMap': body}
 
 
 def plan_choice_remove(project, pid: str, map_id: str) -> dict:
@@ -974,49 +1451,281 @@ def plan_choice_remove(project, pid: str, map_id: str) -> dict:
             if ((rule.get('choice') or {}).get('map') or {}).get('from') == 'plan' and ((rule.get('choice') or {}).get('map') or {}).get('key') == map_id]
     if used:
         raise conflict(f'the option set map {map_id} is used by {", ".join(sorted(set(used)))}: give their columns another map first')
-    project.workspace.remove(key_choice(pid, map_id))
+    plan.data['choiceMapList'] = [one for one in plan.data['choiceMapList'] if one['key'] != map_id]
+    plan.write(f'option set map {map_id} removed')
     return plan_get(project, pid)
+
+
+# ---------- dependencies: localized, pointed at another name, accepted, dropped
+
+def _used_of(plan: CheckPlan, param_id: str) -> dict:
+    """what the plan uses of a database parameter: the tables its actions name, those their lookups refer
+    to, the option sets the columns of those use and those its mappings name"""
+    resolved = plan.resolve()
+    resolver = resolved['resolver']
+    table_set = {str((action.get(side) or {}).get('table')) for _, action in plan.action_list() for side in SIDE_LIST if (action.get(side) or {}).get('param') == param_id}
+    table_set |= set(resolver.table_referred.get(param_id) or {})
+    index = resolver.index(param_id)
+    choice_set = set()
+    for logical in table_set:
+        table = index.table(logical) if index else None
+        choice_set |= {column['choice'] for column in (table or {}).get('columnList') or [] if column.get('choice')}
+    for _, one in plan.choice_map_list():
+        for side in SIDE_LIST:
+            if (one.get(side) or {}).get('param') == param_id and (one.get(side) or {}).get('choice'):
+                choice_set.add(one[side]['choice'])
+    return {'tableList': sorted(table_set), 'choiceList': sorted(choice_set)}
+
+
+def plan_localize(project, pid: str, param: str, table_list: Optional[List[str]] = None, choice_list: Optional[List[str]] = None, is_scope_taken: bool = True) -> dict:
+    """What the plan takes from outside, copied into it, so it no longer depends on it; no action changes,
+    each names what it named.
+
+        a database parameter     its tables and option sets (those named; none named: every one the
+                                 plan uses) copied from the active reading of the database it is bound
+                                 to into the plan (local), each saying where it came from (localFrom);
+                                 with is_scope_taken, the scopes of that database it narrows its
+                                 tables or option sets by copied into the plan, the parameter naming
+                                 the copies
+        a migration schema       every rule and every way rows are found that an action takes from one
+                                 of its table maps written into the action, every option set mapping
+                                 of it a rule goes through copied into the plan (the rule going through
+                                 the copy): the parameter is then used by nothing
+
+    A thing named that is not there to copy is said (notFoundList)"""
+    plan = CheckPlan(project, pid)
+    said = next((one for one in plan.param_list if one['id'] == param), None)
+    if not said:
+        raise not_found(f'the plan has no parameter {param}')
+    if said['type'] == 'mig-schema':
+        out = _schema_localize(plan, param)
+        plan.write(f'what is taken from {param} localized')
+        return {**plan_get(project, pid), 'localized': out}
+    if not said.get('database') or not DatabaseStore(project).folder.find(str(said['database'])):
+        raise invalid(f'the parameter {param} is bound to no database that is there: there is nothing to copy (what is local stays)')
+    database = DatabaseStore(project).folder.find(str(said['database']))
+    reading = DatabaseObject(project, str(said['database'])).reading_active()
+    used = _used_of(plan, param)
+    wanted_table = list(table_list) if table_list is not None else used['tableList']
+    wanted_choice = list(choice_list) if choice_list is not None else used['choiceList']
+    table_by = {one['logical']: one for one in reading['schema'].get('tableList') or []}
+    choice_by = {one['name']: one for one in reading['schema'].get('choiceList') or []}
+    now = time_now()
+
+    def from_of(found_from: Optional[dict]) -> dict:
+        return {'database': database['id'], 'databaseName': database.get('name') or database['id'], 'item': (found_from or {}).get('item'),
+                'versionId': (found_from or {}).get('versionId'), 'timeRead': (found_from or {}).get('timeRead'), 'time': now}
+    local = plan.data.setdefault('local', {}).setdefault(param, {'tableList': [], 'choiceList': []})
+    out = {'tableList': [], 'choiceList': [], 'notFoundList': [], 'scopeList': []}
+    for logical in wanted_table:
+        table = table_by.get(logical)
+        if not table:
+            out['notFoundList'].append({'kind': 'table', 'name': logical})
+            continue
+        local['tableList'] = [one for one in local.get('tableList') or [] if one['logical'] != logical] + [{**copy.deepcopy(table), 'localFrom': from_of(reading['tableFrom'].get(logical))}]
+        out['tableList'].append(logical)
+    for name in wanted_choice:
+        choice = choice_by.get(name)
+        if not choice:
+            out['notFoundList'].append({'kind': 'choice', 'name': name})
+            continue
+        local['choiceList'] = [one for one in local.get('choiceList') or [] if one['name'] != name] + [{**copy.deepcopy(choice), 'localFrom': from_of(reading['choiceFrom'].get(name))}]
+        out['choiceList'].append(name)
+    if is_scope_taken:
+        from dmt.scope.scope_store import scope_import
+        for key in SCOPE_KEY_BY_TYPE.values():
+            ref = said.get(key) or {}
+            if ref.get('scope') and ref.get('holder') == said['database']:
+                made = scope_import(project, pid, said['database'], ref['scope'])
+                said[key] = {**ref, 'holder': pid, 'scope': made['id']}
+                out['scopeList'].append({'key': key, 'scope': made['id'], 'name': made.get('name')})
+    plan.data['paramList'] = [said if one['id'] == param else one for one in plan.param_list]
+    plan.write(f'definitions of {param} localized')
+    return {**plan_get(project, pid), 'localized': out}
+
+
+def _schema_localize(plan: CheckPlan, param: str) -> dict:
+    resolver = plan.resolver()
+    out = {'actionList': [], 'choiceMapList': []}
+    imported: Dict[str, str] = {}
+    for aid, action in plan.action_list():
+        if any((action.get(key) or {}).get('from') == 'table-map' and (action.get(key) or {}).get('param') == param for key in ('identify', 'column')):
+            _action_inline(plan, resolver, aid)
+            out['actionList'].append(aid)
+    for one in plan.data['actionList']:
+        changed = False
+        for rule in (one.get('column') or {}).get('columnList') or []:
+            ref = (rule.get('choice') or {}).get('map') or {}
+            if ref.get('from') == 'schema' and ref.get('param') == param and ref.get('key'):
+                if ref['key'] not in imported:
+                    imported[ref['key']] = _choice_import(plan, resolver, param, ref['key'])['key']
+                    out['choiceMapList'].append(imported[ref['key']])
+                rule['choice']['map'] = {'from': 'plan', 'key': imported[ref['key']]}
+                changed = True
+        if changed and one['id'] not in out['actionList']:
+            out['actionList'].append(one['id'])
+    return out
+
+
+def plan_delocalize(project, pid: str, param: str, table_list: Optional[List[str]] = None, choice_list: Optional[List[str]] = None) -> dict:
+    """definitions localized taken out of the plan (those named; none named: all of the parameter): they
+    are taken from the database the parameter is bound to again"""
+    plan = CheckPlan(project, pid)
+    local = (plan.data.get('local') or {}).get(param)
+    if not local:
+        raise invalid(f'nothing of the parameter {param} is local')
+    if table_list is None and choice_list is None:
+        plan.data['local'].pop(param, None)
+    else:
+        local['tableList'] = [one for one in local.get('tableList') or [] if one['logical'] not in set(table_list or [])]
+        local['choiceList'] = [one for one in local.get('choiceList') or [] if one['name'] not in set(choice_list or [])]
+    plan.write(f'definitions of {param} taken from its database again')
+    return plan_get(project, pid)
+
+
+def _actions_on(plan: CheckPlan, param: str, table: str, side: str = '') -> List[Tuple[dict, List[str]]]:
+    """the actions reading a table of a parameter, each with the sides it is on"""
+    out = []
+    for one in plan.data['actionList']:
+        sides = [each for each in SIDE_LIST if (not side or each == side) and (one.get(each) or {}).get('param') == param and (one.get(each) or {}).get('table') == table]
+        if sides:
+            out.append((one, sides))
+    return out
+
+
+def plan_depend_rebind(project, pid: str, param: str, table: str, to: str, column: str = '', side: str = '') -> dict:
+    """A name an action depends on pointed at another, wherever the plan names it:
+
+        table alone        every action reading that table of the parameter (on the side said, or on
+                           either) reads the table `to`; its columns are kept by their names, and held
+                           against the new table
+        table and column   every action on that table naming that column (of the side said, or of
+                           either) names the column `to`: its rules, its key, its conditions"""
+    plan = CheckPlan(project, pid)
+    if side and side not in SIDE_LIST:
+        raise invalid(f'a side is one of {SIDE_LIST}')
+    if not to:
+        raise invalid('rebound to which name? Say it as to')
+    found = _actions_on(plan, param, table, side)
+    if not found:
+        raise not_found(f'no action of the plan reads {param}.{table}' + (f' as its {side}' if side else ''))
+    resolver = plan.resolver()
+    changed = []
+    for action, sides in found:
+        next_action = action
+        for each in sides:
+            if column:
+                if column in action_name_list(next_action)[each]:
+                    next_action = action_column_rename(next_action, each, column, to)
+            else:
+                next_action = action_table_rename(next_action, each, to)
+        if next_action is not action:
+            action_write(plan, action['id'], next_action, resolver)
+            changed.append(action['id'])
+    if not changed:
+        raise not_found(f'no action of the plan names the column {column} of {param}.{table}')
+    plan.write(f'{param}.{table}{"." + column if column else ""} pointed at {to}')
+    return {**plan_get(project, pid), 'changedList': changed}
+
+
+def plan_depend_accept(project, pid: str, action: str = '', param: str = '', table: str = '') -> dict:
+    """what is found now taken as what is expected: of an action, of the actions on a table, or of every
+    action of the plan; a column changed (its type, its option set) is no longer said"""
+    plan = CheckPlan(project, pid)
+    resolver = plan.resolver()
+    changed = []
+    for one in list(plan.data['actionList']):
+        if action and one['id'] != action:
+            continue
+        if param and table and not any((one.get(side) or {}).get('param') == param and (one.get(side) or {}).get('table') == table for side in SIDE_LIST):
+            continue
+        action_write(plan, one['id'], one, resolver, is_accepted=True)
+        changed.append(one['id'])
+    plan.write('what is found taken as expected')
+    return {**plan_get(project, pid), 'changedList': changed}
+
+
+def plan_depend_drop(project, pid: str, param: str, table: str, column: str, side: str = '') -> dict:
+    """the rules naming a column of a table taken out of every action on it (a column that is gone,
+    whose rules were left out anyway); a key or a condition naming it is changed in its own form"""
+    plan = CheckPlan(project, pid)
+    resolver = plan.resolver()
+    changed = []
+    for one, sides in _actions_on(plan, param, table, side):
+        next_action = one
+        for each in sides:
+            where = action_name_list(next_action).get(each, {}).get(column) or set()
+            if where - {'rule'}:
+                raise conflict(f'the column {column} is part of {"the key" if "key" in where else "a condition of the rows checked"} of {one.get("name") or one["id"]}: change it in its form')
+            next_action = action_column_drop(next_action, each, column)
+        if next_action is not one:
+            action_write(plan, one['id'], next_action, resolver)
+            changed.append(one['id'])
+    plan.write(f'rules of {param}.{table}.{column} dropped')
+    return {**plan_get(project, pid), 'changedList': changed}
 
 
 # ---------- freezing: what an execution runs
 
 def plan_freeze(project, pid: str) -> dict:
-    """The plan as an execution runs it (doc/chk_impl.md#the-execution): every action that is not
-    disabled compiled, its parameters with what each stands for, where every table came from. Refused
-    while the plan has an error"""
+    """The plan as an execution runs it (doc/chk_impl.md#the-execution), **a resource of its own**,
+    depending on nothing: the plan as it is read now (its changes not saved included), every
+    definition it uses copied into it, every action that is not switched off compiled, the parameters
+    with what each stands for, what is left out and why, and the plan drawn as its page draws it. It
+    says where it came from (from: the plan, its name, the version), and nothing follows that. Refused
+    while the plan has an error, or nothing to run"""
     plan = CheckPlan(project, pid)
-    resolver = plan.resolver()
-    param_list = resolver.param_describe_list()
-    action_list = []
-    for aid, action in plan.action_list():
-        if action.get('isDisabled'):
-            continue
-        spec = resolver.action_resolve(aid, action)
-        if spec:
-            action_list.append(spec)
-    _choice_map_check(plan, resolver)
+    resolved = plan.resolve()
+    resolver = resolved['resolver']
+    view = plan.describe(is_detailed=True, resolved=resolved)
     if resolver.error_count:
         first = next(one for one in resolver.problem_list if one['level'] == 'error')
         raise invalid(f'the plan cannot run yet: {first["where"]}: {first["message"]}' + (f' (and {resolver.error_count - 1} more)' if resolver.error_count > 1 else ''))
+    action_list, left_out = [], []
+    for one in resolved['actionList']:
+        if one.get('isDisabled'):
+            left_out.append({'action': one['id'], 'name': (one.get('resolved') or {}).get('name') or one.get('name') or one['id'], 'why': 'switched off', 'isDisabled': True})
+        elif one['isRunnable']:
+            action_list.append(resolved['specById'][one['id']])
+        else:
+            left_out.append({'action': one['id'], 'name': (one.get('resolved') or {}).get('name') or one.get('name') or one['id'], 'why': one.get('leftOutWhy') or 'it cannot be resolved'})
     if not action_list:
-        raise invalid('the plan has no action to run')
-    version_by_key = plan.version_by_key()
-    frozen = {'format': 'dmt.check-plan-frozen/1', 'plan': {'key': pid, 'name': plan.data.get('name') or pid, 'versionByKey': version_by_key}, 'time': time_now(),
-              'option': resolver.option, 'paramList': param_list, 'actionList': action_list, 'problemList': resolver.problem_list}
+        why = next((one['why'] for one in left_out if not one.get('isDisabled')), '')
+        raise invalid('the plan has no action to run' + (f': {why}' if why else ''))
+    version = plan.version_info()
+    document = copy.deepcopy(plan.data)
+    for param_id in set(resolver.table_used) | set(resolver.table_referred):
+        definition = resolver.definition(param_id) or {}
+        used = {**resolver.table_used.get(param_id, {}), **resolver.table_referred.get(param_id, {})}
+        choice_used = _choice_used(used) | {str((one.get(side) or {}).get('choice')) for _, one in plan.choice_map_list() for side in SIDE_LIST if (one.get(side) or {}).get('param') == param_id}
+        document.setdefault('local', {})[param_id] = {
+            'tableList': [{**table, 'localFrom': table.get('localFrom') or {**((definition.get('tableFrom') or {}).get(logical) or {}), 'isFrozen': True}} for logical, table in sorted(used.items())],
+            'choiceList': [{**choice, 'localFrom': choice.get('localFrom') or {**((definition.get('choiceFrom') or {}).get(name) or {}), 'isFrozen': True}}
+                           for name, choice in sorted(resolver.choice_by(param_id).items()) if name in choice_used]}
+    view.pop('versionByKey', None)
+    frozen = {'format': FROZEN_FORMAT,
+              'from': {'plan': pid, 'planName': plan.data.get('name') or pid, 'versionId': version['id'], 'versionNumber': version['number'], 'versionCount': version['count'],
+                       'isUnsaved': plan.is_dirty, 'timeSaved': version['time']},
+              'time': time_now(), 'option': resolver.option, 'paramList': resolved['paramList'], 'actionList': action_list, 'leftOutList': left_out,
+              'problemList': resolver.problem_list, 'dependList': view['dependList'], 'view': {**view, 'isFrozen': True}, 'document': document_of(document)}
     frozen['hash'] = hash_data({key: value for key, value in frozen.items() if key not in ('time', 'hash')})
     return frozen
 
 
 def spec_of_anonymous(project, said: dict) -> Tuple[dict, List[dict], PlanResolver]:
     """An action given with everything it needs and kept nowhere (check/action/run): { paramList,
-    choiceMapList?, option?, action }. Answers its spec, the parameters described, the resolver"""
+    choiceMapList?, option?, local?, action }. Answers its spec, the parameters described, the resolver"""
     checked: List[dict] = []
     for one in said.get('paramList') or []:
         checked.append(_param_check(project, one, [param['id'] for param in checked]))
-    resolver = PlanResolver(project, checked, {str(one.get('key')): one for one in said.get('choiceMapList') or []}, option_resolve(project, said.get('option')))
+    resolver = PlanResolver(project, checked, {str(one.get('key')): one for one in said.get('choiceMapList') or []}, option_resolve(project, said.get('option')), said.get('local') or {})
     param_list = resolver.param_describe_list()
-    spec = resolver.action_resolve('action', action_check(said.get('action') or {}))
+    action = said.get('action') or {}
+    spec = resolver.action_resolve('action', {**action_check(action), **({'expect': action['expect']} if action.get('expect') else {})})
     if not spec or resolver.error_count:
-        first = next((one for one in resolver.problem_list if one['level'] == 'error'), {'where': 'action', 'message': 'it cannot be resolved'})
+        first = next((one for one in resolver.problem_list if one['level'] == 'error'), None) or {'where': 'action', 'message': resolver.left_out_why or 'it cannot be resolved'}
         raise invalid(f'{first["where"]}: {first["message"]}')
+    unreachable = next((resolver.param_unrunnable[spec[side]['param']] for side in SIDE_LIST if spec[side]['param'] in resolver.param_unrunnable), '')
+    if unreachable:
+        raise invalid(unreachable)
     return spec, param_list, resolver

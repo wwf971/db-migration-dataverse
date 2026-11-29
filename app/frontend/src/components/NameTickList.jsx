@@ -14,7 +14,6 @@
 // Past ROW_MAX rows the rest is said, not drawn: typing narrows it.
 import { useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import InputAdornment from '@mui/material/InputAdornment';
 import Stack from '@mui/material/Stack';
@@ -26,7 +25,7 @@ import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import { t } from '../i18n.js';
 import { Highlight } from './NameTag.jsx';
 import { nameTickShownList, wordListOf } from './name-match.js';
-import { COMPACT_FIELD_SX } from './index.jsx';
+import { ActionButton, COMPACT_FIELD_SX } from './index.jsx';
 
 const ROW_HEIGHT = 30;
 export const NAME_TICK_ROW_MAX = 300;
@@ -53,8 +52,8 @@ export function NameTickList({ itemList, valueList, onChange, height = 300, plac
             {filterList.map((one) => <ToggleButton key={one.id} value={one.id} sx={{ textTransform: 'none', px: 1.25, py: 0.25, fontSize: 12.5 }}>{t(one.label)}</ToggleButton>)}
           </ToggleButtonGroup>
         )}
-        <Button size="small" disabled={isDisabled || shownIdList.length === 0} onClick={tickShown} sx={{ flex: 'none' }}>{t('Tick those shown')}</Button>
-        <Button size="small" disabled={isDisabled || shownIdList.length === 0} onClick={untickShown} sx={{ flex: 'none' }}>{t('Untick those shown')}</Button>
+        <ActionButton size="small" disabled={isDisabled || shownIdList.length === 0} disabledWhy={t(isDisabled ? 'It cannot be changed now.' : 'None is shown.')} onClick={tickShown} sx={{ flex: 'none' }}>{t('Tick those shown')}</ActionButton>
+        <ActionButton size="small" disabled={isDisabled || shownIdList.length === 0} disabledWhy={t(isDisabled ? 'It cannot be changed now.' : 'None is shown.')} onClick={untickShown} sx={{ flex: 'none' }}>{t('Untick those shown')}</ActionButton>
       </Stack>
       <Box role="listbox" aria-multiselectable sx={{ height, overflowY: 'auto', overscrollBehaviorY: 'contain', border: 1, borderColor: 'divider', borderRadius: 1.5, p: 0.5 }}>
         {shownList.length === 0 && <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>{itemList.length === 0 ? t(empty) : t('Nothing by these words.')}</Typography>}

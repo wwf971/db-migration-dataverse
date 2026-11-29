@@ -29,7 +29,7 @@ dmt/docpage/bridge.py
 - each partition has its item list at its top (`partition_ensure` makes it with the partition), so a record never lands above it and a partition kept out of git is kept out whole;
 - the object folder may exist before the doc page does (`.doc-page/object-frontend/` made by the first object): `doc/init` takes a folder for a doc page only once it has its `entry.yaml`.
 
-**The reader and the writer are shared** with another program beside this repository (zatelier-drawboard, `@react-doc-db-migration-tool/AGENT.md`), which imports them with `dmt/core/error.py` and `dmt/util/` (`fileio`, `ids`, `rank`, `process`) and packages those files alone: they import nothing else of `dmt`, and a change of what they answer is a change for both.
+**The reader and the writer are shared** with another program beside this repository (zatelier-drawboard, `@react-doc-db-migration-tool/AGENTS.md`), which imports them with `dmt/core/error.py` and `dmt/util/` (`fileio`, `ids`, `rank`, `process`) and packages those files alone: they import nothing else of `dmt`, and a change of what they answer is a change for both.
 
 The reader (`dmt/schema/frontend_object.py`) reads an item in json as json and parses a head once per process while its file stays as it is, since a reading of a whole database is one large item.
 

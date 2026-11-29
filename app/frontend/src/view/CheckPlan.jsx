@@ -1,12 +1,20 @@
 // Check plans (doc/chk_impl_ui.md#the-page-of-a-plan): a series of check actions on the databases a
-// plan is given. The page of one says what it is given (its parameters: databases with what each is
-// reached through and its active reading, migration schemas), lists its actions, then draws the plan
-// as scenes (graph/check-plan-scenes.js: the plan as a block board, an action as its tables and
-// column rules, an option set mapping), where what the forms do is done too: an action and a mapping
-// are edited where they are drawn (a click on a cell, a row, a line, the label of the settings, the
-// title), and what makes, orders or removes something is a command (the + of the bar, a right-click).
-// Then its own option set mappings, its problems and its executions; every change is a form one
-// level down (CheckPlanDialog.jsx). Running it makes an execution at once and shows it.
+// plan is given. The page of one is shown in one of two modes, switched at its top right and remembered
+// (uiState check-plan.mode), as the page of a database is (PageModeSwitch):
+//   overview   the plan as scenes filling the page (graph/check-plan-scenes.js: the plan as a block board,
+//              an action as its tables and column rules, an option set mapping), where what the forms do
+//              is done too: an action and a mapping are edited where they are drawn (a click on a cell, a
+//              row, a line, the label of the settings, the title), and what makes, orders or removes
+//              something is a command (the + of the bar, a right-click)
+//   details    its sections, without the scenes: what it is given (its parameters: databases with what
+//              each is reached through and its active reading, migration schemas), its actions, its
+//              scopes, its own option set mappings, its problems and its executions
+// Every change is a form one level down (CheckPlanDialog.jsx). A plan is a document kept in versions: the
+// line under its title says which version is read and whether it has changes not saved, and saves them
+// (CheckPlanVersion.jsx); what it depends on, and what is not found as expected, is a section of its
+// details (CheckPlanDepend.jsx). Running it makes an execution at once and shows it (with changes not
+// saved, it asks first whether to save them). The list of plans shows them as documents, as icons or as
+// a list (ItemGallery, uiState check-plan-list.mode).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
@@ -26,24 +34,29 @@ import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import { ActionButton, ActionMenu, DataTable, Empty, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, SearchField, Section, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { CardColumns } from '../components/CardColumns.jsx';
+import { ItemGallery, viewModeListOf } from '../components/ItemGallery.jsx';
+import { PageModeSwitch, pageModeListOf } from '../components/PageModeSwitch.jsx';
+import { CompareChip } from './CheckPlanDocument.jsx';
+import { DependSection } from './CheckPlanDepend.jsx';
+import { PlanVersionBar, planRun } from './CheckPlanVersion.jsx';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
-import { checkPlanProviderBuild } from '../graph/check-plan-scenes.js';
+import { checkPlanProviderBuild, checkPlanShownOf } from '../graph/check-plan-scenes.js';
+import { ScopeViewChip, useScopeSelect } from '../scope/ScopeViewChip.jsx';
+import { SCOPE_VIEW_ENTRY, scopeViewRead, scopeViewWrite } from '../scope/scope-view.js';
+import { uiState } from '../ui-state.js';
 import { store } from '../store.js';
 import { language, t } from '../i18n.js';
 import { checkExecNew, checkPlanNew } from './check-act.js';
 import { ScopeSection } from '../scope/ScopeSection.jsx';
 import { concernCountText, concernScopeText } from '../scope/scope-data.js';
 import { ruleCardOf } from './CheckRuleCard.jsx';
-import { ACTION_KIND_LABEL, COMPARE_COLOR, COMPARE_LABEL, COMPARE_LIST, RULE_FROM_LABEL, actionListFind, checkExecStateColor, checkExecStateWord, countText, filterShownOf, identifyText } from './check-data.js';
+import { actionParamListOf, actionShownSetOf, paramTableCountText } from './check-data.js';
+import { ACTION_KIND_LABEL, COMPARE_LIST, RULE_FROM_LABEL, actionListFind, filterShownOf, identifyText, planRunWhy, versionText } from './check-data.js';
 
 const filterShown = (filter, text) => filterShownOf(filter, text, t);
 
-// a way of comparing in a small outlined chip, with how many columns have it when count is given
-export const CompareChip = ({ compare, count }) => (
-  <Chip size="small" variant="outlined" color={COMPARE_COLOR[compare ?? 'same']}
-    label={count === undefined ? t(COMPARE_LABEL[compare ?? 'same']) : `${t(COMPARE_LABEL[compare ?? 'same'])} ${count}`}
-    sx={{ height: 19, maxWidth: '100%', fontSize: 11.5, '& .MuiChip-label': { px: 0.75 }, fontVariantNumeric: 'tabular-nums' }} />
-);
+// a way of comparing in a small outlined chip (CheckPlanDocument.jsx), for whoever took it from here
+export { CompareChip };
 
 // how many columns are compared each way: chips side by side, wrapping as the cell is narrow (a gap,
 // not a margin, so a line that wraps starts where the first did), never wider than the cell
@@ -62,33 +75,59 @@ export const ParamResource = observer(function ParamResource({ path, kind, name 
   return <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}><ResourceIcon kind={kind} size={20} /><Typography component="span" noWrap sx={{ fontSize: 'inherit' }}>{name}</Typography></Box>;
 });
 
-const ParamSummary = ({ plan }) => (
+// the databases of a plan, the one read from and the one looked into: links in a list, names on an icon
+const ParamSummary = ({ plan, isPlain = false }) => (
   <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.25 }}>
     {(plan.paramList ?? []).filter((one) => one.type === 'database').map((one, index) => (
       <Box key={one.id} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
         {index > 0 && <EastOutlined sx={{ fontSize: 15, color: 'text.secondary' }} />}
-        <ResourceLink path={`/database/${one.database}`} />
+        {!one.database ? <Typography component="span" variant="inherit" color="text.disabled">{t('{param}: nothing', { param: one.id })}</Typography>
+          : isPlain ? <Typography component="span" variant="inherit">{store.graph.get(`/database/${one.database}`)?.label ?? one.database}</Typography> : <ResourceLink path={`/database/${one.database}`} />}
       </Box>
     ))}
   </Stack>
 );
 
+// the version of a plan in a list: Version 2 of 3, and whether it has changes not saved
+const PlanVersionCell = ({ plan }) => (
+  <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+    <span>{versionText(plan.version, t)}</span>
+    {plan.version?.isDirty && <StatusChip status="warning" label="changes not saved" />}
+  </Stack>
+);
+
+// the two ways the plans are shown (uiState check-plan-list.mode)
+const CHECK_PLAN_LIST_MODE_LIST = viewModeListOf('Each plan as a document', 'One plan a row, in columns');
+
 export const CheckPlanList = observer(function CheckPlanList() {
+  const mode = uiState.get('check-plan-list.mode');
+  const planList = store.listShown(store.checkPlanList);
   return (
     <Page kind="check-plan" title={t('Check plans')}
       lead={t('A series of check actions on the databases a plan is given: for a pair of tables, which rows of the source are looked for, how each finds its row in the target, how each column is judged the same. Apart from a migration: a plan may take its rules from a migration schema, or say them itself.')}
       action={<>
+        <PageModeSwitch value={mode} onChange={(next) => uiState.set('check-plan-list.mode', next)} label="How the check plans are shown" modeList={CHECK_PLAN_LIST_MODE_LIST} />
         <ActionButton icon={<AddOutlined />} variant="contained" busyKey="check-plan-create" onClick={() => checkPlanNew()}>New check plan</ActionButton>
-        <ActionButton icon={<PlaylistAddOutlined />} disabled={!store.schemaList.length} onClick={() => store.dialogOpen('check-plan-from-schema')}>From a migration schema…</ActionButton>
+        <ActionButton icon={<PlaylistAddOutlined />} disabled={!store.schemaList.length} disabledWhy={t('There is no migration schema yet: make one in the migration tool, or start a plan with New check plan.')} onClick={() => store.dialogOpen('check-plan-from-schema')}>From a migration schema…</ActionButton>
       </>}>
       <Section>
-        <DataTable tableId="check-plan" rowList={store.listShown(store.checkPlanList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/check/plan/${row.id}`)}
+        <ItemGallery mode={mode} look="document" itemList={planList} itemKey={(row) => row.id} onOpen={(row) => store.go(`/check/plan/${row.id}`)} tableId="check-plan"
           empty="No check plan yet: make one, then give it the databases to check."
+          tileOf={(row) => ({
+            title: row.name, isExample: row.isExample, mark: <ResourceIcon kind="check-plan" size={26} />,
+            badge: row.problem ? <StatusChip status="error" label="cannot be read" /> : row.version?.isDirty ? <StatusChip status="warning" label="changes not saved" /> : null,
+            lineList: [<ParamSummary key="db" plan={row} isPlain />,
+              t('{count} actions, {maps} option set mappings', { count: row.actionCount ?? 0, maps: row.choiceMapCount ?? 0 }),
+              row.localCount?.table ? t('{count} tables local', { count: row.localCount.table }) : ''],
+            foot: [versionText(row.version, t), row.version?.time ? t('saved {time}', { time: timeShort(row.version.time) }) : ''].filter(Boolean).join(' · '),
+          })}
           columnList={[
             { key: 'name', title: 'Check plan', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
             { key: 'database', title: 'Databases', render: (row) => <ParamSummary plan={row} /> },
             { key: 'actionCount', title: 'Actions', isNum: true, render: (row) => (row.actionDisabledCount ? t('{count} ({disabled} switched off)', { count: row.actionCount, disabled: row.actionDisabledCount }) : row.actionCount) },
             { key: 'choiceMapCount', title: 'Option set mappings', isNum: true },
+            { key: 'version', title: 'Version', isNoWrap: true, render: (row) => <PlanVersionCell plan={row} /> },
+            { key: 'timeSaved', title: 'Saved', isNoWrap: true, render: (row) => timeShort(row.version?.time) },
             { key: 'timeCreated', title: 'Made', isNoWrap: true, render: (row) => timeShort(row.timeCreated) },
           ]} />
       </Section>
@@ -115,7 +154,7 @@ const ConcernLine = observer(function ConcernLine({ concern, type }) {
 
 // one parameter of a plan: what it stands for, and for a database what it is reached through, what
 // its active reading holds and what of it is of concern
-const ParamCard = observer(function ParamCard({ plan, param }) {
+const ParamCard = observer(function ParamCard({ plan, param, reload }) {
   const isDatabase = param.type === 'database';
   return (
     <Card><CardContent>
@@ -124,20 +163,30 @@ const ParamCard = observer(function ParamCard({ plan, param }) {
           <Chip size="small" label={param.id} sx={{ height: 20, fontWeight: 600 }} />
           <Typography variant="subtitle2" noWrap>{t(isDatabase ? 'Database' : 'Migration schema')}</Typography>
         </Stack>
-        <ActionButton onClick={() => store.dialogOpen('check-plan-param', { id: plan.id, param })}>Change…</ActionButton>
+        <Stack direction="row" spacing={0.5}>
+          <ActionButton disabled={param.binding !== 'bound'} disabledWhy={t('It is bound to nothing that is there: there is nothing to copy.')}
+            onClick={() => store.dialogOpen('check-plan-localize', { id: plan.id, param: param.id, reload })}>Localize…</ActionButton>
+          <ActionButton onClick={() => store.dialogOpen('check-plan-param', { id: plan.id, param })}>Change…</ActionButton>
+        </Stack>
       </Stack>
       {isDatabase ? (
         <KeyValue item={[
-          ['Database', param.isMissing ? param.name : <ParamResource path={`/database/${param.database}`} kind="database" name={param.name} />],
+          ['Database', param.binding === 'none' ? <Typography key="none" variant="body2" color="warning.main">{t('bound to nothing')}</Typography>
+            : param.isMissing ? <Typography key="gone" variant="body2" color="warning.main">{t('{name}: gone', { name: param.name })}</Typography>
+              : <ParamResource path={`/database/${param.database}`} kind="database" name={param.name} />],
           ['Reached through', param.throughPath ? <Box sx={{ minWidth: 0 }}><ResourceLink path={param.throughPath} />{param.isConnectionDefault && <Typography component="div" variant="caption" color="text.secondary">{t('its first connection')}</Typography>}</Box> : ''],
-          ['Active reading', param.reading?.time ? t('read {time}: {tables} tables, {choices} option sets', { time: timeShort(param.reading.time), tables: param.concern?.tableTotal ?? param.reading.tableCount ?? 0, choices: param.concern?.choiceTotal ?? param.reading.choiceCount ?? 0 }) : t('nothing read yet')],
+          // its workers when it runs: how many batches may read it at once (doc/chk_impl.md#workers)
+          ['Workers', param.worker ? t('{count} ({each} at once on each connection, {connections} in all)', { count: param.worker.count, connections: param.worker.connectionCount, each: param.worker.perConnection }) : ''],
+          ['Active reading', param.reading?.time ? t('read {time}: {tables} tables, {choices} option sets', { time: timeShort(param.reading.time), tables: param.reading.readTableCount ?? 0, choices: param.reading.readChoiceCount ?? 0 }) : t('nothing read yet')],
+          // what is copied into the plan: read from the plan itself, whatever becomes of the database (doc/chk_impl.md#dependencies)
+          ['Local', param.local?.tableCount || param.local?.choiceCount ? t('{tables} tables, {choices} option sets: copied into the plan', { tables: param.local.tableCount, choices: param.local.choiceCount }) : t('nothing: every definition from its database')],
           // what is of concern of it: everything read, or what its scopes keep (doc/chk_impl.md#of-concern)
           ['Tables of concern', <ConcernLine key="table" concern={param.concern} type="table" />],
           ['Option sets of concern', <ConcernLine key="choice" concern={param.concern} type="choice" />],
         ]} />
       ) : (
         <KeyValue item={[
-          ['Migration schema', param.isMissing ? param.name : <ParamResource path={`/mig-schema/${param.schema}`} kind="mig-schema" name={param.name} />],
+          ['Migration schema', param.binding === 'none' ? t('bound to nothing') : param.isMissing ? t('{name}: gone', { name: param.name }) : <ParamResource path={`/mig-schema/${param.schema}`} kind="mig-schema" name={param.name} />],
           ['Offers', param.isMissing ? '' : t('{tables} table maps, {choices} option set mappings', { tables: param.tableMapCount ?? 0, choices: param.choiceMapCount ?? 0 })],
         ]} />
       )}
@@ -179,9 +228,57 @@ function ruleFromText(plan, action) {
   return t('the table map {table} of {schema}', { table: said.table, schema: schema?.name ?? said.param });
 }
 
+// The tables of one database parameter narrowed by a scope (doc/dmt_core_scope.md#narrowing-a-view): a
+// chip in the bar of a viewport, offering the scopes of the parameter's database and the plan's own,
+// remembered per view (scope.viewChosen, view: {viewKey}:{param}); what the scope keeps of the
+// database is given back (onSelected), the drawing narrowed by the page
+export const ParamScopeChip = observer(function ParamScopeChip({ viewKey, param, actionList, holderList, onSelected }) {
+  const view = `${viewKey}:${param.id}`;
+  const ref = scopeViewRead(uiState.get(SCOPE_VIEW_ENTRY), view);
+  const { selected, isLoading } = useScopeSelect(ref, param.database);
+  // while the scope chosen is read, the drawing stays as it was; once read, what it keeps narrows it
+  const key = ref ? JSON.stringify([ref, selected ? selected.logicalList?.length ?? -1 : 'reading', selected?.error ?? '']) : '';
+  useEffect(() => { if (!ref || selected) onSelected(param.id, ref ? selected : null); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <ScopeViewChip type="table" label={t('Tables of {param}', { param: param.id })} holderList={holderList} value={ref} isLoading={isLoading} selected={selected}
+      countText={paramTableCountText(actionList, param.id, selected)} onChange={(next) => uiState.set(SCOPE_VIEW_ENTRY, scopeViewWrite(uiState.get(SCOPE_VIEW_ENTRY), view, next))} />
+  );
+});
+
+// the scopes a parameter's tables may be narrowed by: those of its database, and the plan's own
+export function paramScopeHolderList(param, plan, scopeListByHolder) {
+  return [
+    { holder: param.database, label: param.name || param.database, scopeList: scopeListByHolder[param.database] ?? [], path: `/database/${param.database}` },
+    ...(plan?.id ? [{ holder: plan.id, label: plan.name || plan.id, scopeList: scopeListByHolder[plan.id] ?? [], path: `/check/plan/${plan.id}` }] : []),
+  ];
+}
+
+// the scopes of the holders given, read once each (scope/list), again when the app reads everything again
+export function useScopeListByHolder(holderIdList) {
+  const [byHolder, setByHolder] = useState({});
+  const key = JSON.stringify([...new Set(holderIdList.filter(Boolean))].sort());
+  useEffect(() => {
+    let isLive = true;
+    Promise.all(JSON.parse(key).map((holder) => store.call('scope/list', { holder }).then((out) => [holder, out.scopeList ?? []]).catch(() => [holder, []])))
+      .then((list) => { if (isLive) setByHolder(Object.fromEntries(list)); });
+    return () => { isLive = false; };
+  }, [key, store.refreshCount]);
+  return byHolder;
+}
+
+// the two modes of the page of a check plan (PageModeSwitch, uiState check-plan.mode)
+const CHECK_PLAN_MODE_LIST = pageModeListOf('The plan on one canvas: its parameters, its actions, its mappings, changed where they are drawn',
+  'Its sections: parameters, what it depends on, actions, scopes, option set mappings, problems');
+
 export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   const [data, setData] = useState(null);
+  // the plan as read last, for what the scenes do (Run asks about changes not saved)
+  const dataRef = useRef(null);
+  dataRef.current = data && !data.error ? data : null;
   const path = `/check/plan/${id}`;
+  // the mode the page is shown in, the same for every plan (uiState check-plan.mode)
+  const mode = uiState.get('check-plan.mode');
+  const modeSet = useCallback((next) => uiState.set('check-plan.mode', next), []);
   const load = useCallback(() => store.call('check/plan/get', { id }).then(setData).catch((error) => setData({ error: error.message })), [id]);
   useEffect(() => { setData(null); }, [id]);
   // read again when the app is (store.refreshCount), but for a refresh this page asked for itself
@@ -212,7 +309,8 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
       store.refresh().catch(() => { refreshOwn.current = Math.max(0, refreshOwn.current - 1); });
     },
     sceneGo: async (to) => { pathWanted.current = to; await act.reload(); },
-    execNew: () => checkExecNew(id),
+    // Run: with changes not saved, it asks first whether to save them (CheckPlanVersion.jsx)
+    execNew: () => (dataRef.current ? planRun(dataRef.current, load) : checkExecNew(id)),
     // the card of a line of an action edited in its scene: how its column is compared
     ruleCard: ruleCardOf,
     // what a parameter may name: of the data folder of the plan (an example relates only to its instance)
@@ -224,6 +322,20 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
       ...store.connectionList.filter((one) => (one.databaseList || []).includes(database)).map((one) => ({ id: `connection:${one.id}`, label: t('the connection {name}', { name: one.name }) })),
     ],
   }), [id, load]);
+  // the tables of each database parameter narrowed by a scope, in the scenes (doc/dmt_core_scope.md#narrowing-a-view)
+  const [selectedByParam, setSelectedByParam] = useState({});
+  useEffect(() => { setSelectedByParam({}); }, [id]);
+  const onSelected = useCallback((param, selected) => setSelectedByParam((old) => (old[param] === selected ? old : { ...old, [param]: selected })), []);
+  const scopeParamList = useMemo(() => (data && !data.error ? actionParamListOf(data.paramList, data.actionList) : []), [data]);
+  const scopeListByHolder = useScopeListByHolder([id, ...scopeParamList.map((one) => one.database)]);
+  const actionShownSet = useMemo(() => (data && !data.error ? actionShownSetOf(data.actionList, Object.fromEntries(scopeParamList.map((one) => [one.id, selectedByParam[one.id] ?? null]))) : null), [data, scopeParamList, selectedByParam]);
+  const shown = useMemo(() => (data && !data.error ? checkPlanShownOf(data, actionShownSet) : null), [data, actionShownSet]);
+  // the chips stand in the bar of the viewport, in its window too
+  const barTrailing = useCallback(() => (
+    <Stack direction="row" spacing={0.75} sx={{ mr: 0.5 }}>
+      {scopeParamList.map((param) => <ParamScopeChip key={param.id} viewKey={`check-plan:${id}`} param={param} actionList={data?.actionList ?? []} holderList={paramScopeHolderList(param, data, scopeListByHolder)} onSelected={onSelected} />)}
+    </Stack>
+  ), [scopeParamList, id, data, scopeListByHolder, onSelected]);
   const provider = useMemo(() => {
     if (!data || data.error) return null;
     // what the scenes say by name or state is in it too: the plan, a parameter, an action, a mapping or an
@@ -231,8 +343,8 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
     const nameList = [data.name, (data.paramList ?? []).map((one) => [one.id, one.name, one.throughName, one.isMissing]), data.actionList.map((one) => [one.resolved?.name, one.name, one.isDisabled]),
       (data.choiceMapList ?? []).map((one) => one.name), (data.execList ?? []).map((one) => [one.id, one.name, one.state])];
     const signature = `${id}:${JSON.stringify(data.versionByKey)}:${JSON.stringify(data.paramList.map((one) => [one.reading?.hash, one.concern?.tableCount, one.concern?.choiceCount]))}:${JSON.stringify(data.actionList.map((one) => one.id))}:${JSON.stringify(nameList)}:${language.code}`;
-    return checkPlanProviderBuild(data, { word: t, act, signature });
-  }, [data, id, act]);
+    return checkPlanProviderBuild(data, { word: t, act, shown, signature: `${signature}:${shown ? [...shown.actionIdSet].sort().join(',') : '*'}` });
+  }, [data, id, act, shown]);
   useEffect(() => {
     if (!switchStore || !provider || !pathWanted.current) return;
     const to = pathWanted.current;
@@ -240,11 +352,15 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
     // the viewport takes the new provider in an effect of its own: the scene asked for is gone to after it
     requestAnimationFrame(() => { void switchStore.pathSet(to); });
   }, [switchStore, provider]);
-  if (!data) return <Page kind="check-plan" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} />;
+  if (!data) return <Page kind="check-plan" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} isWide isFill={mode === 'overview'} />;
   if (data.error) return <Page kind="check-plan" title={id} lead={data.error} />;
   const problemCount = { error: 0, warning: 0, note: 0 };
   for (const one of data.problemList ?? []) problemCount[one.level] += 1;
+  // the problems of the plan itself: what is not found as expected is said with what it depends on
+  const problemOwnList = (data.problemList ?? []).filter((one) => !one.abnormal);
   const paramDatabaseCount = data.paramList.filter((one) => one.type === 'database').length;
+  // what keeps the buttons needing a database from being used
+  const noDatabaseWhy = t('Give the plan a database first: Parameters › Add a parameter…');
   const actionOpen = (row) => store.dialogOpen('check-plan-action', { id, action: row.id });
   // the actions found by the words typed: a name, a table of either side
   const actionShownList = actionListFind(data.actionList, actionText, t);
@@ -252,38 +368,58 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   const actionChosen = actionShownList.find((one) => one.id === actionChosenId) ?? null;
   const actionNameOf = (row) => row.resolved?.name || row.name || `${row.resolved?.source?.table?.name || row.source.table} → ${row.resolved?.target?.table?.name || row.target.table}`;
   const actionRemove = () => store.dialogOpen('check-plan-action-remove', { id, action: actionChosen.id, name: actionNameOf(actionChosen) });
-  return (
-    <Page kind="check-plan" path={path} title={data.name} isExample={data.isExample} isWide
-      badge={problemCount.error ? <StatusChip status="error" label={t('{count} errors', { count: problemCount.error })} />
-        : !data.actionList.length ? <StatusChip status="pending" label={t('no action yet')} />
-          : problemCount.warning ? <StatusChip status="warning" label={t('{count} warnings', { count: problemCount.warning })} /> : <StatusChip status="done" label={t('ready to run')} />}
-      lead={data.description || t('What is checked between the databases it is given, action by action. Nothing is read from a database until it runs.')}
-      action={<>
-        <ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>
-        <ActionButton icon={<PlayArrowOutlined />} variant="contained" busyKey="check-exec-create" disabled={!data.isRunnable} title={data.isRunnable ? undefined : t('It cannot run yet: see its problems')}
-          onClick={() => checkExecNew(id)}>Run</ActionButton>
+  const pageProp = {
+    kind: 'check-plan', path, title: data.name, isExample: data.isExample, isWide: true,
+    // the plan as a document: the version read, whether it has changes not saved, what saves them
+    sub: <PlanVersionBar plan={data} reload={load} />,
+    badge: problemCount.error ? <StatusChip status="error" label={t('{count} errors', { count: problemCount.error })} />
+      : !data.actionList.length ? <StatusChip status="pending" label={t('no action yet')} />
+        : problemCount.warning ? <StatusChip status="warning" label={t('{count} warnings', { count: problemCount.warning })} /> : <StatusChip status="done" label={t('ready to run')} />,
+    lead: data.description || t('What is checked between the databases it is given, action by action. Nothing is read from a database until it runs.'),
+    action: <>
+        <PageModeSwitch value={mode} onChange={modeSet} label="How the check plan is shown" modeList={CHECK_PLAN_MODE_LIST} />
+        <ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} disabledWhy={noDatabaseWhy} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>
+        <ActionButton icon={<PlayArrowOutlined />} variant="contained" busyKey="check-exec-create" disabled={!data.isRunnable} disabledWhy={planRunWhy(data, t)}
+          onClick={() => planRun(data, load)}>Run</ActionButton>
         <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'option', label: 'Options…', icon: <TuneOutlined fontSize="small" /> }, { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
           onChoose={(item) => store.dialogOpen(item.id === 'option' ? 'check-plan-option' : 'check-plan-remove', { id, name: data.name })} />
-      </>}>
+      </>,
+  };
+  // the overview: the plan as scenes, as large as the page leaves them; changed where it is drawn
+  if (mode === 'overview') {
+    return (
+      <Page {...pageProp} isFill>
+        {provider && (
+          <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <DiagramScenes provider={provider} onStore={setSwitchStore} title={data.name} barTrailing={scopeParamList.length ? barTrailing : undefined} />
+          </Box>
+        )}
+      </Page>
+    );
+  }
+  // the details: its sections; the scenes are the overview's
+  return (
+    <Page {...pageProp}>
       <Section title={t('Parameters')}
         lead={t('What the plan is given: the database instances its actions name tables of, each with the connection it is reached through when the plan runs; and, when wanted, migration schemas whose table maps and option set mappings the actions take their rules from. A table and an option set are those of concern of their database: its active reading, narrowed by the scopes the parameter names.')}
         action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('check-plan-param', { id })}>Add a parameter…</ActionButton>}>
         {data.paramList.length === 0 ? <Empty>{t('No parameter yet: give the plan the database to read from and the database to look into (the same one may be both).')}</Empty> : (
           <CardColumns minWidth={340}>
-            {data.paramList.map((param) => <ParamCard key={param.id} plan={data} param={param} />)}
+            {data.paramList.map((param) => <ParamCard key={param.id} plan={data} param={param} reload={load} />)}
           </CardColumns>
         )}
       </Section>
+      <DependSection plan={data} reload={load} />
       <Section title={t('Actions')} lead={t('One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. A row opens it; its round mark chooses it, to be removed from here. They run in batches, cut when a table is about to be checked.')}
-        action={<ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>}>
+        action={<ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} disabledWhy={noDatabaseWhy} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>}>
         {/* found by a name or a table of either side: the order they run in is kept */}
         {data.actionList.length > 0 && (
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1 }}>
             <SearchField value={actionText} onChange={setActionText} placeholder={t('Find an action: a name, a table')} sx={{ width: 340, flex: 'none' }} />
             <Typography variant="caption" color="text.secondary" noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{t('{count} of {total}', { count: actionShownList.length, total: data.actionList.length })}</Typography>
             <Box sx={{ flex: 1 }} />
-            <ActionButton icon={<DeleteOutline />} disabled={!actionChosen} onClick={actionRemove}
-              title={actionChosen ? t('Remove {name} from the plan…', { name: actionNameOf(actionChosen) }) : t('Choose an action by its round mark first')}>Remove…</ActionButton>
+            <ActionButton icon={<DeleteOutline />} disabled={!actionChosen} onClick={actionRemove} disabledWhy={t('Choose an action by its round mark first')}
+              title={actionChosen ? t('Remove {name} from the plan…', { name: actionNameOf(actionChosen) }) : undefined}>Remove…</ActionButton>
           </Stack>
         )}
         <Box sx={{ maxHeight: 520, overflowY: 'auto' }}>
@@ -303,7 +439,8 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
                   {row.isDisabled && <Chip size="small" variant="outlined" label={t('switched off')} sx={{ height: 19, fontSize: 11.5 }} />}
                 </Stack>) },
               { key: 'identify', title: 'Rows found by', render: (row) => (row.kind === 'row-count' ? '' : <Typography variant="body2" sx={{ fontSize: 12.5 }}>{row.resolved ? identifyText(row.resolved.identify, t) : ''}</Typography>) },
-              { key: 'filter', title: 'Rows checked', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{filterShown(row.resolved?.filter ?? row.filter, row.resolved?.filterText)}</Typography> },
+              { key: 'filter', title: 'Rows of the source checked', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{filterShown(row.resolved?.filter ?? row.filter, row.resolved?.filterText)}</Typography> },
+              { key: 'targetFilter', title: 'Rows of the target checked', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{filterShown(row.resolved?.targetFilter ?? row.targetFilter, row.resolved?.targetFilterText)}</Typography> },
               // as wide as three chips in a line when the table lays itself out; in widths a reader gave, they wrap
               { key: 'column', title: 'Columns', widthSample: 'The same value 00 · Lookup 00 · Option set 00', render: (row) => <CompareCount count={row.resolved?.compareCount} /> },
               { key: 'from', title: 'Rules from', render: (row) => <RuleFrom plan={data} action={row} /> },
@@ -317,14 +454,8 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
       </Section>
       <ScopeSection holder={id} title="Scopes of the plan"
         lead={t('Sets of tables and of option sets kept with the plan: a database parameter takes its tables or option sets of concern from one of these, or from a scope of its database (Parameters › Change…). The same scope may serve both sides: each side keeps what it finds of it.')} />
-      {provider && (
-        <Section title={t('The plan in scenes')}
-          lead={t('The plan as a board: its parameters, its actions in the order they run, its option set mappings. An action opens its two tables, each column of the source saying how it is compared, a line to the column it is held against, and how a row finds its row as lines of their own; a mapping, its two option sets. Both are changed where they are drawn: click a cell, a row, a line, the label Settings or the title, draw a line between two rows, then Save. The labels Rows found by and Rows checked open their form. What makes, orders or removes something is under the + of the bar and a right-click.')}>
-          <Box sx={{ height: 600 }}><DiagramScenes provider={provider} height={600} onStore={setSwitchStore} title={data.name} /></Box>
-        </Section>
-      )}
       <Section title={t('Option set mappings')} lead={t('Option set mappings of the plan itself: an option set of one database parameter written as one of another, value to value. A column of an option set is compared through one of these, through a mapping of a migration schema given to the plan, or through a mapping of its own.')}
-        action={<ActionButton icon={<AddOutlined />} disabled={paramDatabaseCount === 0} onClick={() => store.dialogOpen('check-plan-choice', { id })}>New option set mapping</ActionButton>}>
+        action={<ActionButton icon={<AddOutlined />} disabled={paramDatabaseCount === 0} disabledWhy={noDatabaseWhy} onClick={() => store.dialogOpen('check-plan-choice', { id })}>New option set mapping</ActionButton>}>
         <DataTable rowList={data.choiceMapList ?? []} rowKey={(row) => row.key} onRowClick={(row) => store.dialogOpen('check-plan-choice', { id, mapKey: row.key })} empty="No option set mapping of its own."
           columnList={[
             { key: 'name', title: 'Map', isNoWrap: true },
@@ -332,10 +463,10 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
             { key: 'option', title: 'Options paired', isNum: true, render: (row) => t('{mapped} of {count} paired', { mapped: (row.optionList ?? []).filter((one) => one.target !== null && one.target !== undefined).length, count: (row.optionList ?? []).length }) },
           ]} />
       </Section>
-      <Section title={t('Problems')} lead={t('What cannot be resolved against what the plan is given, and what may not fit. An error keeps the plan from running.')}>
-        {(data.problemList ?? []).length === 0 ? <Empty>{t('No problem: everything the plan names is found.')}</Empty> : (
+      <Section title={t('Problems')} lead={t('What the plan says wrongly, and what may not fit. An error keeps the plan from running; what is not found as expected is said under What it depends on.')}>
+        {problemOwnList.length === 0 ? <Empty>{t('No problem.')}</Empty> : (
           <Box sx={{ maxHeight: 320, overflowY: 'auto' }}>
-            <DataTable rowList={data.problemList}
+            <DataTable rowList={problemOwnList}
               columnList={[
                 { key: 'level', title: 'Level', isNoWrap: true, render: (row) => <Chip size="small" color={LEVEL_COLOR[row.level]} label={t(row.level)} sx={{ height: 20 }} /> },
                 { key: 'where', title: 'Where', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{row.where}</Typography> },
@@ -343,15 +474,6 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
               ]} />
           </Box>
         )}
-      </Section>
-      <Section title={t('Executions')} lead={t('Each execution froze the plan as it was when it was made: a change of the plan changes nothing of them.')}>
-        <DataTable rowList={store.listShown(data.execList ?? [])} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/check/exec/${row.id}`)} empty="Not run yet."
-          columnList={[
-            { key: 'name', title: 'Execution', render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
-            { key: 'state', title: 'State', isNoWrap: true, render: (row) => <StatusChip label={checkExecStateWord(row, t)} color={checkExecStateColor(row)} /> },
-            { key: 'count', title: 'Rows', render: (row) => countText(row.count, t) },
-            { key: 'timeCreated', title: 'Made', isNoWrap: true, render: (row) => timeShort(row.timeCreated) },
-          ]} />
       </Section>
     </Page>
   );

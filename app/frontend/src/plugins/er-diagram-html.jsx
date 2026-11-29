@@ -1,6 +1,7 @@
 // The ER diagram as one HTML file (doc/dmt_impl_plugin_er_diagram_html.md): a built-in plugin, like
 // the option-set Excel export. Its panel chooses one saved version of a canvas made by a scan and one
-// saved version of the option-set list (or none); nothing is read from the database. The export is
+// saved version of the option-set list (or none), and a table scope narrowing what is drawn (none: every
+// table of the canvas); nothing is read from the database. The export is
 // a request sent to the database (database.er.export); its reply names exactly what it was made of
 // and downloads the file again at any time.
 import { useEffect, useState } from 'react';
@@ -15,6 +16,9 @@ import { language, t } from '../i18n.js';
 import { store } from '../store.js';
 import { ExportFileNameField, exportFileDownload, fileNameProblem } from './export-file.jsx';
 import { scanLabel } from './option-set-excel.jsx';
+import { readingChosenRead } from '../graph/database-scenes.js';
+import { ScopeRefField } from '../scope/ScopeRefField.jsx';
+import { uiState } from '../ui-state.js';
 
 const TITLE = 'Export: ER diagram as HTML';
 const EXTENSION = '.html';
@@ -46,6 +50,7 @@ const ErResult = observer(function ErResult({ data }) {
       <Typography variant="caption" color="text.secondary" component="div">
         {choice ? `${t('Option sets: version {version} · read {time}', { version: choice.versionId, time: timeShort(choice.time) })} · ${t(scanLabel(choice.scan))}` : t('Option sets: none, those the canvas holds')}
       </Typography>
+      {source.tableScope && <Typography variant="caption" color="text.secondary" component="div">{t('Narrowed to the scope {name}: {count} of {total} tables', { name: source.tableScope.text, count: source.tableScope.tableCount, total: source.tableScope.tableTotal })}</Typography>}
       <Typography variant="caption" color="text.secondary" component="div">{t('Object {object} · {file}', { object: source.object, file: data.fileName })}</Typography>
       <Stack direction="row">
         <ActionButton icon={<FileDownloadOutlined />} busyKey={`er-download:${data.exportId}`}
@@ -62,6 +67,10 @@ const ErDialog = observer(function ErDialog({ database, onClose }) {
   const [canvasVersion, setCanvasVersion] = useState('');
   const [choiceKey, setChoiceKey] = useState(CHOICE_NONE);
   const [fileName, setFileName] = useState(() => fileNameDefault(database));
+  // the table scope it is narrowed by: the one the canvas is looked at through, to start with
+  const [scopeList, setScopeList] = useState([]);
+  const [tableScope, setTableScope] = useState(null);
+  useEffect(() => { store.call('scope/list', { holder: database }).then((out) => setScopeList(out.scopeList ?? [])).catch(() => setScopeList([])); }, [database]);
   const fileNameError = fileNameProblem(fileName, EXTENSION);
   const busyKey = `er-export:${database}`;
   const busy = Boolean(store.busy[busyKey]);
@@ -70,6 +79,7 @@ const ErDialog = observer(function ErDialog({ database, onClose }) {
   const canvasChoose = (one) => {
     setCanvasId(one.id);
     setCanvasVersion((one.versionList.find((version) => version.isHead) ?? one.versionList[0])?.versionId ?? '');
+    setTableScope(readingChosenRead(uiState.get('database.readingChosen'), database, one.id).scope);
   };
   useEffect(() => {
     let active = true;
@@ -86,7 +96,7 @@ const ErDialog = observer(function ErDialog({ database, onClose }) {
     setError('');
     const reply = await store.messageSend('database.er.export', `/database/${database}`, {
       canvas: canvasId, canvasVersion, isChoiceList: Boolean(choice), ...(choice ? { choiceItemKey: choice.itemKey, choiceVersion: choice.versionId } : {}),
-      fileName: fileName.trim(), language: language.code,
+      fileName: fileName.trim(), language: language.code, ...(tableScope?.scope ? { tableScope } : {}),
     }, TITLE);
     await store.refresh();
     if (!reply || reply.status !== 'ok') {
@@ -103,7 +113,8 @@ const ErDialog = observer(function ErDialog({ database, onClose }) {
     <FormDialog title={t(TITLE)} width="sm" onClose={onClose} isCloseDisabled={busy}
       lead={t('One saved version of a canvas made by a scan, drawn as its scenes in one HTML file that opens without the app: a table or an option set is clicked into. Nothing is read from the database.')}
       busyKey={busyKey} actionLabel={t('Export HTML')} actionIcon={<FileDownloadOutlined />} onAction={submit}
-      isDisabled={!canvas || !canvasVersion || Boolean(fileNameError)}>
+      isDisabled={!canvas || !canvasVersion || Boolean(fileNameError)}
+      actionWhy={!canvas ? t('Choose a canvas made by a scan first.') : !canvasVersion ? t('Choose a version first.') : t('The name of the file is not right yet.')}>
       {error && <Alert severity="error">{error}</Alert>}
       {!input && !error && <Typography>{t('Reading…')}</Typography>}
       {input && <>
@@ -117,6 +128,8 @@ const ErDialog = observer(function ErDialog({ database, onClose }) {
           helperText={t('A set of the list takes the place of the set of the same name on the canvas; global sets no column uses are scenes of their own, in the menu of the path bar.')}
           optionList={[{ value: CHOICE_NONE, label: t('None: those the canvas holds') },
             ...input.choiceVersionList.map((one) => ({ value: choiceKeyOf(one), label: t(one.isHead ? '{time} · {version} · {scan} · head' : '{time} · {version} · {scan}', { time: timeShort(one.time), version: one.versionId, scan: t(scanLabel(one)) }) }))]} />
+        <ScopeRefField label={t('Tables drawn')} type="table" value={tableScope} onChange={setTableScope} disabled={busy} emptyLabel={t('Every table of the canvas')}
+          holderList={[{ holder: database, label: input.database.name, scopeList }]} helperText={t('A table scope of the database narrows the diagram to its tables, and the option sets they use.')} />
         <ExportFileNameField value={fileName} onChange={setFileName} disabled={busy} extension={EXTENSION} />
       </>}
     </FormDialog>

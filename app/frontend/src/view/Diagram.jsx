@@ -354,7 +354,7 @@ const DiagramCreate = observer(function DiagramCreate({ attachPath, onClose }) {
         <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
           <TextField label={t('Another source: its path')} value={path} onChange={(e) => setPath(e.target.value)} placeholder="./doc" sx={{ flex: 1 }}
             helperText={t('A doc page (its folder) or a yaml file, relative to the folder of the workspace, or absolute.')} />
-          <ActionButton busyKey="diagram-source-make" variant="outlined" disabled={!path.trim()} onClick={sourceMake} sx={{ height: 32, flex: 'none' }}>{t('Name it')}</ActionButton>
+          <ActionButton busyKey="diagram-source-make" variant="outlined" disabled={!path.trim()} disabledWhy={t('Type a path first.')} onClick={sourceMake} sx={{ height: 32, flex: 'none' }}>{t('Name it')}</ActionButton>
         </Stack>
         {offer?.error && <Alert severity="error">{offer.error}</Alert>}
         {offer && !offer.error && offer.status === 'missing' && <Alert severity="warning">{t('Nothing is at {path}.', { path: offer.pathResolved })}</Alert>}

@@ -12,6 +12,7 @@ import { ReorderTable } from '../components/ReorderTable.jsx';
 import { language, t } from '../i18n.js';
 import { store } from '../store.js';
 import { ExcelLanguageField, ExportFileNameField, exportFileDownload, fileNameProblem } from './export-file.jsx';
+import { ScopeRefField } from '../scope/ScopeRefField.jsx';
 
 const TITLE = 'Export: option sets as Excel';
 const SCAN = 'scan-choice-list';
@@ -38,6 +39,7 @@ const ExcelResult = observer(function ExcelResult({ data }) {
   return (
     <Stack spacing={1}>
       <Typography variant="body2">{t('{count} option sets · {rows} Excel rows', { count: data.optionSetCount, rows: data.rowCount })}</Typography>
+      {data.choiceScope && <Typography variant="caption" color="text.secondary" component="div">{t('Narrowed to the scope {name}: {count} of {total} option sets', { name: data.choiceScope.text, count: data.choiceScope.count, total: data.choiceScope.total })}</Typography>}
       <Typography variant="caption" color="text.secondary">{t('Source version: {version} · read {time}', { version: data.version, time: timeShort(data.timeRead) })}
         {data.scan ? ` · ${t(scanLabel(data.scan))}` : ''}</Typography>
       <Stack direction="row">
@@ -59,6 +61,10 @@ const ExcelDialog = observer(function ExcelDialog({ database, onClose }) {
   const [kinds, setKinds] = useState(['global', 'local']);
   const [excludeBoolean, setExcludeBoolean] = useState(true);
   const [fileName, setFileName] = useState(() => fileNameDefault(database));
+  // an option set scope narrowing the sheet to its option sets (none: every one of the version)
+  const [scopeList, setScopeList] = useState([]);
+  const [choiceScope, setChoiceScope] = useState(null);
+  useEffect(() => { store.call('scope/list', { holder: database }).then((out) => setScopeList(out.scopeList ?? [])).catch(() => setScopeList([])); }, [database]);
   const fileNameError = fileNameProblem(fileName);
   const versionList = input?.versionList || [];
   const chosen = versionList.find((one) => versionKeyOf(one) === versionKey);
@@ -92,7 +98,7 @@ const ExcelDialog = observer(function ExcelDialog({ database, onClose }) {
     setError('');
     const reply = await store.messageSend('database.option-sets.export', `/database/${database}`,
       { ...(refresh ? {} : { itemKey: chosen.itemKey, version: chosen.versionId }), refresh, language: locale,
-        columns: order.filter((id) => selected.includes(id)), kinds: kindsUsed, excludeBoolean, fileName: fileName.trim() }, TITLE);
+        columns: order.filter((id) => selected.includes(id)), kinds: kindsUsed, excludeBoolean, fileName: fileName.trim(), ...(choiceScope?.scope ? { choiceScope } : {}) }, TITLE);
     await store.refresh();
     if (!reply || reply.status !== 'ok') {
       setError(t('Export failed. See Activity for details.'));
@@ -107,7 +113,9 @@ const ExcelDialog = observer(function ExcelDialog({ database, onClose }) {
     <FormDialog title={t(TITLE)} width="md" onClose={onClose} isCloseDisabled={busy}
       lead={t('Choose a saved scan version. No database connection is used unless you choose to scan again first.')}
       busyKey={busyKey} actionLabel={t('Export Excel')} actionIcon={<FileDownloadOutlined />} onAction={submit}
-      isDisabled={!input || !selected.length || !kindsUsed.length || Boolean(fileNameError) || (refresh ? !input.canScan : !chosen || isColumnsMissing)}>
+      isDisabled={!input || !selected.length || !kindsUsed.length || Boolean(fileNameError) || (refresh ? !input.canScan : !chosen || isColumnsMissing)}
+      actionWhy={!input ? t('Reading…') : !selected.length ? t('Include at least one column.') : !kindsUsed.length ? t('Include global or local option sets.') : fileNameError ? t('The name of the file is not right yet.')
+        : refresh && !input.canScan ? t('The database is reached by no connection yet: bind one on its page.') : !chosen ? t('Choose a saved scan version first.') : t('This version cannot fill “Used in”: choose another, or leave the column out.')}>
       {error && <Alert severity="error">{error}</Alert>}
       {!input && !error && <Typography>{t('Reading…')}</Typography>}
       {input && <>
@@ -147,6 +155,8 @@ const ExcelDialog = observer(function ExcelDialog({ database, onClose }) {
           ]} />
         <Typography variant="caption" color="text.secondary">{t('Global sets come first, then local sets. Cells wrap to fit; long sets continue on additional rows to respect Excel’s row-height limit.')}
           {' '}{t('“Used in” needs a version scanned with table columns.')}</Typography>
+        <ScopeRefField label={t('Option sets exported')} type="choice" value={choiceScope} onChange={setChoiceScope} disabled={busy} emptyLabel={t('Every option set of the version')}
+          holderList={[{ holder: database, label: t('the database'), scopeList }]} helperText={t('An option set scope of the database narrows the sheet to its option sets.')} />
         <ExportFileNameField value={fileName} onChange={setFileName} disabled={busy} />
       </>}
     </FormDialog>

@@ -9,7 +9,7 @@
 //             title? action? isSearchable? searchPlaceholder? empty?
 //             iconOf? textOf? noteOf? badgeOf? titleOf? menuOf?
 //             onFolderOpen? onRename? canRename? onMove? canDrag? canDrop?
-//             isHeadFolder? isHeadFolded? onHeadFoldedChange? isHeadArrowShown?
+//             isHeadFolder? isHeadFolded? onHeadFoldedChange? isHeadArrowShown? isRightClear?
 //             label? rowHeight? indent? sx? />
 //
 //   itemList        [{ id, parentId, name, isFolder? }]: every thing of the tree, in the order it stands
@@ -34,8 +34,14 @@
 //   textOf(item)    a few words at the end of its row, dimmed (how many it holds)
 //   noteOf(item)    a word or two right after its name (how it is joined to something shown elsewhere),
 //                   in the place of textOf; where the words of a row end is marked (data-tree-anchor),
-//                   for a line drawn to it
+//                   for a line drawn to it. Narrow, the note (or text) gives way first, then the name
+//                   (an ellipsis each), the badge keeps its room, and nothing of the words lies over another
 //   badgeOf(item)   a small mark right after its name, part of its words (the mark of an example)
+//   isRightClear    lines of the caller come to the rows from the right (the side panel): what a row
+//                   says stands right after its name (textOf too), the buttons of a folder head right
+//                   after its title, all of it the words a line ends at; so no line runs through a word
+//                   or a button on its way. The ⋯ of a row takes no room of its words: hovered, it
+//                   stands over the right end of the row, on the ground of the panel (background.default)
 //   menuOf(item)    [{ label, icon?, onClick, color?, isDisabled? } | 'divider']: what can be done with
 //                   it, behind its ⋯ button and the right button of the mouse. Rename is the first
 //                   line of it when the tree renames
@@ -71,6 +77,7 @@ import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined
 import MoreHorizOutlined from '@mui/icons-material/MoreHorizOutlined';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import { t } from '../i18n.js';
+import { SteadyText } from './SteadyText.jsx';
 import { ARROW, ARROW_GAP, HEAD_PAD, ROW_HEIGHT, matchRangeList, treeHeadMarkOf, treeRowListBuild } from './tree-data.js';
 
 export { matchRangeList, treeHeadMarkOf, treeRowListBuild };
@@ -100,7 +107,7 @@ export function Highlight({ text, query }) {
 
 export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, foldedIdList = [], onFoldedChange, title = '', action = null, isSearchable = false, searchPlaceholder = 'Search the names',
   empty = '', iconOf, textOf, noteOf, badgeOf, titleOf, menuOf, onRename, canRename, onMove, canDrag, canDrop, label = 'Tree', rowHeight = ROW_HEIGHT, indent = INDENT, sx,
-  isHeadFolder = false, isHeadFolded = false, onHeadFoldedChange, isHeadArrowShown = true }) {
+  isHeadFolder = false, isHeadFolded = false, onHeadFoldedChange, isHeadArrowShown = true, isRightClear = false }) {
   const hostRef = useRef(null);
   const searchRef = useRef(null);
   const [query, setQuery] = useState('');
@@ -306,7 +313,7 @@ export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, fo
         <ButtonBase component="div" role="treeitem" data-tree-head aria-level={1} aria-expanded={!isFolded} aria-selected={isHeadSelected} aria-label={title || t(label)}
           onClick={headFold} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); headFold(); } }}
           sx={{ flex: 'none', width: '100%', height: rowHeight, display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: `${ARROW_GAP}px`, pl: `${HEAD_PAD}px`, pr: 0.5, borderRadius: 1,
-            fontSize: 13, textAlign: 'left', color: 'text.primary', bgcolor: isHeadSelected ? SELECTED_BG : 'transparent', fontWeight: isHeadSelected ? 600 : 400,
+            fontSize: 13, textAlign: 'left', color: 'text.primary', bgcolor: isHeadSelected ? SELECTED_BG : 'transparent',
             '&:hover': { bgcolor: isHeadSelected ? SELECTED_BG : 'action.hover' }, '&.Mui-focusVisible': { boxShadow: 'inset 0 0 0 1.5px var(--mui-palette-primary-main)' } }}>
           {isHeadArrowShown && (
             <Box component="span" sx={{ flex: 'none', width: ARROW, height: ARROW, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'text.secondary' }}>
@@ -317,9 +324,13 @@ export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, fo
             {isFolded ? <FolderOutlined sx={{ fontSize: 16 }} /> : <FolderOpenOutlined sx={{ fontSize: 16 }} />}
           </Box>
           <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex' }}>
-            <Typography noWrap component="span" data-tree-anchor sx={{ flex: '0 1 auto', minWidth: 0, fontSize: 'inherit', fontWeight: 'inherit' }}>{title}</Typography>
+            {/* lines from the right: the buttons are part of its words, a line drawn to the head starts after them */}
+            <Box component="span" data-tree-anchor={isRightClear ? '' : undefined} sx={{ flex: '0 1 auto', minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+              <SteadyText isBold={isHeadSelected} sx={{ flex: '0 1 auto' }}><span data-tree-anchor={isRightClear ? undefined : ''}>{title}</span></SteadyText>
+              {isRightClear && <Box component="span" sx={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>{headButtonList}</Box>}
+            </Box>
           </Box>
-          {headButtonList}
+          {!isRightClear && headButtonList}
         </ButtonBase>
       )}
       {isHeadShown && !isHeadFolder && (
@@ -365,6 +376,9 @@ export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, fo
           const hasMenu = menuListOf(item).length > 0;
           const text = textOf?.(item) ?? '';
           const note = noteOf?.(item) ?? '';
+          // said right after the name: how it is joined to something shown elsewhere, or, when lines come from
+          // the right, the few words otherwise at the end of the row
+          const after = note || (isRightClear ? text : '');
           const badge = badgeOf?.(item) ?? null;
           const icon = iconOf?.(item, { isOpen: row.isOpen })
             ?? (row.isFolder ? (row.isOpen ? <FolderOpenOutlined sx={{ fontSize: 16 }} /> : <FolderOutlined sx={{ fontSize: 16 }} />) : <InsertDriveFileOutlined sx={{ fontSize: 15 }} />);
@@ -375,7 +389,7 @@ export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, fo
               onPointerDown={(event) => onRowPointerDown(event, row)}
               onContextMenu={(event) => { if (hasMenu) { event.preventDefault(); setActiveId(item.id); setMenu({ item, x: event.clientX, y: event.clientY }); } }}
               sx={{ position: 'relative', width: '100%', height: rowHeight, display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 0.5, pl: `${rowPad + row.level * indent}px`, pr: 0.5, borderRadius: 1,
-                fontSize: 13, textAlign: 'left', color: 'text.primary', bgcolor: drop === 'inside' ? SELECTED_BG : isSelected ? SELECTED_BG : 'transparent', fontWeight: isSelected ? 600 : 400,
+                fontSize: 13, textAlign: 'left', color: 'text.primary', bgcolor: drop === 'inside' ? SELECTED_BG : isSelected ? SELECTED_BG : 'transparent',
                 opacity: drag?.id === item.id ? 0.45 : 1, outline: drop === 'inside' ? '1.5px solid' : 'none', outlineColor: 'primary.main', outlineOffset: '-1.5px',
                 '&:hover': { bgcolor: drag ? undefined : isSelected ? SELECTED_BG : 'action.hover' }, '&.Mui-focusVisible': { boxShadow: 'inset 0 0 0 1.5px var(--mui-palette-primary-main)' },
                 '& .tree-more': { opacity: menu?.item.id === item.id ? 1 : 0 }, '&:hover .tree-more, &:focus-within .tree-more': { opacity: 1 }, '&:hover .tree-text, &:focus-within .tree-text': { display: hasMenu ? 'none' : undefined } }}>
@@ -388,21 +402,34 @@ export function TreeView({ itemList, selectedId = null, onOpen, onFolderOpen, fo
               {isRenaming ? (
                 <RenameField name={item.name} onDone={(name) => { setRenameId(null); if (name !== null && name !== item.name) onRename(item, name); rowFocus(item.id); }} />
               ) : (
-                // the name and its note as long as their words, the rest of the row empty after them: a line drawn to the row ends there
-                <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                  <Box component="span" data-tree-anchor={note ? undefined : ''} sx={{ flex: '0 1 auto', minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
-                    <Typography noWrap component="span" sx={{ flex: '0 1 auto', minWidth: 0, fontSize: 'inherit', fontWeight: 'inherit' }}><Highlight text={String(item.name ?? '')} query={queryShown} /></Typography>
-                    {badge}
+                // the words of the row as long as they are (its name, its badge, what is said after them), the rest of
+                // the row empty after them: a line drawn to the row ends there. Narrow, what is said after the name
+                // gives way first, then the name (an ellipsis each); the badge keeps its room, and the box clips what
+                // is left: nothing lies over another
+                <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' }}>
+                  <Box component="span" data-tree-anchor sx={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                    {/* never shrunk while what follows has room to give: a name shrunk by a fraction of a pixel shows an ellipsis */}
+                    <Box component="span" sx={{ flex: '0 0 auto', maxWidth: '100%', minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                      {/* bold while it is the one shown, as wide either way: nothing after it moves */}
+                      <SteadyText isBold={isSelected} sx={{ flex: '0 1 auto' }}><Highlight text={String(item.name ?? '')} query={queryShown} /></SteadyText>
+                      {badge && <Box component="span" sx={{ flex: 'none', display: 'inline-flex' }}>{badge}</Box>}
+                    </Box>
+                    {/* not slanted: the font has no italic, and a slanted last letter would stand past the box that clips it */}
+                    {after && <Typography noWrap component="span" color={note ? 'text.secondary' : 'text.disabled'} sx={{ flex: '0 1 auto', minWidth: 0, fontSize: 11.5, fontWeight: 400, fontVariantNumeric: 'tabular-nums' }}>{after}</Typography>}
                   </Box>
-                  {/* not slanted: the font has no italic, and a slanted last letter would stand past the box that clips it */}
-                  {note && <Typography noWrap component="span" data-tree-anchor color="text.secondary" sx={{ flex: 'none', fontSize: 11.5, fontWeight: 400 }}>{note}</Typography>}
                 </Box>
               )}
               {/* a note says how the row is joined in the place of what it says otherwise: a line drawn to it runs where the words were */}
-              {!isRenaming && text && !note && <Typography className="tree-text" noWrap component="span" color="text.disabled" sx={{ flex: 'none', fontSize: 11.5, fontVariantNumeric: 'tabular-nums' }}>{text}</Typography>}
+              {!isRenaming && text && !note && !isRightClear && <Typography className="tree-text" noWrap component="span" color="text.disabled" sx={{ flex: 'none', fontSize: 11.5, fontVariantNumeric: 'tabular-nums' }}>{text}</Typography>}
               {!isRenaming && hasMenu && (
                 <IconButton className="tree-more" size="small" tabIndex={-1} aria-label={t('What can be done with {name}', { name: item.name })} aria-haspopup="menu"
-                  onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); setMenu({ item, x: rect.left, y: rect.bottom }); }} sx={{ flex: 'none', p: 0.25, color: 'text.secondary' }}>
+                  onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); setMenu({ item, x: rect.left, y: rect.bottom }); }}
+                  // lines from the right: it takes no room of the words, standing over the end of the row while it
+                  // shows, on the ground of the row (that of the panel under the colour of the row)
+                  sx={isRightClear
+                    ? { position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', p: 0.25, color: 'text.secondary',
+                      background: `linear-gradient(${isSelected ? SELECTED_BG : 'var(--mui-palette-action-hover)'}, ${isSelected ? SELECTED_BG : 'var(--mui-palette-action-hover)'}), var(--mui-palette-background-default)` }
+                    : { flex: 'none', p: 0.25, color: 'text.secondary' }}>
                   <MoreHorizOutlined sx={{ fontSize: 16 }} />
                 </IconButton>
               )}

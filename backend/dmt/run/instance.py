@@ -10,6 +10,10 @@ execution and a verification are both instances.
 The state is never written: it is the replay of the journal (state_replay). So it is the same after a
 pause, a crash, a power cut: what was done is what was journaled; what was started and not journaled
 as done is done again (every task is idempotent: dmt_impl_execution.md#idempotent-tasks).
+
+The workers of a run (dmt/run/worker.py) are replayed too: those of the last run (worker-list), with
+their health as last said (worker-health), the task each works on now (the workers a running task
+hired, journaled with its start) and how many tasks each has done in that run.
 """
 from __future__ import annotations
 
@@ -139,6 +143,18 @@ class InstanceState:
         self.status = STATUS_CREATED
         self.event_count = 0
         self.lock_holder: Optional[dict] = None
+        # the workers of the last run: { id: { id, type, ..., state, failCount, error, timeChecked, timeNextCheck, taskDone, requeueCount } }
+        self.worker_by_id: Dict[str, dict] = {}
+
+    def worker_list(self) -> List[dict]:
+        """the workers of the last run, each with the task it works on now (stepId, taskId) or none"""
+        busy: Dict[str, dict] = {}
+        if self.status == STATUS_RUNNING:
+            for task in self.task_by_key.values():
+                if task['status'] == 'running':
+                    for worker_id in task.get('workerList') or []:
+                        busy[worker_id] = {'stepId': task['stepId'], 'taskId': task['taskId']}
+        return [{**one, 'task': busy.get(one['id'])} for one in self.worker_by_id.values()]
 
     def step(self, step_id: str) -> dict:
         found = self.step_by_id.get(step_id)
@@ -175,6 +191,7 @@ def state_replay(event_list: List[dict], lock: Optional[RunLock] = None) -> Inst
         if kind == 'instance-create':
             state.created = event
         elif kind == 'run-start':
+            state.worker_by_id = {}
             state.run_list.append({'runId': event.get('runId'), 'timeStart': event.get('time'), 'pid': event.get('pid'),
                                    'host': event.get('host'), 'scope': event.get('scope'), 'reason': None, 'timeEnd': None})
             # a task left running by a run that ended without saying is pending again
@@ -209,6 +226,24 @@ def state_replay(event_list: List[dict], lock: Optional[RunLock] = None) -> Inst
             task = state.task(event['stepId'], event['taskId'])
             task['status'] = 'running'
             task['attempt'] = int(event.get('attempt') or task['attempt'] + 1)
+            task['workerList'] = list(event.get('workerList') or [])
+        elif kind in ('task-cancel', 'task-requeue'):
+            # stopped, or given back by a worker that stopped answering: pending again, nothing kept
+            task = state.task(event['stepId'], event['taskId'])
+            if task['status'] == 'running':
+                task['status'] = 'pending'
+            if kind == 'task-requeue':
+                task['requeueCount'] = task.get('requeueCount', 0) + 1
+                task['requeueReason'] = event.get('reason')
+                if event.get('worker') in state.worker_by_id:
+                    state.worker_by_id[event['worker']]['requeueCount'] += 1
+        elif kind == 'worker-list':
+            state.worker_by_id = {one['id']: {**one, 'state': 'untested', 'failCount': 0, 'error': None, 'timeChecked': None, 'timeNextCheck': None,
+                                              'taskDone': 0, 'requeueCount': 0} for one in event.get('workerList') or [] if one.get('id')}
+        elif kind == 'worker-health':
+            found = state.worker_by_id.get(event.get('workerId'))
+            if found is not None:
+                found.update({key: event.get(key) for key in ('state', 'failCount', 'error', 'timeChecked', 'timeNextCheck')})
         elif kind == 'task-checkpoint':
             task = state.task(event['stepId'], event['taskId'])
             task['checkpoint'] = event.get('data')
@@ -219,6 +254,9 @@ def state_replay(event_list: List[dict], lock: Optional[RunLock] = None) -> Inst
             task['status'] = 'done'
             task['result'] = event.get('result')
             task['error'] = None
+            for worker_id in task.get('workerList') or []:
+                if worker_id in state.worker_by_id:
+                    state.worker_by_id[worker_id]['taskDone'] += 1
         elif kind == 'task-fail':
             task = state.task(event['stepId'], event['taskId'])
             task['error'] = event.get('error')

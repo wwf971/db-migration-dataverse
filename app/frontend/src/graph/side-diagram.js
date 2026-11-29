@@ -31,22 +31,59 @@
 import { t } from '../i18n.js';
 import { iconTreeBuild } from '../components/icon-tree-data.js';
 import { treeHeadMarkOf } from '../components/tree-data.js';
+import { TEXT_ANCHOR_GAP } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CardIconData.js';
 import { DEFAULTS, LINE, LINE_RELATED, handleOf, iconNodeBuild, textHandleFinish, titleRiseOf } from './graph-diagram.js';
 
+// the overview and the kinds: icon nodes, their count under their name
 export const SIDE_ROW = 36;
-const TRUNK_ROOM = 14;
+// what stands under a kind (its resources, what they hold, the trees of a kind): compact rows, a small
+// mark and the words on one line, as high as the rows of a tree (SIDE_TREE_HEAD) with the gap
+export const SIDE_ROW_COMPACT = 26;
+// the dashed lines of the one shown share a trunk this far from the right edge
+const TRUNK_INSET = 4;
+// the lane of those lines at the right of every row: no node and no row of a tree reaches into it, so a
+// line leaving words that fill their row (the anchor TEXT_ANCHOR_GAP after them) still runs left of
+// the trunk, long enough for its arrow, whatever the width of the panel (doc/dmt_impl_ui_side.md, 8)
+export const SIDE_LANE = TEXT_ANCHOR_GAP + 14 + TRUNK_INSET;
 const KIND_ORDER = ['api', 'connection', 'database', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram', 'check-plan', 'check-exec', 'playground-list', 'tsql-list', 'sql2fetchxml', 'tsql2csharp', 'tsql2javascript', 'runtime-list', 'sql-query'];
-// the head of the tree of a kind (Queries) stands where the mark of a node would: its fold is the IconTree's
-export const SIDE_TREE_HEAD = { rowHeight: 28, isHeadArrowShown: false };
+// the head of the tree of a kind (Queries) stands where the mark of a node would: its fold is the IconTree's.
+// Its rows are as high as a compact row with its gap. The dashed lines come to its rows from the right:
+// what a row says and the buttons of the head stand right after their words (isRightClear of TreeView)
+export const SIDE_TREE_HEAD = { rowHeight: SIDE_ROW_COMPACT + 2, isHeadArrowShown: false, isRightClear: true };
 
 // how the IconTree of the panel is drawn: straight branches; a fold on every kind (a dot when it holds
 // nothing), on the tree of a kind, and nowhere else
-export const SIDE_TREE_OPTION = { row: SIDE_ROW, rowGap: 2, indent: 20, foldIndent: 30, rightRoom: TRUNK_ROOM, slotGap: 6, lineStyle: LINE };
+export const SIDE_TREE_OPTION = { row: SIDE_ROW, rowGap: 2, indent: 20, foldIndent: 30, rightRoom: SIDE_LANE, slotGap: 6, compact: { row: SIDE_ROW_COMPACT }, lineStyle: LINE };
 export const SIDE_IS_SLANT = false;
 
-// the items of the panel's IconTree, from the graph: [{ id, parentId, resource, text?, isFoldable?, slot? }].
-// A resource is its path; the instances of a kind made of two sorts are instance:{kind}; the tree of a kind tree:{kind}
-export function sideItemListBuild(graph, rootPath = '/') {
+// What stands under a kind (doc/dmt_impl_ui_side.md#what-stands-under-a-kind), chosen by the reader in the
+// panel (uiState side.kindStyle):
+//   file   a file tree (the default, the compact style): the resources of the kind and what they hold as
+//          rows of a TreeView, filling one slot of the IconTree straight under the kind (files:{kind}),
+//          no branch coming to it, folded with the kind
+//   icon   compact icon nodes joined by lines, a level one step right of its parent
+export const SIDE_KIND_STYLE_LIST = ['file', 'icon'];
+export const SIDE_KIND_STYLE_DEFAULT = 'file';
+
+// the kind a path stands under: the node of its chain right under the root of the tool (none for the
+// root and for a kind itself)
+const kindOf = (graph, path) => { const chain = graph.chainOf(path); return chain.length >= 3 ? chain[1] : null; };
+
+// the slot of the file tree a resource is a row of (files:{kind}), in the file style: whatever stands
+// under a kind and is no row of a tree of its own (isTree: the accounts, the queries) nor such a tree
+export function sideFileSlotIdOf(graph, path, style = SIDE_KIND_STYLE_DEFAULT) {
+  if (style !== 'file') return null;
+  const resource = graph.get(path);
+  if (!resource || resource.isTree || resource.hasTree) return null;
+  const kind = kindOf(graph, path);
+  return kind ? `files:${kind.path}` : null;
+}
+
+// the items of the panel's IconTree, from the graph: [{ id, parentId, resource, text?, isFoldable?, isCompact?, slot?, isFileTree? }].
+// A resource is its path; the instances of a kind made of two sorts are instance:{kind}; the tree of a kind tree:{kind};
+// in the file style, the file tree of a kind files:{kind} (isFileTree). The overview and the kinds are icon nodes;
+// everything under a kind is a compact row (isCompact), or a row of its file tree
+export function sideItemListBuild(graph, rootPath = '/', style = SIDE_KIND_STYLE_DEFAULT) {
   const root = graph.get(rootPath);
   if (!root) return [];
   const itemList = [{ id: rootPath, parentId: null, resource: root, text: '', isDescendantFoldable: false }];
@@ -69,7 +106,12 @@ export function sideItemListBuild(graph, rootPath = '/') {
       for (const sub of subTreeList) slotAdd(sub, kind.path);
       continue;
     }
-    if (subList.length === 0) {
+    if (style === 'file') {
+      // its resources, what they hold, the kinds under it: rows of one file tree (view/SideFileTree.jsx)
+      if (resourceList.length > 0 || subList.length > 0) {
+        itemList.push({ id: `files:${kind.path}`, parentId: kind.path, kindPath: kind.path, isFileTree: true, slot: { mark: treeHeadMarkOf(SIDE_TREE_HEAD), isBranchless: true } });
+      }
+    } else if (subList.length === 0) {
       for (const resource of resourceList) resourceAdd(resource, kind.path);
     } else {
       // a kind made of two sorts: its own instances (named by the kind when it has a word for them), then each kind under it
@@ -85,19 +127,26 @@ export function sideItemListBuild(graph, rootPath = '/') {
     if (kind.hasTree) slotAdd(kind, kind.path);
     for (const sub of subTreeList) slotAdd(sub, kind.path);
   }
+  for (const item of itemList) if (item.parentId !== null && item.parentId !== rootPath) item.isCompact = true;
   return itemList;
 }
 
-// the item standing for a resource: itself, or for what stands in the tree of a kind, that tree
-export function sideItemIdOf(graph, path) {
+// the item standing for a resource: itself, or for what stands in the tree of a kind, that tree; in the
+// file style, for a row of the file tree of a kind, that file tree
+export function sideItemIdOf(graph, path, style = SIDE_KIND_STYLE_DEFAULT) {
   const resource = graph.get(path);
-  if (!resource?.isTree) return path;
+  if (!resource?.isTree) return sideFileSlotIdOf(graph, path, style) ?? path;
   const kind = graph.chainOf(path).reverse().find((one) => one.hasTree);
   return kind ? `tree:${kind.path}` : null;
 }
 
+// a kind and the overview: their words on two lines, the mark of an example under the name; under a
+// kind, a compact row: the name, the mark of an example right after it, and what it says, dimmed
 export function sideNodeOf(item, { isFocus }) {
-  return iconNodeBuild(item.resource, { id: item.id, width: 0, height: SIDE_ROW, text: item.text, isFocus, isBadgeUnder: true });
+  if (!item.isCompact) return iconNodeBuild(item.resource, { id: item.id, width: 0, height: SIDE_ROW, text: item.text, isFocus, isBadgeUnder: true });
+  const node = iconNodeBuild(item.resource, { id: item.id, width: 0, height: SIDE_ROW_COMPACT, text: item.text, isFocus });
+  node.data = { ...node.data, isCompact: true };
+  return node;
 }
 
 // what touches the one shown: the uses of the graph from it or to it, and, of a T-SQL text, to its
@@ -113,15 +162,17 @@ function focusEdgeListOf(graph, focus) {
 }
 
 // The words a row of the tree of a kind says of how it is joined to the one shown, by its key in the
-// tree (treeKey): the trees draw them right after the name, as the panel writes them under the name of
-// a node (sideRelationFinish). path: the one shown
-export function sideRelationNoteOf(graph, path) {
+// tree (treeKey; a row of a file tree: its path): the trees draw them right after the name, as the panel
+// writes them under the name of a node (sideRelationFinish). path: the one shown
+export function sideRelationNoteOf(graph, path, style = SIDE_KIND_STYLE_DEFAULT) {
   const focus = graph.get(path);
   const out = new Map();
   if (!focus || (focus.isCollection && !focus.isTree)) return out;
+  const rowKeyOf = (resource) => (resource.isTree ? resource.treeKey : sideFileSlotIdOf(graph, resource.path, style) ? resource.path : null);
   for (const { edge, isFocusUser } of focusEdgeListOf(graph, focus)) {
     const other = graph.get(isFocusUser ? edge.target : edge.source);
-    if (other?.isTree && other.treeKey && !out.has(other.treeKey)) out.set(other.treeKey, t(edge.label));
+    const otherKey = other ? rowKeyOf(other) : null;
+    if (otherKey && !out.has(otherKey)) out.set(otherKey, t(edge.label));
     // of a T-SQL text shown, a version of it a line reaches: in use
     const own = graph.get(isFocusUser ? edge.source : edge.target);
     if (own && own !== focus && own.isTree && own.treeKey && !out.has(own.treeKey)) out.set(own.treeKey, t('in use'));
@@ -143,7 +194,7 @@ export const sideMemberRowOf = (rowKey, path) => {
 // anchor the IconTree measured in its slot), or what stands in for either when it is folded away.
 // rowChosen: the row of a tree a reader chose last (sideMemberRowOf): when it stands for the one shown,
 // the lines leave from it, and one more joins it to the row of the resource itself ("is")
-export function sideRelationFinish(graph, path, width, rowChosen = '') {
+export function sideRelationFinish(graph, path, width, rowChosen = '', style = SIDE_KIND_STYLE_DEFAULT) {
   return (diagram, layout) => {
     const focus = graph.get(path);
     const rowById = new Map(layout.rowList.map((row) => [row.item.id, row]));
@@ -153,8 +204,23 @@ export function sideRelationFinish(graph, path, width, rowChosen = '') {
     const endOf = (resourcePath) => {
       const resource = graph.get(resourcePath);
       if (!resource) return null;
+      const fileSlotId = sideFileSlotIdOf(graph, resourcePath, style);
+      if (fileSlotId) {
+        const shownId = layout.shownIdOf(fileSlotId);
+        // the file tree is folded away inside its kind: the kind stands in
+        if (shownId !== fileSlotId || !slotIdSet.has(fileSlotId)) {
+          const row = rowById.get(shownId) ?? null;
+          return row ? { id: row.item.id, row, isSelf: false } : null;
+        }
+        // its row, or the row of the folder it is folded in
+        const kindPath = fileSlotId.slice('files:'.length);
+        for (let one = resource; one && one.path !== kindPath; one = graph.get(one.parent)) {
+          if (anchorById[one.path]) return { id: one.path, anchor: anchorById[one.path], isSelf: one === resource };
+        }
+        return null;
+      }
       if (!resource.isTree) {
-        const id = sideItemIdOf(graph, resourcePath);
+        const id = sideItemIdOf(graph, resourcePath, style);
         const row = id === null ? null : rowById.get(layout.shownIdOf(id)) ?? null;
         return row ? { id: row.item.id, row, isSelf: row.item.id === resourcePath } : null;
       }
@@ -188,7 +254,7 @@ export function sideRelationFinish(graph, path, width, rowChosen = '') {
     const memberEnd = member ? anchorEndOf(member.key) : null;
     const focusEnd = memberEnd ?? endOf(focus.path);
     if (!focusEnd?.isSelf) return;
-    const xTrunk = width - 4;
+    const xTrunk = width - TRUNK_INSET;
     const seen = new Set();
     const endList = [];
     const endAt = (resourcePath) => (memberEnd && resourcePath === focus.path ? memberEnd : endOf(resourcePath));
@@ -232,9 +298,9 @@ export function sideRelationFinish(graph, path, width, rowChosen = '') {
 // the whole panel at once, as Side.jsx draws it (for tests, and anything drawing it without React).
 // foldedIdList: the items folded; slotHeightById: how high the tree of each kind is, as the panel measured it;
 // anchorById: where the rows of those trees are, as the panel measured them (IconTree.jsx)
-export function sideDiagramBuild(graph, path, width, foldedIdList = [], rootPath = '/', slotHeightById = {}, anchorById = {}, rowChosen = '') {
-  const itemList = sideItemListBuild(graph, rootPath);
+export function sideDiagramBuild(graph, path, width, foldedIdList = [], rootPath = '/', slotHeightById = {}, anchorById = {}, rowChosen = '', style = SIDE_KIND_STYLE_DEFAULT) {
+  const itemList = sideItemListBuild(graph, rootPath, style);
   if (itemList.length === 0) return null;
-  return iconTreeBuild(itemList, { ...SIDE_TREE_OPTION, isSlant: SIDE_IS_SLANT, defaults: DEFAULTS, nodeOf: sideNodeOf, diagramFinish: sideRelationFinish(graph, path, width, rowChosen),
-    width, foldedIdSet: new Set(foldedIdList), focusId: sideItemIdOf(graph, graph.get(path) ? path : rootPath), slotHeightById, anchorById });
+  return iconTreeBuild(itemList, { ...SIDE_TREE_OPTION, isSlant: SIDE_IS_SLANT, defaults: DEFAULTS, nodeOf: sideNodeOf, diagramFinish: sideRelationFinish(graph, path, width, rowChosen, style),
+    width, foldedIdSet: new Set(foldedIdList), focusId: sideItemIdOf(graph, graph.get(path) ? path : rootPath, style), slotHeightById, anchorById });
 }

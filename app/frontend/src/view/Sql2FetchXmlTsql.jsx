@@ -122,7 +122,7 @@ export const TsqlPage = observer(function TsqlPage({ id, number }) {
               <span><ActionButton variant={isFrozen ? 'contained' : 'outlined'} icon={<NoteAddOutlined />} busyKey={`tsql-save-version:${id}`} disabled={!isDirty}
                 onClick={() => sqlStore.tsqlSave(id, true)}>{t('Save as v{number}', { number: numberNext })}</ActionButton></span>
             </Tooltip>
-            <ActionButton icon={<UndoOutlined />} disabled={!isDirty} onClick={() => sqlStore.tsqlRevert(id)}>Revert</ActionButton>
+            <ActionButton icon={<UndoOutlined />} disabled={!isDirty} disabledWhy={t('Nothing changed yet.')} onClick={() => sqlStore.tsqlRevert(id)}>Revert</ActionButton>
             <TextField value={sqlStore.tsqlNoteById[id] ?? ''} disabled={!isDirty} onChange={(event) => sqlStore.tsqlNoteSet(id, event.target.value)} placeholder={t('What changed (a note of the version)')}
               slotProps={{ htmlInput: { 'aria-label': t('What changed (a note of the version)') } }} sx={{ ...COMPACT_FIELD_SX, width: 280 }} />
           </>

@@ -599,10 +599,11 @@ def medium_check_create(project: Project, schema_id: str, name_of) -> dict:
     from the table map; the meter readings counted as well; and one execution of it, run before the
     migration (most rows are missing in Cloud)"""
     from dmt.check.check_exec import CheckExec, exec_create
-    from dmt.check.check_plan import plan_action_add, plan_create, plan_update
+    from dmt.check.check_plan import plan_action_add, plan_create, plan_save, plan_update
     plan = plan_create(project, name_of('check'), 'Whether the rows of Legacy are in Cloud, and the same: every table the schema migrates, by its rules', schema=schema_id)
     plan_update(project, plan['id'], {'option': {'batchSize': 200}})
     plan_action_add(project, plan['id'], {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_meterreading'}, 'target': {'param': 'target', 'table': 'new_reading'}}})
+    plan_save(project, plan['id'], note='the meter readings counted as well')
     execution = exec_create(project, plan['id'], name_of('check execution'))
     CheckExec(project, execution['id']).run()
     return {'plan': plan['id'], 'exec': execution['id']}

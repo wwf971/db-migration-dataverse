@@ -19,7 +19,7 @@
 //   diagramRegistry    the kinds a diagram of the app may draw: the base series, Dataverse, scenes
 //
 // This module and src/components/ are shared with another app (zatelier-drawboard, beside the
-// repository: @react-doc-db-migration-tool/AGENT.md). What differs between the apps is given, never
+// repository: @react-doc-db-migration-tool/AGENTS.md). What differs between the apps is given, never
 // imported: a registry (registry, default the one of this app), and the services a page would give
 // (services: { assetStore } for the items a document of scenes mounts)
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -39,7 +39,14 @@ import { DRAG, HEADER_HEIGHT, NO_DRAG, PAD_LEFT, PAD_RIGHT } from '../view/windo
 import { StoreContext } from '@react-doc/main/frontend/src/store/context.js';
 import { DocEventRouter } from '@react-doc/main/frontend/src/lib/doc-event.js';
 import { DocCellStore } from '@react-doc/main/frontend/src/store/DocCellStore.ts';
+import { DocSlashStore } from '@react-doc/main/frontend/src/store/DocSlashStore.ts';
+import PropEditor from '@react-comp-misc/src/app/prop-editor/PropEditor.jsx';
+import ColorPicker from '@react-comp-misc/src/app/color-picker/ColorPicker.jsx';
+import { createColorPickerStore } from '@react-comp-misc/src/app/color-picker/colorPickerStore.js';
+import PathBar from '@react-comp-misc/src/component/path/PathBar.jsx';
+import NumValue from '@react-comp-misc/src/component/button/NumValue.jsx';
 import { DocEditBlockFloatContext } from '@react-doc/main/comp-doc/edit/DocEditDocContext.js';
+import { DocPanelStandalone } from '@react-doc/main/comp-doc/popup/DocPanelStandalone.jsx';
 import { DiagramERView } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CardDiagram.jsx';
 import { DiagramVisualEdit } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramVisualEdit.jsx';
 import { DiagramStatic } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramStatic.jsx';
@@ -64,35 +71,62 @@ export function diagramSwitchRegistryOf(registry) {
   return switchRegistryByRegistry.get(registry);
 }
 
-// The menu a diagram of the framework opens through its host (componentConfig.Menu: the menu of the
-// views of a scene, the action menus of a card): a doc page gives it the Menu of react-comp-misc; the
-// app gives this one, of Material UI, to the same contract. data.items: [{ id, comp, compProps,
-// isContainer? }]; config: { isOpen, className, minWidth, anchor: { getTargetEl } }; onEvent:
-// itemClick { itemId }, closeRequest
+// The menu a diagram of the framework, or a component in one, opens through its host
+// (componentConfig.Menu: the menu of the views of a scene, the action menus of a card, the menu of a
+// component's own: the + of a Zoom card, a right click on a value, react-doc's DocMenu): a doc page
+// gives it the Menu of react-comp-misc; the app gives this one, of Material UI, to the same contract,
+// all of it (a part left out does nothing, silently: a menu at a point never opened here once).
+//   data.items  [{ id, comp, compProps, isContainer?, isDisabled? }]: an entry, a container drawn as
+//               it is (a separator, a picker), an entry greyed out
+//   config      { isOpen, className, minWidth, anchor: { getTargetEl } | posOpen: { x, y } }: under an
+//               element, or at a point of the window (a right click, a button giving its corner)
+//   onEvent     itemClick { itemId }, closeRequest
+// The focus is not given back to what had it when the menu closes: what was chosen may open a field
+// and take it (a value added to a card)
 function HostMenu({ data, config, onEvent }) {
   const anchorEl = config?.anchor?.getTargetEl?.() ?? null;
+  const point = !anchorEl && config?.posOpen && Number.isFinite(config.posOpen.x) && Number.isFinite(config.posOpen.y) ? config.posOpen : null;
+  const placement = anchorEl
+    ? { anchorEl, anchorOrigin: { vertical: 'bottom', horizontal: 'left' } }
+    : { anchorReference: 'anchorPosition', anchorPosition: point ? { top: point.y, left: point.x } : undefined };
   return (
-    <Popover open={Boolean(config?.isOpen && anchorEl)} anchorEl={anchorEl} onClose={() => onEvent?.('closeRequest', {})}
-      anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}
-      slotProps={{ paper: { className: config?.className, sx: { minWidth: config?.minWidth ?? 170, mt: 0.25 } } }}>
+    <Popover open={Boolean(config?.isOpen && (anchorEl || point))} {...placement} onClose={() => onEvent?.('closeRequest', {})}
+      transformOrigin={{ vertical: 'top', horizontal: 'left' }} disableRestoreFocus
+      slotProps={{ paper: { className: config?.className, sx: { minWidth: config?.minWidth ?? 170, mt: anchorEl ? 0.25 : 0 } } }}>
       <MenuList dense autoFocusItem>
         {(data?.items ?? []).map((item) => {
           const Comp = item.comp;
           return item.isContainer ? <Box key={item.id} sx={{ p: 0.5 }}><Comp {...item.compProps} /></Box>
-            : <MenuItem key={item.id} onClick={() => onEvent?.('itemClick', { itemId: item.id })} sx={{ fontSize: 13 }}><Comp {...item.compProps} /></MenuItem>;
+            : <MenuItem key={item.id} disabled={item.isDisabled === true} onClick={() => onEvent?.('itemClick', { itemId: item.id })} sx={{ fontSize: 13 }}><Comp {...item.compProps} /></MenuItem>;
         })}
       </MenuList>
     </Popover>
   );
 }
 
-// no page: no registered components, no state layer, no find scope, no panel for a block to open in,
-// no asset store; the menu of the host (above). What the boundary of a registered component asks of a
+// The components a doc page gives the diagrams (componentConfig), given here as a doc page gives them,
+// from react-comp-misc (@react-comp-misc: script-build/app-config.js reactCompMiscLocate), so the canvas
+// looks and behaves in the app as on a page: the edit card drawn with the property editor (its numbers
+// dragged sideways, typed or stepped), a color of one's own with the color picker, the path of the edit
+// card with the path bar, a number on its own with the number value. The menu stays the app's (HostMenu, above). Not given: the editable value of
+// react-comp-misc (it imports the whole package; the cells of a card use the framework's own text
+// control to the same contract), and what a page has and the canvas never asks for (the settings
+// panel, the scroller of the document toolbar, the segmented control of the language selector).
+const HOST_COMPONENT_CONFIG = { Menu: HostMenu, PropEditor, ColorPicker, colorPickerStoreCreate: createColorPickerStore, PathBar, NumValue };
+
+// The cells of the diagrams are typed with the slash mode, as on a page: a "/" lists what a cell
+// may hold (an icon among the words of a label: /icon), with no action of a page beside them
+const HOST_SLASH_STORE = new DocSlashStore({ slashActionById: {} });
+
+// no page: no registered components, no state layer, no find scope, no block popup, no asset store;
+// the dialog of a component (PanelPopup: the canvas of a diagram held by a card) is the page's
+// standalone panel, drawn over the window; the menu of the host (above). What the boundary of a registered component asks of a
 // page (a component held by a card of a diagram: @react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#a-component-in-a-card)
 // is answered: its events go to the place that drew it (an event router of react-doc), its cells are
-// typed (a cell store of react-doc), and the config, the environment and the files it asks for are
-// none. There is no document (docStore null: the framework reads it as no page; a card gives the
-// component its sourcePath). services: what an app answers itself among them:
+// typed (a cell store of react-doc, with the slash mode), and the config (a component's keys, a package's preferences:
+// each component takes its defaults), the environment and the files it asks for are none. There is
+// no document (docStore null: the framework reads it as no page; a card gives the component its
+// sourcePath). services: what an app answers itself among them:
 //   assetStore     refLoad(ref), refQuery(ref) as a doc page's asset store answers them, for the items
 //                  a document of scenes mounts
 //   compById, compRegistry   the components a card may hold: their definitions by id, and the tag
@@ -100,8 +134,8 @@ function HostMenu({ data, config, onEvent }) {
 const HOST_SOURCE_STORE = { configDoc: {}, fileUrlGet: () => null, sourceService: undefined };
 const HOST_STORES = {
   compById: {}, sourceStore: HOST_SOURCE_STORE, docStore: null,
-  componentConfig: { Menu: HostMenu }, compStateStore: null, findStore: null, compConfigHost: {}, blockPopupStore: null, assetStore: null,
-  eventRouter: new DocEventRouter(), cellStore: new DocCellStore(), configStore: { compConfigGet: () => ({}) },
+  componentConfig: HOST_COMPONENT_CONFIG, compStateStore: null, findStore: null, compConfigHost: { panelComponent: DocPanelStandalone }, blockPopupStore: null, assetStore: null,
+  eventRouter: new DocEventRouter(), cellStore: new DocCellStore({ stores: { slashStore: HOST_SLASH_STORE, sourceStore: HOST_SOURCE_STORE } }), configStore: { compConfigGet: () => ({}), packageConfigGet: () => ({}) },
   envStore: { envService: Object.freeze({ kindGet: () => 'app', isCapable: () => false, reasonGet: () => 'outside a doc page' }) },
 };
 const resolveNone = () => undefined;
@@ -277,9 +311,11 @@ const FILL_HEIGHT = 620;
 // isFill: as high as its place, not a height of its own; it then takes the height of the editor
 // (FILL_HEIGHT), so the camera it remembers under viewKey is the editor's too and the editor opens
 // where the reader was (a camera is remembered for a viewport of the same size: CardDiagram.jsx)
-export function DiagramView({ source, viewKey, height = 520, isFill = false, registry = powerPlatformNodeRegistry, services }) {
+// assetHome (optional, as for DiagramEdit): where the items of its cards lie, so a card tells an item of
+// the drawing's own from a link to one kept elsewhere
+export function DiagramView({ source, viewKey, height = 520, isFill = false, registry = powerPlatformNodeRegistry, services, assetHome }) {
   const heightOwn = isFill ? FILL_HEIGHT : height;
-  const config = useMemo(() => ({ sourcePath: viewKey, blockIndex: 0, height: heightOwn }), [viewKey, heightOwn]);
+  const config = useMemo(() => ({ sourcePath: viewKey, blockIndex: 0, height: heightOwn, ...(assetHome ? { assetHome } : {}) }), [viewKey, heightOwn, assetHome]);
   return (
     <DiagramHost className={isFill ? 'is-fill is-canvas' : 'is-view'} services={services}>
       <DiagramERView data={{ source, height: heightOwn }} config={config} registry={registry} isInPopup={isFill} />
@@ -298,11 +334,18 @@ export function DiagramView({ source, viewKey, height = 520, isFill = false, reg
 //   createActionList  the actions of that panel: entries that do something, some by putting the
 //                     panel into a state asking for what they need (DiagramCreatePanel.jsx)
 //   createRequest     { actionId, key }: the panel opened in the state of an action (a new key asks again)
+//   featureList       ids of the feature layers of the registry offered in this editor, beside those the
+//                     diagram names itself (viewport.featureList): `parametric-canvas` brings its tool
+//                     bar over the canvas and the panel under it (the tab Structure). A list kept the
+//                     same across renders. None by default: a canvas made from data is not drawn on
 //   status, message   of the save in progress: editing | submitting | error
 //   onDraft(report), onSave(report), onCancel()   report: { raw, isDirty }
-export function DiagramEdit({ source, viewKey, barElement, createSourceList, createActionList, createRequest, status = 'editing', message = '', height = FILL_HEIGHT, onDraft, onSave, onCancel, registry = powerPlatformNodeRegistry, services }) {
-  const config = useMemo(() => ({ isEdit: true, edit: { modeId: 'visual', session: { status, message } }, createSourceList, createActionList, createRequest, sourcePath: viewKey, blockIndex: 0, instanceId: viewKey, height }),
-    [status, message, createSourceList, createActionList, createRequest, viewKey, height]);
+// assetHome: where the items of the cards of the drawing lie, for an app keeping its drawings itself
+// (@react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#cards-in-asset-items); without it the cards
+// hold their data in the drawing
+export function DiagramEdit({ source, viewKey, barElement, createSourceList, createActionList, createRequest, featureList, status = 'editing', message = '', height = FILL_HEIGHT, onDraft, onSave, onCancel, registry = powerPlatformNodeRegistry, services, assetHome }) {
+  const config = useMemo(() => ({ isEdit: true, edit: { modeId: 'visual', session: { status, message } }, createSourceList, createActionList, createRequest, featureList, sourcePath: viewKey, blockIndex: 0, instanceId: viewKey, height, ...(assetHome ? { assetHome } : {}) }),
+    [status, message, createSourceList, createActionList, createRequest, featureList, viewKey, height, assetHome]);
   const onEvent = useCallback(async (name, payload) => {
     if (name === 'editDraftChange') onDraft?.(payload);
     else if (name === 'editSubmitRequest') await onSave?.(payload);
@@ -333,9 +376,9 @@ function switchCompOf(registry) {
 //   onEvent    what the block asks of its page (dataReplaceRequest: a bounding box adjusted); refused when absent
 //   at         { path, camera }: where it opens, the scene and its camera (where its editor left the reader)
 //   onStore    the store of its viewport, once: where the reader is (pathCurrent, viewportApi.viewportGet())
-export function DiagramScenesDoc({ source, viewKey, registry = powerPlatformNodeRegistry, services, height = 620, onEvent, at, onStore }) {
+export function DiagramScenesDoc({ source, viewKey, registry = powerPlatformNodeRegistry, services, height = 620, onEvent, at, onStore, assetHome }) {
   const Comp = switchCompOf(registry);
-  const config = useMemo(() => ({ sourcePath: viewKey, blockIndex: 0, instanceId: viewKey, height, at, onSwitchStore: onStore }), [viewKey, height, at, onStore]);
+  const config = useMemo(() => ({ sourcePath: viewKey, blockIndex: 0, instanceId: viewKey, height, at, onSwitchStore: onStore, ...(assetHome ? { assetHome } : {}) }), [viewKey, height, at, onStore, assetHome]);
   const onEventBlock = useCallback(async (name, payload) => (onEvent ? onEvent(name, payload) : { code: -1, message: t('This drawing is changed in its editor.') }), [onEvent]);
   return (
     <DiagramHost className="is-fill is-scenes-doc" services={services}>
@@ -351,10 +394,12 @@ export function DiagramScenesDoc({ source, viewKey, registry = powerPlatformNode
 //   at       { path, camera }: where the reader was in the viewport it replaces: the session opens on
 //            that scene at that camera, so entering moves nothing
 //   onAt     ({ path, camera }): where the reader is in the session, for the viewport drawn after it
-export function DiagramScenesEdit({ source, viewKey, barElement, registry = powerPlatformNodeRegistry, services, status = 'editing', message = '', height = FILL_HEIGHT, onDraft, onSave, onCancel, at, onAt }) {
+//   featureList   as for DiagramEdit: offered for every scene edited, beside those the document names
+//            (its own `featureList`); the tab Scenes of the panel is there in any case
+export function DiagramScenesEdit({ source, viewKey, barElement, registry = powerPlatformNodeRegistry, services, featureList, status = 'editing', message = '', height = FILL_HEIGHT, onDraft, onSave, onCancel, at, onAt, assetHome }) {
   const Comp = switchCompOf(registry);
-  const config = useMemo(() => ({ isEdit: true, edit: { modeId: 'visual', session: { status, message }, at, onAt }, sourcePath: viewKey, blockIndex: 0, instanceId: viewKey, height }),
-    [status, message, viewKey, height, at, onAt]);
+  const config = useMemo(() => ({ isEdit: true, edit: { modeId: 'visual', session: { status, message }, at, onAt }, featureList, sourcePath: viewKey, blockIndex: 0, instanceId: viewKey, height, ...(assetHome ? { assetHome } : {}) }),
+    [status, message, viewKey, height, at, onAt, featureList, assetHome]);
   const onEvent = useCallback(async (name, payload) => {
     if (name === 'editDraftChange') onDraft?.(payload);
     else if (name === 'editSubmitRequest') await onSave?.(payload);

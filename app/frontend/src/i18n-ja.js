@@ -14,6 +14,9 @@ import { JA_S2F_TSQL, JA_S2F_TSQL_PATTERN_LIST } from './i18n-ja-s2f-tsql.js';
 import { JA_CHECK } from './i18n-ja-check.js';
 import { JA_DATA } from './i18n-ja-data.js';
 import { JA_SCOPE, JA_SCOPE_PATTERN_LIST } from './i18n-ja-scope.js';
+import { JA_WORKER } from './i18n-ja-worker.js';
+import { JA_LOGIC } from './i18n-ja-logic.js';
+import { JA_COMPONENTS } from './i18n-ja-components.js';
 
 const JA_BASE = {
   'All types': 'すべての種類',
@@ -109,6 +112,28 @@ const JA_BASE = {
   Up: '上へ',
   'Up to {name}': '{name} へ上がる',
   'Hide the side panel': 'サイドパネルを隠す',
+  'What stands under a kind': '種類の下に並ぶもの',
+  'Under a kind: a file tree': '種類の下をファイルツリーで表示',
+  'Under a kind: marks joined by lines': '種類の下を線でつないだマークで表示',
+  'Cards': 'カード',
+  'Labels': 'ラベル',
+  'Squares': '四角',
+  'Tables as: automatic ({shape})': 'テーブルの表示：自動（{shape}）',
+  'Tables as: {shape}': 'テーブルの表示：{shape}',
+  'How the tables of the relationships are drawn': 'リレーションシップでのテーブルの描き方',
+  'By how many there are: cards up to {card}, labels up to {label}, then squares': '数に応じて：{card} 件まではカード、{label} 件まではラベル、それを超えると四角',
+  'Slow with {count} tables: drawn well up to {max}': '{count} 件では重くなります：快適なのは {max} 件まで',
+  'A card of its two names each': 'テーブルごとに 2 つの名前のカード',
+  'A label of its name each, lighter': 'テーブルごとに名前のラベル（軽い）',
+  'A small square each, its names under the pointer': 'テーブルごとに小さな四角（名前はポインターを置くと表示）',
+  'Draw {count} tables as cards?': '{count} 件のテーブルをカードで描きますか？',
+  'Draw {count} tables as labels?': '{count} 件のテーブルをラベルで描きますか？',
+  'More than {max} of them are slow to draw and to move: the page may hold a moment while they are drawn, and zooming and dragging are slow. The choice is kept for this canvas, and Automatic gives it back.': '{max} 件を超えると描画も操作も重くなります。描いている間はページがしばらく止まることがあり、拡大縮小やドラッグも遅くなります。この選択はこのキャンバスに保存され、「自動」で元に戻せます。',
+  'Draw as cards': 'カードで描く',
+  'Draw as labels': 'ラベルで描く',
+  'How the check plan is shown': 'チェックプランの表示',
+  'The plan on one canvas: its parameters, its actions, its mappings, changed where they are drawn': 'プランを 1 つのキャンバスで：パラメーター、アクション、選択肢の対応。描かれた場所で変更できます',
+  'Its sections: parameters, actions, scopes, option set mappings, problems, executions': 'セクションごとに：パラメーター、アクション、スコープ、選択肢の対応、問題、実行',
   'Show the side panel': 'サイドパネルを表示',
   Path: 'パス',
   'What stands beside it': '同じ階層のもの',
@@ -128,6 +153,9 @@ const JA_BASE = {
   'Try again': '再試行',
   Cancel: 'キャンセル',
   Close: '閉じる',
+  // a number field (components/NumberField.jsx): its step buttons
+  'One step less': '1 段階減らす',
+  'One step more': '1 段階増やす',
   // ---------- the kinds of resources, their lists
   Connection: '接続',
   Connections: '接続',
@@ -1288,7 +1316,7 @@ const JA_BASE = {
   'The conversion made a usual assumption: the result is correct unless the assumption is wrong.': '変換は一般的な前提を置きました。前提が誤っていない限り、結果は正しいです。',
 };
 
-export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_SCHEMA, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE };
+export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_SCHEMA, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS };
 
 export const JA_PATTERN_LIST = [
   [/^(\d+) connections?$/, '接続 $1 件'],
@@ -1301,6 +1329,9 @@ export const JA_PATTERN_LIST = [
   [/^(\d+) executions?$/, '実行 $1 件'],
   [/^(\d+) schemas?$/, '移行スキーマ $1 件'],
   [/^(\d+) actions?$/, 'アクション $1 件'],
+  // a check plan in the side panel: its actions, the version read, its changes not saved (dmt/check/check_graph.py)
+  [/^(\d+) actions? · v(\d+)$/, 'アクション $1 件 · v$2'],
+  [/^(\d+) actions? · v(\d+) · not saved$/, 'アクション $1 件 · v$2 · 未保存'],
   [/^(\d+) diagrams?$/, '図 $1 件'],
   [/^(\d+) of (\d+) actions$/, '$2 件中 $1 件完了'],
   [/^(\d+) tables?$/, '$1 テーブル'],
