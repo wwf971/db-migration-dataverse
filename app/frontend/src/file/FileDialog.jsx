@@ -13,6 +13,7 @@ import Typography from '@mui/material/Typography';
 import { DataTable, FormDialog, KeyValue, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { ChoiceCards } from '../components/StepDialog.jsx';
 import { isApp } from '../api.js';
+import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { fileClose, fileDiscard, fileImport, fileSave, fileSaveAs, resourceExport } from './file-act.js';
 
@@ -56,10 +57,13 @@ function FileImport({ seen, path, content, name, onClose }) {
   );
 }
 
-// export: a resource of the workspace ({ key, name }); save-as: an open file ({ file })
-function FileExport({ mode = 'export', key, name, container: containerStart, file, onClose }) {
+// export: a resource of the workspace ({ key, name, path }); save-as: an open file ({ file }). A resource
+// carrying the files of its run (a check report holding the execution as it was: hasRunFile of its node)
+// is a zip: one YAML file greyed out, saying why
+function FileExport({ mode = 'export', key, name, container: containerStart, path, file, onClose }) {
   const isSaveAs = mode === 'save-as';
-  const [container, setContainer] = useState(isSaveAs ? file.container : containerStart ?? 'yaml');
+  const isFileCarried = Boolean(store.graph.get(isSaveAs ? file.resourcePath : path)?.hasRunFile);
+  const [container, setContainer] = useState(isFileCarried ? 'zip' : isSaveAs ? file.container : containerStart ?? 'yaml');
   const title = isSaveAs ? t('Save {file} as', { file: file.fileName }) : t('Export {name}', { name });
   const lead = isSaveAs
     ? t('The resource is written to another file, and follows it from then on; the file it was is left as it is.')
@@ -69,7 +73,8 @@ function FileExport({ mode = 'export', key, name, container: containerStart, fil
       onAction={async () => { if (isSaveAs) { if (await fileSaveAs({ ...file, container })) onClose(); } else await resourceExport({ key, name, container }); }}>
       <Typography variant="subtitle2">{t('What the file is')}</Typography>
       <ChoiceCards value={container} onChange={setContainer} label={t('What the file is')} optionList={[
-        { value: 'yaml', label: t('One YAML file'), description: t('Everything the resource holds in one text, read and changed in any editor: for what is small') },
+        { value: 'yaml', label: t('One YAML file'), description: t('Everything the resource holds in one text, read and changed in any editor: for what is small'),
+          isDisabled: isFileCarried, why: t('It carries the files of its run (the outcome of every row): only a zip holds files.') },
         { value: 'zip', label: t('A zip of YAML files'), description: t('A folder of files, one per item, packed: for a resource holding what was read from a database') },
       ]} />
     </FormDialog>

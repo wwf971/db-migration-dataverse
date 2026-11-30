@@ -1328,6 +1328,7 @@ export const JA_PATTERN_LIST = [
   [/^(\d+) workers?$/, 'ワーカー $1'],
   [/^(\d+) of (\d+) connections answer$/, '$2 件中 $1 件が応答'],
   [/^(\d+) executions?$/, '実行 $1 件'],
+  [/^(\d+) reports?$/, 'レポート $1 件'],
   [/^(\d+) schemas?$/, '移行スキーマ $1 件'],
   [/^(\d+) actions?$/, 'アクション $1 件'],
   // a check plan in the side panel: its actions, the version read, its changes not saved (dmt/check/check_graph.py)

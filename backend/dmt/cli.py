@@ -374,14 +374,23 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ('show', 'pause', 'report', 'remove'):
         one = p.add_parser(name)
         one.add_argument('id')
-    one = p.add_parser('export', help='the report as a file of the workspace: json or yaml')
+    one = p.add_parser('export', help='the report written as a file of its own, at any moment (complete or not): to --out, else into the export folder')
     one.add_argument('id')
-    one.add_argument('--format', default='json', choices=['json', 'yaml'])
+    one.add_argument('--plan', action='store_true', help='with the plan as the execution froze it')
+    one.add_argument('--exec', action='store_true', help='with the execution as it was and its run folder (every row\'s outcome): a zip')
+    one.add_argument('--out', default='', help='the file to write (.yaml or .zip); its file before kept as {name}-back')
+    one.add_argument('--container', choices=['yaml', 'zip'], help='not said: what --out says, else a zip with the execution, else YAML')
     one = p.add_parser('outcome', help='the outcomes of the rows of an action')
     one.add_argument('id')
     one.add_argument('action')
     one.add_argument('--outcome', choices=['same', 'different', 'missing', 'ambiguous', 'failed'])
     one.add_argument('--batch', type=int)
+
+    p = sub.add_parser('check-report', help='check reports read from files (open one: dmt file open <file>; or import it)').add_subparsers(dest='command')
+    p.add_parser('list')
+    one = p.add_parser('show', help='a report: its state, its actions, its runs, the errors met')
+    one.add_argument('key')
+    one.add_argument('--log', action='store_true', help='the log of what its runs did, too')
 
     p = sub.add_parser('file', help='resource files: a resource written as a file, imported from one, or opened as External (doc/dmt_impl_file.md)').add_subparsers(dest='command')
     p.add_parser('kinds', help='the kinds a file may hold, and the tools taking each')
@@ -675,7 +684,7 @@ def run_command(cli: Cli) -> int:
         return 0
     if group == 'mig-exec':
         return _exec_command(cli, command)
-    if group in ('check-plan', 'check-exec'):
+    if group in ('check-plan', 'check-exec', 'check-report'):
         return _check_command(cli, group, command)
     if group == 'local':
         return _local_command(cli, command)
@@ -855,8 +864,30 @@ def _check_exec_print(one: dict) -> None:
                       for item in one['actionList']], ['action', 'state', 'batches', 'clean', 'summary'])
 
 
+def _check_report_print(one: dict, is_log: bool = False) -> None:
+    print(f'{one["name"]} ({one["key"]}): {one.get("state")}' + (f' ({one["reason"]})' if one.get('reason') else '') + (', clean' if one.get('isClean') else '')
+          + f' · written {one.get("time")}' + (' · with the plan' if one.get('hasPlan') else '') + (' · with the execution' if one.get('hasExec') else ''))
+    for receipt in one.get('actionList') or []:
+        _receipt_print(receipt)
+    if one.get('runList'):
+        _print_table([{'run': run['index'], 'started': run.get('timeStart'), 'ended': run.get('timeEnd') or '', 'how': run.get('reason') or 'going', 'host': run.get('host') or ''}
+                      for run in one['runList']], ['run', 'started', 'ended', 'how', 'host'])
+    for error in one.get('errorList') or []:
+        print(f'{error.get("level"):<8}{error.get("time") or "":<28}{error.get("where")}: {str(error.get("message") or "").splitlines()[0] if error.get("message") else ""}')
+    if is_log:
+        for line in one.get('logList') or []:
+            print(f'{line.get("time") or "":<28}{line.get("level"):<8}{line.get("text")}')
+
+
 def _check_command(cli: Cli, group: str, command: str) -> int:
     a = cli.args
+    if group == 'check-report':
+        if command == 'list':
+            cli.out(cli.call('check/report/list'), lambda d: _print_table([{**one, 'with': ', '.join(word for word, has in (('plan', one['hasPlan']), ('execution', one['hasExec'])) if has)}
+                                                                          for one in d['reportList']], ['key', 'name', 'state', 'isClean', 'time', 'with', 'partition']))
+        elif command == 'show':
+            cli.out(cli.call('check/report/get', key=a.key), lambda d: _check_report_print(d, a.log))
+        return 0
     if group == 'check-plan':
         if command == 'list':
             cli.out(cli.call('check/plan/list'), lambda d: _print_table(d['planList'], ['id', 'name', 'partition', 'actionCount', 'choiceMapCount']))
@@ -927,7 +958,13 @@ def _check_command(cli: Cli, group: str, command: str) -> int:
         cli.out(cli.call('check/exec/report', id=a.id), lambda d: (print(f'{d["exec"]["name"]}: {d["state"]}, {"clean" if d["isClean"] else "not clean"} ({d["actionCleanCount"]} of {d["actionCount"]} actions clean)'),
                                                                   [_receipt_print(receipt) for receipt in d['actionList']]))
     elif command == 'export':
-        cli.out({key: value for key, value in cli.call('check/exec/export', id=a.id, format=a.format).items() if key != 'text'}, lambda d: print(d['file']))
+        param = {'id': a.id, 'isPlan': a.plan, 'isExec': a.exec, 'container': a.container or ('zip' if a.exec and not a.out else None)}
+        if a.out:
+            param['path'] = os.path.abspath(a.out)
+        data = cli.call('check/exec/export', **param)
+        if not a.out:
+            data['path'] = cli.ctx.project.path('export', 'resource', data['exportId'] + ('.zip' if data['container'] == 'zip' else '.yaml'))
+        cli.out(data, lambda d: print(f'{d["path"]} ({d["state"]}' + (', with the plan' if d['isPlan'] else '') + (f', with the execution: {d["fileCount"]} files' if d['isExec'] else '') + ')'))
     elif command == 'outcome':
         data = cli.call('check/exec/outcome/list', id=a.id, action=a.action, outcome=a.outcome, batch=a.batch)
         cli.out(data, lambda d: _print_table([{**one, 'detail': one.get('reason') or one.get('key') or json.dumps(one.get('diff') or '', ensure_ascii=False)[:160]} for one in d['outcomeList']],

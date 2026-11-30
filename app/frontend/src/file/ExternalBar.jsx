@@ -27,6 +27,7 @@ export function fileStateOf(file) {
   if (file.isMissing) return { text: 'Gone from the disk', tone: 'error.main', why: 'The file is no longer where it was opened from: save it as another file to keep what is open.' };
   if (file.isChangedOnDisk) return { text: 'Changed on the disk', tone: 'warning.main', why: 'Someone else wrote the file since it was read here: read it again, or save over it.' };
   if (file.isUnsaved) return { text: 'Changes not saved', tone: 'warning.main', why: 'What is shown is kept in the temp file beside it until it is saved.' };
+  if (file.isReadOnly) return { text: 'Read only', tone: 'text.secondary', why: 'What is shown is what the file holds, and nothing of it is changed here: save it as another file to write a copy.' };
   return { text: 'Saved in the file', tone: 'text.secondary', why: 'What is shown is what the file holds.' };
 }
 
@@ -55,10 +56,11 @@ export const ExternalBar = observer(function ExternalBar() {
       </Box>
       <Box sx={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 0.5 }}>
         {isApp() && <ActionButton {...button} icon={<FolderOpenOutlined />} onClick={() => window.dmtApp.pathOpen(file.dir)}>{t('Show the folder')}</ActionButton>}
-        {file.isChangedOnDisk && !file.isMissing ? (
+        {/* a file of a kind read only (a check report): nothing to save into it, nothing to throw away */}
+        {file.isReadOnly && !(file.isChangedOnDisk && !file.isMissing) ? null : file.isChangedOnDisk && !file.isMissing ? (
           <>
             <ActionButton {...button} icon={<ReplayOutlined />} onClick={() => store.dialogOpen('file-discard', { file, isChangedOnDisk: true })}>{t('Read it again…')}</ActionButton>
-            <ActionButton {...button} variant="outlined" icon={<SaveOutlined />} busyKey="file-save" onClick={() => fileSave(file.key, { isOverwrite: true })}>{t('Save over it')}</ActionButton>
+            {!file.isReadOnly && <ActionButton {...button} variant="outlined" icon={<SaveOutlined />} busyKey="file-save" onClick={() => fileSave(file.key, { isOverwrite: true })}>{t('Save over it')}</ActionButton>}
           </>
         ) : (
           <>

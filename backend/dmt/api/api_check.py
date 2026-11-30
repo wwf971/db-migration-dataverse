@@ -365,10 +365,58 @@ def api_check_exec_report(ctx, id: str):
     return CheckExec(ctx.project, id).report()
 
 
-@api('check/exec/export', 'the report of a check execution written as a file of the workspace (export/check-report/): json or yaml')
-def api_check_exec_export(ctx, id: str, format: str = 'json'):
-    from dmt.check.check_exec import CheckExec
-    return CheckExec(ctx.project, id).export(format)
+@api('check/exec/export', 'the report of a check execution written as a file of its own, at any moment (complete or not): to a path, or for a browser to download (file/download); with the plan as frozen (isPlan) and the execution as it was with every row (isExec: a zip), each as asked')
+def api_check_exec_export(ctx, id: str, isPlan: bool = False, isExec: bool = False, container: Optional[str] = None, path: Optional[str] = None, fileName: Optional[str] = None):
+    from dmt.check.check_report import report_export
+    return report_export(ctx.project, id, bool(isPlan), bool(isExec), container, path, fileName)
+
+
+@api('check/exec/export/size', 'what the execution as it was adds to a report file: its run folder (how many files, how large, how many rows)')
+def api_check_exec_export_size(ctx, id: str):
+    from dmt.check.check_report import export_size
+    return export_size(ctx.project, id)
+
+
+@api('check/report/list', 'the check reports read from files here (opened as External, or imported): what each says of itself, and what its file holds with it')
+def api_check_report_list(ctx):
+    from dmt.check.check_report import report_list
+    return {'reportList': report_list(ctx.project)}
+
+
+@api('check/report/get', 'a check report read from a file: the report as it was written (its receipts, runs, log, errors), and whether its file holds the plan and the execution')
+def api_check_report_get(ctx, key: str):
+    from dmt.check.check_report import report_get
+    return report_get(ctx.project, key)
+
+
+@api('check/report/plan', 'the plan the execution of a report froze, as its file holds it (refused when it was written without it)')
+def api_check_report_plan(ctx, key: str):
+    from dmt.check.check_report import report_plan
+    return report_plan(ctx.project, key)
+
+
+@api('check/report/exec', 'the execution of a report as it was when the report was written: what its page drew then (refused when it was written without it)')
+def api_check_report_exec(ctx, key: str):
+    from dmt.check.check_report import report_exec
+    return report_exec(ctx.project, key)
+
+
+@api('check/report/receipt', 'the receipt of one action of a check report read from a file; isRowRead: whether every row of it can be read (its file holds the execution)')
+def api_check_report_receipt(ctx, key: str, action: str):
+    from dmt.check.check_report import report_receipt
+    return report_receipt(ctx.project, key, action)
+
+
+@api('check/report/outcome/list', 'the outcomes of the rows of an action of a report, from the run folder its file carries (written with the execution)')
+def api_check_report_outcome_list(ctx, key: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0):
+    from dmt.check.check_report import report_outcome_list
+    return report_outcome_list(ctx.project, key, action, outcome, batch, limit, offset)
+
+
+@api('check/report/remove', 'a check report imported taken out, with its run folder (one opened from its file is closed instead)')
+def api_check_report_remove(ctx, key: str):
+    from dmt.check.check_report import report_remove
+    return report_remove(ctx.project, key)
 
 
 @api('check/exec/remove', 'a check execution taken out, with its run folder')

@@ -164,20 +164,23 @@ const READ_MODE_LIST = [
   { value: 'scenes', label: 'Scenes', icon: HubOutlined, tip: 'The plan as its scenes, read only' },
 ];
 
-// A plan read whole, read only, in a large dialog: a version of a plan (planId, version), or the plan
-// an execution froze (execId: a resource of its own, which says where it came from and follows none of it)
-const CheckPlanRead = observer(function CheckPlanRead({ planId, version, execId, onClose }) {
+// A plan read whole, read only, in a large dialog: a version of a plan (planId, version), the plan an
+// execution froze (execId: a resource of its own, which says where it came from and follows none of it),
+// or that plan as the file of a report holds it (reportKey)
+const CheckPlanRead = observer(function CheckPlanRead({ planId, version, execId, reportKey, onClose }) {
   const [data, setData] = useState(null);
+  const frozenId = execId ?? reportKey;
   useEffect(() => {
     setData(null);
     const load = execId ? store.call('check/exec/frozen', { id: execId }).then((frozen) => ({ plan: frozen.view, frozen }))
-      : store.call('check/plan/get', { id: planId, version }).then((plan) => ({ plan }));
+      : reportKey ? store.call('check/report/plan', { key: reportKey }).then((frozen) => ({ plan: frozen.view, frozen }))
+        : store.call('check/plan/get', { id: planId, version }).then((plan) => ({ plan }));
     load.then(setData).catch((error) => setData({ error: error.message }));
-  }, [planId, version, execId]);
+  }, [planId, version, execId, reportKey]);
   const mode = uiState.get('check-plan-read.mode');
   const plan = data?.plan;
   // its scenes, read only: given nothing to do, they change nothing and open nothing
-  const provider = useMemo(() => (plan ? checkPlanProviderBuild(plan, { word: t, act: undefined, shown: null, signature: `read:${execId ?? `${planId}:${version}`}:${language.code}` }) : null), [plan, execId, planId, version]);
+  const provider = useMemo(() => (plan ? checkPlanProviderBuild(plan, { word: t, act: undefined, shown: null, signature: `read:${frozenId ?? `${planId}:${version}`}:${language.code}` }) : null), [plan, frozenId, planId, version]);
   const title = data?.frozen ? t('{name}, as frozen', { name: plan?.name ?? '' }) : plan ? `${plan.name} · ${versionText(plan.version, t)}` : t('Reading…');
   const checkoutWhy = plan?.version?.isHead ? t('It is the version read already.') : '';
   // this version checked out: what the page of the plan reads and changes from then on (refused, and said, while the plan has changes not saved)
@@ -192,7 +195,7 @@ const CheckPlanRead = observer(function CheckPlanRead({ planId, version, execId,
         : plan ? t('A version of the plan as it was saved: read only.') : ''}
       headerActions={<>
         <PageModeSwitch value={mode} onChange={(next) => uiState.set('check-plan-read.mode', next)} label="How the plan read is shown" modeList={READ_MODE_LIST} />
-        {!execId && plan && (
+        {!frozenId && plan && (
           <ActionButton busyKey={`check-plan-checkout:${version}`} disabled={Boolean(checkoutWhy)} disabledWhy={checkoutWhy} onClick={checkout}>Check out this version</ActionButton>
         )}
       </>}>

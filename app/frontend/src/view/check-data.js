@@ -446,3 +446,77 @@ export function dependFixListOf(one) {
 
 // the side a dependency is met on, when every action meets it on one side ('' when on both or none)
 export const dependSideOf = (one) => ((one.sideList ?? []).length === 1 ? one.sideList[0] : '');
+
+// ---------- what the runs of an execution did (doc/chk_impl.md#what-the-runs-did): its runs, the log,
+// the errors met, as the backend tells them from the journal (dmt/check/check_log.py); worded here by
+// the kind of a line and its values, so they are said in the language of the app
+
+export const LOG_LEVEL_LIST = ['info', 'warning', 'error'];
+export const LOG_LEVEL_LABEL = { info: 'Info', warning: 'Warning', error: 'Error' };
+export const LOG_LEVEL_COLOR = { info: 'text.secondary', warning: 'warning.main', error: 'error.main' };
+const RUN_END_LABEL = { completed: 'every action done', paused: 'paused', stopped: 'paused', scope: 'paused', breakpoint: 'paused', failed: 'failed', interrupted: 'ended without saying so' };
+export const runEndLabel = (reason) => RUN_END_LABEL[reason] ?? (reason || 'going');
+// what an error is about, in a word or two
+export const ERROR_KIND_LABEL = { batch: 'A batch', prepare: 'Cutting the batches', connect: 'Asking the workers', worker: 'A worker', requeue: 'A batch given back', crash: 'A crash', run: 'The run', row: 'Rows not judged', step: 'A step' };
+
+// where a line of the log or an error is: an action and its batch, the workers of a parameter, a worker
+export function logWhereText(one, word) {
+  const say = wordOf(word);
+  if (one.step === 'connect') return say('the workers of {param}', { param: one.param ?? '' });
+  if (one.step === 'prepare') return say('{action}, cutting its batches', { action: one.actionName ?? '' });
+  if (one.batch !== undefined && one.batch !== null) return say('{action}, batch {index}', { action: one.actionName ?? '', index: Number(one.batch) + 1 });
+  if (one.kind === 'worker') return say('the worker {worker}', { worker: one.workerLabel ?? '' });
+  if (one.kind === 'row') return say('{action}, its rows', { action: one.actionName ?? '' });
+  if (one.actionName) return one.actionName;
+  if (one.kind === 'crash' || one.kind === 'run') return say('the run');
+  return one.where ?? '';
+}
+
+// a line of the log in words: by its kind and its values; a kind this app does not know, as the file says it
+export function logLineText(line, word) {
+  const say = wordOf(word);
+  const where = logWhereText(line, word);
+  const run = line.run ?? '';
+  switch (line.kind) {
+    case 'made':
+      if (!line.versionNumber) return say('Made from {plan}', { plan: line.planName ?? '' });
+      return say(line.isUnsaved ? 'Made from {plan}, version {number}, with changes not saved' : 'Made from {plan}, version {number}', { plan: line.planName ?? '', number: line.versionNumber });
+    case 'run-start': return say('Run {run} started on {host} (process {pid})', { run, host: line.host ?? '', pid: line.pid ?? '' });
+    case 'run-interrupted': return say('Run {run} ended without saying so: the process was killed, or the machine went down', { run });
+    case 'worker-list': return say('{count} workers: {list}', { count: line.workerCount ?? 0, list: (line.workerLabelList ?? []).join(', ') });
+    case 'worker-down': return say('{worker} does not answer: {error}', { worker: line.workerLabel ?? '', error: line.error ?? '' });
+    case 'worker-up': return say('{worker} answers again', { worker: line.workerLabel ?? '' });
+    case 'connect-done':
+      return say(line.user ? '{param}: {healthy} of {count} workers answer, as {user}' : '{param}: {healthy} of {count} workers answer',
+        { param: line.param ?? '', healthy: line.workerHealthy ?? 0, count: line.workerCount ?? 0, user: line.user ?? '' });
+    case 'prepare-done': return say(line.batchCount === 1 ? '{action}: {rows} rows in one batch' : '{action}: {rows} rows in {batches} batches', { action: line.actionName ?? '', rows: line.rowCount ?? 0, batches: line.batchCount ?? 0 });
+    case 'batch-all-done': return say('{action}: every batch done; {count}', { action: line.actionName ?? '', count: countText(line.count, say) || say('no row') });
+    case 'task-fail':
+      return say(line.isFinal ? '{where}: failed (attempt {attempt}), given up: {error}' : '{where}: failed (attempt {attempt}), tried again: {error}',
+        { where, attempt: line.attempt ?? '', error: line.error ?? '' });
+    case 'step-fail': return say('{where}: {error}', { where, error: line.error ?? '' });
+    case 'task-requeue': return say('{where}: given back by {worker}, which stopped answering; done again by another worker', { where, worker: line.workerLabel ?? '' });
+    case 'pause-request': return line.by ? say('A pause was asked by {by}', { by: line.by }) : say('A pause was asked');
+    case 'stop-request': return line.by ? say('A stop was asked by {by}', { by: line.by }) : say('A stop was asked');
+    case 'run-end':
+      return line.error ? say('Run {run} ended: {how}: {error}', { run, how: say(runEndLabel(line.reason)), error: line.error })
+        : say('Run {run} ended: {how}', { run, how: say(runEndLabel(line.reason)) });
+    default: return line.text ?? '';
+  }
+}
+
+// how a level is counted in a few words: "2 errors · 3 warnings"
+export function levelCountText(list, word) {
+  const say = wordOf(word);
+  const count = (level) => (list ?? []).filter((one) => one.level === level).length;
+  const part = [[count('error'), '{count} error', '{count} errors'], [count('warning'), '{count} warning', '{count} warnings']].filter(([number]) => number > 0);
+  return part.map(([number, one, many]) => say(number === 1 ? one : many, { count: number })).join(' · ');
+}
+
+// what a report file holds beside the report, and why a part of it cannot be opened ('' when it can)
+export function reportHeldWhy(report, part, word) {
+  const say = wordOf(word);
+  if (part === 'plan') return report?.hasPlan ? '' : say('The file was written without the plan: export the report again with it, from the execution.');
+  if (part === 'exec') return report?.hasExec ? '' : say('The file was written without the execution: export the report again with it, from the execution.');
+  return '';
+}

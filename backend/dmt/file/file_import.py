@@ -7,6 +7,9 @@ outside itself is written as it was: found here by its key, it is related; not f
 resource meets as an abnormality (a parameter bound to what is not here, a connection gone), processed
 on its page, never an error of the import.
 
+**The files it carries** (a check report holding the execution as it was: every row's outcome) are
+written into the run folder of its key in its data folder (run/{folder}/{key}/), as they were.
+
 **The data folder of an import** is that of what it names (dmt/core/isolation.py folder_for): your data
 when it names nothing here, or names your data; an example instance when it names only resources of
 that instance (a file exported from an example, imported into the same workspace, joins it again).
@@ -17,7 +20,7 @@ from typing import List, Optional
 
 from dmt.core.error import conflict
 from dmt.file.file_kind import draft_of, kind_declared, path_of
-from dmt.file.file_pack import pack_rekey
+from dmt.file.file_pack import pack_file_place, pack_rekey
 from dmt.util.ids import id_new
 
 
@@ -73,6 +76,9 @@ def pack_place(project, pack: dict, folder: str, key: Optional[str] = None) -> d
     if kind == 'database':
         from dmt.schema.database_object import DatabaseObject
         DatabaseObject(project, key).summary_rebuild()
+    if placed.get('fileList'):
+        # the run folder it carries, where the run folder of a resource of that key in that folder lies
+        pack_file_place(placed, project.run_dir(folder, key))
     return {'key': key, 'kind': kind, 'name': placed.get('name') or key, 'path': path_of(kind, key), 'folder': folder, 'keyBefore': placed.get('keyBefore')}
 
 

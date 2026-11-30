@@ -175,6 +175,8 @@ def _folder_signature(project, folder: str) -> list:
 def _folder_clear(project, entry: dict) -> None:
     workspace = project.workspace
     workspace.folder_clear(entry['folder'])
+    # the run folders of what it holds (a check report's execution as it was): taken away with it
+    shutil.rmtree(project.path('run', *entry['folder'].split('/')), ignore_errors=True)
     if entry.get('kind') == 'database':
         by_id = dict(workspace.metadata.get('databaseById') or {})
         if by_id.pop(entry['key'], None) is not None:
@@ -219,7 +221,8 @@ def state_of(project, entry: dict) -> dict:
             'resourcePath': path_of(entry['kind'], entry['key']) if declared else '', 'isUnsaved': bool(entry.get('temp')), 'isChangedOnDisk': is_changed or is_missing,
             'isMissing': is_missing, 'tempPath': side_path(path, TEMP_WORD), 'backPath': side_path(path, BACK_WORD), 'hasBack': os.path.isfile(side_path(path, BACK_WORD)),
             'timeOpened': entry.get('timeOpened'), 'timeSaved': entry.get('timeSaved'), 'toolList': list(declared.get('toolList') or []),
-            'isDraftKind': bool(draft_of(entry['kind'])), **({'syncError': entry['syncError']} if entry.get('syncError') else {})}
+            'isDraftKind': bool(draft_of(entry['kind'])), 'isReadOnly': bool(declared.get('isReadOnly')),
+            **({'syncError': entry['syncError']} if entry.get('syncError') else {})}
 
 
 def file_list(project) -> List[dict]:
@@ -393,6 +396,9 @@ def file_save(project, key: str, path: Optional[str] = None, container: Optional
     for other in registry_list(project):
         if other['id'] != entry['id'] and os.path.realpath(other['path']) == target:
             raise conflict(f'{os.path.basename(target)} is open here as another resource: close it first, or save as another file')
+    if is_same and (FILE_KIND.get(entry['kind']) or {}).get('isReadOnly'):
+        raise conflict(f'a {(FILE_KIND[entry["kind"]]["label"]).lower()} is read only: nothing of it is changed here, so there is nothing to save into '
+                       f'{state["fileName"]}; save it as another file to write a copy')
     container_now = container_check(container, target if path else '', entry['kind']) if (container or path) else entry['container']
     if path and not os.path.splitext(target)[1]:
         target += extension_of(container_now)

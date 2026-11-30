@@ -120,6 +120,10 @@ REFERENCE_BY_KIND: Dict[str, Callable[[Any], List[Ref]]] = {
     'check-plan-frozen': lambda data: _check_plan({'paramList': [{key: one.get(key) for key in ('database', 'connection', 'pool') if one.get(key)} for one in data.get('paramList') or []
                                                                  if isinstance(one, dict) and one.get('type') == 'database']}),
     'check-report': _none,
+    # what a report file holds with its report: the plan as the execution froze it, the execution as it
+    # was. A report says where it came from and on what it ran, and names nothing (doc/chk_impl.md#a-report-as-a-file)
+    'check-report-plan': _none,
+    'check-report-exec': _none,
     # a scope is held by a database or a check plan and lies in its folder; imported, it says where from
     'scope': lambda data: _key(_of(data, 'from', 'holder')),
     # a migration order of tables is of its database: it says the reading and the scope it was computed from

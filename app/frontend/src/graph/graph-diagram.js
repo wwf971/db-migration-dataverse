@@ -91,9 +91,9 @@ export const OVERVIEW_BY_TOOL = {
   migration: { root: '/', kindList: ['api', 'connection', 'pool', 'database', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram'],
     actionByKind: { connection: 'New connection', pool: 'New pool', database: 'New database', 'mig-schema': 'New migration schema', 'mig-plan': 'Derive a plan', 'mig-exec': 'New execution', diagram: 'New diagram' },
     kindOrder: ['api', 'connection', 'pool', 'database', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram'], themeList: ['mig-schema', 'check-plan', 'mig-plan', 'database', 'pool', 'connection'] },
-  check: { root: '/check', kindList: ['api', 'connection', 'pool', 'database', 'check-plan', 'check-exec'],
+  check: { root: '/check', kindList: ['api', 'connection', 'pool', 'database', 'check-plan', 'check-exec', 'check-report'],
     actionByKind: { connection: 'New connection', pool: 'New pool', database: 'New database', 'check-plan': 'New check plan' },
-    kindOrder: ['api', 'connection', 'pool', 'database', 'check-plan', 'check-exec'], themeList: ['check-plan', 'mig-schema', 'database', 'pool', 'connection'] },
+    kindOrder: ['api', 'connection', 'pool', 'database', 'check-plan', 'check-exec', 'check-report'], themeList: ['check-plan', 'mig-schema', 'database', 'pool', 'connection'] },
 };
 
 // a row of a block: what a file manager shows of a file

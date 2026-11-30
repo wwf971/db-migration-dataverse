@@ -5,13 +5,17 @@
 //   /check                     the landing page: its graph on a canvas (Overview, of the tool check)
 //   /check/plan                the check plans           /check/plan/{id}          one plan
 //   /check/exec                the check executions      /check/exec/{id}          one execution
-//   /check/exec/{id}/report    the report of an execution
+//   /check/exec/{id}/report    the report of an execution (CheckReport.jsx)
+//   /check/report              the reports read from files   /check/report/{key}       one, as it was written
+//   /check/report/{key}/exec   the execution as it was, when the file of the report holds it
 //   /check/plan/{id}/scope/{scope}   a scope of a plan's own (scope/ScopeDetail.jsx)
 //   /check/plan/{id}/table           the tables of a plan's own   /check/plan/{id}/table/{table}   one of them
 import { observer } from 'mobx-react-lite';
 import { pathSegmentList } from '../resource.js';
 import { store } from '../store.js';
-import { CheckExecDetail, CheckExecList, CheckReportDetail, checkExecDialogs } from './CheckExec.jsx';
+import { CheckExecDetail, CheckExecList, checkExecDialogs } from './CheckExec.jsx';
+import { CheckReportView, checkReportDialogs } from './CheckReport.jsx';
+import { checkRunLogDialogs } from './CheckRunLog.jsx';
 import { CheckPlanDetail, CheckPlanList } from './CheckPlan.jsx';
 import { checkPlanDialogs } from './CheckPlanDialog.jsx';
 import { checkPlanDependDialogs } from './CheckPlanDepend.jsx';
@@ -20,7 +24,7 @@ import { checkPlanVersionDialogs } from './CheckPlanVersion.jsx';
 import { Overview } from './Overview.jsx';
 import { ScopeDetail } from '../scope/ScopeDetail.jsx';
 
-export const checkDialogs = { ...checkPlanDialogs, ...checkPlanVersionDialogs, ...checkPlanDependDialogs, ...checkPlanTableDialogs, ...checkExecDialogs };
+export const checkDialogs = { ...checkPlanDialogs, ...checkPlanVersionDialogs, ...checkPlanDependDialogs, ...checkPlanTableDialogs, ...checkExecDialogs, ...checkReportDialogs, ...checkRunLogDialogs };
 
 export const CheckView = observer(function CheckView() {
   const [, kind, id, sub, subId] = pathSegmentList(store.path);
@@ -29,7 +33,7 @@ export const CheckView = observer(function CheckView() {
   // a table of a plan's own, and the list of them
   if (kind === 'plan' && id && sub === 'table') return subId ? <CheckPlanTableDetail id={id} table={subId} /> : <CheckPlanTableList id={id} />;
   if (kind === 'plan') return id ? <CheckPlanDetail id={id} /> : <CheckPlanList />;
-  if (kind === 'exec' && id && sub === 'report') return <CheckReportDetail id={id} />;
+  if ((kind === 'exec' && id && sub === 'report') || kind === 'report') return <CheckReportView kind={kind} id={id} sub={sub} />;
   if (kind === 'exec') return id ? <CheckExecDetail id={id} /> : <CheckExecList />;
   return <Overview tool="check" />;
 });

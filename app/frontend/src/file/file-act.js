@@ -10,6 +10,9 @@
 //                                or downloaded in a browser
 //   fileSave(key, option), fileDiscard(key), fileClose(key, isDiscarded)   the bar of an External resource
 //   kindOfPath(path)             (kind, key) of the resource a path names, when its kind is written as a file
+//   exportOfPath(path)           what the menu of the header exports on a page whose resource is not a file
+//                                of its own (an execution writes a report): { label, onClick }, registered by
+//                                the tool (exportOfPathRegister)
 import { isApp } from '../api.js';
 import { exportFileDownload } from '../plugins/export-file.jsx';
 import { store } from '../store.js';
@@ -35,6 +38,9 @@ export function filterListOf(container) {
   return container === 'zip' ? [zip, yaml] : [yaml, zip];
 }
 
+// what a file opened or imported may be: a resource file, or a check report a version before wrote as JSON
+const filterOpenList = () => [...filterListOf('yaml'), { name: t('A check report a version before wrote (JSON)'), extensions: ['json'] }];
+
 // { kind, key, label, container, isExternal } of the resource a path of the app names, the path of its
 // page or of what it holds; null when it names none written as a file
 export function kindOfPath(path, kindList = fileKindList.list) {
@@ -44,6 +50,12 @@ export function kindOfPath(path, kindList = fileKindList.list) {
   const key = text.slice(found.pathPrefix.length).split('/')[0];
   return key ? { ...found, key } : null;
 }
+
+// what a tool writes as a file from a page whose resource is no file kind of its own (the page of a check
+// execution: a report of it). Each registered function answers { label, onClick } for a path, or null
+const exportOfPathList = [];
+export const exportOfPathRegister = (of) => { exportOfPathList.push(of); };
+export const exportOfPath = (path) => exportOfPathList.map((of) => of(path)).find(Boolean) ?? null;
 
 // a name a file gets at first: the name of the resource, what a file name may not hold replaced
 export function fileNameOfResource(name, container) {
@@ -109,14 +121,14 @@ export async function fileDropped(fileList) {
 }
 
 export async function fileOpenPick() {
-  const picked = (await window.dmtApp.fileOpenPick({ title: t('Open a file as External'), filterList: filterListOf('yaml') })).data?.path;
+  const picked = (await window.dmtApp.fileOpenPick({ title: t('Open a file as External'), filterList: filterOpenList() })).data?.path;
   if (picked) await fileOpen(picked);
 }
 
 // a file chosen to import: in the app by the dialog of the system; in a browser by a field of files
 export async function fileImportPick() {
   if (isApp()) {
-    const picked = (await window.dmtApp.fileOpenPick({ title: t('Import a file'), filterList: filterListOf('yaml') })).data?.path;
+    const picked = (await window.dmtApp.fileOpenPick({ title: t('Import a file'), filterList: filterOpenList() })).data?.path;
     if (!picked) return;
     await store.run('file-inspect', async () => {
       const seen = await store.call('file/inspect', { path: picked, tool: store.tool });
@@ -126,7 +138,7 @@ export async function fileImportPick() {
   }
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.yaml,.yml,.zip';
+  input.accept = '.yaml,.yml,.zip,.json';
   input.onchange = () => fileDropped(input.files);
   input.click();
 }

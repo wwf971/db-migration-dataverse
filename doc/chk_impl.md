@@ -1,4 +1,4 @@
-<!-- Data check (chk): whether the rows of a source table are in a target table, and the same. Check actions as functions, the check plan (one document kept in versions: a series of actions on the parameters it depends on by name and on tables of its own, each copied in once, assumed to be in a database parameter and kept in versions; the tables and option sets of concern of each parameter through scopes, actions added for pairs of tables; what is not found as expected tolerated, processed, localized), the check execution (a plan frozen into a resource of its own and run in batches, each by the workers it hires), the check report, the tool of the app. The root of the documents chk_impl_{part}.md. Parent document: dmt_impl.md -->
+<!-- Data check (chk): whether the rows of a source table are in a target table, and the same. Check actions as functions, the check plan (one document kept in versions: a series of actions on the parameters it depends on by name and on tables of its own, each copied in once, assumed to be in a database parameter and kept in versions; the tables and option sets of concern of each parameter through scopes, actions added for pairs of tables; what is not found as expected tolerated, processed, localized), the check execution (a plan frozen into a resource of its own and run in batches, each by the workers it hires; what its runs did told from its journal), the check report (at any moment of an execution, and written as a file of its own with the plan as frozen and the execution as it was, each as asked; read again, read only), the tool of the app. The root of the documents chk_impl_{part}.md. Parent document: dmt_impl.md -->
 
 # Data check: Design
 
@@ -15,10 +15,13 @@ check-plan ──── one document in versions: its tables (each assumed to be
      ┆            judged the same), each saying what it expects of what it reads
      ┆  frozen into a resource of its own (says which version it came from, follows none of it)
      ▼
-check-exec ──── the plan as it was, run in batches of ranges of ids; per row an outcome
-     │  complete
+check-exec ──── the plan as it was, run in batches of ranges of ids; per row an outcome; its runs journaled
+     │  complete (its item)  ·  at any moment (written as a file)
      ▼
-check-report ── the receipt of every action: counts, batches, the columns that differ, the first rows
+check-report ── the receipt of every action, the runs, their log, every error met
+     ┆  a file of its own: the report, the plan as frozen and the execution as it was, as asked
+     ▼
+a report read again (External or imported): read only, says where it came from, follows none of it
 ```
 
 | concept | what it is | where |
@@ -27,7 +30,8 @@ check-report ── the receipt of every action: counts, batches, the columns th
 | **check plan** | a series of actions, each fully said, on the parameters it depends on by name and the tables it holds of its own; **one document kept in versions** | [below](#the-check-plan) |
 | **table of a plan** | what an action checks: a table **copied into the plan once** (from a database as read, another table of the plan, a file, or written new), **assumed to be in a database parameter** whether that database has it yet or not, **kept in versions** | [below](#the-tables-of-a-plan) |
 | **check execution** | a plan **frozen into a resource of its own** and run; survives a pause and a killed process | [below](#the-execution) |
-| **check report** | what an execution found: the receipt of every action, an item under the execution once it is complete | [below](#the-report) |
+| **check report** | what an execution found, at any moment of it: the receipt of every action, its runs, the log of what they did, every error met; an item under the execution once it is complete | [below](#the-report) |
+| **report file** | a report written as a file of its own, with the plan as frozen and the execution as it was each as asked; read again as a resource of its own, read only | [below](#a-report-as-a-file) |
 
 **It is independent of the migration and built on its model.** A check plan needs no migration schema: two databases with a reading of their tables are enough, and its rules are its own. Given a schema, an action takes its rules from a table map by reference, so *what the migration writes* and *what the check expects* are said once. It is also not the check a migration execution does on its own records ([dmt_core_mig_exec.md](dmt_core_mig_exec.md#a-record): created, the same, a conflict): that one judges what a run wrote, as it writes; this one reads both sides afterwards, whoever wrote them.
 
@@ -39,10 +43,12 @@ check-report ── the receipt of every action: counts, batches, the columns th
 | its tables: a definition, its versions, what it is against its database as read | `dmt/check/check_table.py` | [below](#the-tables-of-a-plan) |
 | what it depends on: expectations, abnormalities, names pointed elsewhere | `dmt/check/check_depend.py` | [below](#dependencies) |
 | the execution and the report | `dmt/check/check_exec.py` | [below](#the-execution) |
+| what the runs did: runs, the log, the errors | `dmt/check/check_log.py` | [below](#what-the-runs-did) |
+| a report as a file, and reports read from files | `dmt/check/check_report.py` | [below](#a-report-as-a-file) |
 | batches by ranges of ids | `dmt/run/id_range.py` | [below](#batches) |
 | the graph | `dmt/check/check_graph.py` | [below](#as-resources) |
 | the apis, the command line | `dmt/api/api_check.py`, `dmt/cli.py` | [below](#the-apis) |
-| the tool | `app/frontend/src/view/Check*.jsx` (the tables: `CheckPlanTable.jsx`), `check-data.js`, `graph/check-plan-scenes.js`, `graph/check-plan-scene-edit.js` | [chk_impl_ui.md](chk_impl_ui.md) |
+| the tool | `app/frontend/src/view/Check*.jsx` (the tables: `CheckPlanTable.jsx`; reports: `CheckReport.jsx`, what the runs did: `CheckRunLog.jsx`), `check-data.js`, `graph/check-plan-scenes.js`, `graph/check-plan-scene-edit.js` | [chk_impl_ui.md](chk_impl_ui.md) |
 
 ## The check plan
 
@@ -273,21 +279,62 @@ The batches are part of what an action and a plan answer: each batch with its ra
 
 ## The report
 
-**The report is the receipts of every action of an execution, with their counts summed** (`report_build`; format `dmt.check-report/1`):
+**The report is the receipts of every action of an execution with their counts summed, and what its runs did** (`report_build`; format `dmt.check-report/2`). It is built at any moment of the execution, whatever its state (not run yet, going, paused, failed, complete), and says that state; a plan the execution lost is said (`problem`), what its runs did still told.
 
 ```text
-{ format, exec: { key, name }, from: { plan, planName, versionId, versionNumber, isUnsaved, hash },
-  time, timeStart, timeEnd, state, isComplete, isClean,
-  actionCount, actionCleanCount, batchCount,
+{ format: dmt.check-report/2, exec: { key, name, note, timeCreated }, from: { plan, planName, versionId, versionNumber, isUnsaved, hash },
+  time, timeStart, timeEnd, state, reason, detail, isComplete, isClean, problem?,
+  actionCount, actionCleanCount, batchCount, progress: { actionDone, actionTotal, batchDone, batchTotal },
   count: { read, filtered, filteredTarget, checked, same, different, missing, ambiguous, failed },
   option, paramList: [{ id, type, database, name, throughName, reading: { time, tableCount, … }, local, … }],
   leftOutList,                                  # what was left out of the run, and why
-  actionList: [receipt] }                       # chk_impl_action.md#the-receipt
+  runList, logList, errorList,                  # what the runs did (#what-the-runs-did)
+  processLog: { text, size, isCut },            # the end of what the detached runs printed (run.log)
+  actionList: [receipt],                        # chk_impl_action.md#the-receipt
+  bundle?: { plan, exec } }                     # of a report written as a file: what the file holds with it
 ```
 
-- **Once the execution is complete it is an item of its own under it** (`{id}.report`, kind `check-report`, the path `/check/exec/{id}/report`), written by the run that completed it. Before that the same data is built from what the runs left so far and marked live (`isLive`), kept nowhere.
-- **Exported as JSON or YAML** (`check/exec/export { id, format }`): a file under `export/check-report/` of the workspace, and its text in the answer for the app to save.
-- It carries the first rows of each outcome (`sampleMax`); every row is beside the execution (`check/exec/outcome/list { id, action, outcome?, batch?, limit, offset }`).
+- **Once the execution is complete it is an item of its own under it** (`{id}.report`, kind `check-report`, the path `/check/exec/{id}/report`), written by the run that completed it. Before that the same data is built from what the runs left so far and marked live (`isLive`), kept nowhere. An item a version before wrote (`/1`: no runs, no log, no errors) is built again when it is read.
+- **Written as a file at any moment** ([A report as a file](#a-report-as-a-file)): `check/exec/export`.
+- It carries the first rows of each outcome (`sampleMax`); every row is beside the execution (`check/exec/outcome/list { id, action, outcome?, batch?, limit, offset }`), or in a file holding the execution as it was.
+
+### What the runs did
+
+**What the runs of an execution did is told from its journal, never kept** (`journal_log` of `dmt/check/check_log.py`), as its state is ([The execution](#the-execution)): `check/exec/get` answers it, so its page shows it while a run goes, and the report carries it.
+
+| | what | from the journal |
+| --- | --- | --- |
+| `runList` | every run: `{ index, runId, timeStart, timeEnd, reason, host, pid, error, requestCount }`; `reason` how it ended (`completed`, `paused`, `failed`, `interrupted`: ended without saying so, found by the next run), none while it goes | `run-start`, `run-end`, `run-interrupted` |
+| `logList` | **the log**: a line per thing the runs did, in their order, `{ index, time, run, level: info \| warning \| error, kind, text, …what it is about }` (`param`, `action`, `actionName`, `batch`, `worker`, `workerLabel`, `attempt`, `isFinal`, `error`, `count`, …). `text` is the English of it for whoever reads the file; the app words a line by its `kind` and values | made, a run started (where, which process), its workers, the workers of a parameter asked (how many answer, as whom), the batches of an action cut, every batch of an action done (its counts), a batch failed (tried again, or given up), a batch given back by a worker that stopped answering, a worker not answering and answering again, a pause asked, a run ended (how, its error) |
+| `errorList` | **every error met**, `{ index, time, run, level, kind, where, message, trace?, …the same }`, its message whole and the trace of where it was raised (where a line of the log says its first line). `kind`: `batch`, `prepare`, `connect` (a task failing: `attempt`, `isFinal`), `requeue` (a batch given back: a warning), `worker` (a worker that stopped answering: a warning), `crash` (a run that ended without saying so: a warning), `run` (the run failing whole, not through a task), `row` (the rows of an action that could not be judged, `count`, the reason of the first; from the counts, not the journal) | `task-fail`, `step-fail`, `task-requeue`, `worker-health`, `run-interrupted`, `run-end` |
+
+A step failing is said once, by its task; a run ending because a step failed says no error of its own. A worker asked again and again while it does not answer is said when it stops answering and when it answers again, not at every try. What a detached run printed (`run.log`: a crash says there what happened) is not in the journal: the report carries its end (`processLog`, the last 64 KB from a whole line, `isCut`).
+
+### A report as a file
+
+**A report is written as a file of its own at any moment of its execution, complete or not** (`check/exec/export`, `dmt/check/check_report.py`): a pack of kind `check-report` ([dmt_impl_file.md](dmt_impl_file.md#the-pack)) under a new key, its main item the report as it is then, and **as the person chooses, each on its own**:
+
+| part | kind | holds | what it lets a reader do |
+| --- | --- | --- | --- |
+| (the report) | `check-report` | the report (`bundle` says what goes with it) | its figures, receipts (the first rows of each outcome), runs, log, errors |
+| `.plan` (`isPlan`) | `check-report-plan` | **the plan as the execution froze it** (what `check/exec/frozen` answers: its document, its view, the spec of every action) | read the plan it ran, as a document or as its scenes, whatever became of the plan |
+| `.exec` (`isExec`) | `check-report-exec` | **the execution as it was**: `{ item, view, time }`, `view` what its page drew then (`check/exec/get`); and **its run folder** as files of the zip (`run/journal.jsonl`, `run/run.log`, `run/prepare/…`, `run/outcome/…`; not the keys of the target, nor the lock) | open the execution as it was, every row of every batch |
+
+A report holding the execution is a zip (a YAML file carries no files: refused, said); without it, one YAML file or a zip. `check/exec/export/size` says what the execution would add (its files, their size, its rows) before it is chosen.
+
+**A report read from a file is a resource of its own, read only** (opened as External, or imported: [dmt_impl_file.md](dmt_impl_file.md)):
+
+```text
+{key}          check-report         /check/report/{key}           the report as it was written
+{key}.plan     check-report-plan                                  the plan as frozen (a dialog of its page)
+{key}.exec     check-report-exec    /check/report/{key}/exec      the execution as it was
+run/{folder}/{key}/                                               its run folder, placed from the file
+```
+
+- **It says, and follows none of it**: which execution it is of (`exec`), where its plan came from (`from`), on which databases it ran (`paramList`). It names nothing (`needList` empty, `REFERENCE_BY_KIND` none), so a report of an example opens as External as any other, and the graph has no edge from it; what it names is a link while it is here, else its name as said.
+- **Nothing of it is changed here**: Save is refused (Save As writes a copy, its run folder with it), the bar of its file says *Read only*; an imported one is removed (`check/report/remove`), one opened is closed.
+- **A file a version before wrote** (a bare `dmt.check-report/1` in JSON or YAML) is read as a report (the kind's `bareFormat`), saying so (`isFormatBefore`): it has no runs, log or errors.
+- Its rows are read from the run folder it carries (`check/report/outcome/list`), and refused when it was written without the execution (its receipts carry the first rows of each outcome); its plan likewise (`check/report/plan`).
 
 ## As resources
 
@@ -300,10 +347,12 @@ The batches are part of what an action and a plan answer: each batch with its ra
 | `check-exec` | `{id}` | `/check/exec/{id}` |
 | `check-plan-frozen` (internal) | `{exec}.frozen` | |
 | `check-report` | `{exec}.report` | `/check/exec/{id}/report` |
+| `check-report` read from a file | `{key}` | `/check/report/{key}`; the list `/check/report` |
+| `check-report-plan` (internal), `check-report-exec` | `{key}.plan`, `{key}.exec` | the execution as it was: `/check/report/{key}/exec` |
 
 An execution and what is under it lie in the partition of its plan, a plan made from an example schema in `example`. A plan and an execution are renamed by their path (`dmt/core/resource_rename.py`).
 
-**The graph of the tool** (`check/graph`, `check_graph`) is a graph of its own in the form of `project/graph`, under the root `/check`: the node of the tool, **the base resources** (the API systems, the connections and pools, the databases with their canvases: `base_graph(project, root)` of `dmt/core/graph.py`, the same nodes and paths the migration's graph holds), the plans and the executions with their reports. A plan holds its scopes as a database holds its own, and its tables under one node of them (kind `check-table`, `/check/plan/{id}/table`), renamed by their path. Edges: a plan to each database parameter (named by the parameter), to what it is reached through, to a schema it takes rules from. **An execution has no edge to its plan**: it froze it into a resource of its own. So the tool stands alone in an executable holding nothing else: a database is made, reached and read there.
+**The graph of the tool** (`check/graph`, `check_graph`) is a graph of its own in the form of `project/graph`, under the root `/check`: the node of the tool, **the base resources** (the API systems, the connections and pools, the databases with their canvases: `base_graph(project, root)` of `dmt/core/graph.py`, the same nodes and paths the migration's graph holds), the plans and the executions with their reports, and the reports read from files (`/check/report`, each with the execution as it was under it when its file holds it). A plan holds its scopes as a database holds its own, and its tables under one node of them (kind `check-table`, `/check/plan/{id}/table`), renamed by their path. Edges: a plan to each database parameter (named by the parameter), to what it is reached through, to a schema it takes rules from. **An execution has no edge to its plan**: it froze it into a resource of its own; a report read from a file has no edge at all. So the tool stands alone in an executable holding nothing else: a database is made, reached and read there.
 
 ## The apis
 
@@ -318,7 +367,8 @@ An execution and what is under it lie in the partition of its plan, a plan made 
 | scopes, suggestions | `scope/*` with the plan as holder ([dmt_core_scope.md](dmt_core_scope.md#the-apis)); `suggest/*` with `{ plan, param }` as a set of tables ([dmt_impl_suggest.md](dmt_impl_suggest.md#the-apis)) |
 | actions | `check/plan/action/add { id, add }` ([Actions added](#actions-added)), `/action/get`, `/action/set { id, action, data }`, `/action/inline`, `/action/remove`, `/action/run { id, action, rowMax? }`; `check/action/kind/list`; `check/action/run { spec, rowMax? }` |
 | option set mappings | `check/plan/choice/get { id, param, choice }`, `/choice/propose`, `/choice/set`, `/choice/import { param, key, name }` (a mapping of a migration schema parameter copied into the plan under a name of its own, an alias; it keeps `from: { param, key }`), `/choice/remove` |
-| executions | `check/exec/list`, `/get`, `/create { plan, name? }`, `/update`, `/run { id, isDetached? }`, `/pause`, `/frozen` (the plan as frozen, with its `view` and `document`), `/receipt { id, action }`, `/outcome/list`, `/report`, `/export { id, format }`, `/remove` |
+| executions | `check/exec/list`, `/get` (with `runList`, `logList`, `errorList`), `/create { plan, name? }`, `/update`, `/run { id, isDetached? }`, `/pause`, `/frozen` (the plan as frozen, with its `view` and `document`), `/receipt { id, action }`, `/outcome/list`, `/report`, `/remove` |
+| a report as a file | `check/exec/export { id, isPlan?, isExec?, container?, path?, fileName? }` (to `path`, else into `export/resource/` for `file/download`), `check/exec/export/size { id }`; read again: `check/report/list`, `/get { key }`, `/plan`, `/exec`, `/receipt { key, action }`, `/outcome/list { key, action, outcome?, batch? }`, `/remove` ([A report as a file](#a-report-as-a-file)) |
 | the graph | `check/graph` |
 
 Every answer is `{ code, message, data }` ([Answers](dmt_impl_api.md#answers)). From the command line ([dmt_impl_cli.md](dmt_impl_cli.md)):
@@ -338,9 +388,13 @@ dmt check-exec create <plan id>
 dmt check-exec run <execution id>                                          # ctrl-c pauses; run again goes on
 dmt check-exec report <execution id>
 dmt check-exec outcome <execution id> <action id> --outcome different
-dmt check-exec export <execution id> --format yaml
+dmt check-exec export <execution id> --plan --exec --out report.zip    # at any moment; --plan, --exec each as wanted
+dmt file open report.zip                                                 # a report read again (or: dmt file import)
+dmt check-report show <report key> --log                                 # its state, receipts, runs, errors, the log
 ```
 
 ## Tests
 
-`backend/tests/test_check_depend.py`: a plan saved into its version and as a new one, nothing to save said, changes thrown away, another version checked out (refused with changes not saved), a version read alone never written; an execution freezing its plan into a resource of its own (where it came from, the view and the document with its own tables), the version it was made from kept as it was, the plan removed and the execution run still; an execution of changes not saved saying so and locking nothing; **the tables of a plan**: an action made copying its tables in once; a table not in its database yet checked by a copy assumed to be there (said `table-not-read`, the plan runnable), renamed for it and its change accepted; a version keeping what its actions read, a column taken out of a new one, the actions moved to it and the column said missing, put back, changed and accepted, copied again from its database; an action moved to another table holding what it expects against it; a table not of the plan leaving its action out, pointed at one, a version it lacks; bound to nothing, the actions reading their own tables and not running; a plan of the format before its tables read as one holding them; a plan in a file holding its tables, saved into it, refused a new version, run; a column gone leaving its rules out, pointed at another column, its rules dropped, a column of a key not dropped from there; what a schema gives localized into the actions; a scope gone narrowing nothing. `backend/tests/test_worker.py`: a task given a worker of each type it names or nothing, two of one type when two answer, an unhealthy worker hired by nobody and asked again later, waiting longer each time up to the max; with one connection on each side one batch at a time, more with more workers (a pool, `workerPerConnection`), `maxConcurrency` still the bound; one database on both sides; a worker that stops answering gives its batch back, not counted as a try, every row checked once; a failure of the batch itself tried again as before; a run waiting while no worker of a side answers; a side none of whose workers answer ending the run at its start. `backend/tests/test_scope.py`: what is of concern of a plan through scopes and their groups, actions added for the pairs suggested with their columns matched, the columns left out. `backend/tests/test_check.py`: a plan made from a schema takes its rules from the table maps; what the plan says wrongly is an error and what is not found is tolerated (a rule or an action left out, the rest run, and frozen so); the active reading follows the head a person chose; the example before and after its migration (what is missing before is the same after, but the row changed on purpose); batches cut when the table is about to be checked, of exact sizes; a run that failed goes on without a batch done twice; the report as an item under its execution and as a file; a filter of the source, and one of the target leaving out the rows it does not keep while a missing row stays missing; rows found by a key (missing, ambiguous, an empty key); every way a column is judged the same, a lookup by the records it refers to included (a pair of columns, AND, OR, NOT, a record not where its lookup says); an action run as a function; the name of what a lookup refers to read through the mock Web API; what the tool writes against the kinds its package declares. The example makes a plan and runs it ([dmt_impl_example.md](dmt_impl_example.md)).
+`backend/tests/test_check_depend.py`: a plan saved into its version and as a new one, nothing to save said, changes thrown away, another version checked out (refused with changes not saved), a version read alone never written; an execution freezing its plan into a resource of its own (where it came from, the view and the document with its own tables), the version it was made from kept as it was, the plan removed and the execution run still; an execution of changes not saved saying so and locking nothing; **the tables of a plan**: an action made copying its tables in once; a table not in its database yet checked by a copy assumed to be there (said `table-not-read`, the plan runnable), renamed for it and its change accepted; a version keeping what its actions read, a column taken out of a new one, the actions moved to it and the column said missing, put back, changed and accepted, copied again from its database; an action moved to another table holding what it expects against it; a table not of the plan leaving its action out, pointed at one, a version it lacks; bound to nothing, the actions reading their own tables and not running; a plan of the format before its tables read as one holding them; a plan in a file holding its tables, saved into it, refused a new version, run; a column gone leaving its rules out, pointed at another column, its rules dropped, a column of a key not dropped from there; what a schema gives localized into the actions; a scope gone narrowing nothing. `backend/tests/test_worker.py`: a task given a worker of each type it names or nothing, two of one type when two answer, an unhealthy worker hired by nobody and asked again later, waiting longer each time up to the max; with one connection on each side one batch at a time, more with more workers (a pool, `workerPerConnection`), `maxConcurrency` still the bound; one database on both sides; a worker that stops answering gives its batch back, not counted as a try, every row checked once; a failure of the batch itself tried again as before; a run waiting while no worker of a side answers; a side none of whose workers answer ending the run at its start. `backend/tests/test_scope.py`: what is of concern of a plan through scopes and their groups, actions added for the pairs suggested with their columns matched, the columns left out. `backend/tests/test_check.py`: a plan made from a schema takes its rules from the table maps; what the plan says wrongly is an error and what is not found is tolerated (a rule or an action left out, the rest run, and frozen so); the active reading follows the head a person chose; the example before and after its migration (what is missing before is the same after, but the row changed on purpose); batches cut when the table is about to be checked, of exact sizes; a run that failed goes on without a batch done twice; the report as an item under its execution (its runs, its log) and as a file; a filter of the source, and one of the target leaving out the rows it does not keep while a missing row stays missing; rows found by a key (missing, ambiguous, an empty key); every way a column is judged the same, a lookup by the records it refers to included (a pair of columns, AND, OR, NOT, a record not where its lookup says); an action run as a function; the name of what a lookup refers to read through the mock Web API; what the tool writes against the kinds its package declares. The example makes a plan and runs it ([dmt_impl_example.md](dmt_impl_example.md)).
+
+`backend/tests/test_check_report.py`: **what the runs did** (a report before any run; a failed run saying its batch errors, tried again then given up, with their trace, and its log, the page of the execution saying the same; a run that ended without saying so; workers stopping and answering again, a batch given back; a plan lost, what the runs did still told and the report written without it); **a report as a file** (written with the plan and the execution as a zip, refused as one YAML file, its run folder carried but its keys and lock; opened as External under the reports, relating to nothing, its plan and its execution as they were, every row read from the run folder it carries; read only, Save As carrying the run folder, closed taking it away; written alone, imported, its receipts' first rows, removed; of an example, opened as External all the same; a file of the format before; a zip naming a file outside its folder refused).

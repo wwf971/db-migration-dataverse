@@ -65,6 +65,15 @@ class RoundTripCase(Base):
     def key_of(self, kind: str) -> str:
         if kind == 'connection':
             return 'c-web'
+        if kind == 'check-report':
+            # a report is a resource of its own once read from a file (doc/chk_impl.md#a-report-as-a-file): the
+            # report of the example's execution with its plan, imported (the execution's own is {exec}.report)
+            found = next((one['key'] for one in self.project.workspace.records(kind) if '.' not in one['key']), None)
+            if found:
+                return found
+            execution = next(one['key'] for one in self.project.workspace.records('check-exec'))
+            out = self.call('check/exec/export', id=execution, isPlan=True, container='yaml')
+            return self.call('file/import', path=self.project.path('export', 'resource', out['exportId'] + '.yaml'))['key']
         return next(one['key'] for one in self.project.workspace.records(kind))
 
     def test_every_kind_both_containers(self):

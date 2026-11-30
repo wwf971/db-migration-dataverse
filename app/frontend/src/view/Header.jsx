@@ -54,7 +54,7 @@ import { checkPlanNew } from './check-act.js';
 import { DRAG, HEADER_HEIGHT, NO_DRAG, PAD_LEFT, PAD_RIGHT } from './window-chrome.js';
 import { SteadyText } from '../components/SteadyText.jsx';
 import { isApp } from '../api.js';
-import { fileImportPick, fileKindList, fileKindLoad, fileOpenPick, kindOfPath } from '../file/file-act.js';
+import { exportOfPath, fileImportPick, fileKindList, fileKindLoad, fileOpenPick, kindOfPath } from '../file/file-act.js';
 
 export { HEADER_HEIGHT };
 
@@ -178,6 +178,8 @@ const HeaderMenus = observer(function HeaderMenus() {
   const shownKind = moreAnchor ? kindOfPath(store.path, fileKindList.list) : null;
   const shownPath = shownKind ? `${shownKind.pathPrefix}${shownKind.key}` : '';
   const shownName = shownKind ? t(store.graph.get(shownPath)?.label ?? shownKind.key) : '';
+  // a page whose resource is no file of its own may still write one (a check execution: a report of it)
+  const otherExport = moreAnchor && !shownKind ? exportOfPath(store.path) : null;
   return (
     <>
       <HeaderButton title={t('New…')} disabled={!workspace} onClick={(event) => setNewAnchor(event.currentTarget)}><AddOutlined sx={{ fontSize: 18 }} /></HeaderButton>
@@ -215,9 +217,9 @@ const HeaderMenus = observer(function HeaderMenus() {
         {workspace && <FileMenuItem icon={<FileOpenOutlined sx={{ fontSize: 18 }} />} label={t('Open a file as External…')} onClick={fileOpenPick}
           why={isApp() ? '' : t('A browser gives no path of a file: import it instead, or drop it on the window')} />}
         {workspace && <FileMenuItem icon={<FileUploadOutlined sx={{ fontSize: 18 }} />} label={t('Import a file…')} onClick={fileImportPick} />}
-        {workspace && <FileMenuItem icon={<SaveAltOutlined sx={{ fontSize: 18 }} />} label={shownKind ? t('Export {name}…', { name: shownName }) : t('Export…')}
-          why={shownKind ? '' : t('Shown on the page of a resource kept as a file: a database, a connection, a pool, a migration schema or plan, a check plan, a diagram')}
-          onClick={() => store.dialogOpen('file-export', { key: shownKind.key, name: shownName, container: shownKind.container })} />}
+        {workspace && <FileMenuItem icon={<SaveAltOutlined sx={{ fontSize: 18 }} />} label={shownKind ? t('Export {name}…', { name: shownName }) : otherExport ? otherExport.label : t('Export…')}
+          why={shownKind || otherExport ? '' : t('Shown on the page of a resource kept as a file (a database, a connection, a pool, a migration schema or plan, a check plan, a diagram, a check report), or of a check execution: a report of it')}
+          onClick={() => (shownKind ? store.dialogOpen('file-export', { key: shownKind.key, name: shownName, container: shownKind.container, path: shownPath }) : otherExport.onClick())} />}
         <Divider />
         <MenuItem dense onClick={() => store.dialogOpen('app-config')}><ListItemIcon><TuneOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Settings…')}</MenuItem>
         {/* the shape the app was left in, and its stale entries (doc/dmt_impl_config.md#remembered-state) */}

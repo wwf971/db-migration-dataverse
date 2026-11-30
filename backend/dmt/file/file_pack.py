@@ -11,6 +11,9 @@
     base       of a temp file only: { hash } of the file its changes were made on
     itemList   its items, the main one first: [{ part, kind, name, lang, pathList, data }]; part ''
                is the main item, else the suffix of its key under the main key ('.scope.ab')
+    fileList   of a kind whose run folder goes with it (isRunFile: a check report holding the execution
+               as it was): [{ path, size }], the files of run/{folder}/{key}/ by their path there. Only a
+               zip carries them (run/{path}); placed, they are its run folder again
 
 **Two containers of one layout** (CONTAINER_LIST):
 
@@ -18,6 +21,9 @@
     zip    a folder of files: resource.yaml (the manifest above, each item saying its file instead of
            its data) and item/{part}.yaml (a reading: item/{part}.json, as the tool keeps it), so a
            database with thousands of tables is a zip a person can still open and read
+
+A file holding a main item alone, of a format a kind declares (bareFormat: a check report a version
+before wrote as JSON or YAML), is read as a pack of that kind (pack_of_bare).
 
 A YAML text is written with yaml_text_write (dmt/util/yaml_text.py): over the text the file had, only
 what changed is rewritten, so what a person wrote around the values (comments, order, quoting) stays.
@@ -36,9 +42,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from dmt.core.error import invalid, not_found
-from dmt.file.file_kind import CONTAINER_LIST, EXTENSION_BY_CONTAINER, FILE_KIND, draft_of, kind_declared, part_of, secret_cut
+from dmt.file.file_kind import CONTAINER_LIST, EXTENSION_BY_CONTAINER, FILE_KIND, RUN_FILE_FOLDER, draft_of, kind_declared, kind_of_bare, part_of, path_of, secret_cut
 from dmt.util.fileio import hash_data, yaml_read
-from dmt.util.ids import time_now
+from dmt.util.ids import id_new, time_now
 from dmt.util.yaml_text import yaml_text_read, yaml_text_write
 
 PACK_FORMAT = 'dmt.resource/1'
@@ -49,6 +55,12 @@ READING_KIND_SET = {'table-list', 'choice-list', 'canvas', 'mig-schema-frozen'}
 HEADER = ('# A resource of db-migration-tool (doc/dmt_impl_file.md): open it in the app (drop it on the window), or\n'
           '# import it: dmt file open | import <file>. What it names outside itself is listed under needList.\n')
 ZIP_MAGIC = b'PK\x03\x04'
+# what of a run folder never goes into a file: who runs it now, a request to it, and the keys of the
+# target a run reads again (what a run needs, not what it found)
+RUN_FILE_SKIP = {'run.lock', 'control.json'}
+RUN_FILE_SKIP_FOLDER = {'key'}
+# a path of a file carried in a pack: words of letters, digits, '.', '_', '-' joined by '/', none '..'
+FILE_PATH_REGEX = re.compile(r'^(?!.*(^|/)\.\.?(/|$))[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$')
 
 
 def container_of(path: str, data: Optional[bytes] = None) -> str:
@@ -101,6 +113,39 @@ def _need_list(project, main_key: str, item_list: List[dict]) -> List[dict]:
     return out
 
 
+def run_file_list(folder: str) -> List[dict]:
+    """the files of a run folder that go into a file: [{ path, size, source }] by their path in it
+    (posix), the lock, a request and the keys of the target left out"""
+    out: List[dict] = []
+    if not folder or not os.path.isdir(folder):
+        return out
+    for base, dir_list, name_list in os.walk(folder):
+        relative = os.path.relpath(base, folder)
+        if relative == '.':
+            dir_list[:] = [one for one in dir_list if one not in RUN_FILE_SKIP_FOLDER]
+        dir_list.sort()
+        for name in sorted(name_list):
+            if relative == '.' and name in RUN_FILE_SKIP or name.endswith('.tmp'):
+                continue
+            source = os.path.join(base, name)
+            path = name if relative == '.' else f'{relative.replace(os.sep, "/")}/{name}'
+            if FILE_PATH_REGEX.match(path):
+                out.append({'path': path, 'size': os.path.getsize(source), 'source': source})
+    return out
+
+
+def pack_envelope(kind: str, name: str, key: str, item_list: List[dict], folder: str = 'real', need_list: Optional[List[dict]] = None,
+                  file_list: Optional[List[dict]] = None) -> dict:
+    """a pack of items made here: what it is, when and from what it was written"""
+    from dmt import __version__ as version
+    out = {'format': PACK_FORMAT, 'kind': kind, 'name': name or key, 'key': key, 'toolList': list(kind_declared(kind)['toolList']),
+           'written': {'time': time_now(), 'by': 'db-migration-tool', 'version': version, 'folder': folder or 'real'},
+           'needList': list(need_list or []), 'itemList': item_list}
+    if file_list:
+        out['fileList'] = file_list
+    return out
+
+
 def pack_build(project, key: str, is_temp: bool = False) -> dict:
     """the pack of a resource of the workspace, its items at their heads. What is saved (is_temp False):
     its main item as a person works on it, a draft's document folded in (a check plan's changes not
@@ -130,10 +175,9 @@ def pack_build(project, key: str, is_temp: bool = False) -> dict:
             continue
         item_list.append({'part': part, 'kind': one.get('kind') or '', 'name': one.get('name') or '', 'lang': _item_lang(workspace, one['key']),
                           'pathList': list(one.get('pathList') or []), 'data': secret_cut(one.get('kind') or '', data)})
-    from dmt import __version__ as version
-    return {'format': PACK_FORMAT, 'kind': kind, 'name': record.get('name') or (main or {}).get('name') or key, 'key': key, 'toolList': list(declared['toolList']),
-            'written': {'time': time_now(), 'by': 'db-migration-tool', 'version': version, 'folder': record.get('partition') or 'real'},
-            'needList': _need_list(project, key, item_list), 'itemList': item_list}
+    folder = record.get('partition') or 'real'
+    file_list = run_file_list(project.run_dir(folder, key)) if declared.get('isRunFile') else None
+    return pack_envelope(kind, record.get('name') or (main or {}).get('name') or key, key, item_list, folder, _need_list(project, key, item_list), file_list)
 
 
 def pack_hash(pack: dict) -> str:
@@ -142,8 +186,21 @@ def pack_hash(pack: dict) -> str:
     return hash_data({'kind': pack.get('kind'), 'itemList': [{key: one.get(key) for key in ('part', 'kind', 'name', 'data')} for one in pack.get('itemList') or []]})
 
 
+def pack_of_bare(value: dict, kind: str) -> dict:
+    """a file holding a main item alone (of the format its kind declares) as a pack of that kind: its key
+    a new id, its name what it says of itself"""
+    declared = kind_declared(kind)
+    key = id_new()
+    name = str(value.get('name') or (value.get('exec') or {}).get('name') or declared['label'])
+    return {'format': PACK_FORMAT, 'kind': kind, 'name': name, 'key': key, 'toolList': list(declared['toolList']), 'written': {'format': value.get('format')},
+            'needList': [], 'itemList': [{'part': '', 'kind': kind, 'name': name, 'lang': declared.get('lang') or 'yaml', 'pathList': [path_of(kind, key)], 'data': value}]}
+
+
 def pack_check(value: Any, what: str = 'the file') -> dict:
     """a pack read from a file, checked: refused (invalid) when it is no resource file of the tool"""
+    bare = kind_of_bare(value)
+    if bare:
+        value = pack_of_bare(value, bare)
     if not isinstance(value, dict) or value.get('format') != PACK_FORMAT:
         said = value.get('format') if isinstance(value, dict) else None
         raise invalid(f'{what} is no resource file of db-migration-tool (format {PACK_FORMAT})' + (f': it says format {said}' if said else ''))
@@ -166,6 +223,15 @@ def pack_check(value: Any, what: str = 'the file') -> dict:
     if not str(value.get('key') or '').strip():
         raise invalid(f'{what} says no key of its resource')
     value['needList'] = [one for one in value.get('needList') or [] if isinstance(one, dict) and one.get('key')]
+    file_list = value.get('fileList') or []
+    if file_list and not (FILE_KIND.get(kind) or {}).get('isRunFile'):
+        raise invalid(f'{what}: a {kind_declared(kind)["label"].lower()} carries no files')
+    for one in file_list:
+        # a path climbing out of the folder it is placed in, or naming the disk, is never followed
+        if not isinstance(one, dict) or not FILE_PATH_REGEX.match(str(one.get('path') or '')):
+            raise invalid(f'{what}: {(one or {}).get("path") if isinstance(one, dict) else one} is no path of a file it may carry')
+    if file_list:
+        value['fileList'] = [{'path': str(one['path']), 'size': int(one.get('size') or 0), **({'source': one['source']} if one.get('source') else {})} for one in file_list]
     return value
 
 
@@ -178,7 +244,41 @@ def _part_file(part: str, kind: str) -> str:
 
 
 def _manifest_of(pack: dict) -> dict:
-    return {key: value for key, value in pack.items() if key != 'itemList'}
+    """what the manifest of a zip says: the pack but its items (and what it holds only in memory)"""
+    out = {key: value for key, value in pack.items() if key != 'itemList' and not key.startswith('_')}
+    if pack.get('fileList'):
+        out['fileList'] = [{'path': one['path'], 'size': one.get('size') or 0} for one in pack['fileList']]
+    return out
+
+
+def _file_entry(path: str) -> str:
+    return f'{RUN_FILE_FOLDER}/{path}'
+
+
+def pack_file_bytes(pack: dict, one: dict) -> bytes:
+    """the bytes of a file a pack carries: from where it lies (a pack built here), else from the zip it was read from"""
+    if one.get('source'):
+        with open(one['source'], 'rb') as stream:
+            return stream.read()
+    data = pack.get('_zip')
+    if data is None:
+        raise invalid(f'the file {one["path"]} of the pack is nowhere to read')
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return archive.read(_file_entry(one['path']))
+
+
+def pack_file_place(pack: dict, folder: str) -> int:
+    """the files a pack carries written into a folder (its run folder), each where its path says and
+    never outside it: how many"""
+    count = 0
+    root = os.path.realpath(folder)
+    for one in pack.get('fileList') or []:
+        target = os.path.realpath(os.path.join(root, *one['path'].split('/')))
+        if not target.startswith(root + os.sep):
+            raise invalid(f'{one["path"]} lies outside the folder a file is placed in')
+        file_write_whole(target, pack_file_bytes(pack, one))
+        count += 1
+    return count
 
 
 def pack_text_build(pack: dict, text_before: Optional[str] = None) -> dict:
@@ -194,6 +294,9 @@ def pack_bytes_build(pack: dict, container: str, before: Optional[bytes] = None)
     comments kept): (bytes, { isKept, why, isTextBefore, isCommentLost }): isCommentLost when there
     was a text before and what a person wrote around its values could not be kept (why)"""
     if container == 'yaml':
+        if pack.get('fileList'):
+            raise invalid(f'{pack.get("name") or "the resource"} carries {len(pack["fileList"])} files of its run (every row\'s outcome): '
+                          'a YAML file holds none, so it is written as a zip')
         text_before = before.decode('utf-8') if before and container_of('', before) == 'yaml' else None
         written = pack_text_build(pack, text_before)
         return written['text'].encode('utf-8'), {'isKept': written['isKept'], 'why': written['why'], 'isTextBefore': text_before is not None,
@@ -229,6 +332,11 @@ def pack_bytes_build(pack: dict, container: str, before: Optional[bytes] = None)
         archive.writestr(MANIFEST_FILE, head['text'])
         for name, text in entry_list:
             archive.writestr(name, text)
+        for one in pack.get('fileList') or []:
+            if one.get('source'):
+                archive.write(one['source'], _file_entry(one['path']))
+            else:
+                archive.writestr(_file_entry(one['path']), pack_file_bytes(pack, one))
     is_kept = bool(entry_before) and not kept_list
     return buffer.getvalue(), {'isKept': is_kept, 'why': kept_list[0] if kept_list else ('' if entry_before else 'no file before: written as the tool writes it'),
                                'isTextBefore': bool(entry_before), 'isCommentLost': bool(kept_list)}
@@ -239,9 +347,14 @@ def pack_from_bytes(data: bytes, what: str = 'the file') -> Tuple[dict, str]:
     container = container_of('', data)
     if container == 'yaml':
         try:
-            value = yaml_text_read(data.decode('utf-8'))
+            text = data.decode('utf-8-sig')
+            # a JSON text (a report a version before wrote) read as JSON: YAML does not take every one of them
+            value = _json_or_none(text) if text.lstrip().startswith('{') else None
+            value = yaml_text_read(text) if value is None else value
         except (UnicodeDecodeError, yaml.YAMLError) as error:
             raise invalid(f'{what} does not read as YAML: {error}')
+        if isinstance(value, dict) and value.get('fileList'):
+            raise invalid(f'{what} says it carries files: only a zip does')
         return pack_check(value, what), container
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -262,11 +375,25 @@ def pack_from_bytes(data: bytes, what: str = 'the file') -> Tuple[dict, str]:
                 data_one = json.loads(text) if name.endswith('.json') else yaml_text_read(text)
                 item_list.append({**{key: value for key, value in one.items() if key != 'file'}, 'data': data_one})
             manifest['itemList'] = item_list
+            for one in manifest.get('fileList') or []:
+                if isinstance(one, dict) and FILE_PATH_REGEX.match(str(one.get('path') or '')) and _file_entry(one['path']) not in name_set:
+                    raise invalid(f'{what}: it says it carries {one["path"]}, which the zip lacks')
     except zipfile.BadZipFile as error:
         raise invalid(f'{what} is no readable zip: {error}')
     except (UnicodeDecodeError, ValueError, yaml.YAMLError) as error:
         raise invalid(f'{what}: an entry of the zip does not read: {error}')
-    return pack_check(manifest, what), container
+    pack = pack_check(manifest, what)
+    if pack.get('fileList'):
+        # its files are read from the zip when they are placed, never all at once
+        pack['_zip'] = data
+    return pack, container
+
+
+def _json_or_none(text: str):
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
 
 
 def pack_read(path: str) -> Tuple[dict, str, bytes]:

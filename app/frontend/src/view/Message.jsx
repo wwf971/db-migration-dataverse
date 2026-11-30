@@ -34,7 +34,7 @@ import { BlockMap } from '../components/BlockMap.jsx';
 import { POOL_STATE_LIST, poolBlockMap } from '../blockmap/block-data.js';
 import { textCopy } from '../components/LogList.jsx';
 import { SidewaysScroll } from '../components/SidewaysScroll.jsx';
-import { DataTable, Empty, FormDialog, ResourceIcon, ResourceLink, Section, timeShort } from '../components/index.jsx';
+import { DataTable, Empty, FormDialog, ResourceIcon, ResourceLink, Section, sizeText, timeShort } from '../components/index.jsx';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
 import { HEADER_HEIGHT } from './Header.jsx';
@@ -233,7 +233,6 @@ export const MessageSection = observer(function MessageSection({ target, countMa
 
 // ---------- the panel of every message
 
-const sizeText = (byteCount) => (byteCount < 1024 ? `${byteCount} B` : byteCount < 1024 * 1024 ? `${(byteCount / 1024).toFixed(1)} KB` : `${(byteCount / 1024 / 1024).toFixed(1)} MB`);
 
 // The log itself, under the head of the panel: how many messages it keeps on disk and how much room
 // they take, and the button that empties it. The log is kept for good until then

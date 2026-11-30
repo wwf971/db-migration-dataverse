@@ -7,6 +7,8 @@ was made. Its items (in the partition of its plan) say what it is; its run folde
                                        document with every definition it used, its parameters, every
                                        action compiled (its spec), what was left out, the plan drawn
     {id}.report    check-report        its report: the receipt of every action. There once it is complete
+                                       (before, built from what the runs left whenever it is asked for;
+                                       written as a file of its own at any moment: dmt/check/check_report.py)
 
     run/{partition}/{id}/    journal.jsonl, run.lock, control.json, run.log   the engine's (dmt/run)
                              prepare/{action}.json   what was decided when the table was about to be
@@ -30,11 +32,13 @@ maxConcurrency is only an upper bound. A worker that stops answering while it wo
 back (TaskRequeue: not checked at all, done again by another), and is asked again later, waiting
 longer each time, until it answers.
 
+What the runs did (when each started and stopped, the log of what they did, every error met) is told
+from its journal by dmt/check/check_log.py, said by describe and carried by the report.
+
 Start reading at CheckExec.run and at the three handlers under it.
 """
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -42,27 +46,25 @@ import sys
 import threading
 from typing import Any, Dict, List, Optional
 
-import yaml
-
 from dmt.check.check_action import (ACTION_KIND_BY_ID, COUNT_KEY_LIST, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, count_add, count_empty, receipt_build)
+from dmt.check.check_log import journal_log, process_log_of, row_error_list
 from dmt.check.check_plan import ROOT_PATH, CheckPlan, plan_freeze
-from dmt.core.error import conflict, invalid, not_found
+from dmt.core.error import DmtError, conflict, invalid, not_found
 from dmt.core.resource import folder_describe
 from dmt.driver.base import DriverError
 from dmt.run.engine import LEASE_NONE, Engine, StepHandler, TaskContext, TaskFatal
 from dmt.run.worker import Worker, WorkerPool
 from dmt.run.instance import (RUN_LOG_FILE, STATUS_COMPLETED, STATUS_CREATED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_RUNNING, Instance)
-from dmt.util.fileio import Journal, hash_data, json_read, json_write_atomic, jsonl_iter, jsonl_write_atomic, text_write_atomic
-from dmt.util.ids import id_new, name_default, slug_from, time_now, time_stamp
+from dmt.util.fileio import Journal, hash_data, json_read, json_write_atomic, jsonl_iter, jsonl_write_atomic
+from dmt.util.ids import id_new, name_default, time_now
 from dmt.util.process import detached_kwargs
 
 KIND_EXEC = 'check-exec'
 KIND_FROZEN = 'check-plan-frozen'
 KIND_REPORT = 'check-report'
-REPORT_FORMAT = 'dmt.check-report/1'
-EXPORT_FORMAT_LIST = ['json', 'yaml']
-# a text of a report larger than this is written to its file and not answered with it
-EXPORT_TEXT_MAX = 4_000_000
+# the report (doc/chk_impl.md#the-report); /1 (a version before: no runs, no log, no errors) is still read
+REPORT_FORMAT = 'dmt.check-report/2'
+REPORT_FORMAT_PREFIX = 'dmt.check-report/'
 
 STATE_BEFORE = 'before'
 STATE_ONGOING = 'ongoing'
@@ -155,6 +157,23 @@ def key_file(folder: str, action_id: str) -> str:
 
 def outcome_file(folder: str, action_id: str, index: Any) -> str:
     return os.path.join(folder, 'outcome', action_id, f'{index}.jsonl')
+
+
+def outcome_list_of(folder: str, action_id: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0) -> dict:
+    """the outcomes of the rows of an action, from a run folder (an execution's, or the one a report file
+    carries): of one outcome, of one batch"""
+    prepared = json_read(prepare_file(folder, action_id), None) or {}
+    out, total = [], 0
+    for one in prepared.get('batchList') or []:
+        if batch is not None and one['index'] != int(batch):
+            continue
+        for row in jsonl_iter(outcome_file(folder, action_id, one['index'])):
+            if outcome and row.get('outcome') != outcome:
+                continue
+            total += 1
+            if total > offset and len(out) < limit:
+                out.append({**row, 'batch': one['index']})
+    return {'outcomeList': out, 'total': total, 'offset': offset}
 
 
 class OneTaskHandler(StepHandler):
@@ -428,6 +447,11 @@ class CheckExec:
                 'isClean': mini['isClean'], 'summary': mini['summary'], 'rowCount': (prepared or {}).get('rowCount'), 'batchTotal': len(batch_list), 'batchDone': done, 'batchFailed': failed,
                 'count': count, 'error': error, 'batchList': batch_list, 'prepared': prepared}
 
+    def journal_log(self, frozen: Optional[dict] = None) -> dict:
+        """what its runs did, from its journal: { runList, logList, errorList } (dmt/check/check_log.py)"""
+        name_by = {spec['id']: spec.get('name') or spec['id'] for spec in (frozen or {}).get('actionList') or []}
+        return journal_log(self.instance.event_list(), name_by)
+
     def describe(self, is_detailed: bool = False) -> dict:
         st = self.state()
         state = self.state_of(st)
@@ -438,7 +462,9 @@ class CheckExec:
         try:
             frozen = self.frozen()
         except Exception as error:
-            return {**out, 'problem': str(getattr(error, 'message', error)), 'count': count_empty(), 'progress': {'actionDone': 0, 'actionTotal': 0, 'batchDone': 0, 'batchTotal': 0}, 'actionList': []}
+            out = {**out, 'problem': str(getattr(error, 'message', error)), 'count': count_empty(), 'progress': {'actionDone': 0, 'actionTotal': 0, 'batchDone': 0, 'batchTotal': 0}, 'actionList': []}
+            # what its runs did is told by its journal, whatever became of its plan
+            return {**out, **self.journal_log(None)} if is_detailed else out
         action_list = [self._action_state(spec, st, is_ongoing) for spec in frozen['actionList']]
         count = count_empty()
         for one in action_list:
@@ -461,7 +487,10 @@ class CheckExec:
         out['connectList'] = [{'param': step_id[len('connect.'):], 'status': step['status'], 'error': step.get('error'), **(((st.task_by_key.get(f'{step_id}\trun') or {}).get('result')) or {})}
                               for step_id, step in st.step_by_id.items() if step_id.startswith('connect.')]
         out['workerList'] = _worker_list_described(st, frozen)
-        out['runList'] = st.run_list
+        said = self.journal_log(frozen)
+        out['runList'] = said['runList']
+        out['logList'] = said['logList']
+        out['errorList'] = said['errorList'] + row_error_list(out['actionList'])
         out['dir'] = os.path.relpath(self.dir, self.project.root)
         return out
 
@@ -547,41 +576,46 @@ class CheckExec:
 
     def outcome_list(self, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0) -> dict:
         """the outcomes of the rows of an action: of one outcome, of one batch"""
-        spec = self._spec(action)
-        prepared = json_read(prepare_file(self.dir, spec['id']), None) or {}
-        out, total = [], 0
-        for one in prepared.get('batchList') or []:
-            if batch is not None and one['index'] != int(batch):
-                continue
-            for row in jsonl_iter(outcome_file(self.dir, spec['id'], one['index'])):
-                if outcome and row.get('outcome') != outcome:
-                    continue
-                total += 1
-                if total > offset and len(out) < limit:
-                    out.append({**row, 'batch': one['index']})
-        return {'outcomeList': out, 'total': total, 'offset': offset}
+        return outcome_list_of(self.dir, self._spec(action)['id'], outcome, batch, limit, offset)
 
     def report_build(self) -> dict:
-        """The report (doc/chk_impl.md#the-report): the receipt of every action, and their counts
-        summed. Built from what the runs left, at any moment: of an execution not complete, it says so"""
+        """The report (doc/chk_impl.md#the-report): the receipt of every action and their counts summed,
+        the runs (when each started and stopped, how it ended), the log of what they did, every error met,
+        what a detached run printed. Built from what the runs left, at any moment, whatever its state (not
+        run yet, going, paused, failed, complete), said so; a plan it lost is said too (problem), what its
+        runs did still told"""
         st = self.state()
         state = self.state_of(st)
-        frozen = self.frozen()
+        time_list = [one.get('timeStart') for one in st.run_list if one.get('timeStart')]
+        out = {'format': REPORT_FORMAT, 'exec': {'key': self.id, 'name': self.data.get('name') or self.id, 'note': self.data.get('note') or '', 'timeCreated': self.data.get('timeCreated')},
+               'from': dict(self.data.get('from') or {}), 'time': time_now(), 'timeStart': min(time_list) if time_list else None,
+               'timeEnd': st.run_list[-1].get('timeEnd') if st.run_list else None, **state, 'isComplete': state['state'] == STATE_COMPLETE}
+        try:
+            frozen = self.frozen()
+        except DmtError as error:
+            said = self.journal_log(None)
+            return {**out, 'problem': error.message, 'isClean': False, 'actionCount': 0, 'actionCleanCount': 0, 'batchCount': 0, 'count': count_empty(),
+                    'progress': {'actionDone': 0, 'actionTotal': 0, 'batchDone': 0, 'batchTotal': 0}, 'option': {}, 'paramList': [], 'leftOutList': [],
+                    **said, 'processLog': process_log_of(self.dir), 'actionList': []}
         receipt_list = [self.receipt(spec['id'], st) for spec in frozen['actionList']]
         count = count_empty()
         for receipt in receipt_list:
             if receipt['kind'] == 'row-compare':
                 count_add(count, receipt['count'])
-        time_list = [one.get('timeStart') for one in st.run_list if one.get('timeStart')]
-        return {'format': REPORT_FORMAT, 'exec': {'key': self.id, 'name': self.data.get('name') or self.id}, 'from': {**(frozen.get('from') or {}), 'hash': frozen.get('hash')},
-                'time': time_now(), 'timeStart': min(time_list) if time_list else None, 'timeEnd': st.run_list[-1].get('timeEnd') if st.run_list else None,
-                'state': state['state'], 'isComplete': state['state'] == STATE_COMPLETE,
+        said = self.journal_log(frozen)
+        batch_list = [batch for receipt in receipt_list for batch in receipt['batchList']]
+        return {**out, 'from': {**(frozen.get('from') or {}), 'hash': frozen.get('hash')},
                 'isClean': state['state'] == STATE_COMPLETE and all(receipt['isClean'] for receipt in receipt_list),
                 'actionCount': len(receipt_list), 'actionCleanCount': sum(1 for receipt in receipt_list if receipt['isClean']),
-                'batchCount': sum(len(receipt['batchList']) for receipt in receipt_list), 'count': count, 'option': frozen.get('option') or {},
+                'batchCount': len(batch_list), 'count': count,
+                'progress': {'actionDone': sum(1 for receipt in receipt_list if receipt.get('state') == 'done'), 'actionTotal': len(receipt_list),
+                             'batchDone': sum(1 for batch in batch_list if batch.get('state') == 'done'), 'batchTotal': len(batch_list)},
+                'option': frozen.get('option') or {},
                 'paramList': [{key: one.get(key) for key in ('id', 'type', 'database', 'schema', 'name', 'throughName', 'connection', 'pool', 'reading', 'planTable', 'versionByKey') if one.get(key) is not None}
                               for one in frozen.get('paramList') or []],
                 'leftOutList': frozen.get('leftOutList') or [],
+                'runList': said['runList'], 'logList': said['logList'], 'errorList': said['errorList'] + row_error_list(receipt_list),
+                'processLog': process_log_of(self.dir),
                 'actionList': receipt_list}
 
     def report_write(self) -> dict:
@@ -591,25 +625,12 @@ class CheckExec:
         return report
 
     def report(self) -> dict:
-        """the report: the item written when it completed, else as it is now (isLive)"""
+        """the report: the item written when it completed, else as it is now (isLive). An item a version
+        before wrote (format /1: no runs, no log) is built again: what the runs left says the same, and more"""
         found = self.project.workspace.data(key_report(self.id))
-        if found:
+        if found and found.get('format') == REPORT_FORMAT:
             return {**found, 'isLive': False, 'versionId': self.project.workspace.version_head(key_report(self.id))}
-        return {**self.report_build(), 'isLive': True}
-
-    def export(self, export_format: str = 'json') -> dict:
-        """the report as a file of the workspace (export/check-report/): json or yaml"""
-        if export_format not in EXPORT_FORMAT_LIST:
-            raise invalid(f'a report is exported as one of {EXPORT_FORMAT_LIST}')
-        report = {key: value for key, value in self.report().items() if key not in ('isLive', 'versionId')}
-        text = (json.dumps(report, ensure_ascii=False, indent=1) + '\n') if export_format == 'json' else yaml.safe_dump(report, allow_unicode=True, sort_keys=False, default_flow_style=False, width=160)
-        name = f'check-report-{slug_from(self.data.get("name") or self.id, "report")}-{time_stamp()}.{export_format}'
-        file = self.project.path('export', 'check-report', name)
-        os.makedirs(os.path.dirname(file), exist_ok=True)
-        text_write_atomic(file, text)
-        size = os.path.getsize(file)
-        return {'file': file, 'fileName': name, 'dir': os.path.relpath(os.path.dirname(file), self.project.root), 'format': export_format, 'size': size,
-                'isComplete': report.get('isComplete'), **({'text': text} if size <= EXPORT_TEXT_MAX else {})}
+        return {**self.report_build(), 'isLive': not found}
 
 
 def _worker_list_described(st, frozen: dict) -> List[dict]:

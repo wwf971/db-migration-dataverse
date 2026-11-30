@@ -1,10 +1,13 @@
-// Check executions and their reports (doc/chk_impl_ui.md#the-page-of-an-execution): a check plan frozen
-// and run. The page of an execution says its state and why, runs and pauses it, shows its batches as
-// a map of blocks (a group per action, a block per batch, in its state), its workers as blocks too (a
-// group per database parameter: free, at work, not answering), the counts of rows, and its actions as
-// a list, each opening its receipt; while a run goes, it is read again every second.
-// Complete, it holds its report: a page of its own under it (CheckReportDetail), read from the item
-// the run wrote, with what it was made on and its export.
+// Check executions (doc/chk_impl_ui.md#the-page-of-an-execution): a check plan frozen and run. The page
+// of an execution says its state and why, runs and pauses it, shows its batches as a map of blocks (a
+// group per action, a block per batch, in its state), its workers as blocks too (a group per database
+// parameter: free, at work, not answering), the counts of rows, its actions as a list, each opening its
+// receipt, and what its runs did (runs, errors, log: CheckRunLog.jsx); while a run goes, it is read
+// again every second. Its report, and a report written as a file, are CheckReport.jsx.
+//
+// The body of the page (ExecBody) is also the execution as it was that a report file holds
+// (/check/report/{key}/exec): the same sections, read only, its rows read from the run folder the file
+// carries (reportKey given to the dialogs of a receipt and of a batch).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
@@ -22,7 +25,7 @@ import PauseOutlined from '@mui/icons-material/PauseOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import { isApp } from '../api.js';
-import { ActionButton, ActionMenu, Bar, DataTable, DetailDialog, Empty, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, countPad, timeShort, useInterval } from '../components/index.jsx';
+import { ActionButton, ActionMenu, Bar, DataTable, DetailDialog, Empty, FormDialog, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, countPad, timeShort, useInterval } from '../components/index.jsx';
 import { BlockMap } from '../components/BlockMap.jsx';
 import { WORKER_STATE_LIST, workerBlockMap, workerWaitList } from '../blockmap/block-data.js';
 import { store } from '../store.js';
@@ -32,22 +35,24 @@ import { ParamScopeChip, paramScopeHolderList, useScopeListByHolder } from './Ch
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import { actionParamListOf, actionShownSetOf } from './check-data.js';
 import { OutcomeTable, ReceiptView, leftOutHint } from './CheckReceipt.jsx';
+import { ErrorSection, LogSection, RunSection, SaidLink } from './CheckRunLog.jsx';
 import { act } from './dialog-act.js';
 
 export const CheckExecStateChip = ({ exec }) => <StatusChip label={checkExecStateWord(exec, t)} color={checkExecStateColor(exec)} />;
 
 // the plan an execution froze, as a badge: which version of which plan it was made from, opening the
-// plan as it was frozen, read only, in a large dialog (never the plan, which may have changed since)
-export function FrozenPlanChip({ id, from }) {
+// plan as it was frozen, read only, in a large dialog (never the plan, which may have changed since). Of
+// a report read from a file (reportKey): the plan its file holds; greyed out, saying why, when it holds none
+export function FrozenPlanChip({ id, from, reportKey, why = '' }) {
   return (
-    <Chip clickable icon={<ArticleOutlined sx={{ fontSize: 18 }} />} onClick={() => store.dialogOpen('check-plan-read', { execId: id })}
-      title={t('The plan as it was frozen, read only')}
+    <Chip clickable={!why} icon={<ArticleOutlined sx={{ fontSize: 18 }} />} onClick={why ? undefined : () => store.dialogOpen('check-plan-read', reportKey ? { reportKey } : { execId: id })}
+      title={why || t('The plan as it was frozen, read only')} aria-disabled={why ? true : undefined} sx={why ? { opacity: 0.6 } : undefined}
       label={<Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{t('Plan')}: {planFromText(from, t) || t('the plan it froze')}</Box>} />
   );
 }
 
 // what the state means, in a sentence
-function stateSentence(exec) {
+export function stateSentence(exec) {
   if (exec.state === 'before') return t('Made, not run yet: the plan it froze is run batch by batch.');
   if (exec.state === 'ongoing') return t('A run is going: each table is cut into batches as it is about to be checked, and a batch starts once it has a worker of each database it reads.');
   if (exec.state === 'complete') return exec.isClean ? t('Complete: every row checked has its row in the target, the same.') : t('Complete: some rows are not in the target, or not the same. Its report says which.');
@@ -57,22 +62,10 @@ function stateSentence(exec) {
   }[exec.reason] ?? t('Paused by a person: the batches going were given up and are done again by the next run.');
 }
 
-// the report written as a file of the workspace, then shown: its folder in the app, a download in a browser
-export const reportExport = (id, format) => store.run(`check-export:${format}`, async () => {
-  const out = await store.call('check/exec/export', { id, format });
-  if (isApp()) window.dmtApp.pathOpen(`${store.projectRoot}/${out.dir}`);
-  else if (out.text) {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([out.text], { type: format === 'json' ? 'application/json' : 'text/yaml' }));
-    link.download = out.fileName;
-    link.click();
-    URL.revokeObjectURL(link.href);
-  }
-  return out;
-}, (out) => t('Written: {file}', { file: `${out.dir}/${out.fileName}` }));
-
-const ExportMenu = ({ id }) => (
-  <ActionMenu label="Export the report" icon={<FileDownloadOutlined />} itemList={[{ id: 'json', label: 'Export as JSON' }, { id: 'yaml', label: 'Export as YAML' }]} onChoose={(item) => reportExport(id, item.id)} />
+// a report of the execution written as a file, at any moment of it: what goes in is asked step by step
+// (CheckReport.jsx, the dialog check-report-export)
+export const ReportExportButton = ({ id, name, variant }) => (
+  <ActionButton icon={<FileDownloadOutlined />} variant={variant} onClick={() => store.dialogOpen('check-report-export', { id, name })}>Export a report…</ActionButton>
 );
 
 export const CheckExecList = observer(function CheckExecList() {
@@ -100,7 +93,7 @@ export const CheckExecList = observer(function CheckExecList() {
 });
 
 // the actions of an execution or of a report as a list: a row opens the receipt of its action
-function ActionTable({ actionList, onOpen }) {
+export function ActionTable({ actionList, onOpen }) {
   return (
     <DataTable rowList={actionList} rowKey={(row) => row.id ?? row.action?.id} onRowClick={onOpen}
       columnList={[
@@ -136,7 +129,7 @@ function Figure({ label, value, color, hint, children }) {
 // the plan it was made from while that plan is there: a scope is a set of names, held against the
 // tables of the execution, never a part of it), the ids shown (null: every one). The figures of the
 // whole execution are not narrowed
-function useExecShown(execId, paramList, from, actionList) {
+export function useExecShown(execId, paramList, from, actionList) {
   const plan = from?.plan && store.graph.get(`/check/plan/${from.plan}`) ? { key: from.plan, name: from.planName } : null;
   const [selectedByParam, setSelectedByParam] = useState({});
   useEffect(() => { setSelectedByParam({}); }, [execId]);
@@ -153,7 +146,7 @@ function useExecShown(execId, paramList, from, actionList) {
 }
 
 // narrowed by a scope: how many actions are shown of how many, and that the figures are of the whole
-function ScopeShownNote({ shownSet, total }) {
+export function ScopeShownNote({ shownSet, total }) {
   if (!shownSet) return null;
   return (
     <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
@@ -163,7 +156,7 @@ function ScopeShownNote({ shownSet, total }) {
   );
 }
 
-function FigureRow({ actionLabel = 'Actions', actionText, actionNote, batchDone, batchTotal, count }) {
+export function FigureRow({ actionLabel = 'Actions', actionText, actionNote, batchDone, batchTotal, count }) {
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(8, minmax(0, 1fr))' }, gap: 1.25, mt: 3 }}>
       <Figure label={actionLabel} value={actionText}><Typography variant="caption" color="text.secondary" noWrap component="div">{actionNote || ' '}</Typography></Figure>
@@ -197,7 +190,6 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
     if (stateLast === 'ongoing' && data.state !== 'ongoing') store.refresh();
     setStateLast(data.state);
   }, [data?.state]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { shownSet, chips: scopeChips } = useExecShown(id, data?.paramList, data?.from, data?.actionList);
   const path = `/check/exec/${id}`;
   if (!data) return <Page kind="check-exec" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} />;
   if (data.error) return <Page kind="check-exec" title={id} lead={data.error} />;
@@ -208,16 +200,31 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
     setIsStarting(Date.now());
     setTimeout(load, 400);
   });
-  const progress = data.progress ?? {};
   return (
     <Page kind="check-exec" path={path} status={checkExecStatusOf(data)} title={data.name} isExample={data.isExample} badge={<CheckExecStateChip exec={data} />} lead={stateSentence(data)}
       action={<>
         <ActionButton icon={data.state === 'paused' ? <ReplayOutlined /> : <PlayArrowOutlined />} variant="contained" busyKey="check-exec-run" disabled={!canRun} disabledWhy={t(isComplete ? 'It is complete: make a new execution of its plan to check again.' : isOngoing ? 'It is going already.' : 'It is starting.')} onClick={run}>{data.state === 'paused' ? 'Resume' : 'Run'}</ActionButton>
         <ActionButton icon={<PauseOutlined />} busyKey="check-exec-pause" disabled={!isOngoing} disabledWhy={t('It is not going: nothing to pause.')} onClick={() => store.run('check-exec-pause', () => store.call('check/exec/pause', { id }), 'Pausing: the batches going are given up and done again by the next run.')}>Pause</ActionButton>
-        <ExportMenu id={id} />
+        <ReportExportButton id={id} name={data.name} />
         {isApp() && <ActionButton icon={<FolderOpenOutlined />} onClick={() => window.dmtApp.pathOpen(`${store.projectRoot}/${data.dir}`)}>Folder</ActionButton>}
         <ActionMenu label="More" icon={<MoreHoriz />} disabled={isOngoing} disabledWhy={t('Pause it first.')} itemList={[{ id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]} onChoose={() => store.dialogOpen('check-exec-remove', { id, name: data.name })} />
       </>}>
+      <ExecBody data={data} id={id} isOngoing={isOngoing} />
+    </Page>
+  );
+});
+
+// The body of the page of an execution: of one here (live), or the execution as it was that a report
+// file holds (reportKey: read only; its plan as the file holds it, or greyed out saying why: planWhy;
+// its rows from the run folder the file carries)
+export function ExecBody({ data, id, reportKey, planWhy = '', isOngoing = false }) {
+  const { shownSet, chips: scopeChips } = useExecShown(id, data?.paramList, data?.from, data?.actionList);
+  const path = `/check/exec/${id}`;
+  const isComplete = data.state === 'complete';
+  const progress = data.progress ?? {};
+  const dialogOf = (param) => (reportKey ? { ...param, reportKey } : param);
+  return (
+    <>
       {data.problem && <Alert severity="error" sx={{ mt: 2 }}>{data.problem}</Alert>}
       {data.state === 'paused' && data.detail && <Alert severity={data.reason === 'crash' ? 'warning' : 'error'} sx={{ mt: 2, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{data.detail}</Alert>}
       <FigureRow actionText={`${progress.actionDone ?? 0} / ${progress.actionTotal ?? 0}`} actionNote={isComplete ? t('{count} of them clean', { count: data.actionCleanCount ?? 0 }) : ''}
@@ -225,9 +232,9 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
       <Section title={t('What it runs')} lead={t('The plan as it was when the execution was made, frozen into a resource of its own: its parameters, its actions, every table as it was defined then. It says which version of which plan it was made from, and follows none of it: a change of the plan, or a new reading, changes nothing of it.')}>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
           {/* the plan it froze, read whole in a large dialog: not the plan, which may have changed since */}
-          <FrozenPlanChip id={id} from={data.from} />
+          <FrozenPlanChip id={id} from={data.from} reportKey={reportKey} why={planWhy} />
           {(data.paramList ?? []).filter((one) => one.type === 'database').map((one) => (
-            <Chip key={one.id} sx={{ pl: 0.5 }} label={<Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{one.id}: <ResourceLink path={`/database/${one.database}`} />{one.throughPath && <><Typography component="span" variant="inherit" color="text.secondary">{t('through')}</Typography><ResourceLink path={one.throughPath} /></>}</Box>} />
+            <Chip key={one.id} sx={{ pl: 0.5 }} label={<Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{one.id}: <SaidLink path={`/database/${one.database}`} name={one.name} />{one.throughPath && <><Typography component="span" variant="inherit" color="text.secondary">{t('through')}</Typography><SaidLink path={one.throughPath} name={one.throughName} /></>}</Box>} />
           ))}
           <Typography variant="caption" color="text.secondary">{t('frozen {time}', { time: timeShort(data.timeFrozen) })} · {t('{size} rows per batch, at most {count} batches at once', { size: data.option?.batchSize ?? '', count: data.option?.maxConcurrency ?? '' })}</Typography>
         </Stack>
@@ -238,37 +245,34 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
           </Alert>
         )}
       </Section>
-      <WorkerSection data={data} isOngoing={isOngoing} />
+      <WorkerSection data={data} isOngoing={isOngoing} isHeld={Boolean(reportKey)} />
       <Section title={t('Batches')} lead={t('A block per batch, by action, in its state now: a table is cut into batches of ids when it is about to be checked. A block opens the rows of its batch.')} action={scopeChips}>
         <ScopeShownNote shownSet={shownSet} total={data.actionList.length} />
         <Card><CardContent>
-          <BlockMap stateList={BATCH_STATE_LIST} sectionList={checkBlockMap(data.actionList.filter((one) => !shownSet || shownSet.has(one.id)), t)} onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', { id, action: group.id, batch: Number(block.id), name: group.label })} />
+          <BlockMap stateList={BATCH_STATE_LIST} sectionList={checkBlockMap(data.actionList.filter((one) => !shownSet || shownSet.has(one.id)), t)} onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', dialogOf({ id, action: group.id, batch: Number(block.id), name: group.label }))} />
         </CardContent></Card>
       </Section>
       <Section title={t('Actions')} lead={t('Each action with the counts of its rows; a row opens its receipt: what it was asked, its batches, the columns that differ, its rows by outcome.')}>
-        <ActionTable actionList={data.actionList.filter((one) => !shownSet || shownSet.has(one.id))} onOpen={(row) => store.dialogOpen('check-exec-action', { id, action: row.id })} />
+        <ActionTable actionList={data.actionList.filter((one) => !shownSet || shownSet.has(one.id))} onOpen={(row) => store.dialogOpen('check-exec-action', dialogOf({ id, action: row.id }))} />
       </Section>
-      <Section title={t('Report')} lead={t('The receipt of every action and their counts summed, written as an item of the workspace when the execution completes.')}>
-        {data.hasReport
-          ? <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}><ResourceLink path={`${path}/report`} /><ActionButton onClick={() => store.go(`${path}/report`)}>Open the report</ActionButton></Stack>
-          : <Empty>{t('Not complete yet: its report is written when every action is done. What it found so far is above, and can be exported as it is.')}</Empty>}
-      </Section>
-      <Section title={t('Runs')}>
-        <DataTable rowList={(data.runList || []).map((one, index) => ({ ...one, index: index + 1 }))} rowKey={(row) => row.runId} empty="No run yet."
-          columnList={[{ key: 'index', title: 'Run', isNum: true }, { key: 'timeStart', title: 'Started', isNoWrap: true, render: (row) => timeShort(row.timeStart) },
-            { key: 'timeEnd', title: 'Ended', isNoWrap: true, render: (row) => timeShort(row.timeEnd) },
-            { key: 'reason', title: 'How it ended', isNoWrap: true, render: (row) => <StatusChip status={row.reason || 'running'} label={runEndWord(row.reason)} /> },
-            { key: 'request', title: 'Requests', isNum: true, render: (row) => Object.values(row.stat || {}).reduce((sum, one) => sum + (one.request || 0), 0) || '' },
-            { key: 'error', title: 'Error', render: (row) => <Typography variant="body2" component="span" sx={{ fontSize: 12.5, overflowWrap: 'anywhere' }}>{row.error ? String(row.error).split('\n')[0].slice(0, 200) : ''}</Typography> }]} />
-      </Section>
-    </Page>
+      {!reportKey && (
+        <Section title={t('Report')} lead={t('The receipt of every action and their counts summed, written as an item of the workspace when the execution completes. A report of it as it is now is written as a file at any moment, complete or not: Export a report….')}>
+          {data.hasReport
+            ? <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}><ResourceLink path={`${path}/report`} /><ActionButton onClick={() => store.go(`${path}/report`)}>Open the report</ActionButton></Stack>
+            : <Empty>{isComplete ? t('Its report is written when the run that completes it ends.') : t('Not complete yet: its report is kept when every action is done. What it found so far is above, and is written as a file as it is: Export a report….')}</Empty>}
+        </Section>
+      )}
+      <ErrorSection errorList={data.errorList} />
+      <RunSection runList={data.runList} />
+      <LogSection logList={data.logList} />
+    </>
   );
-});
+}
 
 // The workers of the last run (doc/chk_impl.md#workers): a block each, by the database parameter it
 // works for. A batch starts once it has a worker of each side, so these say why batches wait; a worker
 // that does not answer is asked again, later each time. A block opens its connection
-function WorkerSection({ data, isOngoing }) {
+function WorkerSection({ data, isOngoing, isHeld }) {
   const workerList = data.workerList ?? [];
   const waitList = isOngoing ? workerWaitList(workerList) : [];
   return (
@@ -278,87 +282,46 @@ function WorkerSection({ data, isOngoing }) {
       ))}
       <Card><CardContent>
         {workerList.length
-          ? <BlockMap stateList={WORKER_STATE_LIST} sectionList={workerBlockMap(workerList, data.paramList, t)} size={18} onBlockClick={(block) => block.connection && store.go(`/connection/${block.connection}`)} />
+          ? <BlockMap stateList={WORKER_STATE_LIST} sectionList={workerBlockMap(workerList, data.paramList, t)} size={18} onBlockClick={(block) => block.connection && (!isHeld || store.graph.get(`/connection/${block.connection}`)) && store.go(`/connection/${block.connection}`)} />
           : <Typography variant="body2" color="text.secondary">{t('Not run yet: its workers are made when a run starts.')}</Typography>}
       </CardContent></Card>
     </Section>
   );
 }
 
-const RUN_END_WORD = { completed: 'every action done', paused: 'paused', stopped: 'paused', failed: 'a batch failed', interrupted: 'crashed' };
-const runEndWord = (reason) => t(RUN_END_WORD[reason] ?? (reason || 'going'));
-
-// ---------- the report: an item under its execution, once it is complete
-
-export const CheckReportDetail = observer(function CheckReportDetail({ id }) {
-  const [report, setReport] = useState(null);
-  useEffect(() => { setReport(null); store.call('check/exec/report', { id }).then(setReport).catch((error) => setReport({ error: error.message })); }, [id, store.refreshCount]);
-  // the receipts as the lists draw them, narrowed as the execution's page is (the same remembered scopes)
-  const receiptList = useMemo(() => (report?.actionList ?? []).map((one) => ({ ...one, id: one.action.id, name: one.action.name })), [report]);
-  const { shownSet, chips: scopeChips } = useExecShown(id, report?.paramList, report?.from, receiptList);
-  const path = `/check/exec/${id}/report`;
-  if (!report) return <Page kind="check-report" title={t('Report')} lead={t('Reading…')} />;
-  if (report.error) return <Page kind="check-report" title={t('Report')} lead={report.error} />;
-  const notClean = report.actionCount - report.actionCleanCount;
-  return (
-    <Page kind="check-report" status={report.isClean ? 'completed' : 'warning'} title={t('Report of {name}', { name: report.exec?.name ?? id })}
-      badge={report.isLive ? <StatusChip status="pending" label="not complete yet" /> : <StatusChip status={report.isClean ? 'done' : 'warning'} label={report.isClean ? 'clean' : 'not clean'} />}
-      lead={report.isLive ? t('The execution is not complete: this is what it found so far, not kept as an item yet.')
-        : report.isClean ? t('Every action is clean: every row checked has its row in the target, the same.') : t('{count} of {total} actions are not clean: rows missing in the target, or not the same.', { count: notClean, total: report.actionCount })}
-      action={<><ActionButton icon={<FileDownloadOutlined />} variant="contained" busyKey="check-export:json" onClick={() => reportExport(id, 'json')}>Export as JSON</ActionButton>
-        <ActionButton icon={<FileDownloadOutlined />} busyKey="check-export:yaml" onClick={() => reportExport(id, 'yaml')}>Export as YAML</ActionButton></>}>
-      <FigureRow actionLabel="Actions" actionText={`${report.actionCount}`} actionNote={t('{count} of them clean', { count: report.actionCleanCount ?? 0 })}
-        batchDone={(report.actionList ?? []).reduce((sum, one) => sum + (one.batchList ?? []).filter((batch) => batch.state === 'done').length, 0)} batchTotal={report.batchCount ?? 0} count={report.count} />
-      <Section title={t('What it was made on')}>
-        <KeyValue item={[
-          ['Execution', <ResourceLink key="exec" path={`/check/exec/${id}`} />],
-          ['Plan', <FrozenPlanChip key="plan" id={id} from={report.from} />],
-          ['Run time', report.timeStart ? `${timeShort(report.timeStart)} – ${timeShort(report.timeEnd)}` : ''],
-          ['Report written', timeShort(report.time)],
-          ...(report.paramList ?? []).filter((one) => one.type === 'database').map((one) => [`${one.id}`, <Box key={one.id} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-            <ResourceLink path={`/database/${one.database}`} />
-            <Typography component="span" variant="body2" color="text.secondary">{[one.throughName ? t('through {name}', { name: one.throughName }) : '', one.reading?.time ? t('as read {time}', { time: timeShort(one.reading.time) }) : ''].filter(Boolean).join(' · ')}</Typography>
-          </Box>]),
-          ['Batches', t('{count} batches of up to {size} rows', { count: report.batchCount ?? 0, size: report.option?.batchSize ?? '' })],
-        ]} />
-      </Section>
-      <Section title={t('By action')} lead={t('The receipt of each action: a row opens it.')} action={scopeChips}>
-        <ScopeShownNote shownSet={shownSet} total={receiptList.length} />
-        <ActionTable actionList={receiptList.filter((one) => !shownSet || shownSet.has(one.id))} onOpen={(row) => store.dialogOpen('check-exec-action', { id, action: row.id })} />
-      </Section>
-      <Section title={t('Batches')}>
-        <Card><CardContent>
-          <BlockMap stateList={BATCH_STATE_LIST} sectionList={checkBlockMap(receiptList.filter((one) => !shownSet || shownSet.has(one.id)), t)}
-            onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', { id, action: group.id, batch: Number(block.id), name: group.label })} />
-        </CardContent></Card>
-      </Section>
-      <Typography variant="caption" color="text.disabled" component="div" sx={{ mt: 3 }}>{path} · {report.format}{report.versionId ? ` · ${report.versionId}` : ''}</Typography>
-    </Page>
-  );
-});
 
 // ---------- forms
 
-// the receipt of one action of an execution: its rows are read from the run folder, outcome by outcome
-const CheckExecAction = observer(function CheckExecAction({ id, action, onClose }) {
+// the receipt of one action of an execution: its rows are read from the run folder, outcome by outcome.
+// Of a report read from a file (reportKey): the receipt its file holds, every row read from the run
+// folder it carries when it holds the execution, else the first rows of each outcome the receipt carries
+const CheckExecAction = observer(function CheckExecAction({ id, action, reportKey, onClose }) {
   const [receipt, setReceipt] = useState(null);
-  useEffect(() => { store.call('check/exec/receipt', { id, action }).then(setReceipt).catch((error) => setReceipt({ error: error.message })); }, [id, action]);
+  useEffect(() => {
+    const load = reportKey ? store.call('check/report/receipt', { key: reportKey, action }) : store.call('check/exec/receipt', { id, action });
+    load.then(setReceipt).catch((error) => setReceipt({ error: error.message }));
+  }, [id, action, reportKey]);
+  const outcomeLoad = reportKey ? (receipt?.isRowRead ? (outcome) => store.call('check/report/outcome/list', { key: reportKey, action, outcome, limit: 300 }) : undefined)
+    : (outcome) => store.call('check/exec/outcome/list', { id, action, outcome, limit: 300 });
   return (
-    <DetailDialog title={receipt?.action?.name ?? t('Reading…')} width="lg" onClose={onClose}>
+    <DetailDialog title={receipt?.action?.name ?? t('Reading…')} width="lg" onClose={onClose}
+      lead={reportKey && receipt && !receipt.error && !receipt.isRowRead ? t('The file of the report was written without the execution: the first rows of each outcome are what it holds.') : undefined}>
       {receipt?.error && <Alert severity="error">{receipt.error}</Alert>}
-      {receipt && !receipt.error && <ReceiptView receipt={receipt} outcomeLoad={(outcome) => store.call('check/exec/outcome/list', { id, action, outcome, limit: 300 })} />}
+      {receipt && !receipt.error && <ReceiptView receipt={receipt} outcomeLoad={outcomeLoad} />}
     </DetailDialog>
   );
 });
 
-// the rows of one batch, by outcome
-function CheckExecBatch({ id, action, batch, name, onClose }) {
+// the rows of one batch, by outcome: of an execution here, or from the run folder a report file carries (reportKey)
+function CheckExecBatch({ id, action, batch, name, reportKey, onClose }) {
   const [outcome, setOutcome] = useState('');
   const [loaded, setLoaded] = useState(null);
   useEffect(() => {
     setLoaded(null);
-    store.call('check/exec/outcome/list', { id, action, batch, ...(outcome ? { outcome } : {}), limit: 300 }).then(setLoaded).catch(() => setLoaded({ outcomeList: [], total: 0 }));
-  }, [id, action, batch, outcome]);
+    const param = { action, batch, ...(outcome ? { outcome } : {}), limit: 300 };
+    (reportKey ? store.call('check/report/outcome/list', { key: reportKey, ...param }) : store.call('check/exec/outcome/list', { id, ...param }))
+      .then(setLoaded).catch((error) => setLoaded({ outcomeList: [], total: 0, error: error.message }));
+  }, [id, action, batch, outcome, reportKey]);
   const count = {};
   for (const row of loaded?.outcomeList ?? []) count[row.outcome] = (count[row.outcome] ?? 0) + 1;
   return (
@@ -368,6 +331,7 @@ function CheckExecBatch({ id, action, batch, name, onClose }) {
         {OUTCOME_LIST.map((one) => <Chip key={one} size="small" label={t(OUTCOME_LABEL[one])} color={outcome === one ? 'primary' : 'default'} variant={outcome === one ? 'filled' : 'outlined'} onClick={() => setOutcome(one)} />)}
       </Stack>
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        {loaded?.error && <Alert severity="info" sx={{ mb: 1.5 }}>{loaded.error}</Alert>}
         {loaded && outcome === '' ? (
           loaded.outcomeList.length === 0 ? <Empty>{t('No row: the batch is not done yet, or holds none.')}</Empty> : (
             <Box>
@@ -393,7 +357,7 @@ function OutcomeDetail({ row }) {
 function CheckExecRemove({ id, name, onClose }) {
   return (
     <FormDialog title={t('Remove the check execution {name}?', { name: name ?? id })} actionLabel={t('Remove')} actionColor="error" busyKey="check-exec-remove" onClose={onClose}
-      lead={t('The execution leaves the workspace with the plan it froze, its report and its run folder (the outcome of every row). A report exported as a file stays where it was written.')}
+      lead={t('The execution leaves the workspace with the plan it froze, its report and its run folder (the outcome of every row). A report written as a file stays where it was written, and is opened again by dropping it on the window.')}
       onAction={() => act('check-exec-remove', () => store.call('check/exec/remove', { id }), { go: '/check/exec' })} />
   );
 }

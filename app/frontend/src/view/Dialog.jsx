@@ -15,7 +15,7 @@ import Typography from '@mui/material/Typography';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import OpenInNewOutlined from '@mui/icons-material/OpenInNewOutlined';
 import { apiCall } from '../api.js';
-import { ActionButton, DataTable, DetailDialog, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
+import { ActionButton, DataTable, DetailDialog, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, sizeText, timeShort } from '../components/index.jsx';
 import { CheckList, FolderField, NameField, nameDefault } from '../components/FormFields.jsx';
 import { NumberField } from '../components/NumberField.jsx';
 import { sql2FetchXmlDialogs } from './Sql2FetchXmlDialog.jsx';
@@ -564,7 +564,6 @@ function ItemDetail({ database, itemKey, name, onClose }) {
   );
 }
 
-const sizeText = (size) => (size >= 1048576 ? `${(size / 1048576).toFixed(1)} MB` : size >= 1024 ? `${Math.round(size / 1024)} KB` : `${size ?? 0} B`);
 
 // one table of a database: as it was read last, or, never read, read from the database now (and
 // kept nowhere: putting it on a canvas keeps it)

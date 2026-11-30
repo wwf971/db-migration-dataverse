@@ -99,6 +99,18 @@ export const JA_FILE = {
   '{file} saved': '{file} を保存しました',
   '{file} read again: what was not saved is gone': '{file} を読み込み直しました。未保存の変更は破棄されました',
   '{file} closed': '{file} を閉じました',
+  'A check report a version before wrote (JSON)': '以前のバージョンで書き出した検証レポート（JSON）',
+  // a file of a kind read only (a check report), and one carrying the files of its run
+  'What is shown is what the file holds, and nothing of it is changed here: save it as another file to write a copy.': '表示しているのはファイルの内容で、ここでは何も変更しません。コピーを書き出すには、別のファイルとして保存してください。',
+  'It carries the files of its run (the outcome of every row): only a zip holds files.': '実行のファイル（全行の結果）を含みます。ファイルを含められるのは zip だけです。',
+  'Shown on the page of a resource kept as a file (a database, a connection, a pool, a migration schema or plan, a check plan, a diagram, a check report), or of a check execution: a report of it':
+    'ファイルとして保存できるリソース（データベース、接続、プール、移行スキーマ・移行計画、検証計画、ダイアグラム、検証レポート）のページ、または検証実行のページ（そのレポート）で使えます',
+  // what the backend says of a report file (dmt/check/check_report.py)
+  'the file of this report holds no plan: it was written without it': 'このレポートファイルには計画が含まれていません：計画なしで書き出されました',
+  'the file of this report holds no execution: it was written without it': 'このレポートファイルには検証実行が含まれていません：検証実行なしで書き出されました',
+  'the file of this report holds no execution, so no row but the first of each outcome its receipts carry': 'このレポートファイルには検証実行が含まれていないため、実行結果にある各結果の最初の数行しか読めません',
+  'this report is opened from its file: close the file instead (the file stays where it is)': 'このレポートはファイルから開いています。代わりにファイルを閉じてください（ファイルはそのまま残ります）',
+  "a report holding the execution as it was carries its run folder (every row's outcome): it is written as a zip, not as one YAML file": '当時の検証実行を含むレポートは実行フォルダー（全行の結果）を含むため、1 つの YAML ファイルではなく zip として書き出します',
 };
 
 // what the backend says of resource files (dmt/file/), with a name or a file in it
@@ -110,4 +122,8 @@ export const JA_FILE_PATTERN_LIST = [
   [/^(.+) has changes not saved: save them, or close it throwing them away \(isDiscarded\)$/, '$1 には未保存の変更があります。保存するか、変更を破棄して閉じてください'],
   [/^(.+) is no resource file of db-migration-tool \(format dmt\.resource\/1\)(.*)$/, '$1 は db-migration-tool のリソースファイルではありません（形式 dmt.resource/1）$2'],
   [/^(.+)\. A file opened as External relates to your data only: import it instead \(it then joins the example\)$/, '$1。外部ファイルとして開いたリソースは自分のデータとだけ関係できます。代わりに取り込んでください（取り込むとそのサンプルに加わります）'],
+  [/^a check report is read only: nothing of it is changed here, so there is nothing to save into (.+); save it as another file to write a copy$/, '検証レポートは読み取り専用です。ここでは何も変更しないため、$1 に保存するものはありません。コピーを書き出すには別のファイルとして保存してください'],
+  [/^(.+) carries (\d+) files of its run \(every row's outcome\): a YAML file holds none, so it is written as a zip$/, '$1 は実行のファイル $2 個（全行の結果）を含みます。YAML ファイルには含められないため、zip として書き出します'],
+  [/^the execution (.+) lost the plan it froze \((.*)\): write the report without it$/, '検証実行 $1 は固定した計画を失っています（$2）：計画なしでレポートを書き出してください'],
+  [/^(.+): (.+) is no path of a file it may carry$/, '$1：$2 は含めることのできるファイルのパスではありません'],
 ];

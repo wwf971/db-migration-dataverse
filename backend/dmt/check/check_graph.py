@@ -9,6 +9,9 @@ project (dmt/core/graph.py; doc/chk_impl.md#as-resources):
     /check/exec                     the check executions
     /check/exec/{id}                an execution
     /check/exec/{id}/report         its report, once it is complete
+    /check/report                   the reports read from files (opened as External, or imported)
+    /check/report/{id}              one: what an execution found, as it was written (check_report.py)
+    /check/report/{id}/exec         the execution as it was, when its file holds it
     /check/plan/{id}/scope/{scope}  a scope of a plan's own (dmt/scope)
     /check/plan/{id}/table          the tables of a plan's own (doc/chk_impl.md#the-tables-of-a-plan)
     /check/plan/{id}/table/{table}  one of them: copied into the plan once, kept in versions, assumed
@@ -27,6 +30,7 @@ from typing import List
 
 from dmt.check.check_exec import STATE_COMPLETE, STATE_ONGOING, STATE_PAUSED, exec_list
 from dmt.check.check_plan import ROOT_PATH, plan_list
+from dmt.check.check_report import report_node_list
 from dmt.core.graph import _count, base_graph, example_mark, scope_node_list
 from dmt.core.project import Project
 
@@ -90,5 +94,7 @@ def check_graph(project: Project) -> dict:
         if one.get('hasReport'):
             node_list.append({'path': f'{path}/report', 'parent': path, 'kind': 'check-report', 'label': 'Report', 'text': 'clean' if one.get('isClean') else 'with differences',
                               'status': 'completed' if one.get('isClean') else 'warning', **example_mark(one)})
+    # the reports read from files: each says which execution it is of, and relates to nothing (no edge)
+    node_list.extend(report_node_list(project))
     # an edge to a resource of another tool (a migration schema) is kept: whoever holds both graphs draws it
     return {'nodeList': node_list, 'edgeList': edge_list}

@@ -985,7 +985,7 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 830, y: 300}
       size: {width: 260, height: auto}
-      data: {title: Check report, text: 'For every action: how many rows are the same, different, missing, found several times; the columns that differ; the first rows of each. Exported as JSON or YAML.', tone: green}
+      data: {title: Check report, text: 'For every action: how many rows are the same, different, missing, found several times; the columns that differ; the first rows of each; the runs, their log, the errors met. Written as a file at any moment, with the plan and the execution if wanted, and read again.', tone: green}
       handles:
       - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
     connections:
@@ -1031,7 +1031,8 @@ sceneList:
 | **Change it where it is drawn** | **The plan in scenes** draws the plan; an action opens as its two tables, each column of the source saying how it is compared. Click the cell *Compared as* of a column to choose its way; drag from a row to a row of the other table to say which column it is held against (pull a line off to drop the rule); click **Settings** for its name, its batch and whether it runs; click its title to rename it; then *Save*. An option set mapping the same way, by the cell *Paired with* of an option or its line. What makes, orders or removes something is under the **+** of the bar and a right-click. |
 | **Try it** | *Try it* in an action runs it on its first rows and shows what it would report, keeping nothing. |
 | **Run it** | *Run* makes an **execution**: the plan frozen as it is, then checked table by table, each cut into batches of rows (the size is an option of the plan). Its page shows every batch as a block in its state; *Pause* and *Resume* at any time. |
-| **Read the result** | The figures of the execution (the same, different, missing, ambiguous, not judged), each action with its counts, and in an action the columns that differ and the rows themselves, with both values. Once complete the execution holds its **report**: *Export as JSON* or *YAML*. |
+| **Read the result** | The figures of the execution (the same, different, missing, ambiguous, not judged), each action with its counts, and in an action the columns that differ and the rows themselves, with both values. Below them, what its runs did: the **errors** met (a row opens one whole), the **runs** (when each started and stopped, how it ended) and the **log**. Once complete the execution holds its **report**. |
+| **Keep a report** | *Export a report…* writes the report as a file at any moment, complete or not (a failed or paused execution says why it stopped), asked step by step: with the plan as the execution froze it or not, with the execution as it was (every row) or not, as one YAML file or a zip. Drop the file on the window to read it again: it is listed under **Check reports**, read only, and opens the plan and the execution it holds. |
 
 It writes nothing into either database, and it is not the comparison a migration execution makes of the records it writes: that one says what a run did; this one reads both sides afterwards, whoever wrote them.
 

@@ -23,6 +23,13 @@ it (an execution, a frozen plan, a report: resources of their own).
                  secrets lie in secret/{id}.yaml and are never items, and where one is read from on
                  this machine (auth.password: env:NAME, file:/path) is cut too (SECRET_KEY_LIST)
     isExternal   whether a file of it can be opened as External (else exported and imported only)
+    isReadOnly   what a file of it holds is never changed here: opened, it is read, closed, written as
+                 another file (Save As), never saved (a check report: what an execution found)
+    isRunFile    the files of its run folder (run/{folder}/{key}/) go into its file with it, as files of
+                 the zip (run/...): a check report holding the execution as it was (every row's outcome).
+                 A pack carrying files is a zip: a YAML file carries none
+    bareFormat   a file whose format starts so is read as a resource of the kind, its main item alone
+                 (a report a version before wrote as JSON or YAML: dmt.check-report/1)
 
 A new kind of resource a person makes gets its line here, its tool in toolList, and a round trip in
 tests/test_file.py.
@@ -61,7 +68,15 @@ FILE_KIND: Dict[str, dict] = {
     'check-plan': {'label': 'Check plan', 'pathPrefix': '/check/plan/', 'toolList': [TOOL_CHECK], 'partList': ['.scope.*'], 'draft': '.draft',
                    'container': 'yaml', 'lang': 'json', 'isExternal': True},
     'diagram': {'label': 'Diagram', 'pathPrefix': '/diagram/', 'toolList': [TOOL_MIGRATION], 'partList': [], 'container': 'yaml', 'lang': 'yaml', 'isExternal': True},
+    # what a check execution found, written as a file of its own (doc/chk_impl.md#a-report-as-a-file): the
+    # report, and as the person chose, the plan as the execution froze it and the execution as it was
+    # (with its run folder). Read only: it says which execution it is of, and relates to nothing
+    'check-report': {'label': 'Check report', 'pathPrefix': '/check/report/', 'toolList': [TOOL_CHECK], 'partList': ['.plan', '.exec'], 'container': 'zip', 'lang': 'json',
+                     'isExternal': True, 'isReadOnly': True, 'isRunFile': True, 'bareFormat': 'dmt.check-report/'},
 }
+
+# the folder of a pack (zip) holding the files of the run folder of its resource
+RUN_FILE_FOLDER = 'run'
 
 
 def kind_declared(kind: str) -> dict:
@@ -74,7 +89,14 @@ def kind_declared(kind: str) -> dict:
 def kind_list() -> List[dict]:
     """the kinds a file may hold, as the app asks for them: [{ kind, label, pathPrefix, toolList, container, isExternal }]"""
     return [{'kind': kind, 'label': one['label'], 'pathPrefix': one['pathPrefix'], 'toolList': list(one['toolList']), 'container': one['container'],
-             'isExternal': bool(one.get('isExternal')), 'partList': list(one['partList'])} for kind, one in FILE_KIND.items()]
+             'isExternal': bool(one.get('isExternal')), 'isReadOnly': bool(one.get('isReadOnly')), 'isRunFile': bool(one.get('isRunFile')),
+             'partList': list(one['partList'])} for kind, one in FILE_KIND.items()]
+
+
+def kind_of_bare(value) -> Optional[str]:
+    """the kind a file holding a main item alone is of (its format starts with the kind's bareFormat), else None"""
+    said = str(value.get('format') or '') if isinstance(value, dict) else ''
+    return next((kind for kind, one in FILE_KIND.items() if one.get('bareFormat') and said.startswith(one['bareFormat'])), None)
 
 
 def part_match(pattern: str, suffix: str) -> bool:

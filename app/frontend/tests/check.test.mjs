@@ -826,12 +826,65 @@ test('a path is shown in the tool it is of; a base resource stays in the tool th
 
 // ---------- the words
 
+// ---------- what the runs did, and a report as a file (doc/chk_impl.md#what-the-runs-did)
+
+test('a line of the log is worded by its kind and its values, in either language', () => {
+  const said = new Set();
+  const word = (text, param) => { said.add(text); return param ? text.replace(/\{(\w+)\}/g, (_, key) => param[key] ?? '') : text; };
+  const lineList = [
+    { kind: 'made', planName: 'Legacy against Cloud', versionNumber: 2 },
+    { kind: 'made', planName: 'Legacy against Cloud', versionNumber: 2, isUnsaved: true },
+    { kind: 'run-start', run: 1, host: 'pc-1', pid: 42 },
+    { kind: 'worker-list', workerCount: 2, workerLabelList: ['Legacy', 'Cloud'] },
+    { kind: 'connect-done', step: 'connect', param: 'source', workerHealthy: 1, workerCount: 1, user: 'admin' },
+    { kind: 'prepare-done', step: 'prepare', action: 'a1', actionName: 'Units', rowCount: 60, batchCount: 3 },
+    { kind: 'task-fail', step: 'batch', action: 'a1', actionName: 'Units', batch: 1, attempt: 2, isFinal: true, error: 'RuntimeError: the network went away' },
+    { kind: 'task-fail', step: 'batch', action: 'a1', actionName: 'Units', batch: 1, attempt: 1, isFinal: false, error: 'x' },
+    { kind: 'task-requeue', step: 'batch', action: 'a1', actionName: 'Units', batch: 0, workerLabel: 'Legacy #2' },
+    { kind: 'worker-down', workerLabel: 'Legacy', error: 'timed out' },
+    { kind: 'worker-up', workerLabel: 'Legacy' },
+    { kind: 'batch-all-done', step: 'batch', actionName: 'Units', count: { checked: 60, missing: 60 } },
+    { kind: 'pause-request', by: 'app' },
+    { kind: 'run-end', run: 1, reason: 'failed', error: 'the step batch.a1 failed' },
+    { kind: 'run-end', run: 2, reason: 'completed' },
+    { kind: 'run-interrupted', run: 1 },
+  ];
+  const text = lineList.map((line) => data.logLineText(line, word));
+  assert.equal(text[0], 'Made from Legacy against Cloud, version 2');
+  assert.equal(text[2], 'Run 1 started on pc-1 (process 42)');
+  assert.equal(text[4], 'source: 1 of 1 workers answer, as admin');
+  assert.equal(text[6], 'Units, batch 2: failed (attempt 2), given up: RuntimeError: the network went away');
+  assert.equal(text[8], 'Units, batch 1: given back by Legacy #2, which stopped answering; done again by another worker');
+  assert.equal(text[11], 'Units: every batch done; 60 rows missing');
+  assert.equal(text[13], 'Run 1 ended: failed: the step batch.a1 failed');
+  // a kind this app does not know: as the file says it
+  assert.equal(data.logLineText({ kind: 'later', text: 'as written' }), 'as written');
+  // where an error is
+  assert.equal(data.logWhereText({ kind: 'worker', workerLabel: 'Cloud' }), 'the worker Cloud');
+  assert.equal(data.logWhereText({ kind: 'row', actionName: 'Units' }), 'Units, its rows');
+  assert.equal(data.logWhereText({ step: 'prepare', actionName: 'Units' }), 'Units, cutting its batches');
+  assert.equal(data.levelCountText([{ level: 'error' }, { level: 'warning' }, { level: 'warning' }, { level: 'info' }]), '1 error · 2 warnings');
+  // every wording has its Japanese, and is said in it
+  const missing = [...said].filter((one) => !(one in ja.JA));
+  assert.deepEqual(missing, []);
+  const japanese = (one, param) => (param ? (ja.JA[one] ?? one).replace(/\{(\w+)\}/g, (_, key) => param[key] ?? '') : (ja.JA[one] ?? one));
+  assert.equal(data.logLineText(lineList[6], japanese), 'Units のバッチ 2：失敗（2 回目）、断念：RuntimeError: the network went away');
+});
+
+test('what the file of a report holds with it, and why a part of it cannot be opened', () => {
+  assert.equal(data.reportHeldWhy({ hasPlan: true, hasExec: false }, 'plan'), '');
+  assert.match(data.reportHeldWhy({ hasPlan: true, hasExec: false }, 'exec'), /without the execution/);
+  assert.match(data.reportHeldWhy({ hasPlan: false }, 'plan'), /without the plan/);
+  assert.ok(data.reportHeldWhy({}, 'exec', (text) => ja.JA[text]).includes('検証実行なし'));
+});
+
 test('every word of the check pages and of the operators has its Japanese', () => {
   const wordList = [
     ...Object.values(data.ACTION_KIND_LABEL), ...Object.values(data.ACTION_KIND_WHAT), ...Object.values(data.COMPARE_LABEL), ...Object.values(data.IDENTIFY_LABEL),
     ...Object.values(data.LOOKUP_BY_LABEL), ...Object.values(data.CHOICE_BY_LABEL), ...Object.values(data.CHOICE_MAP_FROM_LABEL), ...Object.values(data.CHOICE_ON_MISSING_LABEL),
     ...Object.values(data.RULE_FROM_LABEL), ...Object.values(data.OUTCOME_LABEL), ...Object.values(data.OUTCOME_SHORT), ...Object.values(data.OUTCOME_WHAT),
     ...Object.values(data.ACTION_STATE_LABEL), ...data.BATCH_STATE_LIST.map((one) => one.label),
+    ...Object.values(data.LOG_LEVEL_LABEL), ...Object.values(data.ERROR_KIND_LABEL), ...['completed', 'paused', 'failed', 'interrupted', null].map(data.runEndLabel),
     ...op.ETL_OP_LIST.flatMap((one) => [one.label, one.does, ...(one.paramList ?? []).map((param) => param.label)]),
     ...op.ETL_FILTER_OP_LIST.map((one) => one.label), ...op.ETL_GROUP_LIST.map((one) => one.label), ...op.ETL_TYPE_CLASS_LIST.map((one) => one.label),
     ...Object.values(op.ETL_LOGIC_LABEL), 'and', 'or', 'not ({text})', '{column} {op} {value}', '{column} {op}', 'every row',

@@ -24,7 +24,7 @@ export const KIND = {
   'check-plan': { icon: 'list-todo', tone: 'teal', one: 'Check plan', many: 'Check plans', what: 'A series of check actions on the databases it is given: which rows are looked for, how each is found, how each column is judged the same.' },
   'check-table': { icon: 'table', tone: 'slate', one: 'Table of the plan', many: 'Tables of the plan', what: 'A table a check plan holds of its own: copied into it once, kept in versions, assumed to be in one of its databases.' },
   'check-exec': { icon: 'check', tone: 'green', one: 'Check execution', many: 'Check executions', what: 'A check plan frozen and run, batch by batch; complete, it holds its report.' },
-  'check-report': { icon: 'file-check', tone: 'green', one: 'Check report', what: 'What an execution found: the receipt of every action, and their counts summed.' },
+  'check-report': { icon: 'file-check', tone: 'green', one: 'Check report', many: 'Check reports', what: 'What an execution found, at any moment of it: the receipt of every action, the runs, the log, the errors met. Written as a file, read again here.' },
   // the tool SQL to FetchXML (tool.js): its root, the queries kept, their groups
   'sql2fetchxml': { icon: 'arrow-right-left', tone: 'blue', one: 'SQL to FetchXML' },
   // a playground, first under its conversion; the overview of the playgrounds, pointing at each

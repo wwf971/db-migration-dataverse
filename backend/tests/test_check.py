@@ -4,7 +4,6 @@ batches cut when a table is about to be checked, rows found by id and by key, ev
 judged the same, an action run alone, an execution run to its report, a run that failed going on."""
 from __future__ import annotations
 
-import json
 import os
 import unittest
 import uuid
@@ -267,18 +266,23 @@ class TestExecution(CheckCase):
         record = self.project.workspace.record(key_report(made['id']))
         self.assertEqual((record['kind'], record['pathList']), (KIND_REPORT, [f'/check/exec/{made["id"]}/report']))
         report = self.call('check/exec/report', id=made['id'])
-        self.assertEqual((report['isLive'], report['isComplete'], report['isClean'], report['format']), (False, True, False, 'dmt.check-report/1'))
+        self.assertEqual((report['isLive'], report['isComplete'], report['isClean'], report['format']), (False, True, False, 'dmt.check-report/2'))
         self.assertEqual(report['count']['different'], 1)
         # where its plan came from is said: the plan, its version
         self.assertEqual((report['from']['plan'], report['from']['versionNumber']), (pid, 1))
         self.assertEqual(report['paramList'][0]['reading']['tableCount'], 7)
-        for kind, load in (('json', json.loads), ('yaml', yaml.safe_load)):
-            out = self.call('check/exec/export', id=made['id'], format=kind)
-            self.assertTrue(os.path.isfile(out['file']))
-            with open(out['file'], 'r', encoding='utf-8') as f:
-                read = load(f.read())
-            self.assertEqual(read['actionList'][0]['count'], report['actionList'][0]['count'])
-            self.assertEqual(load(out['text'])['exec']['key'], made['id'])
+        # what its runs did: when each started and stopped, the log, no error met
+        self.assertEqual([(run['index'], run['reason']) for run in report['runList']], [(1, 'completed')])
+        self.assertEqual([line['kind'] for line in report['logList']][:2], ['made', 'run-start'])
+        self.assertEqual(report['logList'][-1]['kind'], 'run-end')
+        self.assertEqual(report['errorList'], [])
+        # written as a file of its own (tests/test_check_report.py says the rest): for a browser, into the export folder
+        from dmt.file.file_pack import pack_read
+        out = self.call('check/exec/export', id=made['id'], container='yaml')
+        pack, container, _data = pack_read(self.project.path('export', 'resource', out['exportId'] + '.yaml'))
+        self.assertEqual((pack['kind'], container, out['isComplete']), ('check-report', 'yaml', True))
+        self.assertEqual(pack['itemList'][0]['data']['actionList'][0]['count'], report['actionList'][0]['count'])
+        self.assertEqual(pack['itemList'][0]['data']['exec']['key'], made['id'])
         # its graph: the databases under the root of the tool, the report under its execution
         graph = check_graph(self.project)
         node = {one['path']: one for one in graph['nodeList']}

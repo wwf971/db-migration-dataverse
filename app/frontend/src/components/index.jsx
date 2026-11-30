@@ -486,6 +486,14 @@ export function Bar({ value, total, color = 'primary' }) {
 const FIGURE_SPACE = '\u2007';
 export const countPad = (done, total) => String(done ?? 0).padStart(String(total ?? 0).length, FIGURE_SPACE);
 
+// a size of bytes in a few characters: 820 B, 12.4 KB, 3.2 MB
+export const sizeText = (size) => {
+  const value = Number(size ?? 0);
+  if (value >= 1024 * 1024 * 1024) return `${(value / 1024 / 1024 / 1024).toFixed(1)} GB`;
+  if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MB`;
+  return value >= 1024 ? `${(value / 1024).toFixed(1)} KB` : `${value} B`;
+};
+
 // what a cell of a DataTable shows for a while (a progress) without changing the width of its column:
 // as wide as the cell whatever it holds, its texts ending in an ellipsis (Typography noWrap). The
 // column keeps the width its other cells, or its widthSample, give it

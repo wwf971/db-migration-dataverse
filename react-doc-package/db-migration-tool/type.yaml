@@ -276,6 +276,8 @@ typeList:
       - { id: check-exec, label: 検証実行, content: { form: data, langList: [yaml] }, pathPrefix: /check/exec/, isIncomingRefused: true }
       # the plan an execution froze: a resource of its own, depending on nothing (where it came from is said)
       - { id: check-plan-frozen, label: 固定した検証計画, content: { form: data, langList: [json] }, pathPrefix: /check/exec/, isIncomingRefused: true, isInternal: true }
+      # what an execution found: the report of an execution here ({exec}.report, /check/exec/{id}/report), or
+      # a report read from a file, a resource of its own ({key}, /check/report/{key}; doc/chk_impl.md#a-report-as-a-file)
       - id: check-report
         label: 検証レポート
         content:
@@ -285,15 +287,23 @@ typeList:
             type: object
             required: [format, exec, actionList]
             properties:
-              format: { const: dmt.check-report/1 }
+              format: { enum: [dmt.check-report/1, dmt.check-report/2] }
+              state: { enum: [before, ongoing, paused, complete] }
               isComplete: { type: boolean }
               isClean: { type: boolean }
               count: { type: object }
+              runList: { type: array, items: { type: object, required: [index, timeStart] } }
+              logList: { type: array, items: { type: object, required: [level, kind, text] } }
+              errorList: { type: array, items: { type: object, required: [level, kind, where, message] } }
               actionList:
                 type: array
                 items: { type: object, required: [format, kind, action, state, count, batchList] }
-        pathPrefix: /check/exec/
+        pathPrefix: /check/
         isIncomingRefused: true
+      # what the file of a report holds with it, each as the person chose: the plan as the execution froze
+      # it, and the execution as it was ({ item, view, time }; its run folder beside it). Read only, naming nothing
+      - { id: check-report-plan, label: レポートの検証計画（固定）, content: { form: data, langList: [json] }, pathPrefix: /check/report/, isIncomingRefused: true, isInternal: true }
+      - { id: check-report-exec, label: レポートの検証実行（その時点）, content: { form: data, langList: [json] }, pathPrefix: /check/report/, isIncomingRefused: true }
 
   # The SQL queries kept by the SQL to FetchXML tool (doc/s2f_impl_query.md),
   # written by the tool itself in the files of the asset layer, like the object of a database. A query
