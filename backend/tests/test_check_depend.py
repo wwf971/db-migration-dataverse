@@ -1,6 +1,7 @@
-"""A check plan as a document kept in versions, frozen by an execution into a resource of its own, and
-depending on what it names by name (doc/chk_impl.md#a-document-in-versions, #dependencies; the principle:
-doc/dmt_core_principle.md#the-model, *Depend by name*)."""
+"""A check plan as a document kept in versions, frozen by an execution into a resource of its own, holding
+its own tables (copied in once, kept in versions, assumed to be in a database parameter), and depending on
+what it names by name (doc/chk_impl.md#a-document-in-versions, #the-tables-of-a-plan, #dependencies; the
+principle: doc/dmt_core_principle.md#the-model, *Depend by name*)."""
 from __future__ import annotations
 
 import unittest
@@ -10,8 +11,9 @@ from tests.fixture import ExampleProject
 from dmt.api.registry import ApiContext, api_call
 from dmt.check.check_depend import column_change_list
 from dmt.check.check_exec import CheckExec, exec_create
-from dmt.check.check_plan import (CheckPlan, plan_action_add, plan_action_get, plan_create, plan_delocalize, plan_depend_accept, plan_depend_drop, plan_depend_rebind, plan_discard,
-                                  plan_get, plan_localize, plan_param_set, plan_remove, plan_save, plan_update, plan_version_checkout, plan_version_list)
+from dmt.check.check_plan import (PLAN_FORMAT_BEFORE, CheckPlan, plan_action_add, plan_action_get, plan_create, plan_depend_accept, plan_depend_drop, plan_depend_rebind, plan_discard,
+                                  plan_get, plan_localize, plan_param_set, plan_remove, plan_save, plan_table_add, plan_table_column_remove, plan_table_column_set, plan_table_get,
+                                  plan_table_set, plan_table_use, plan_table_version_add, plan_update, plan_version_checkout, plan_version_list)
 
 
 class DependCase(unittest.TestCase):
@@ -37,6 +39,15 @@ class DependCase(unittest.TestCase):
         plan = plan_create(self.project, param_list=[{'type': 'database', 'database': 'legacy'}, {'type': 'database', 'database': 'cloud'}])
         plan_action_add(self.project, plan['id'], {'source': {'param': 'source', 'table': 'new_area'}, 'target': {'param': 'target', 'table': 'new_area'}})
         return plan['id']
+
+    @staticmethod
+    def table_of(plan: dict, param: str, logical: str) -> dict:
+        """a table of the plan by where it is assumed to be and its logical name"""
+        return next(one for one in plan['tableList'] if one['param'] == param and one['logical'] == logical)
+
+    @staticmethod
+    def kinds(plan: dict) -> list:
+        return sorted({one['kind'] for one in plan['dependList']})
 
 
 class TestVersion(DependCase):
@@ -82,12 +93,12 @@ class TestVersion(DependCase):
         # where it came from is said: the plan, its name, the version, saved
         self.assertEqual({key: frozen['from'][key] for key in ('plan', 'versionNumber', 'isUnsaved')}, {'plan': pid, 'versionNumber': 1, 'isUnsaved': False})
         self.assertEqual(made['from']['planName'], frozen['from']['planName'])
-        # the plan as its page draws it, and its document with every definition it used
+        # the plan as its page draws it, and its document with every table it used: its own copies
         self.assertEqual([action['id'] for action in frozen['view']['actionList']], [action['id'] for action in frozen['document']['actionList']])
         self.assertTrue(frozen['view']['isFrozen'])
-        local = frozen['document']['local']
-        self.assertEqual(sorted(table['logical'] for table in local['source']['tableList']), ['new_area'])
-        self.assertTrue(local['source']['tableList'][0]['localFrom']['isFrozen'])
+        table_list = frozen['document']['tableList']
+        self.assertEqual(sorted((table['param'], table['versionList'][-1]['definition']['logical']) for table in table_list), [('source', 'new_area'), ('target', 'new_area')])
+        self.assertEqual(table_list[0]['from']['kind'], 'reading')
         # the version it was made from is kept as it was: saved into it no more, saved as a new version
         plan_update(self.project, pid, {'name': 'changed afterwards'})
         self.assertIn('kept as it was', self.refused('check/plan/save', id=pid))
@@ -107,36 +118,194 @@ class TestVersion(DependCase):
         self.assertFalse(plan_version_list(self.project, pid)['versionList'][0]['isLocked'])
 
 
-class TestDepend(DependCase):
-    def test_a_table_gone_leaves_its_action_out_and_is_pointed_at_another(self):
+class TestTable(DependCase):
+    def test_an_action_made_copies_its_tables_into_the_plan_once(self):
         pid = self.plan_of_area()
-        plan_action_add(self.project, pid, {'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'table': 'new_room'}})
-        # the source bound to another database, which has no new_unit: that action is left out, the other runs
-        got = plan_param_set(self.project, pid, {'id': 'source', 'type': 'database', 'database': 'cloud'})
-        by_table = {one['source']['table']: one for one in got['actionList']}
-        self.assertTrue(by_table['new_unit']['isLeftOut'])
-        self.assertFalse(by_table['new_area']['isLeftOut'])
-        self.assertFalse([one for one in by_table['new_unit']['problemList'] if one['level'] == 'error'])
-        self.assertTrue(got['isRunnable'])
-        missing = [one for one in got['dependList'] if one['kind'] == 'table-missing']
-        self.assertEqual([(one['param'], one['table'], one['effect']) for one in missing], [('source', 'new_unit', 'action')])
-        # what it expected of the table is said with it
-        self.assertEqual(missing[0]['expected']['logical'], 'new_unit')
-        # pointed at a table of the database it is bound to now: the action reads it, its columns held against it by their names
-        got = plan_depend_rebind(self.project, pid, 'source', 'new_unit', 'new_room', side='source')
-        action = next(one for one in got['actionList'] if one['source']['table'] == 'new_room')
-        self.assertFalse(action['isLeftOut'])
-        self.assertEqual(action['expect']['source']['table']['logical'], 'new_room')
-        # bound back: the action reads new_room, which legacy lacks, until it is pointed back at new_unit
-        got = plan_param_set(self.project, pid, {'id': 'source', 'type': 'database', 'database': 'legacy'})
-        self.assertEqual([one['source']['table'] for one in got['actionList'] if one['isLeftOut']], ['new_room'])
-        got = plan_depend_rebind(self.project, pid, 'source', 'new_room', 'new_unit')
-        self.assertFalse(any(one['isLeftOut'] for one in got['actionList']))
+        got = plan_get(self.project, pid)
+        self.assertEqual(len(got['tableList']), 2)
+        source = self.table_of(got, 'source', 'new_area')
+        # where it came from is said: the database as read, the reading; followed no more
+        self.assertEqual((source['from']['kind'], source['from']['database'], source['version']), ('reading', 'legacy', 1))
+        action = got['actionList'][0]
+        self.assertEqual(action['source'], {'table': source['id'], 'version': 1})
+        self.assertEqual(action['tableBySide']['source']['logical'], 'new_area')
+        # a second action on the same table reads the plan's copy: nothing is copied twice
+        got = plan_action_add(self.project, pid, {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_area'}, 'target': {'param': 'target', 'table': 'new_area'}})
+        self.assertEqual(len(got['tableList']), 2)
+        self.assertEqual(len(self.table_of(got, 'source', 'new_area')['actionList']), 2)
+        # the plan's tables are as their databases were read: nothing said
+        self.assertFalse([one for one in got['dependList'] if one['kind'] in ('table-not-read', 'table-differs')])
+        self.assertEqual(self.table_of(got, 'target', 'new_area')['state']['state'], 'as-read')
 
+    def test_a_table_not_in_its_database_yet_is_checked_by_a_copy_assumed_to_be_there(self):
+        plan = plan_create(self.project, param_list=[{'type': 'database', 'database': 'legacy'}, {'type': 'database', 'database': 'cloud'}])
+        pid = plan['id']
+        # Cloud has no new_unit: the target is a copy of the source table, assumed to be in Cloud
+        got = plan_action_add(self.project, pid, {'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'copyOf': 'source'}})
+        target = self.table_of(got, 'target', 'new_unit')
+        self.assertEqual((target['from']['kind'], target['from']['version']), ('table', 1))
+        action = got['actionList'][0]
+        self.assertFalse(action['isLeftOut'])
+        # the columns compared, by their names: the copy has the columns of the source
+        self.assertTrue(action['resolved']['columnList'])
+        # not in Cloud as read: said, nothing left out, the plan can run (the table is read from Cloud when it runs)
+        said = next(one for one in got['dependList'] if one['kind'] == 'table-not-read')
+        self.assertEqual((said['param'], said['table'], said['effect']), ('target', 'new_unit', 'none'))
+        self.assertTrue(got['isRunnable'])
+        # the option set its columns use is the plan's, assumed to be in Cloud too
+        self.assertIn('new_layout', got['choiceByParam']['target'])
+        # a copy of a name the parameter holds already is refused: a lookup finds a table by its name
+        self.assertIn('already', self.refused('check/plan/action/add', id=pid, add={'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'copyOf': 'source'}}))
+        # renamed as the target will call it: its actions say they read a table of another name until it is accepted
+        got = plan_table_set(self.project, pid, target['id'], {'logical': 'new_room2', 'name': '部屋'})['plan']
+        self.assertIn('table-changed', self.kinds(got))
+        got = plan_depend_accept(self.project, pid, table=target['id'])
+        self.assertNotIn('table-changed', self.kinds(got))
+
+    def test_a_version_of_a_table_keeps_what_its_actions_read(self):
+        pid = self.plan_of_area()
+        target = self.table_of(plan_get(self.project, pid), 'target', 'new_area')
+        # a new version, a column taken out of it: the actions read version 1 still, as it was
+        plan_table_version_add(self.project, pid, target['id'], note='without the name')
+        got = plan_table_column_remove(self.project, pid, target['id'], 'new_name')
+        self.assertEqual((got['version'], got['versionNumber'], got['isLatest']), (2, 2, True))
+        self.assertEqual([one['readerCount'] for one in got['versionList']], [1, 0])
+        self.assertIn('new_name', [one['logical'] for one in plan_table_get(self.project, pid, target['id'], version=1)['definition']['columnList']])
+        plan = got['plan']
+        self.assertNotIn('column-missing', self.kinds(plan))
+        # the version against its database as read: Cloud has a column more
+        self.assertEqual((got['difference']['state'], got['difference']['columnAdded']), ('differs', ['new_name']))
+        # the actions moved to version 2: what they expect of new_name is held against it, and said
+        got = plan_table_use(self.project, pid, target['id'], 2)
+        missing = next(one for one in got['dependList'] if one['kind'] == 'column-missing')
+        self.assertEqual((missing['column'], missing['sideList'], missing['tableId']), ('new_name', ['target'], target['id']))
+        # its rules dropped, or the column put back into the latest version: compared again
+        plan_table_column_set(self.project, pid, target['id'], {'logical': 'new_name', 'name': '名前', 'type': 'String'})
+        self.assertNotIn('column-missing', self.kinds(plan_get(self.project, pid)))
+        # a column of the latest version of another type: said until accepted, compared still
+        got = plan_table_column_set(self.project, pid, target['id'], {'logical': 'new_name', 'name': '名前', 'type': 'Memo'}, column='new_name')['plan']
+        changed = next(one for one in got['dependList'] if one['kind'] == 'column-changed')
+        self.assertEqual((changed['column'], changed['effect'], changed['changeList'][0]['found']), ('new_name', 'none', 'Memo'))
+        self.assertTrue(got['isRunnable'])
+        got = plan_depend_accept(self.project, pid)
+        self.assertNotIn('column-changed', self.kinds(got))
+        self.assertEqual(got['actionList'][0]['expect']['target']['column']['new_name']['type'], 'Memo')
+        # copied again from Cloud as read: a third version, as Cloud has it
+        got = plan_table_version_add(self.project, pid, target['id'], is_read=True, is_moved=True)
+        self.assertEqual((got['version'], got['difference']['state']), (3, 'as-read'))
+
+    def test_an_action_moved_to_another_table_holds_what_it_expects_against_it(self):
+        pid = self.plan_of_area()
+        aid = plan_get(self.project, pid)['actionList'][0]['id']
+        action = plan_action_get(self.project, pid, aid)['action']
+        self.call('check/plan/action/set', id=pid, action=aid, data={**action, 'column': {'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]}})
+        room = plan_table_add(self.project, pid, 'target', {'param': 'target', 'table': 'new_room'})
+        target = self.table_of(plan_get(self.project, pid), 'target', 'new_area')
+        # pointed at new_room: the action was written for new_area, and new_room has no new_name
+        got = plan_depend_rebind(self.project, pid, target['id'], room['id'], side='target')
+        self.assertEqual(got['actionList'][0]['target'], {'table': room['id'], 'version': 1})
+        self.assertEqual(self.kinds(got), ['column-missing', 'table-changed'])
+        self.assertTrue(got['isRunnable'])
+        # pointed at another column of it
+        got = plan_depend_rebind(self.project, pid, room['id'], 'new_number', column='new_name', side='target')
+        self.assertEqual(self.kinds(got), ['table-changed'])
+        # back at new_area: what was expected of the table is as it was
+        got = plan_depend_rebind(self.project, pid, room['id'], target['id'])
+        self.assertNotIn('table-changed', self.kinds(got))
+
+    def test_a_table_not_of_the_plan_leaves_its_action_out(self):
+        pid = self.plan_of_area()
+        plan = CheckPlan(self.project, pid)
+        plan.data['actionList'][0]['target'] = {'table': 'gone', 'version': 1}
+        plan.write()
+        got = plan_get(self.project, pid)
+        self.assertTrue(got['actionList'][0]['isLeftOut'])
+        missing = next(one for one in got['dependList'] if one['kind'] == 'table-missing')
+        self.assertEqual((missing['tableId'], missing['effect'], missing['expected']['logical']), ('gone', 'action', 'new_area'))
+        self.assertFalse(got['isRunnable'])
+        # pointed at a table of the plan: it runs again
+        target = next(one for one in got['tableList'] if one['param'] == 'target')
+        got = plan_depend_rebind(self.project, pid, 'gone', target['id'])
+        self.assertFalse(got['actionList'][0]['isLeftOut'])
+        # a version it does not have: left out too
+        plan = CheckPlan(self.project, pid)
+        plan.data['actionList'][0]['target']['version'] = 7
+        plan.write()
+        self.assertIn('version-missing', self.kinds(plan_get(self.project, pid)))
+        # a table an action reads is not removed
+        self.assertIn('read by', self.refused('check/plan/table/remove', id=pid, table=target['id']))
+
+    def test_bound_to_nothing_its_actions_read_their_own_tables_and_cannot_run(self):
+        pid = self.plan_of_area()
+        got = plan_param_set(self.project, pid, {'id': 'source', 'type': 'database'})
+        action = got['actionList'][0]
+        self.assertTrue(action['resolved'])
+        self.assertFalse(action['isRunnable'])
+        self.assertIn('binding-none', self.kinds(got))
+        self.assertIn('bound to no database', self.refused('check/exec/create', plan=pid))
+        # bound to another database: the plan's tables are what they were, held against it
+        got = plan_param_set(self.project, pid, {'id': 'source', 'type': 'database', 'database': 'cloud'})
+        self.assertTrue(got['isRunnable'])
+        self.assertEqual(self.table_of(got, 'source', 'new_area')['state']['state'], 'as-read')
+
+    def test_a_plan_of_the_format_before_its_tables_is_read_as_one_holding_them(self):
+        plan = plan_create(self.project, param_list=[{'type': 'database', 'database': 'legacy'}, {'type': 'database', 'database': 'cloud'}])
+        pid = plan['id']
+        before = {'format': PLAN_FORMAT_BEFORE, 'name': 'Before', 'paramList': plan['paramList'], 'option': {}, 'choiceMapList': [],
+                  'local': {'target': {'tableList': [{'logical': 'new_area', 'name': 'エリア', 'columnList': [{'logical': 'new_areaid', 'type': 'Uniqueidentifier'}, {'logical': 'new_name', 'type': 'String'}],
+                                                      'primaryId': 'new_areaid', 'localFrom': {'database': 'cloud', 'time': '2026-11-01T00:00:00+09:00'}}]}},
+                  'actionList': [{'id': 'a1', 'kind': 'row-compare', 'source': {'param': 'source', 'table': 'new_area'}, 'target': {'param': 'target', 'table': 'new_area'},
+                                  'identify': {'from': 'inline', 'by': 'guid'}, 'column': {'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]}}]}
+        self.project.workspace.put('check-plan', pid, before, lang='json', mode='in-place')
+        got = plan_get(self.project, pid)
+        self.assertEqual(len(got['tableList']), 2)
+        # the local copy taken as the table, the other copied from its database as read
+        self.assertEqual(self.table_of(got, 'target', 'new_area')['columnCount'], 2)
+        self.assertEqual(self.table_of(got, 'source', 'new_area')['from']['kind'], 'reading')
+        self.assertTrue(got['actionList'][0]['isRunnable'])
+
+
+class TestFile(DependCase):
+    def test_a_plan_in_a_file_holds_its_tables_and_is_saved_into_it(self):
+        """a plan exported holds its own tables: opened as External elsewhere, it is resolved from them,
+        saved into its file (its one version), and asked for no new version"""
+        import os
+        import tempfile
+        from dmt.file.file_pack import pack_read
+        pid = self.plan_of_area()
+        plan_save(self.project, pid)
+        out = tempfile.mkdtemp(prefix='dmt-test-plan-file-')
+        path = os.path.join(out, 'areas.yaml')
+        self.call('file/export', key=pid, path=path)
+        document = pack_read(path)[0]['itemList'][0]['data']
+        self.assertEqual(sorted(table['param'] for table in document['tableList']), ['source', 'target'])
+        plan_remove(self.project, pid)
+        key = self.call('file/open', path=path, tool='check')['key']
+        got = plan_get(self.project, key)
+        self.assertTrue(got['isExternal'])
+        self.assertTrue(got['isRunnable'])
+        self.assertEqual(len(got['tableList']), 2)
+        # a table changed in the plan: kept as not saved beside the file, saved into it
+        target = self.table_of(got, 'target', 'new_area')
+        plan_table_version_add(self.project, key, target['id'], note='for the file')
+        self.assertIn('one version', self.refused('check/plan/save', id=key, isNewVersion=True))
+        saved = plan_save(self.project, key)
+        self.assertFalse(saved['version']['isDirty'])
+        self.assertFalse(self.call('file/get', key=key)['isUnsaved'])
+        written = pack_read(path)[0]['itemList'][0]['data']
+        self.assertEqual(len(next(table for table in written['tableList'] if table['id'] == target['id'])['versionList']), 2)
+        # an execution of it locks nothing of the file, and runs
+        made = exec_create(self.project, key)
+        self.assertEqual(CheckExec(self.project, made['id']).run()['reason'], 'completed')
+        self.assertFalse(self.call('file/get', key=key)['isUnsaved'])
+
+
+class TestDepend(DependCase):
     def test_a_column_gone_leaves_its_rules_out_and_is_pointed_at_another_or_dropped(self):
         pid = self.plan_of_area()
         aid = plan_get(self.project, pid)['actionList'][0]['id']
         action = plan_action_get(self.project, pid, aid)['action']
+        target = self.table_of(plan_get(self.project, pid), 'target', 'new_area')['id']
         self.call('check/plan/action/set', id=pid, action=aid, data={**action, 'column': {'from': 'inline', 'columnList': [
             {'source': 'new_name', 'target': 'new_title', 'compare': 'same'}, {'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]}})
         got = plan_get(self.project, pid)
@@ -144,72 +313,36 @@ class TestDepend(DependCase):
         missing = next(one for one in got['dependList'] if one['kind'] == 'column-missing')
         self.assertEqual((missing['param'], missing['table'], missing['column'], missing['effect'], missing['sideList']), ('target', 'new_area', 'new_title', 'rule', ['target']))
         # pointed at another column wherever the action names it: compared again
-        got = plan_depend_rebind(self.project, pid, 'target', 'new_area', 'new_name', column='new_title', side='target')
+        got = plan_depend_rebind(self.project, pid, target, 'new_name', column='new_title', side='target')
         self.assertFalse([one for one in got['dependList'] if one['kind'] == 'column-missing'])
         self.assertEqual(len(got['actionList'][0]['resolved']['columnList']), 2)
         # or its rules dropped
         self.call('check/plan/action/set', id=pid, action=aid, data={**action, 'column': {'from': 'inline', 'columnList': [
             {'source': 'new_name', 'target': 'new_title', 'compare': 'same'}, {'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]}})
-        got = plan_depend_drop(self.project, pid, 'target', 'new_area', 'new_title', side='target')
+        got = plan_depend_drop(self.project, pid, target, 'new_title', side='target')
         self.assertEqual([rule['target'] for rule in got['actionList'][0]['column']['columnList']], ['new_name'])
         # a column of a key is not dropped from here: it is changed in its form
         self.call('check/plan/action/set', id=pid, action=aid, data={**action, 'identify': {'from': 'inline', 'by': 'key', 'columnList': [{'source': 'new_name', 'target': 'new_title'}]}})
         self.assertTrue(plan_get(self.project, pid)['actionList'][0]['isLeftOut'])
-        self.assertIn('the key', self.refused('check/plan/depend/drop', id=pid, param='target', table='new_area', column='new_title'))
+        self.assertIn('the key', self.refused('check/plan/depend/drop', id=pid, table=target, column='new_title'))
 
     def test_a_column_changed_is_said_until_it_is_accepted(self):
         self.assertEqual(column_change_list({'name': 'A', 'type': 'String'}, {'name': 'B', 'type': 'String'}), [])
         self.assertEqual(column_change_list({'name': 'A', 'type': 'String'}, {'name': 'A', 'type': 'Lookup', 'targetList': ['account']}),
                          [{'key': 'type', 'expected': 'String', 'found': 'Lookup'}, {'key': 'targetList', 'expected': None, 'found': ['account']}])
         self.assertEqual(column_change_list({}, {'type': 'String'}), [])
-        pid = self.plan_of_area()
-        plan_localize(self.project, pid, 'target')
-        # the definition localized changed as a new reading would have it: the column is said, compared still
-        plan = CheckPlan(self.project, pid)
-        table = plan.data['local']['target']['tableList'][0]
-        column = next(one for one in table['columnList'] if one['logical'] == 'new_name')
-        column['type'] = 'Memo'
-        plan.write()
-        got = plan_get(self.project, pid)
-        changed = next(one for one in got['dependList'] if one['kind'] == 'column-changed')
-        self.assertEqual((changed['column'], changed['effect'], changed['changeList'][0]['found']), ('new_name', 'none', 'Memo'))
-        self.assertTrue(got['isRunnable'])
-        got = plan_depend_accept(self.project, pid)
-        self.assertFalse([one for one in got['dependList'] if one['kind'] == 'column-changed'])
-        self.assertEqual(got['actionList'][0]['expect']['target']['column']['new_name']['type'], 'Memo')
-
-    def test_what_is_localized_needs_its_database_no_more(self):
-        pid = self.plan_of_area()
-        got = plan_localize(self.project, pid, 'source')
-        self.assertEqual(got['localized']['tableList'], ['new_area'])
-        param = next(one for one in got['paramList'] if one['id'] == 'source')
-        self.assertEqual(param['local']['tableCount'], 1)
-        # no action changed: each names what it named
-        self.assertEqual(got['actionList'][0]['source'], {'param': 'source', 'table': 'new_area'})
-        # bound to nothing: its actions still resolve against what is local, and cannot run
-        got = plan_param_set(self.project, pid, {'id': 'source', 'type': 'database'})
-        action = got['actionList'][0]
-        self.assertTrue(action['resolved'])
-        self.assertFalse(action['isRunnable'])
-        self.assertIn('binding-none', [one['kind'] for one in got['dependList']])
-        self.assertIn('bound to no database', self.refused('check/exec/create', plan=pid))
-        # bound again, and its definitions taken from the database again
-        plan_param_set(self.project, pid, {'id': 'source', 'type': 'database', 'database': 'legacy'})
-        got = plan_delocalize(self.project, pid, 'source')
-        self.assertEqual(next(one for one in got['paramList'] if one['id'] == 'source')['local']['tableCount'], 0)
-        self.assertTrue(got['isRunnable'])
 
     def test_what_a_schema_gives_is_localized_into_the_actions(self):
         sid = self.example.schema_make()
         plan = plan_create(self.project, schema=sid)
         pid = plan['id']
-        before = {one['source']['table']: one['resolved']['columnList'] for one in plan['actionList']}
+        before = {one['tableBySide']['source']['logical']: one['resolved']['columnList'] for one in plan['actionList']}
         got = plan_localize(self.project, pid, 'schema')
         self.assertTrue(got['localized']['actionList'])
         for one in got['actionList']:
             self.assertEqual((one['column']['from'], one['identify']['from']), ('inline', 'inline'))
             # every rule compares as it did, through mappings of the plan's own
-            self.assertEqual([(rule['source'], rule['compare']) for rule in one['resolved']['columnList']], [(rule['source'], rule['compare']) for rule in before[one['source']['table']]])
+            self.assertEqual([(rule['source'], rule['compare']) for rule in one['resolved']['columnList']], [(rule['source'], rule['compare']) for rule in before[one['tableBySide']['source']['logical']]])
         self.assertTrue(got['choiceMapList'])
         # the schema is used by nothing now: the parameter can go
         self.assertEqual([one['id'] for one in self.call('check/plan/param/remove', id=pid, param='schema')['paramList']], ['source', 'target'])

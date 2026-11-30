@@ -17,7 +17,7 @@ from typing import Dict, List, Optional
 
 from dmt.core.error import conflict, invalid, not_found
 from dmt.core.project import FOLDER_SECRET, Project
-from dmt.core.workspace_object import example_of_folder, folder_check, folder_is_example
+from dmt.core.workspace_object import example_of_folder, folder_check, folder_is_example, folder_is_external
 from dmt.driver.api_system import API_SYSTEM_DEFAULT, API_SYSTEM_ID_LIST
 from dmt.util.fileio import yaml_read, yaml_write_atomic
 from dmt.util.ids import id_new, name_default, slug_check, time_now
@@ -92,17 +92,21 @@ class ResourceItems:
 
 
 # what a resource says of where it lies, read from its record and never written into its data
-FOLDER_KEY_LIST = ('id', 'partition', 'isExample', 'example')
+FOLDER_KEY_LIST = ('id', 'partition', 'isExample', 'example', 'isExternal', 'external')
 
 
 def folder_describe(folder) -> dict:
-    """{ partition, isExample, example? }: the data folder of a resource as every answer says it (the
-    partition: real, or example/{instance}; example: { instance, type, number } of its instance)"""
+    """{ partition, isExample, example?, isExternal?, external? }: the data folder of a resource as every
+    answer says it (the partition: real, example/{instance}, or external/{id} of a file opened as
+    External; example: { instance, type, number } of its instance; external: { id } of its file)"""
     folder = folder or 'real'
     out = {'partition': folder, 'isExample': folder_is_example(folder)}
     found = example_of_folder(folder)
     if found:
         out['example'] = {key: found[key] for key in ('instance', 'type', 'number')}
+    if folder_is_external(folder):
+        out['isExternal'] = True
+        out['external'] = {'id': folder.split('/', 1)[1]}
     return out
 
 

@@ -50,7 +50,8 @@ import { checkExecNew, checkPlanNew } from './check-act.js';
 import { ScopeSection } from '../scope/ScopeSection.jsx';
 import { concernCountText, concernScopeText } from '../scope/scope-data.js';
 import { ruleCardOf } from './CheckRuleCard.jsx';
-import { actionParamListOf, actionShownSetOf, paramTableCountText } from './check-data.js';
+import { actionParamListOf, actionShownSetOf, paramTableCountText, sideOf, sideText } from './check-data.js';
+import { PlanTableSection } from './CheckPlanTable.jsx';
 import { ACTION_KIND_LABEL, COMPARE_LIST, RULE_FROM_LABEL, actionListFind, filterShownOf, identifyText, planRunWhy, versionText } from './check-data.js';
 
 const filterShown = (filter, text) => filterShownOf(filter, text, t);
@@ -178,8 +179,8 @@ const ParamCard = observer(function ParamCard({ plan, param, reload }) {
           // its workers when it runs: how many batches may read it at once (doc/chk_impl.md#workers)
           ['Workers', param.worker ? t('{count} ({each} at once on each connection, {connections} in all)', { count: param.worker.count, connections: param.worker.connectionCount, each: param.worker.perConnection }) : ''],
           ['Active reading', param.reading?.time ? t('read {time}: {tables} tables, {choices} option sets', { time: timeShort(param.reading.time), tables: param.reading.readTableCount ?? 0, choices: param.reading.readChoiceCount ?? 0 }) : t('nothing read yet')],
-          // what is copied into the plan: read from the plan itself, whatever becomes of the database (doc/chk_impl.md#dependencies)
-          ['Local', param.local?.tableCount || param.local?.choiceCount ? t('{tables} tables, {choices} option sets: copied into the plan', { tables: param.local.tableCount, choices: param.local.choiceCount }) : t('nothing: every definition from its database')],
+          // the tables of the plan assumed to be in it: copied once, following nothing (doc/chk_impl.md#the-tables-of-a-plan)
+          ['Tables of the plan', t('{tables} tables, {choices} option sets assumed to be in it', { tables: param.planTable?.tableCount ?? 0, choices: param.planTable?.choiceCount ?? 0 })],
           // what is of concern of it: everything read, or what its scopes keep (doc/chk_impl.md#of-concern)
           ['Tables of concern', <ConcernLine key="table" concern={param.concern} type="table" />],
           ['Option sets of concern', <ConcernLine key="choice" concern={param.concern} type="choice" />],
@@ -232,7 +233,8 @@ function ruleFromText(plan, action) {
 // chip in the bar of a viewport, offering the scopes of the parameter's database and the plan's own,
 // remembered per view (scope.viewChosen, view: {viewKey}:{param}); what the scope keeps of the
 // database is given back (onSelected), the drawing narrowed by the page
-export const ParamScopeChip = observer(function ParamScopeChip({ viewKey, param, actionList, holderList, onSelected }) {
+// countText: how many of what the view draws the scope keeps (not said: of the tables the actions name)
+export const ParamScopeChip = observer(function ParamScopeChip({ viewKey, param, actionList, holderList, onSelected, countTextOf = null }) {
   const view = `${viewKey}:${param.id}`;
   const ref = scopeViewRead(uiState.get(SCOPE_VIEW_ENTRY), view);
   const { selected, isLoading } = useScopeSelect(ref, param.database);
@@ -241,7 +243,7 @@ export const ParamScopeChip = observer(function ParamScopeChip({ viewKey, param,
   useEffect(() => { if (!ref || selected) onSelected(param.id, ref ? selected : null); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <ScopeViewChip type="table" label={t('Tables of {param}', { param: param.id })} holderList={holderList} value={ref} isLoading={isLoading} selected={selected}
-      countText={paramTableCountText(actionList, param.id, selected)} onChange={(next) => uiState.set(SCOPE_VIEW_ENTRY, scopeViewWrite(uiState.get(SCOPE_VIEW_ENTRY), view, next))} />
+      countText={countTextOf ? countTextOf(selected) : paramTableCountText(actionList, param.id, selected)} onChange={(next) => uiState.set(SCOPE_VIEW_ENTRY, scopeViewWrite(uiState.get(SCOPE_VIEW_ENTRY), view, next))} />
   );
 });
 
@@ -366,7 +368,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   const actionShownList = actionListFind(data.actionList, actionText, t);
   // the action chosen, while it is there and shown
   const actionChosen = actionShownList.find((one) => one.id === actionChosenId) ?? null;
-  const actionNameOf = (row) => row.resolved?.name || row.name || `${row.resolved?.source?.table?.name || row.source.table} → ${row.resolved?.target?.table?.name || row.target.table}`;
+  const actionNameOf = (row) => row.resolved?.name || row.name || `${sideText(row, 'source')} → ${sideText(row, 'target')}`;
   const actionRemove = () => store.dialogOpen('check-plan-action-remove', { id, action: actionChosen.id, name: actionNameOf(actionChosen) });
   const pageProp = {
     kind: 'check-plan', path, title: data.name, isExample: data.isExample, isWide: true,
@@ -409,6 +411,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
           </CardColumns>
         )}
       </Section>
+      <PlanTableSection plan={data} />
       <DependSection plan={data} reload={load} />
       <Section title={t('Actions')} lead={t('One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. A row opens it; its round mark chooses it, to be removed from here. They run in batches, cut when a table is about to be checked.')}
         action={<ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} disabledWhy={noDatabaseWhy} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>}>
@@ -431,8 +434,8 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
                 <Radio size="small" checked={actionChosen?.id === row.id} onClick={(event) => { event.stopPropagation(); setActionChosenId(actionChosen?.id === row.id ? '' : row.id); }}
                   slotProps={{ input: { 'aria-label': t('Choose {name}', { name: actionNameOf(row) }) } }} sx={{ p: 0.25, my: -0.5 }} />) },
               { key: 'table', title: 'Source table → target table', render: (row) => (
-                <TwoLine main={`${row.resolved?.source?.table?.name || row.source.table} → ${row.resolved?.target?.table?.name || row.target.table}`}
-                  sub={`${row.source.param}.${row.source.table} → ${row.target.param}.${row.target.table}`} />) },
+                <TwoLine main={`${sideText(row, 'source')} → ${sideText(row, 'target')}`}
+                  sub={`${sideOf(row, 'source').param}.${sideOf(row, 'source').table} → ${sideOf(row, 'target').param}.${sideOf(row, 'target').table}`} />) },
               { key: 'kind', title: 'Check', isNoWrap: true, render: (row) => (
                 <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                   <span>{t(ACTION_KIND_LABEL[row.kind] ?? row.kind)}</span>

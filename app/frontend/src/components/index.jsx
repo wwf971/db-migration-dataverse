@@ -168,9 +168,22 @@ export function ExampleMark({ sx }) {
   );
 }
 
-// a name with the mark of an example after it, for a cell of a list
-export function NameCell({ name, isExample }) {
-  return <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }}>{name}{isExample && <ExampleMark />}</Box>;
+// the mark of a resource worked on where its file is (opened as External, doc/dmt_impl_file.md): the
+// file it is, said under the pointer (title: its name and where it is). Drawn as the example's is, with a
+// line of its own (solid: it is real data), so the two never read as one
+export function ExternalMark({ title, sx }) {
+  return (
+    <Box component="span" title={title || t('Opened as External: worked on where its file is, the file stays the truth')}
+      sx={{ flex: 'none', display: 'inline-block', px: '5px', border: '1px solid', borderColor: 'info.main', borderRadius: '3px', color: 'info.main',
+        fontSize: 9.5, fontWeight: 650, letterSpacing: '0.06em', lineHeight: '15px', textTransform: 'uppercase', whiteSpace: 'nowrap', verticalAlign: 'middle', ...sx }}>
+      {t('external')}
+    </Box>
+  );
+}
+
+// a name with the mark of an example (or of a file opened as External) after it, for a cell of a list
+export function NameCell({ name, isExample, isExternal, externalTitle }) {
+  return <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }}>{name}{isExample && <ExampleMark />}{isExternal && <ExternalMark title={externalTitle} />}</Box>;
 }
 
 // the button renaming a resource, beside its name wherever it is the title: every kind is renamed
@@ -567,10 +580,16 @@ export const ActionMenu = observer(function ActionMenu({ label, icon, itemList, 
         )}
       <Menu id={`${id}-menu`} anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}
         slotProps={{ list: { 'aria-labelledby': `${id}-button` } }}>
+        {/* an entry greyed out says why under its words (item.disabledWhy): a disabled entry takes no pointer, so no tooltip would */}
         {itemList.map((item) => <MenuItem key={item.id} disabled={disabled || item.disabled}
-          onClick={() => { setAnchor(null); onChoose(item); }}>
-          {item.icon && <ListItemIcon>{item.icon}</ListItemIcon>}
-          {t(item.label)}
+          onClick={() => { setAnchor(null); onChoose(item); }} sx={item.disabled && item.disabledWhy ? { alignItems: 'flex-start' } : undefined}>
+          {item.icon && <ListItemIcon sx={item.disabled && item.disabledWhy ? { mt: 0.25 } : undefined}>{item.icon}</ListItemIcon>}
+          {item.disabled && item.disabledWhy ? (
+            <Box sx={{ minWidth: 0 }}>
+              <Box>{t(item.label)}</Box>
+              <Typography variant="caption" component="div" sx={{ maxWidth: 320, whiteSpace: 'normal' }}>{item.disabledWhy}</Typography>
+            </Box>
+          ) : t(item.label)}
         </MenuItem>)}
       </Menu>
     </>

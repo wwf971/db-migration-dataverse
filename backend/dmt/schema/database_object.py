@@ -386,6 +386,20 @@ class DatabaseObject:
                 writer.asset_meta_set(self._k(key), name=doc['name'])
             self._meta_set(writer, {'canvasById': by_id})
 
+    def summary_rebuild(self) -> None:
+        """what the entry keeps of this database (its name lists, its canvases) made again from the heads
+        of its items: after its items were written by something else than a reading (a file imported or
+        opened as External, dmt/file/file_import.py)"""
+        writer = self.writer()
+        self._meta_set(writer, {KIND_TABLE_LIST: None, KIND_CHOICE_LIST: None, 'canvasById': None})
+        for kind in (KIND_TABLE_LIST, KIND_CHOICE_LIST):
+            if self._record(kind):
+                self._item_summary_refresh(writer, kind)
+        prefix = self._k('canvas.')
+        for record in list(self.workspace.records(KIND_CANVAS)):
+            if record['key'].startswith(prefix):
+                self._item_summary_refresh(writer, record['key'][len(self.id) + 1:])
+
     def item_head_set(self, key: str, version_id: str) -> List[dict]:
         """the head of a data item moved to one of its versions: what is searched, drawn and planned
         against from now on. A later reading is a version made from it"""

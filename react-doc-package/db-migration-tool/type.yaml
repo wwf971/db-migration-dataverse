@@ -16,6 +16,8 @@ typeList:
     partitionList:
       - { id: example, label: 例, description: 例が作ったリソース。git に含める }
       - { id: real, label: 実データ, description: 利用者が作ったリソース。git には含めない, isGitIgnored: true, isDefault: true }
+      # a file opened as External (backend/dmt/file/file_external.py): its items while it is open, the file staying the truth
+      - { id: external, label: 外部ファイル, description: 外部ファイルとして開いたリソースの作業中の項目。ファイルが正本。git には含めない, isGitIgnored: true }
     # its kinds (react-doc main/doc_page_impl_type.md#kinds-of-data-items): a connection has a schema, the
     # shape the backend checks when it writes one (backend/dmt/core/resource.py); what a read leaves
     # behind (the names of tables and choices, a canvas, a frozen read) is the tool's own: internal,
@@ -117,8 +119,9 @@ typeList:
       - { id: diagram, label: 図, content: { form: data, langList: [yaml] }, pathPrefix: /diagram/, isIncomingRefused: true }
       - { id: diagram-source, label: 図の取り込み元, content: { form: data, langList: [yaml] }, pathPrefix: /diagram-source/, isIncomingRefused: true }
       # The tool Data check (doc/chk_impl.md): a check plan, one document kept in versions (its actions,
-      # its own option set mappings, the definitions localized into it), the changes not saved yet beside
-      # it, its executions, their reports. An action is the parameters of a function (doc/chk_impl_action.md):
+      # its own tables, each kept in versions and assumed to be in a database parameter, the option sets
+      # their columns use, its own option set mappings), the changes not saved yet beside it, its
+      # executions, their reports. An action is the parameters of a function (doc/chk_impl_action.md):
       # what a schema says of it here is what the backend refuses to write otherwise
       # (backend/dmt/check/check_plan.py action_check). What a plan depends on is named, never followed
       # by identity alone (doc/chk_impl.md#dependencies)
@@ -131,7 +134,7 @@ typeList:
             type: object
             required: [format, name, paramList, actionList]
             properties:
-              format: { const: dmt.check-plan/2 }
+              format: { const: dmt.check-plan/3 }
               name: { type: string }
               description: { type: string }
               note: { type: string }
@@ -151,9 +154,13 @@ typeList:
                     # the scopes saying which of its tables and option sets are of concern (kind scope)
                     tableScope: { $ref: "#/$defs/scopeRef" }
                     choiceScope: { $ref: "#/$defs/scopeRef" }
-              # the definitions localized, by parameter: copied into the plan, each saying where from
-              local:
-                type: object
+              # the tables of the plan's own (doc/chk_impl.md#the-tables-of-a-plan): copied in once, each
+              # saying where from and following none of it, assumed to be in a database parameter
+              tableList: { type: array, items: { $ref: "#/$defs/table" } }
+              # the option sets their columns use, copied with them, by the parameter they are assumed to be in
+              choiceList:
+                type: array
+                items: { type: object, required: [param, name], properties: { param: { type: string }, name: { type: string }, optionList: { type: array }, from: { type: [object, "null"] } } }
               option: { type: object }
               actionList: { type: array, items: { $ref: "#/$defs/action" } }
               choiceMapList:
@@ -218,7 +225,29 @@ typeList:
                 properties:
                   table: { type: object, required: [logical], properties: { logical: { type: string }, name: { type: string } } }
                   column: { type: object }
-              tableRef: { type: object, required: [param, table], properties: { param: { type: string }, table: { type: string } } }
+              # a side of an action: a table of the plan and the version of it it reads
+              tableRef: { type: object, required: [table, version], properties: { table: { type: string }, version: { type: integer, minimum: 1 } } }
+              table:
+                type: object
+                required: [id, param, from, versionList]
+                properties:
+                  id: { type: string }
+                  param: { type: string }
+                  note: { type: string }
+                  from:
+                    type: object
+                    required: [kind]
+                    properties: { kind: { enum: [reading, schema, table, file, new] } }
+                  versionList:
+                    type: array
+                    items:
+                      type: object
+                      required: [number, definition]
+                      properties:
+                        number: { type: integer, minimum: 1 }
+                        time: { type: string }
+                        note: { type: string }
+                        definition: { type: object, required: [logical, columnList], properties: { logical: { type: string }, name: { type: string }, columnList: { type: array, items: { type: object, required: [logical] } } } }
               filter:
                 type: object
                 required: [op]

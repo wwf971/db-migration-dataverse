@@ -346,9 +346,22 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('id')
     one.add_argument('version')
     one.add_argument('--discard', action='store_true', help='throwing away the changes not saved')
-    one = p.add_parser('localize', help='what the plan takes from a parameter copied into it (a database: the tables and option sets it uses; a schema: its rules and mappings)')
+    one = p.add_parser('localize', help='what the plan takes from a parameter copied into it (a database: the option sets its tables use and its scopes; a schema: its rules and mappings)')
     one.add_argument('id')
     one.add_argument('param')
+    one = p.add_parser('tables', help='the tables of a plan: where each is assumed to be, its versions, what reads it, what it is against its database as read')
+    one.add_argument('id')
+    one = p.add_parser('table-copy', help='a table copied into the plan: param.table of its database as read, assumed to be in --into (another database parameter; not said: the same)')
+    one.add_argument('id')
+    one.add_argument('table', help='param.table, as target.new_area')
+    one.add_argument('--into', default='', help='the database parameter the copy is assumed to be in')
+    one.add_argument('--logical', default='', help='the logical name of the copy')
+    one = p.add_parser('table-version', help='a new version of a table of the plan: the latest copied, or --read copied again from its database as read; --move: its actions read it')
+    one.add_argument('id')
+    one.add_argument('table', help='the id of the table')
+    one.add_argument('--read', action='store_true')
+    one.add_argument('--move', action='store_true')
+    one.add_argument('--note', default='')
 
     p = sub.add_parser('check-exec', help='check executions: a check plan frozen and run, its report').add_subparsers(dest='command')
     one = p.add_parser('create')
@@ -369,6 +382,32 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('action')
     one.add_argument('--outcome', choices=['same', 'different', 'missing', 'ambiguous', 'failed'])
     one.add_argument('--batch', type=int)
+
+    p = sub.add_parser('file', help='resource files: a resource written as a file, imported from one, or opened as External (doc/dmt_impl_file.md)').add_subparsers(dest='command')
+    p.add_parser('kinds', help='the kinds a file may hold, and the tools taking each')
+    one = p.add_parser('inspect', help='what a file holds, what it names and whether that is found here; nothing written')
+    one.add_argument('path')
+    one.add_argument('--tool', default='', help='the tool asking: says whether it takes the file')
+    one = p.add_parser('export', help='a resource written as a file (yaml: one file; zip: a folder of yaml files)')
+    one.add_argument('key', help='the id of the resource')
+    one.add_argument('path')
+    one.add_argument('--container', choices=['yaml', 'zip'], help='not said: by the extension of the path, else the kind\'s own')
+    one = p.add_parser('import', help='a copy of the resource of a file in the workspace (a new id when its own is taken)')
+    one.add_argument('path')
+    one = p.add_parser('open', help='a file opened as External: worked on where it is, changes in {name}-temp until saved')
+    one.add_argument('path')
+    one.add_argument('--tool', default='')
+    p.add_parser('list', help='the files open as External')
+    one = p.add_parser('save', help='the file of a resource open as External written ({name}-back keeps the file before); --as: another file')
+    one.add_argument('key')
+    one.add_argument('--as', dest='path_as', default='')
+    one.add_argument('--container', choices=['yaml', 'zip'])
+    one.add_argument('--overwrite', action='store_true', help='over a file changed on the disk since it was read')
+    one = p.add_parser('discard', help='what is not saved thrown away: read again from the file')
+    one.add_argument('key')
+    one = p.add_parser('close', help='the file forgotten here (refused with changes not saved unless --discard)')
+    one.add_argument('key')
+    one.add_argument('--discard', action='store_true')
 
     p = sub.add_parser('local', help='local databases: rehearsals, tests').add_subparsers(dest='command')
     one = p.add_parser('create', help='a local database whose tables are those read of a database of the workspace')
@@ -392,6 +431,43 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('param', nargs='?', default='{}')
     sub.add_parser('apis', help='the apis')
     return parser
+
+
+def _file_state_print(d: dict) -> None:
+    state = 'changes not saved' if d.get('isUnsaved') else 'saved'
+    if d.get('isChangedOnDisk'):
+        state += ' · changed on the disk' if not d.get('isMissing') else ' · gone from the disk'
+    print(f'{d.get("kindLabel")} {d.get("name")} ({d.get("key")}) at {d.get("resourcePath")}: {d.get("path")} [{d.get("container")}] {state}')
+
+
+def _file_command(cli: Cli, command: str) -> int:
+    a = cli.args
+    if command == 'kinds':
+        cli.out(cli.call('file/kind/list'), lambda d: _print_table([{**one, 'toolList': ', '.join(one['toolList'])} for one in d['kindList']],
+                                                                  ['kind', 'label', 'pathPrefix', 'toolList', 'container', 'isExternal']))
+    elif command == 'inspect':
+        data = cli.call('file/inspect', path=os.path.abspath(a.path), **({'tool': a.tool} if a.tool else {}))
+        cli.out(data, lambda d: (print(f'{d["kindLabel"]} {d["name"]} ({d["key"]}), {len(d["itemList"])} items, {d["container"]}; taken by {", ".join(d["toolList"])}'
+                                       + (f'; {d["takenWhy"]}' if d.get('takenWhy') else '')),
+                                 _print_table(d['needList'], ['key', 'kind', 'name', 'isFound'])))
+    elif command == 'export':
+        cli.out(cli.call('file/export', key=a.key, path=os.path.abspath(a.path), **({'container': a.container} if a.container else {})),
+                lambda d: print(f'{d["name"]} written to {d["path"]} [{d["container"]}]' + (f'; the file before kept as {d["backPath"]}' if d.get('backPath') else '')))
+    elif command == 'import':
+        cli.out(cli.call('file/import', path=os.path.abspath(a.path)), lambda d: (print(f'{d["name"]} imported as {d["key"]} into {d["folder"]}: {d["path"]}'),
+                                                                                    _print_table(d['needList'], ['key', 'kind', 'name', 'isFound'])))
+    elif command == 'open':
+        cli.out(cli.call('file/open', path=os.path.abspath(a.path), **({'tool': a.tool} if a.tool else {})), _file_state_print)
+    elif command == 'list':
+        cli.out(cli.call('file/list'), lambda d: [_file_state_print(one) for one in d['fileList']] or print('no file is open'))
+    elif command == 'save':
+        param = {'key': a.key, 'isOverwrite': a.overwrite, **({'path': os.path.abspath(a.path_as)} if a.path_as else {}), **({'container': a.container} if a.container else {})}
+        cli.out(cli.call('file/save', **param), _file_state_print)
+    elif command == 'discard':
+        cli.out(cli.call('file/discard', key=a.key), _file_state_print)
+    elif command == 'close':
+        cli.out(cli.call('file/close', key=a.key, isDiscarded=a.discard), lambda d: print(f'{d["path"]} closed'))
+    return 0
 
 
 def run_command(cli: Cli) -> int:
@@ -526,6 +602,8 @@ def run_command(cli: Cli) -> int:
             data = cli.call('database/table/get', id=a.database, table=a.table, isLive=a.live)
             cli.out(data, lambda d: _print_table(d['table']['columnList'], ['logical', 'name', 'type', 'isRequired', 'maxLength', 'targetList', 'navigation', 'choice']))
         return 0
+    if group == 'file':
+        return _file_command(cli, command)
     if group == 'rename':
         cli.out(cli.call('resource/rename', path=a.path, name=a.name))
         return 0
@@ -754,7 +832,10 @@ def _check_plan_print(plan: dict) -> None:
     print(f'{plan["name"]} ({plan["id"]}), version {version.get("number")} of {version.get("count")}' + (' with changes not saved' if version.get('isDirty') else '')
           + f': {"can run" if plan.get("isRunnable") else "cannot run yet"}')
     _print_table([{**one, 'what': one.get('database') or one.get('schema'), 'through': one.get('throughName') or ''} for one in plan['paramList']], ['id', 'type', 'what', 'name', 'through'])
-    _print_table([{'id': one['id'], 'kind': one['kind'], 'source': f'{one["source"]["param"]}.{one["source"]["table"]}', 'target': f'{one["target"]["param"]}.{one["target"]["table"]}',
+    def side_text(one: dict, side: str) -> str:
+        said = (one.get('tableBySide') or {}).get(side) or {}
+        return f'{said.get("param") or "?"}.{said.get("logical") or said.get("id") or "?"} v{said.get("version") or "?"}' + (' (gone)' if said.get('isMissing') else '')
+    _print_table([{'id': one['id'], 'kind': one['kind'], 'source': side_text(one, 'source'), 'target': side_text(one, 'target'),
                    'rules': (one.get('column') or {}).get('from') or '', 'columns': len((one.get('resolved') or {}).get('columnList') or []), 'problems': len(one.get('problemList') or [])}
                   for one in plan['actionList']], ['id', 'kind', 'source', 'target', 'rules', 'columns', 'problems'])
     for one in plan.get('problemList') or []:
@@ -809,6 +890,19 @@ def _check_command(cli: Cli, group: str, command: str) -> int:
             cli.out(cli.call('check/plan/version/checkout', id=a.id, version=a.version, isDiscarded=a.discard), _check_plan_print)
         elif command == 'localize':
             cli.out(cli.call('check/plan/localize', id=a.id, param=a.param), _check_plan_print)
+        elif command == 'tables':
+            cli.out(cli.call('check/plan/table/list', id=a.id), lambda d: _print_table([{**one, 'in': one['param'], 'versions': len(one['versionList']), 'actions': len(one['actionList']),
+                                                                                          'state': (one.get('state') or {}).get('state'), 'from': (one.get('from') or {}).get('kind')}
+                                                                                         for one in d['tableList']], ['id', 'logical', 'name', 'in', 'version', 'versions', 'actions', 'from', 'state']))
+        elif command == 'table-copy':
+            if '.' not in a.table:
+                raise CliError('the table is written param.table, as target.new_area')
+            param, table = a.table.split('.', 1)
+            cli.out(cli.call('check/plan/table/add', id=a.id, param=a.into or param, copyFrom={'param': param, 'table': table}, logical=a.logical),
+                    lambda d: print(f'copied as the table {d["id"]} ({d["logical"]}) assumed to be in {d["param"]}'))
+        elif command == 'table-version':
+            cli.out(cli.call('check/plan/table/version/add', id=a.id, table=a.table, note=a.note, isRead=a.read, isMoved=a.move),
+                    lambda d: print(f'{d["logical"]}: version {d["version"]} of {len(d["versionList"])}' + (f' · {d["difference"]["text"]}' if (d.get('difference') or {}).get('text') else '')))
         return 0
     if command == 'create':
         cli.out(cli.call('check/exec/create', plan=a.plan, name=a.name), lambda d: print(f'made the check execution {d["id"]} in {d["dir"]}'))

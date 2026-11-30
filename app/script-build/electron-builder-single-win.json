@@ -28,6 +28,13 @@
       "filter": [
         "**/*"
       ]
+    },
+    {
+      "from": "build/yaml-runner",
+      "to": "yaml-runner",
+      "filter": [
+        "yaml-runner.cjs"
+      ]
     }
   ],
   "directories": {

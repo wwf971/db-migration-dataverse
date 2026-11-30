@@ -38,6 +38,8 @@ import { ScopeDetail } from './scope/ScopeDetail.jsx';
 import { TableOrderDetail } from './view/MigTableOrder.jsx';
 import { Sql2FetchXmlView } from './view/Sql2FetchXml.jsx';
 import { CsharpWindow } from './view/Tsql2CsharpWindow.jsx';
+import { ExternalBar } from './file/ExternalBar.jsx';
+import { FileDrop } from './file/FileDrop.jsx';
 import { language, t } from './i18n.js';
 
 const Content = observer(function Content() {
@@ -142,7 +144,14 @@ export const App = observer(function App() {
       <PanelSplit direction="row" sizeOf="first" size={uiState.get('side.width')} sizeMin={SIDE_WIDTH_MIN} sizeMax={720} otherMin={420} sizeDefault={uiState.defaultOf('side.width')}
         isResizable={store.isSideShown && !store.isNarrow} onSizeChange={(width) => uiState.set('side.width', width)} label="Width of the side panel" sx={{ flex: 1 }}
         first={<Side />}
-        second={<Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto', bgcolor: 'background.default' }}><Content /></Box>} />
+        second={(
+          // the page, under the bar of the file it is of when its resource was opened as External
+          // (file/ExternalBar.jsx): the page scrolls under the bar, which stays
+          <Box component="main" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
+            <ExternalBar />
+            <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}><Content /></Box>
+          </Box>
+        )} />
       <MessagePanel />
       <DialogHost />
       {/* a C# program shown in a window of its own, whatever page the main window shows */}
@@ -152,6 +161,8 @@ export const App = observer(function App() {
       <ErrorDetail />
       {/* one window changes the data folder at a time: the others are covered (doc/dmt_impl_config.md#several-windows-on-one-data-folder) */}
       <InstanceCover />
+      {/* a file dragged over the window: what dropping it does (doc/dmt_impl_file.md#in-the-app) */}
+      <FileDrop />
     </Box>
   );
 });

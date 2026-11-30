@@ -7,6 +7,7 @@
 //   /check/exec                the check executions      /check/exec/{id}          one execution
 //   /check/exec/{id}/report    the report of an execution
 //   /check/plan/{id}/scope/{scope}   a scope of a plan's own (scope/ScopeDetail.jsx)
+//   /check/plan/{id}/table           the tables of a plan's own   /check/plan/{id}/table/{table}   one of them
 import { observer } from 'mobx-react-lite';
 import { pathSegmentList } from '../resource.js';
 import { store } from '../store.js';
@@ -14,16 +15,19 @@ import { CheckExecDetail, CheckExecList, CheckReportDetail, checkExecDialogs } f
 import { CheckPlanDetail, CheckPlanList } from './CheckPlan.jsx';
 import { checkPlanDialogs } from './CheckPlanDialog.jsx';
 import { checkPlanDependDialogs } from './CheckPlanDepend.jsx';
+import { CheckPlanTableDetail, CheckPlanTableList, checkPlanTableDialogs } from './CheckPlanTable.jsx';
 import { checkPlanVersionDialogs } from './CheckPlanVersion.jsx';
 import { Overview } from './Overview.jsx';
 import { ScopeDetail } from '../scope/ScopeDetail.jsx';
 
-export const checkDialogs = { ...checkPlanDialogs, ...checkPlanVersionDialogs, ...checkPlanDependDialogs, ...checkExecDialogs };
+export const checkDialogs = { ...checkPlanDialogs, ...checkPlanVersionDialogs, ...checkPlanDependDialogs, ...checkPlanTableDialogs, ...checkExecDialogs };
 
 export const CheckView = observer(function CheckView() {
   const [, kind, id, sub, subId] = pathSegmentList(store.path);
   // a scope of a plan's own
   if (kind === 'plan' && id && sub === 'scope' && subId) return <ScopeDetail holder={id} id={subId} />;
+  // a table of a plan's own, and the list of them
+  if (kind === 'plan' && id && sub === 'table') return subId ? <CheckPlanTableDetail id={id} table={subId} /> : <CheckPlanTableList id={id} />;
   if (kind === 'plan') return id ? <CheckPlanDetail id={id} /> : <CheckPlanList />;
   if (kind === 'exec' && id && sub === 'report') return <CheckReportDetail id={id} />;
   if (kind === 'exec') return id ? <CheckExecDetail id={id} /> : <CheckExecList />;

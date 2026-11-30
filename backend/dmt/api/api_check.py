@@ -83,34 +83,28 @@ def api_check_plan_version_checkout(ctx, id: str, version: str, isDiscarded: boo
     return plan_version_checkout(ctx.project, id, version, isDiscarded)
 
 
-@api('check/plan/localize', 'what a check plan takes from a parameter copied into it: of a database, its tables and option sets (tableList, choiceList; none named: every one the plan uses) and the scopes of the database it is narrowed by; of a migration schema, the rules and mappings its actions take from it. No action changes')
+@api('check/plan/localize', 'what a check plan takes from a parameter copied into it: of a database (whose tables are the plan\'s already), the option sets their columns use (choiceList; none named: all) and the scopes of the database it is narrowed by; of a migration schema, the rules and mappings its actions take from it. No action changes')
 def api_check_plan_localize(ctx, id: str, param: str, tableList: Optional[List[str]] = None, choiceList: Optional[List[str]] = None, isScopeTaken: bool = True):
     from dmt.check.check_plan import plan_localize
     return plan_localize(ctx.project, id, param, tableList, choiceList, isScopeTaken)
 
 
-@api('check/plan/delocalize', 'definitions localized into a check plan taken out (tableList, choiceList; none named: all of the parameter): taken from the database the parameter is bound to again')
-def api_check_plan_delocalize(ctx, id: str, param: str, tableList: Optional[List[str]] = None, choiceList: Optional[List[str]] = None):
-    from dmt.check.check_plan import plan_delocalize
-    return plan_delocalize(ctx.project, id, param, tableList, choiceList)
-
-
-@api('check/plan/depend/rebind', 'a name the actions of a check plan depend on pointed at another: a table of a parameter (to: the table read instead), or with column a column of it (to: the column named instead), on the side said or on either')
-def api_check_plan_depend_rebind(ctx, id: str, param: str, table: str, to: str, column: str = '', side: str = ''):
+@api('check/plan/depend/rebind', 'what the actions of a check plan depend on pointed at another: the actions reading a table of the plan (table: its id) read another (to: a table of the plan; version: one of its versions, else the latest) or another version of it (version alone); with column, a column of it named instead (to: the column), on the side said or on either')
+def api_check_plan_depend_rebind(ctx, id: str, table: str, to: str = '', column: str = '', side: str = '', version: Any = None):
     from dmt.check.check_plan import plan_depend_rebind
-    return plan_depend_rebind(ctx.project, id, param, table, to, column, side)
+    return plan_depend_rebind(ctx.project, id, table, to, column, side, version)
 
 
-@api('check/plan/depend/accept', 'what is found now taken as what the actions of a check plan expect (of one action, of the actions on param.table, or of all): a column changed is no longer said')
-def api_check_plan_depend_accept(ctx, id: str, action: str = '', param: str = '', table: str = ''):
+@api('check/plan/depend/accept', 'what is found now taken as what the actions of a check plan expect (of one action, of the actions reading a table of the plan, or of all): a column changed, a table of another name, are no longer said')
+def api_check_plan_depend_accept(ctx, id: str, action: str = '', table: str = ''):
     from dmt.check.check_plan import plan_depend_accept
-    return plan_depend_accept(ctx.project, id, action, param, table)
+    return plan_depend_accept(ctx.project, id, action, table)
 
 
-@api('check/plan/depend/drop', 'the rules naming a column of a table taken out of every action of a check plan on it (a column that is gone); a key or a condition naming it is not')
-def api_check_plan_depend_drop(ctx, id: str, param: str, table: str, column: str, side: str = ''):
+@api('check/plan/depend/drop', 'the rules naming a column of a table of the plan taken out of every action reading it (a column that is gone); a key or a condition naming it is not')
+def api_check_plan_depend_drop(ctx, id: str, table: str, column: str, side: str = ''):
     from dmt.check.check_plan import plan_depend_drop
-    return plan_depend_drop(ctx.project, id, param, table, column, side)
+    return plan_depend_drop(ctx.project, id, table, column, side)
 
 
 @api('check/plan/create', 'a check plan made at once: empty, with paramList, or from a migration schema (schema: its two databases and itself as parameters, an action per table map)')
@@ -144,16 +138,64 @@ def api_check_plan_param_remove(ctx, id: str, param: str):
     return plan_param_remove(ctx.project, id, param)
 
 
-@api('check/plan/table/list', 'the tables and option sets of the active reading of a database parameter: what an action may name')
-def api_check_plan_table_list(ctx, id: str, param: str):
+@api('check/plan/table/list', 'without param, the tables of a check plan (each a table of its own, assumed to be in a database parameter, kept in versions, with the actions reading it and what it is against its database as read); with a database parameter, what a form offers of it: its tables and option sets of concern, the plan\'s own there over its database as read')
+def api_check_plan_table_list(ctx, id: str, param: str = ''):
     from dmt.check.check_plan import plan_table_list
     return plan_table_list(ctx.project, id, param)
 
 
-@api('check/plan/table/get', 'one table of a database parameter as read, with its columns: of concern or not (the table a lookup refers to)')
-def api_check_plan_table_get(ctx, id: str, param: str, table: str):
+@api('check/plan/table/get', 'a table of a check plan (table: its id) with its versions, the definition of one (version; not said: the latest), the actions reading it, what differs from its database as read; or with param and a logical name, that table among the definitions of the parameter (the plan\'s first, then its database as read): the table a lookup refers to')
+def api_check_plan_table_get(ctx, id: str, table: str, param: str = '', version: Any = None):
     from dmt.check.check_plan import plan_table_get
-    return plan_table_get(ctx.project, id, param, table)
+    return plan_table_get(ctx.project, id, table, param, version)
+
+
+@api('check/plan/table/add', 'a table taken into a check plan, assumed to be in a database parameter (param), copied once and following none of it: copyFrom { param | database, table } (a database as read), { table, version? } (another table of the plan), { definition, file? } (written whole: a table of a file); none: written new with its logical name')
+def api_check_plan_table_add(ctx, id: str, param: str, copyFrom: Optional[dict] = None, logical: str = '', name: str = '', note: str = ''):
+    from dmt.check.check_plan import plan_table_add
+    return plan_table_add(ctx.project, id, param, copyFrom, logical, name, note)
+
+
+@api('check/plan/table/set', 'a table of a check plan changed: patch { param? (another database parameter it is assumed to be in), note?, logical?, name?, entitySet?, primaryId?, primaryName? } (of its latest version; the versions before are kept as they were)')
+def api_check_plan_table_set(ctx, id: str, table: str, patch: dict):
+    from dmt.check.check_plan import plan_table_set
+    return plan_table_set(ctx.project, id, table, patch)
+
+
+@api('check/plan/table/column/set', 'a column of the latest version of a table of a check plan written: data { logical, name, type, choice?, targetList? }; column: its logical name before (none: a new column)')
+def api_check_plan_table_column_set(ctx, id: str, table: str, data: dict, column: str = ''):
+    from dmt.check.check_plan import plan_table_column_set
+    return plan_table_column_set(ctx.project, id, table, data, column)
+
+
+@api('check/plan/table/column/remove', 'a column taken out of the latest version of a table of a check plan')
+def api_check_plan_table_column_remove(ctx, id: str, table: str, column: str):
+    from dmt.check.check_plan import plan_table_column_remove
+    return plan_table_column_remove(ctx.project, id, table, column)
+
+
+@api('check/plan/table/version/add', 'a new version of a table of a check plan, the latest from then on: the latest copied, or (isRead) copied again from its database as read; isMoved: every action reading the table reads it')
+def api_check_plan_table_version_add(ctx, id: str, table: str, note: str = '', isRead: bool = False, isMoved: bool = False):
+    from dmt.check.check_plan import plan_table_version_add
+    return plan_table_version_add(ctx.project, id, table, note, isRead, isMoved)
+
+
+@api('check/plan/table/use', 'the actions reading a table of a check plan (actionList: those alone; side: on that side) moved to one of its versions: what each expects is held against it')
+def api_check_plan_table_use(ctx, id: str, table: str, version: Any, actionList: Optional[List[str]] = None, side: str = ''):
+    from dmt.check.check_plan import plan_table_use
+    return plan_table_use(ctx.project, id, table, version, actionList, side)
+
+
+@api('check/plan/table/remove', 'a table taken out of a check plan; refused while an action reads it')
+def api_check_plan_table_remove(ctx, id: str, table: str):
+    from dmt.check.check_plan import plan_table_remove
+    return plan_table_remove(ctx.project, id, table)
+
+
+@api('check/plan/choice/copy', 'option sets copied into a check plan from the database a parameter is bound to, as read (choiceList: their names), assumed to be in that parameter')
+def api_check_plan_choice_copy(ctx, id: str, param: str, choiceList: List[str]):
+    from dmt.check.check_plan import plan_choice_copy
+    return plan_choice_copy(ctx.project, id, param, choiceList)
 
 
 @api('check/plan/table-map/list', 'the table maps and option set maps of a migration schema parameter: what an action may take its rules from')
@@ -200,11 +242,11 @@ def api_check_plan_action_run(ctx, id: str, action: str, rowMax: Optional[int] =
     if found is None:
         raise invalid(f'the plan has no action {action}')
     said = {'paramList': plan.param_list, 'choiceMapList': [{'key': key, **one} for key, one in plan.choice_map_list()], 'option': plan.data.get('option') or {},
-            'local': plan.data.get('local') or {}, 'action': {key: value for key, value in found.items() if key != 'id'}}
+            'tableList': plan.table_list, 'choiceList': plan.data.get('choiceList') or [], 'action': {key: value for key, value in found.items() if key != 'id'}}
     return _action_run(ctx.project, said, rowMax)
 
 
-@api('check/action/run', 'a check action run with everything it needs given, nothing kept: spec { paramList, choiceMapList?, option?, action } → its receipt')
+@api('check/action/run', 'a check action run with everything it needs given, nothing kept: spec { paramList, tableList?, choiceList?, choiceMapList?, option?, action } → its receipt (a side { param, table } is taken from its database as read)')
 def api_check_action_run(ctx, spec: dict, rowMax: Optional[int] = None):
     return _action_run(ctx.project, spec, rowMax)
 

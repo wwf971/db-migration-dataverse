@@ -13,7 +13,7 @@ system of the ui and of the command line is this one.
     /mig-exec, /mig-exec/{id}           the migration executions
     /diagram, /diagram/{id}             the diagrams
 
-    node   { path, parent, kind, label, text, status?, isCollection?, isExample?, exampleInstance? }
+    node   { path, parent, kind, label, text, status?, isCollection?, isExample?, exampleInstance?, isExternal?, externalId? }
     edge   { source, target, label }: source uses target (a database its API system and its connections,
            a schema its source and target databases, a plan its schema, an execution its plan and the
            accounts bound to it, a diagram what it explains)
@@ -42,8 +42,11 @@ EXEC_STATUS = {('before', ''): 'created', ('ongoing', ''): 'running', ('ongoing'
 
 
 def example_mark(one: dict) -> dict:
-    """what a node says of an example resource: isExample, and the instance it is of (exampleInstance:
-    small-1), so a drawing tells two instances apart"""
+    """what a node says of the data folder of its resource: of an example, isExample and the instance it
+    is of (exampleInstance: small-1), so a drawing tells two instances apart; of a file opened as
+    External, isExternal and the id of the file (externalId: the app reads what the file is by file/list)"""
+    if one.get('isExternal'):
+        return {'isExternal': True, 'externalId': (one.get('external') or {}).get('id') or ''}
     if not one.get('isExample'):
         return {}
     return {'isExample': True, 'exampleInstance': (one.get('example') or {}).get('instance') or ''}

@@ -6,6 +6,8 @@ are kept, each a folder of the workspace object.
                           removed whole (dmt/example/build.py), its files beside it in the folder
                           example/{instance}/ of the workspace; its resources relate only to one another
                           (dmt/core/isolation.py)
+    external/{id}         a file opened as External (dmt/file/file_external.py): its items while it is
+                          open, the file staying the truth
 
 The workspace itself is the folder holding them, with what is never an item (secrets, run data, the
 messages); a person works in one workspace at a time and may switch to another (home/workspace,
@@ -13,6 +15,7 @@ project/open).
 """
 from __future__ import annotations
 
+import os
 from typing import Dict, List
 
 from dmt.core.workspace_object import FOLDER_REAL
@@ -46,4 +49,11 @@ def data_folder_list(project) -> dict:
         folder_list.append({'id': one['folder'], 'partition': one['folder'], 'label': one['label'], 'what': one['typeWhat'], 'dir': one['itemDir'],
                             'fileDir': one['fileDir'], 'resourceCount': one['resourceCount'], 'isManaged': True, 'isDefault': False,
                             'isHidden': is_hidden, 'example': one})
+    # each file opened as External: a data folder of its own while it is open (dmt/file/file_external.py)
+    from dmt.file.file_external import registry_list
+    for entry in registry_list(project):
+        folder_list.append({'id': entry['folder'], 'partition': entry['folder'], 'label': os.path.basename(entry['path']),
+                            'what': 'Opened as External: worked on where its file is, the file stays the truth',
+                            'dir': workspace.folder_dir(entry['folder']), 'resourceCount': count_by.get(entry['folder'], 0), 'isManaged': False, 'isDefault': False,
+                            'isExternal': True, 'external': {'id': entry['id'], 'path': entry['path'], 'kind': entry['kind'], 'key': entry['key']}})
     return {'workspace': {'root': project.root, 'name': project.name, 'docDir': project.doc_dir}, 'folderList': folder_list}

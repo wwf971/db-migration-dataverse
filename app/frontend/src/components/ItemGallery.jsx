@@ -4,7 +4,7 @@
 //
 //   <ItemGallery mode itemList itemKey onOpen tileOf columnList tableId empty look />
 //   mode        icon | list
-//   tileOf      (item) => { title, isExample?, mark?, badge?, lineList?, foot? }: what its icon says. mark:
+//   tileOf      (item) => { title, isExample?, isExternal?, mark?, badge?, lineList?, foot? }: what its icon says. mark:
 //               what stands at its top left (a ResourceIcon); badge: beside the title (a state); lineList:
 //               a few lines of what it holds, dimmed; foot: at its bottom (when, who)
 //   look        document: each icon a sheet of paper with a folded corner (a thing that is a document: a
@@ -15,7 +15,7 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import GridViewOutlined from '@mui/icons-material/GridViewOutlined';
 import ViewListOutlined from '@mui/icons-material/ViewListOutlined';
-import { DataTable, Empty, ExampleMark } from './index.jsx';
+import { DataTable, Empty, ExampleMark, ExternalMark } from './index.jsx';
 import { t } from '../i18n.js';
 
 // the two ways of showing many things, for PageModeSwitch
@@ -60,6 +60,8 @@ function Tile({ item, tile, look, onOpen }) {
         <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, flexWrap: 'wrap', minWidth: 0 }}>
           <Typography component="div" sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.35, overflowWrap: 'anywhere', minWidth: 0 }}>{tile.title}</Typography>
           {tile.isExample && <ExampleMark />}
+          {/* opened as External: the tile says so, or the item does (its data folder: isExternal) */}
+          {(tile.isExternal ?? item.isExternal) && <ExternalMark title={tile.externalTitle} />}
         </Box>
         {/* what it holds, as the lines of a page */}
         {isDocument && <Box aria-hidden sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, my: 0.25 }}>

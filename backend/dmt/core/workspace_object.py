@@ -11,9 +11,13 @@ db-migration.workspace, written by the tool itself in the files of react-doc's a
         {type}-{n}/                 an instance (small-1, medium-2): its own item list, its items
           item-list.yaml
           {kind}/{itemId}/
+      item/external/                partition external (kept out of git): one folder per file opened
+        {id}/                       as External, its items while it is open
 
-**The data folder of an item** is where its record lies: the partition real, or the folder of an
-example instance inside the partition example (example/small-1). In this tool the partition of a
+**The data folder of an item** is where its record lies: the partition real, the folder of an
+example instance inside the partition example (example/small-1), or the folder of a file opened as
+External inside the partition external (external/{id}: the items of the file while it is open, the
+file staying the truth; dmt/file/file_external.py). In this tool the partition of a
 record means that folder (records(), record(): 'partition'), so whatever is made from a resource is
 written into the same folder, and its run data into run/{folder}/. An item never leaves its folder:
 the folder of an example item says, whatever became of the item, that it is an example, of which type
@@ -39,6 +43,8 @@ from dmt.util.fileio import yaml_dump, yaml_read
 TYPE_WORKSPACE = 'db-migration.workspace'
 PARTITION_EXAMPLE = 'example'
 PARTITION_REAL = 'real'
+# the files opened as External, a data folder each (external/{id}): dmt/file/file_external.py
+PARTITION_EXTERNAL = 'external'
 PARTITION_LIST = [PARTITION_EXAMPLE, PARTITION_REAL]
 PARTITION_DEFAULT = PARTITION_REAL
 FOLDER_REAL = PARTITION_REAL
@@ -73,12 +79,20 @@ def example_of_folder(folder: Any) -> Optional[dict]:
     return {**found, 'folder': text} if found else None
 
 
+def folder_is_external(folder: Any) -> bool:
+    """whether a data folder is that of a file opened as External (external/{id})"""
+    text = str(folder or '')
+    return text.startswith(PARTITION_EXTERNAL + '/') and len(text) > len(PARTITION_EXTERNAL) + 1
+
+
 def folder_check(folder: Any) -> str:
-    """a data folder an item may be written into: real, or the folder of an example instance"""
+    """a data folder an item may be written into: real, the folder of an example instance, or that of a
+    file opened as External"""
     text = str(folder or FOLDER_REAL)
-    if text == FOLDER_REAL or example_of_folder(text):
+    if text == FOLDER_REAL or example_of_folder(text) or (folder_is_external(text) and re.match(r'^[a-z0-9]+$', text.split('/', 1)[1])):
         return text
-    raise invalid(f'an item lies in the data folder {FOLDER_REAL} or in that of an example instance ({PARTITION_EXAMPLE}/{{type}}-{{n}}), not in {text}')
+    raise invalid(f'an item lies in the data folder {FOLDER_REAL}, in that of an example instance ({PARTITION_EXAMPLE}/{{type}}-{{n}}) '
+                  f'or in that of a file opened ({PARTITION_EXTERNAL}/{{id}}), not in {text}')
 
 
 def _partition_as_folder(obj: Optional[FrontendObject]) -> Optional[FrontendObject]:
@@ -147,6 +161,12 @@ class WorkspaceObject:
             for entry in os.scandir(obj.item_dir):
                 if entry.is_dir():
                     file_list.append(os.path.join(entry.path, 'item-list.yaml'))
+                    # an example instance and a file opened as External are folders of their own below
+                    # (example/{instance}, external/{id}), written by another window too
+                    if entry.name in (PARTITION_EXAMPLE, PARTITION_EXTERNAL):
+                        for inner in os.scandir(entry.path):
+                            if inner.is_dir():
+                                file_list.append(os.path.join(inner.path, 'item-list.yaml'))
         except OSError:
             pass
         for file in sorted(file_list):
@@ -289,6 +309,11 @@ class WorkspaceObject:
         text = text_of(data, lang)
         before = self.record(key)
         folder = (before.get('partition') or PARTITION_DEFAULT) if before else folder_check(partition)
+        if not before and folder_is_external(folder):
+            # the folder of a file holds its resource alone: what is made from it lies in your data
+            from dmt.file.file_external import folder_holds
+            if not folder_holds(self.project, folder, key):
+                folder = FOLDER_REAL
         from dmt.core.isolation import isolation_check
         isolation_check(self.project, kind, key, data, folder)
         writer = self.writer()
@@ -361,11 +386,12 @@ class WorkspaceObject:
         return key_list
 
     def folder_clear(self, folder: str) -> int:
-        """the data folder of an example instance taken away whole, its items and their versions gone
-        from the disk, whatever was changed, made or removed in it since: unlike remove, nothing is kept
-        marked deleted, since what an example holds is managed as a whole. Answers how many items it held"""
-        if not example_of_folder(folder):
-            raise invalid(f'only the data folder of an example instance is taken away whole, not {folder}')
+        """the data folder of an example instance (or of a file opened as External) taken away whole, its
+        items and their versions gone from the disk, whatever was changed, made or removed in it since:
+        unlike remove, nothing is kept marked deleted, since what such a folder holds is managed as a
+        whole (a file keeps what it holds itself). Answers how many items it held"""
+        if not example_of_folder(folder) and not folder_is_external(folder):
+            raise invalid(f'only the data folder of an example instance, or of a file opened as External, is taken away whole, not {folder}')
         if not self.obj:
             return 0
         from dmt.schema.frontend_object_write import write_guard
@@ -377,6 +403,45 @@ class WorkspaceObject:
             shutil.rmtree(path)
         self.reread()
         return count
+
+    # ---------- files opened as External (dmt/file/file_external.py, doc/dmt_impl_file.md#external)
+    def is_external(self, key: str) -> bool:
+        """whether a key lies in a file opened as External: the resource of the file, or a part of it
+        (a key not written yet is of the file of the resource it is under)"""
+        record = self.record(key) or self.record(str(key or '').split('.', 1)[0])
+        return bool(record) and folder_is_external(record.get('partition'))
+
+    def external_of(self, key: str) -> Optional[dict]:
+        """the file a key lies in, as it is now: { id, path, fileName, folder, container, kind, key, name,
+        resourcePath, isUnsaved, isChangedOnDisk, isMissing, tempPath, backPath, hasBack, ... }; None
+        when it lies in none"""
+        if not self.is_external(key):
+            return None
+        from dmt.file.file_external import file_state
+        return file_state(self.project, key)
+
+    def external_save(self, key: str, path: Optional[str] = None, container: Optional[str] = None, is_overwrite: bool = False) -> dict:
+        """the file of the resource written from what it is now (a draft folded in), the file before kept
+        as {stem}-back{ext}, its temp removed; path: Save As, the resource following that file"""
+        from dmt.file.file_external import file_save
+        return file_save(self.project, key, path=path, container=container, is_overwrite=is_overwrite)
+
+    def external_discard(self, key: str) -> dict:
+        """what is not saved thrown away: the items read again from the file"""
+        from dmt.file.file_external import file_discard
+        return file_discard(self.project, key)
+
+    def external_close(self, key: str, is_discarded: bool = False) -> dict:
+        """the file forgotten here and its data folder taken away; refused with changes not saved unless
+        is_discarded"""
+        from dmt.file.file_external import file_close
+        return file_close(self.project, key, is_discarded=is_discarded)
+
+    def external_sync(self) -> None:
+        """the temp files of the files open, after writes (the api registry calls it after a call that wrote)"""
+        from dmt.file.file_external import external_sync, registry_list
+        if registry_list(self.project):
+            external_sync(self.project)
 
     def folder_dir(self, folder: str) -> str:
         """where a data folder lies on the disk, '' while the object is not made"""

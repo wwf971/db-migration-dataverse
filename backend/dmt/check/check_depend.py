@@ -6,35 +6,43 @@ find, by name and type, and holds that expectation against what it finds each ti
 
     a parameter        a name (source), a type (database, mig-schema), and what it is bound to: an
                        instance of that type, changed to another at any time, or none
-    a definition       a table or an option set of a database parameter, found by its name: in the plan
-                       itself when it was localized (local), else in the active reading of the
-                       database the parameter is bound to
+    a table            a table of the plan's own (dmt/check/check_table.py), copied in once and kept in
+                       versions, assumed to be in a database parameter: an action names it and the
+                       version it reads ({ table, version }), and a lookup a table by its logical name
+                       among the tables of its parameter
     an expectation     what an action expects of its two tables (expect): each table by its logical
                        name with its display name, each column it names by its logical name with its
                        display name, its type, the option set it uses, the tables a lookup refers to.
-                       Written by the plan whenever the action is written, never by a person
+                       Written by the plan whenever the action is written, never by a person, and kept
+                       with the side of the action whatever table or version it is moved to
 
 A dependency not as expected is an **abnormality**, never an error and never an exception: it is said
 (kind, where, what was expected, what was found), what needs it is left out (a rule whose column is
 gone is not compared, an action whose table is gone is not run) and the rest goes on. A person
-processes it: another instance bound to the parameter, another name pointed at (rebind), the
-expectation accepted as it is found now, the reference dropped, or the definition localized.
+processes it: another instance bound to the parameter, another table, version or column pointed at
+(rebind), the expectation accepted as it is found now, the reference dropped, the table copied again.
 
     kind               effect     what it says
     binding-none       run        a parameter bound to nothing: its actions cannot run (their
-                                  definitions may still be local)
+                                  tables are the plan's, and resolve still)
     binding-missing    run        bound to an instance that is gone
     through-missing    run        what a database is reached through is gone, or reaches it no more
-    definition-none    action     nothing read of the database and nothing local: no table is known
-    table-missing      action     a table an action names is not among the definitions
+    table-missing      action     a table an action names is not a table of the plan (or, of a
+                       | rule     lookup referring to it, not among the tables of its parameter: the rule)
+    version-missing    action     a version an action names is not a version of its table
+    table-changed      none       an action reads a table of another logical name than it was written
+                                  for (moved to another table, or the table renamed in a version)
     table-map-missing  action     a table map an action takes its rules from is not in its schema
     column-missing     rule       a column a rule names is not in its table (a rule left out); of a
                        | action   key or of a condition of the rows checked: the action left out
     column-changed     none       a column is there but not as expected (type, option set, the
                                   tables a lookup refers to): compared still, said
-    choice-missing     rule       an option set a rule needs (its labels) is not defined
+    choice-missing     rule       an option set a rule needs (its labels) is not among the plan's
     choice-map-missing rule       an option set mapping of a migration schema parameter is gone
     scope-missing      none       a scope a parameter narrows its tables by is gone, or keeps nothing
+    table-not-read     none       a table of the plan is not in its database as read: not made there
+                                  yet, or not read since (it is read from there when the plan runs)
+    table-differs      none       a table of the plan is there, with other columns than it has
 
 Start reading at expect_update and action_name_list; abnormality_group_list is what the page draws.
 """
@@ -53,12 +61,13 @@ SIDE_LIST = ('source', 'target')
 # name alone, nothing (a name people read is renamed freely)
 COLUMN_EXPECT_KEY_LIST = ('type', 'choice', 'targetList')
 EFFECT_LIST = ['run', 'action', 'rule', 'none']
-ABNORMAL_KIND_LIST = ['binding-none', 'binding-missing', 'through-missing', 'definition-none', 'table-missing', 'table-map-missing', 'column-missing',
-                      'column-changed', 'choice-missing', 'choice-map-missing', 'scope-missing']
+ABNORMAL_KIND_LIST = ['binding-none', 'binding-missing', 'through-missing', 'table-missing', 'version-missing', 'table-map-missing', 'column-missing',
+                      'table-changed', 'column-changed', 'choice-missing', 'choice-map-missing', 'scope-missing', 'table-not-read', 'table-differs']
 
 
-def table_expect_of(table: Optional[dict], logical: str) -> dict:
-    out = {'logical': logical}
+def table_expect_of(table: Optional[dict], logical: str = '') -> dict:
+    """what an action expects of a table: its logical name and its display name"""
+    out = {'logical': str((table or {}).get('logical') or logical or '')}
     if table:
         out['name'] = table.get('name') or ''
     return out
@@ -136,19 +145,20 @@ def expect_update(expect_before: Optional[dict], action: dict, table_by_side: Di
 
         { side: { table: { logical, name? }, column: { logical: { name, type, choice?, targetList? } } } }
 
-    A column it named before keeps what was expected of it (a change is said until it is accepted:
-    is_accepted takes every column found as it is now); a column named anew is expected as its table
-    has it, or by its name alone when its table lacks it; a column no longer named is dropped.
-    table_by_side: each table as it is defined now (None when it is not)"""
+    **The expectation belongs to the side of the action, not to the table it reads**: moved to another
+    table or another version of it, a column it named keeps what was expected of it, so whatever the
+    table read now lacks or has otherwise is said until a person accepts it (is_accepted takes every
+    column found, and the table, as they are now). A column named anew is expected as its table has it,
+    or by its name alone when its table lacks it; a column no longer named is dropped. A side expected
+    of nothing yet expects its table as it is.
+    table_by_side: the definition each side reads now (None when it reads none)"""
     names = action_name_list(action, rule_list)
     out: Dict[str, Any] = {}
     for side in SIDE_LIST:
-        logical = str((action.get(side) or {}).get('table') or '')
         table = table_by_side.get(side)
         before = (expect_before or {}).get(side) or {}
-        is_same_table = (before.get('table') or {}).get('logical') == logical
-        table_expect = before['table'] if is_same_table and before.get('table') and not (is_accepted and table) else table_expect_of(table, logical)
-        column_before = (before.get('column') or {}) if is_same_table else {}
+        table_expect = before['table'] if before.get('table', {}).get('logical') and not (is_accepted and table) else table_expect_of(table)
+        column_before = before.get('column') or {}
         column_by = {one['logical']: one for one in (table or {}).get('columnList') or []}
         column: Dict[str, dict] = {}
         for name in sorted(names[side]):
@@ -214,14 +224,11 @@ def action_column_rename(action: dict, side: str, before: str, after: str) -> di
     return out
 
 
-def action_table_rename(action: dict, side: str, after: str) -> dict:
-    """an action reading another table on one side: its columns kept by their names and what was
-    expected of them, to be held against the table named now"""
+def action_table_rename(action: dict, side: str, table_id: str, version: int) -> dict:
+    """an action reading another table (or another version of it) on one side: what it expected of its
+    table and of its columns is kept, to be held against what it reads now"""
     out = copy.deepcopy(action)
-    out[side] = {**(out.get(side) or {}), 'table': after}
-    expect = (out.get('expect') or {}).get(side)
-    if expect:
-        expect['table'] = {'logical': after}
+    out[side] = {'table': str(table_id), 'version': int(version)}
     return out
 
 
@@ -245,7 +252,7 @@ def abnormal(kind: str, effect: str, message: str, **detail: Any) -> dict:
 
 def abnormal_id_of(one: dict) -> str:
     """one thing found not as expected, whichever actions meet it: its kind and what it names"""
-    return ':'.join(str(one.get(key) or '') for key in ('kind', 'param', 'table', 'column', 'choice', 'map'))
+    return ':'.join(str(one.get(key) or '') for key in ('kind', 'param', 'tableId', 'table', 'version', 'column', 'choice', 'map'))
 
 
 def abnormality_group_list(abnormal_list: Iterable[dict]) -> List[dict]:

@@ -78,7 +78,7 @@ export const CheckRuleCard = observer(function CheckRuleCard({ plan, action, col
     <ThemeProvider theme={popupAbove}>
     <Stack spacing={1.5} sx={{ pt: 1, pb: 0.5, fontSize: 14 }}>
       <Typography variant="caption" color="text.secondary">
-        {`${detail.table.source?.logical ?? action.source.table}.${columnId}`}{target ? ` → ${detail.table.target?.logical ?? action.target.table}.${target}` : isAbandonId(at.end) ? ` → ${t('Not compared')}` : ''}
+        {`${detail.table.source?.logical ?? sideOf(action, 'source').table}.${columnId}`}{target ? ` → ${detail.table.target?.logical ?? sideOf(action, 'target').table}.${target}` : isAbandonId(at.end) ? ` → ${t('Not compared')}` : ''}
       </Typography>
       {pending && <Alert severity="info" sx={{ py: 0 }}>{t('Choose the column of the target it is held against: the line is drawn to it.')}</Alert>}
       <RuleFields plan={plan} detail={detail} row={{ rule, sourceColumn, isImplicit: way === WAY_NONE }} rule={rule} onRuleChange={ruleSet} isCompact

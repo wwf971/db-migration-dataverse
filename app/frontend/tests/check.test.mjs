@@ -909,13 +909,19 @@ test('what is not found as expected says what it names, what was expected, and w
   assert.equal(data.dependWhatOf(column), 'target.new_area.new_title');
   assert.equal(data.dependExpectedText(column), 'Title · String');
   assert.equal(data.dependSideOf(column), 'target');
-  assert.deepEqual(data.dependFixListOf(column), ['column-rebind', 'column-drop']);
+  assert.deepEqual(data.dependFixListOf(column), ['column-rebind', 'column-drop', 'table-open']);
   // of a key or a condition: not dropped from there; of one action: its form too
-  assert.deepEqual(data.dependFixListOf({ ...column, actionList: [{ id: 'a1', effect: 'action' }] }), ['column-rebind', 'action']);
-  assert.deepEqual(data.dependFixListOf({ kind: 'table-missing', actionList: [] }), ['table-rebind', 'bind']);
+  assert.deepEqual(data.dependFixListOf({ ...column, actionList: [{ id: 'a1', effect: 'action' }] }), ['column-rebind', 'table-open', 'action']);
+  assert.deepEqual(data.dependFixListOf({ kind: 'table-missing', actionList: [] }), ['table-rebind']);
+  // the table a lookup refers to, not of the plan: copied into it from its database
+  assert.deepEqual(data.dependFixListOf({ kind: 'table-missing', isReferred: true, actionList: [] }), ['table-copy', 'action']);
   assert.deepEqual(data.dependFixListOf({ kind: 'binding-none' }), ['bind']);
-  assert.deepEqual(data.dependFixListOf({ kind: 'column-changed', actionList: [{ id: 'a1' }] }), ['accept', 'action']);
+  assert.deepEqual(data.dependFixListOf({ kind: 'column-changed', actionList: [{ id: 'a1' }] }), ['accept', 'table-open', 'action']);
   assert.deepEqual(data.dependFixListOf({ kind: 'table-map-missing' }), ['localize', 'bind']);
+  // a table of the plan its database lacks or has otherwise: said, opened, copied again
+  assert.deepEqual(data.dependFixListOf({ kind: 'table-not-read' }), ['table-open']);
+  assert.deepEqual(data.dependFixListOf({ kind: 'table-differs' }), ['table-read', 'table-open']);
+  assert.equal(data.dependExpectedText({ kind: 'table-changed', expected: { logical: 'new_a' }, found: { logical: 'new_b' } }), 'new_a → new_b');
   assert.equal(data.dependExpectedText({ kind: 'column-changed', changeList: [{ key: 'type', expected: 'String', found: 'Memo' }] }), 'type String → Memo');
   for (const kind of data.DEPEND_KIND_LIST) assert.ok(data.DEPEND_KIND_LABEL[kind], kind);
   // every action left out: a plan that cannot run says what they need is not found
@@ -927,13 +933,14 @@ test('what is not found as expected says what it names, what was expected, and w
 test('the board of a plan holds no execution, marks an action left out and a parameter bound to nothing', () => {
   const variant = structuredClone(plan);
   variant.actionList[2].isLeftOut = true;
-  variant.paramList[0] = { ...variant.paramList[0], binding: 'none', local: { tableCount: 2 } };
+  variant.paramList[0] = { ...variant.paramList[0], binding: 'none', planTable: { tableCount: 2, choiceCount: 0 } };
   variant.execList = [{ id: 'e1', name: 'E' }];
   const board = scenes.checkPlanProviderBuild(variant, { act: actBuild() }).sceneGet('/plan').viewList[0].diagram;
   const at = (id) => board.nodes.find((node) => node.id === id);
   assert.ok(!at('block:exec'));
   assert.equal(at('action:a3').data.badge, 'left out');
-  assert.equal(at('param:source').data.badge, 'local');
+  // the tables of the plan assumed to be in it, counted on its row
+  assert.equal(at('param:source').data.badge, '2 tables');
   assert.equal(at('param:source').data.statusTone, 'amber');
   // read only (given nothing to do): no command, no edit
   const read = scenes.checkPlanProviderBuild(variant, {});
@@ -948,4 +955,25 @@ test('every word of a plan as a document and of what it depends on has its Japan
     'Version {number} is kept as it was: an execution was made from it. Save the changes as a new version.', '{key} {expected} → {found}', 'type', 'choice', 'targetList', 'none',
     'No action can run: what they need is not found as expected. See What it depends on.', 'left out', 'local', 'Icons', 'List'];
   assert.deepEqual([...new Set(wordList)].filter((text) => !(text in ja.JA)), []);
+});
+
+test('a side of an action reads a table of the plan and a version of it, an action of before its tables a table by name', () => {
+  const definition = { logical: 'new_member', name: '会員', columnList: [{ logical: 'new_name', type: 'String' }] };
+  const planNow = { tableById: { t1: { id: 't1', param: 'target', version: 2, definitionByVersion: { 2: definition } } } };
+  const action = { source: { table: 't0', version: 1 }, target: { table: 't1', version: 2 },
+    tableBySide: { source: { id: 't0', version: 1, param: 'source', logical: 'new_memberbasic', name: '会員基本', versionCount: 1 }, target: { id: 't1', version: 2, param: 'target', logical: 'new_member', name: '会員', versionCount: 2 } } };
+  assert.deepEqual(data.sideOf(action, 'target'), { param: 'target', table: 'new_member', name: '会員', tableId: 't1', version: 2, versionCount: 2, isLatest: undefined, isMissing: false });
+  assert.equal(data.tableOf(planNow, action, 'target'), definition);
+  // the version said only when the table has more than one
+  assert.equal(data.sideText(action, 'target'), '会員 v2');
+  assert.equal(data.sideText(action, 'source'), '会員基本');
+  // a plan frozen before the plan held its tables, an execution's action, a spec: { param, table }
+  const before = { tableByParam: { source: { new_area: definition } } };
+  assert.equal(data.tableOf(before, { source: { param: 'source', table: 'new_area' } }, 'source'), definition);
+  assert.equal(data.sideOf({ source: { param: 'source', table: { logical: 'new_area', name: 'エリア' } } }, 'source').name, 'エリア');
+  // the scope narrows by the logical name a side reads, whatever holds it
+  assert.deepEqual([...data.actionShownSetOf([{ id: 'a1', ...action }], { target: new Set(['new_member']) })], ['a1']);
+  // where a table came from, said and never followed
+  assert.equal(data.tableFromText({ kind: 'reading', databaseName: 'Cloud' }), 'Cloud as read');
+  assert.equal(data.tableFromText({ kind: 'table', tableName: '会員', version: 1 }), '会員 v1 of the plan');
 });

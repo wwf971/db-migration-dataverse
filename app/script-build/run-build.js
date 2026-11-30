@@ -19,6 +19,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { appTargetListRead, appTargetListChoose } = require('./app-target.js');
+const { yamlRunnerBuild } = require('./yaml-runner-build.js');
 
 const APP_DIR = path.join(__dirname, '..');
 const packageMap = {
@@ -44,6 +45,9 @@ function main() {
   // the diagram viewer, which an exported HTML file holds (doc/dmt_impl_plugin_er_diagram_html.md#the-viewer):
   // after the renderer, whose build empties dist/; it lies in dist/viewer/, so the packages carry it
   run(bin('vite'), ['build', '--config', 'frontend/vite.viewer.config.mjs']);
+  // the runner of react-doc's yaml utilities, which keeps a person's comments in a yaml file the backend
+  // writes (doc/dmt_impl_yaml_text.md): bundled into build/yaml-runner/, the packages carry it
+  yamlRunnerBuild();
   for (const name of packageNameList) {
     const pack = packageMap[name];
     if (isBuildDirCleared) fs.rmSync(path.join(APP_DIR, pack.outputDir), { recursive: true, force: true });

@@ -92,6 +92,8 @@ export class AppStore {
   // the tool Data check (doc/chk_impl.md): its plans and their executions
   checkPlanList = [];
   checkExecList = [];
+  // the files opened as External, as file/list answers them (file/file-act.js)
+  fileList = [];
   // the queries kept by the tool SQL to FetchXML, their groups, the T-SQL texts they take their text from (sql2fetchxml-store.js works on them)
   sqlQueryList = [];
   sqlGroupList = [];
@@ -511,7 +513,7 @@ export class AppStore {
     const has = (tool) => this.toolList.includes(tool);
     const isBase = this.toolList.some((tool) => TOOL[tool].isBaseShown);
     const listOf = (isAsked, name, empty) => (isAsked ? this.call(name).catch(() => empty) : Promise.resolve(empty));
-    const [graphList, database, appConfig, message, connection, pool, api, schema, plan, exec, diagram, sqlQuery, checkPlan, checkExec] = await Promise.all([
+    const [graphList, database, appConfig, message, connection, pool, api, schema, plan, exec, diagram, sqlQuery, checkPlan, checkExec, file] = await Promise.all([
       Promise.all(this.toolList.map((tool) => this.call(GRAPH_API_BY_TOOL[tool]).catch(() => GRAPH_EMPTY))),
       this.call('database/list').catch(() => ({ databaseList: [] })),
       this.call('app-config/get').catch(() => null),
@@ -527,6 +529,8 @@ export class AppStore {
       listOf(has('sql2fetchxml'), 'sql2fetchxml/query/list', { queryList: [], groupList: [], tsqlList: [] }),
       listOf(has('check'), 'check/plan/list', { planList: [] }),
       listOf(has('check'), 'check/exec/list', { execList: [] }),
+      // the files opened as External (doc/dmt_impl_file.md#in-the-app): what each is, whether it has changes not saved
+      this.call('file/list').catch(() => ({ fileList: [] })),
     ]);
     runInAction(() => {
       // a graph per tool, each with a root of its own; and all of them as one, a path found in the first tool holding it
@@ -550,10 +554,38 @@ export class AppStore {
       this.sqlTsqlList = sqlQuery.tsqlList ?? [];
       this.checkPlanList = checkPlan.planList;
       this.checkExecList = checkExec.execList;
+      this.fileList = file.fileList ?? [];
       this.appConfigPut(appConfig);
       // the requests still running here are not in the log yet
       this.messageList = [...message.messageList, ...this.messageList.filter((one) => one.isPending)];
     });
+  }
+
+  // ---------- the files opened as External (doc/dmt_impl_file.md#in-the-app)
+
+  // an open file by its id (a node of the graph says it as externalId)
+  fileOf(id) {
+    return this.fileList.find((one) => one.id === id) ?? null;
+  }
+
+  // the open file a path of the app lies in: the resource of the file, or what it holds (/database/{id}/canvas/{c})
+  fileOfPath(path) {
+    // a path the graph does not hold (a scene of a plan) is of the nearest path above it that it holds
+    let known = String(path || '');
+    while (known && known !== '/' && !this.graph.get(known)) known = known.slice(0, known.lastIndexOf('/')) || '/';
+    const node = this.graph.chainOf(known).reverse().find((one) => one.isExternal && one.externalId);
+    return node ? this.fileOf(node.externalId) : null;
+  }
+
+  fileListSet(list) {
+    this.fileList = list ?? [];
+  }
+
+  // one open file read again (after a save, a discard), the rest as they are
+  filePut(state) {
+    if (!state?.id) return;
+    const index = this.fileList.findIndex((one) => one.id === state.id);
+    this.fileList = index < 0 ? [...this.fileList, state] : this.fileList.map((one, at) => (at === index ? state : one));
   }
 
   // the canvases of every database (each database answers its own with it)

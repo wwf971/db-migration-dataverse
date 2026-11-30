@@ -1,4 +1,4 @@
-<!-- Data check (chk): whether the rows of a source table are in a target table, and the same. Check actions as functions, the check plan (one document kept in versions: a series of actions on the parameters it depends on by name, the tables and option sets of concern of each through scopes, actions added for pairs of tables; what is not found as expected tolerated, processed, localized), the check execution (a plan frozen into a resource of its own and run in batches, each by the workers it hires), the check report, the tool of the app. The root of the documents chk_impl_{part}.md. Parent document: dmt_impl.md -->
+<!-- Data check (chk): whether the rows of a source table are in a target table, and the same. Check actions as functions, the check plan (one document kept in versions: a series of actions on the parameters it depends on by name and on tables of its own, each copied in once, assumed to be in a database parameter and kept in versions; the tables and option sets of concern of each parameter through scopes, actions added for pairs of tables; what is not found as expected tolerated, processed, localized), the check execution (a plan frozen into a resource of its own and run in batches, each by the workers it hires), the check report, the tool of the app. The root of the documents chk_impl_{part}.md. Parent document: dmt_impl.md -->
 
 # Data check: Design
 
@@ -8,10 +8,11 @@
 database (source) ┄┐  parameters: what the plan depends on, by name and type, each bound to an
 database (target) ┄┤  instance (a database with what it is reached through; optionally migration
 mig-schema ┄┄┄┄┄┄┄┄┤  schemas to take rules from), rebound at any time; what it takes localized
-                   ▼
-check-plan ──── one document in versions: actions, each about one source table and one target
-     ┆            table (which rows · how a row finds its row · how each column is judged the
-     ┆            same), each saying what it expects of its tables
+                   ▼     a table read there copied once ┄┄▶ a table of the plan's own
+check-plan ──── one document in versions: its tables (each assumed to be in a database parameter,
+     ┆            kept in versions), actions, each reading one table of the plan and one other, a
+     ┆            version of each (which rows · how a row finds its row · how each column is
+     ┆            judged the same), each saying what it expects of what it reads
      ┆  frozen into a resource of its own (says which version it came from, follows none of it)
      ▼
 check-exec ──── the plan as it was, run in batches of ranges of ids; per row an outcome
@@ -23,7 +24,8 @@ check-report ── the receipt of every action: counts, batches, the columns th
 | concept | what it is | where |
 | --- | --- | --- |
 | **check action** | one check of one pair of tables, **a function of its parameters** answering a **receipt** | [chk_impl_action.md](chk_impl_action.md) |
-| **check plan** | a series of actions, each fully said, on the parameters it depends on by name; **one document kept in versions** | [below](#the-check-plan) |
+| **check plan** | a series of actions, each fully said, on the parameters it depends on by name and the tables it holds of its own; **one document kept in versions** | [below](#the-check-plan) |
+| **table of a plan** | what an action checks: a table **copied into the plan once** (from a database as read, another table of the plan, a file, or written new), **assumed to be in a database parameter** whether that database has it yet or not, **kept in versions** | [below](#the-tables-of-a-plan) |
 | **check execution** | a plan **frozen into a resource of its own** and run; survives a pause and a killed process | [below](#the-execution) |
 | **check report** | what an execution found: the receipt of every action, an item under the execution once it is complete | [below](#the-report) |
 
@@ -34,19 +36,20 @@ check-report ── the receipt of every action: counts, batches, the columns th
 | the ETL operators: pipelines, values compared, row filters | `dmt/etl/` | [dmt_impl_etl_ops.md](dmt_impl_etl_ops.md) |
 | the actions and their rules | `dmt/check/check_action.py`, `check_rule.py` | [chk_impl_action.md](chk_impl_action.md) |
 | the plan: its document, its versions, resolving it | `dmt/check/check_plan.py` | [below](#the-check-plan) |
+| its tables: a definition, its versions, what it is against its database as read | `dmt/check/check_table.py` | [below](#the-tables-of-a-plan) |
 | what it depends on: expectations, abnormalities, names pointed elsewhere | `dmt/check/check_depend.py` | [below](#dependencies) |
 | the execution and the report | `dmt/check/check_exec.py` | [below](#the-execution) |
 | batches by ranges of ids | `dmt/run/id_range.py` | [below](#batches) |
 | the graph | `dmt/check/check_graph.py` | [below](#as-resources) |
 | the apis, the command line | `dmt/api/api_check.py`, `dmt/cli.py` | [below](#the-apis) |
-| the tool | `app/frontend/src/view/Check*.jsx`, `check-data.js`, `graph/check-plan-scenes.js`, `graph/check-plan-scene-edit.js` | [chk_impl_ui.md](chk_impl_ui.md) |
+| the tool | `app/frontend/src/view/Check*.jsx` (the tables: `CheckPlanTable.jsx`), `check-data.js`, `graph/check-plan-scenes.js`, `graph/check-plan-scene-edit.js` | [chk_impl_ui.md](chk_impl_ui.md) |
 
 ## The check plan
 
-**A plan is one document: its parameters, the definitions localized into it, its actions, its option set mappings and its options.** One item of the workspace object (kind `check-plan`, JSON: a plan of hundreds of actions is written on every change), with its changes not saved beside it ([A document in versions](#a-document-in-versions); [As resources](#as-resources)):
+**A plan is one document: its parameters, its tables and the option sets their columns use, its actions, its option set mappings and its options.** One item of the workspace object (kind `check-plan`, JSON: a plan of hundreds of actions is written on every change), with its changes not saved beside it ([A document in versions](#a-document-in-versions); [As resources](#as-resources)). Whatever it checks is in it: exported as a file ([dmt_impl_file.md](dmt_impl_file.md)), it is a plan on its own.
 
 ```yaml
-# {id}: kind check-plan, format dmt.check-plan/2
+# {id}: kind check-plan, format dmt.check-plan/3
 name: Legacy against Cloud
 paramList:                       # what it depends on, by name and type: bound to an instance (or to none: null)
   - { id: source, type: database, database: ho93…, connection: ho93…,    # or pool: …; neither: the connection the database is bound to
@@ -55,11 +58,17 @@ paramList:                       # what it depends on, by name and type: bound t
       choiceScope: { from: tables, kind: both } }                         # optional: which of its option sets
   - { id: target, type: database, database: ho94… }
   - { id: schema, type: mig-schema, schema: ho95… }                       # optional
-local:                           # definitions localized: read from the plan itself, no longer from the database
-  source: { tableList: [{ logical, name, columnList, …, localFrom: { database, databaseName, item, versionId, timeRead, time } }], choiceList: [] }
+tableList:                       # its own tables (#the-tables-of-a-plan): copied in once, following nothing
+  - { id: t1, param: source,     # the database parameter it is assumed to be in: where its rows are read
+      from: { kind: reading, database: ho93…, databaseName: Legacy, param: source, table: new_memberbasic, item, versionId, timeRead, time },
+      versionList: [{ number: 1, time, note: copied, definition: { logical: new_memberbasic, name, entitySet, primaryId, columnList: […] } }] }
+  - { id: t2, param: target, from: { kind: table, table: t1, tableName: 会員基本情報, version: 1, time },   # a copy: not in Cloud yet
+      versionList: [{ number: 1, … }, { number: 2, note: renamed for Cloud, definition: { logical: new_member, … } }] }
+choiceList:                      # the option sets their columns use, copied with them
+  - { param: source, name: new_contactmethod, isGlobal, optionList, from: { kind: reading, database, … } }
 option: { batchSize: 1000, pageSize: 500, maxConcurrency: 4, sampleMax: 100, retryMax: 3, workerCheckMaxSec: 120 }
 actionList:                      # in the order they run (chk_impl_action.md#an-action-as-it-is-written)
-  - { id: a1, kind: row-compare, source: { param: source, table: new_memberbasic }, target: { param: target, table: new_member }, …,
+  - { id: a1, kind: row-compare, source: { table: t1, version: 1 }, target: { table: t2, version: 2 }, …,
       expect: { source: { table: { logical, name }, column: { new_name: { name, type, choice?, targetList? } } }, target: … } }
 choiceMapList:                   # the option set mappings of its own
   - { key: contact-method, name: 連絡方法, source: { param, choice }, target: { param, choice }, optionList, onMissing, from? }
@@ -81,6 +90,22 @@ choiceMapList:                   # the option set mappings of its own
 
 A plan made is its first version (`check/plan/create`); the example saves what it changed as its second. **The scopes of a plan** (`{id}.scope.{scope}`) are kept beside its versions, not in them: a version names a scope by its id, and holds it against what it is given each time. A version is never removed (its number is its place among them).
 
+### The tables of a plan
+
+**What an action checks is a table of the plan's own, never a table of a database** (`dmt/check/check_table.py`). A table is a description of what is expected to be somewhere: its logical name, its display name, its entity set, its columns (in the neutral form a reading has them: [dmt_impl_schema.md](dmt_impl_schema.md)). So a check can be written before the table it checks exists (a table the migration will make in the target), and a database read again changes nothing of the plan until a person takes it.
+
+| | |
+| --- | --- |
+| **copied in once** | from a database as read (a table of the active reading of the database of a parameter, or of another database: `from: { kind: reading }`; of what a migration schema of the plan froze, when the database was not read again: `kind: schema`), from another table of the plan (a version of it: `kind: table`), from a file (`kind: file`), or written new (`kind: new`). **Where it came from is said, never followed**: no edge, nothing to break when its original changes or goes |
+| **assumed to be in a database parameter** | `param`: the database bound to it is where its rows are read when the plan runs, **whether it has the table yet or not**; not necessarily the database it was copied from (a copy of a source table assumed to be in the target). A parameter holds one table of a logical name (a lookup finds the table it refers to by its name there) |
+| **kept in versions** | `versionList`, numbered by their place. **Only the latest is changed** (its names, its columns: `check/plan/table/set`, `/column/set`, `/column/remove`); the others are kept as they were. A new version is the latest copied, or copied again from its database as read (`check/plan/table/version/add { isRead }`) |
+| **read by actions, a version each** | a side of an action names a table and a version (`{ table, version }`). **Moved to another version or another table** (`check/plan/table/use`, `check/plan/depend/rebind`, or the action written anew), what the action expects of its columns stays with it and is held against what it reads then: what differs is an abnormality ([Dependencies](#dependencies)) a person processes |
+| **held against its database as read** | each time the plan is resolved, every table an action reads (or a lookup refers to) is looked for by its logical name in the active reading of its database (`table_difference`): not there is `table-not-read` (not made yet, or not read since), there with other columns `table-differs`; **nothing is left out for it** (it is read from there when the plan runs, and a reading may be old). Copied again, it is a new version its actions are moved to |
+
+- **An action made takes its tables into the plan** (`_side_take`): a side naming `{ param, table }` reads the table of that logical name the plan has in the parameter, or copies it from the database of the parameter as read; `{ param, copyOf: source }` is a copy of the table the other side reads, assumed to be in the parameter; `{ param, from: { param | database, table } }` a copy of another database as read; `{ param, definition }` written whole. A table copied brings **the option sets its columns use** (`choiceList`, by parameter), and **the tables its lookups compared by their records refer to** are copied too when the database has them (`_referred_take`).
+- **A table is not removed while an action reads it**, nor a parameter while a table is assumed to be in it. Moving a table to another parameter (`check/plan/table/set { param }`) moves where its actions read it.
+- **A plan of the format before** (`dmt.check-plan/2`: an action naming `{ param, table }` of the definitions of a parameter, some localized into it) is read as one holding its tables (`document_upgrade`): each table an action named taken in as it read it then (the copy localized into it, else its database as read, else what its actions expected of it), its actions reading the first version.
+
 ### Dependencies
 
 **Everything a plan takes from outside is named, and held against what is found each time the plan is resolved, never followed by identity alone** (`dmt/check/check_depend.py`; the principle: [dmt_core_principle.md](dmt_core_principle.md#the-model), *Depend by name*):
@@ -88,23 +113,24 @@ A plan made is its first version (`check/plan/create`); the example saves what i
 | what | named by | what is expected of it |
 | --- | --- | --- |
 | a parameter | its id in the plan (`source`), its type | bound to an instance of its type, **changed to another of the same type at any time** (`check/plan/param/set`), or to none |
-| a table | its logical name, of a database parameter (`source.new_memberbasic`) | its display name (`expect.{side}.table`) |
+| a table of the plan | by an action: its id and the version read (`{ table, version }`); by a lookup: its logical name, among the tables of its parameter | its logical name and display name (`expect.{side}.table`); and against its database as read, by its logical name ([The tables of a plan](#the-tables-of-a-plan)) |
 | a column | its logical name, in a rule, a key, a condition of an action | its display name, its type, its option set, the tables a lookup refers to (`expect.{side}.column.{logical}`) |
-| an option set | its name | — |
+| an option set | its name, among the plan's of the parameter | — |
 | a table map, an option set mapping of a schema | the source table of the map, the key of the mapping, of a schema parameter | — |
 
-- **The definitions of a database parameter** are what is localized into the plan (`local.{param}`), over the active reading of the database it is bound to (`definition_merge`: a local table or option set wins over one of the same name read); a plan bound to no database works on what is local alone.
-- **What an action expects is written by the plan** whenever the action is written (`expect_update`): a column named anew is expected as its table has it then; a column named before keeps what was expected of it, so a change is said until a person accepts it; a column no longer named is dropped. Nobody writes it by hand.
-- **What is not found as expected is an abnormality** (`abnormal`, `{ kind, effect, message, param, side, table, column, expected, found?, changeList? }`), said as a warning of the plan, never an error:
+- **The tables of a plan are its own**: an action is resolved against them alone, never against a reading. **What a form offers of a database parameter** is its definitions: the plan's tables assumed to be in it over the active reading of its database (`definition_merge`: a table of the plan wins over one of the same name read), narrowed to what is [of concern](#of-concern); what is chosen there is copied into the plan when an action is made of it.
+- **What an action expects is written by the plan** whenever the action is written (`expect_update`): a column named anew is expected as the table it reads has it then; a column named before keeps what was expected of it **whatever table or version the action reads now**, so a change is said until a person accepts it; a column no longer named is dropped. Nobody writes it by hand.
+- **What is not found as expected is an abnormality** (`abnormal`, `{ kind, effect, message, param, side, tableId, table, version, column, expected, found?, changeList? }`), said as a warning of the plan, never an error:
 
   | kind | effect: what is left out |
   | --- | --- |
-  | `binding-none`, `binding-missing`, `through-missing` (a parameter bound to nothing, to what is gone, reached through nothing) | `run`: its actions resolve still (against what is local), and are not run |
-  | `definition-none` (nothing read, nothing local), `table-missing`, `table-map-missing` | `action`: the action is left out |
+  | `binding-none`, `binding-missing`, `through-missing` (a parameter bound to nothing, to what is gone, reached through nothing) | `run`: its actions resolve still (against the plan's tables), and are not run |
+  | `table-missing` (an action naming a table the plan does not hold), `version-missing`, `table-map-missing` | `action`: the action is left out. A table a lookup refers to that is not among the tables of its parameter (`isReferred`): `rule` |
   | `column-missing` | `rule`: the rule is left out, the others compared; of a key or of a condition of the rows checked, `action` |
   | `choice-missing` (the labels of an option set compared by label), `choice-map-missing` (a mapping of a schema) | `rule` |
-  | `column-changed` (another type, option set, tables referred to) | `none`: compared still, said |
+  | `table-changed` (the action reads a table of another logical name than it was written for), `column-changed` (another type, option set, tables referred to) | `none`: compared still, said |
   | `scope-missing` (a scope gone, or keeping nothing) | `none`: it narrows nothing |
+  | `table-not-read`, `table-differs` (a table of the plan not in its database as read, or there with other columns) | `none`: said; read from there when the plan runs |
 
   `check/plan/get` answers them as `dependList`, each thing once with the actions meeting it (`abnormality_group_list`), each action its own (`isLeftOut`, `leftOutWhy`, `resolved.leftOutList`). **A plan runs with what is not left out** (`isRunnable`: no error, and an action that runs); what was left out is frozen with the execution and said by it.
 - **A person processes them**:
@@ -112,10 +138,13 @@ A plan made is its first version (`check/plan/create`); the example saves what i
   | | api |
   | --- | --- |
   | another instance bound to the parameter | `check/plan/param/set` (the parameter keeps its type; its scopes are kept, a scope being a set of names) |
-  | the actions pointed at another table, or at another column of a table, wherever they name it (rules, key, conditions) | `check/plan/depend/rebind { id, param, table, to, column?, side? }` |
-  | what is found taken as expected (of an action, of the actions on a table, of all) | `check/plan/depend/accept { id, action?, param?, table? }` |
-  | the rules of a column that is gone dropped (not of a key, not of a condition: those change in their own form) | `check/plan/depend/drop { id, param, table, column, side? }` |
-  | **localized**: what the plan takes from a parameter copied into it, **no action changing** | `check/plan/localize { id, param, tableList?, choiceList?, isScopeTaken? }`: of a database, its tables and option sets (those named; none named: every one the plan uses, and the tables its lookups refer to) copied from the active reading, each saying where from (`localFrom`), and the scopes of the database it is narrowed by copied into the plan; of a migration schema, the rules and the way rows are found taken from its table maps written into the actions, and its option set mappings a rule goes through copied into the plan (the schema used by nothing then). `check/plan/delocalize` takes definitions from the database again |
+  | the actions reading a table pointed at another table of the plan or another version of it, or at another column wherever they name it (rules, key, conditions) | `check/plan/depend/rebind { id, table, to?, version?, column?, side? }`; the actions of a table moved to one of its versions: `check/plan/table/use { id, table, version, actionList?, side? }` |
+  | what is found taken as expected (of an action, of the actions reading a table, of all) | `check/plan/depend/accept { id, action?, table? }` |
+  | the rules of a column that is gone dropped (not of a key, not of a condition: those change in their own form) | `check/plan/depend/drop { id, table, column, side? }` |
+  | the table changed where it is (a column put back, renamed) | `check/plan/table/column/set`, `check/plan/table/set` |
+  | the table copied again from its database as read, as a new version its actions read | `check/plan/table/version/add { id, table, isRead: true, isMoved: true }` |
+  | a table a lookup refers to, an option set a rule needs, copied into the plan from its database as read | `check/plan/table/add { id, param, copyFrom: { param, table } }`, `check/plan/choice/copy { id, param, choiceList }` |
+  | **localized**: what the plan still takes from a parameter copied into it, **no action changing** | `check/plan/localize { id, param, choiceList?, isScopeTaken? }`: of a database (its tables are the plan's already), the option sets the plan's tables use that it lacks, and the scopes of the database it is narrowed by; of a migration schema, the rules and the way rows are found taken from its table maps written into the actions, and its option set mappings a rule goes through copied into the plan (the schema used by nothing then) |
 
 ### Parameters
 
@@ -123,12 +152,12 @@ A plan made is its first version (`check/plan/create`); the example saves what i
 
 | parameter | what it gives |
 | --- | --- |
-| `database` | a database instance: the tables and option sets an action may name ([those of concern](#of-concern)), and **what it is reached through when the plan runs**: a connection, or a pool (its accounts worked side by side); none said: the connection the database is bound to. That is its [workers](#workers): each connection once at a time, or `workerPerConnection` times (1 to 16; not said: once, or as its pool says) |
+| `database` | a database instance: where the tables of the plan assumed to be in it are read, what is offered to copy into the plan ([those of concern](#of-concern)), and **what it is reached through when the plan runs**: a connection, or a pool (its accounts worked side by side); none said: the connection the database is bound to. That is its [workers](#workers): each connection once at a time, or `workerPerConnection` times (1 to 16; not said: once, or as its pool says) |
 | `mig-schema` | a migration schema: its table maps (how rows are matched, how every column is processed) and its option set mappings, for the actions to take by reference |
 
-- **The tables and option sets of a database parameter are its definitions**: those localized into the plan, over its active reading, every table as it was read last (the head of each canvas, joined) and the option sets as scanned last (`DatabaseObject.reading_active()`, [The active reading](dmt_core_database.md#the-active-reading)), narrowed to what is [of concern](#of-concern) for what a form offers. A plan reads nothing itself; to check against the database as it is now, it is read again on its page. A table an action names that is not among them is an abnormality, the action left out ([Dependencies](#dependencies)).
-- A plan made **from a migration schema** (`check/plan/create { schema }`) gets its two databases and the schema as parameters `source`, `target`, `schema`, and an action per table map, each taking its rules by reference.
-- A parameter something of the plan uses is not removed; one bound to nothing is kept, and said.
+- **What is offered of a database parameter are its definitions**: the plan's own tables assumed to be in it, over its active reading, every table as it was read last (the head of each canvas, joined) and the option sets as scanned last (`DatabaseObject.reading_active()`, [The active reading](dmt_core_database.md#the-active-reading)), narrowed to what is [of concern](#of-concern). A plan reads nothing itself; to see the database as it is now, it is read again on its page, and the tables of the plan say how they differ from it ([The tables of a plan](#the-tables-of-a-plan)).
+- A plan made **from a migration schema** (`check/plan/create { schema }`) gets its two databases and the schema as parameters `source`, `target`, `schema`, and an action per table map, each taking its rules by reference, its two tables copied into the plan.
+- A parameter something of the plan uses (an action's rules, a mapping, a table assumed to be in it) is not removed; one bound to nothing is kept, and said.
 
 ### Of concern
 
@@ -154,7 +183,7 @@ of concern (11 tables, 9 option sets) ──▶ what an action may name · what 
 | given | makes |
 | --- | --- |
 | `{ from: table-map, param, tableList }` | one per table map of a migration schema parameter: its rules and how rows are found taken from the map, by reference |
-| `{ pairList: [{ source, target }], kind?, isColumnMatched?, columnExcludeList? }`, or one `{ source, target }` | one per pair of tables, its rules written in it. With `isColumnMatched` (the default) **the columns of the two tables are matched** and each pair compared the way its types call for ([Rules proposed](chk_impl_action.md#rules-proposed)), but the columns left out (`columnExcludeList`; not said: the config `check.columnMatchExcludeList`). Without it no column is compared yet |
+| `{ pairList: [{ source, target }], kind?, isColumnMatched?, columnExcludeList? }`, or one `{ source, target }` | one per pair of tables, each side a table of the plan or what is taken into it ([The tables of a plan](#the-tables-of-a-plan): `{ param, table }`, `{ param, copyOf: source }`, …), its rules written in it. With `isColumnMatched` (the default) **the columns of the two tables are matched** and each pair compared the way its types call for ([Rules proposed](chk_impl_action.md#rules-proposed)), but the columns left out (`columnExcludeList`; not said: the config `check.columnMatchExcludeList`). Without it no column is compared yet |
 | `{ action }` | one, written whole |
 
 The pairs come from a person, or from the suggestion pairing the tables of concern of two parameters (`suggest/table/pair`, [dmt_impl_suggest.md](dmt_impl_suggest.md#tables)).
@@ -187,12 +216,12 @@ What an action needs beyond its two tables it **takes from a parameter by refere
 | | |
 | --- | --- |
 | `from` | **where it came from, said and never followed**: `{ plan, planName, versionId, versionNumber, versionCount, isUnsaved, timeSaved }`. The plan changed, checked out at another version or removed changes nothing of it; the graph has no edge from an execution to a plan |
-| `document` | the plan as a document as it was read (with its changes not saved, when there were: `isUnsaved`), **every definition it used localized into it** (the tables its actions name and their lookups refer to, the option sets their columns use, each saying where it came from): a plan on its own |
+| `document` | the plan as a document as it was read (with its changes not saved, when there were: `isUnsaved`), **its own tables and option sets in it**, each saying where it came from: a plan on its own |
 | `view` | the plan as `check/plan/get` answered it then (`isFrozen`): what the app draws of it, read only, as a document or as its scenes |
 | `paramList`, `actionList`, `option` | the parameters with what each stands for and what reaches it, every action that runs compiled into its spec |
 | `leftOutList`, `dependList`, `problemList` | what was left out of the run and why (switched off, or what it needs not found as expected), and what was said |
 
-A plan with an error is not frozen, nor one with nothing to run. **The version an execution is made from is kept as it was from then on** (its version locked, `CheckPlan.version_lock`), so what the execution says it came from stays what it came from: the plan is saved as a new version after it. Run with changes not saved, an execution says so (`isUnsaved`) and locks nothing; the app asks first whether to save them ([chk_impl_ui.md](chk_impl_ui.md#a-plan-as-a-document)).
+A plan with an error is not frozen, nor one with nothing to run. **The version an execution is made from is kept as it was from then on** (its version locked, `CheckPlan.version_lock`), so what the execution says it came from stays what it came from: the plan is saved as a new version after it. Run with changes not saved, an execution says so (`isUnsaved`) and locks nothing; the app asks first whether to save them ([chk_impl_ui.md](chk_impl_ui.md#a-plan-as-a-document)). **A plan opened from a file** (External, [dmt_impl_file.md](dmt_impl_file.md)) is its file, one version: saved into the file (`check/plan/save` writes it, its back kept), refused a new version, locked by no execution; an execution of it lies in your data, its run data beside it.
 
 ```text
 {id}           check-exec          { name, from, hash, note }: what it is, and where its plan came from
@@ -267,13 +296,14 @@ The batches are part of what an action and a plan answer: each batch with its ra
 | `check-plan` | `{id}` (its versions: those of the item) | `/check/plan/{id}` |
 | `check-plan-draft` (internal) | `{plan}.draft` | |
 | `scope` | `{plan}.scope.{id}` | `/check/plan/{id}/scope/{scope}` |
+| a table of a plan (in its document) | `tableList[].id` | `/check/plan/{id}/table/{table}`; its list `/check/plan/{id}/table` |
 | `check-exec` | `{id}` | `/check/exec/{id}` |
 | `check-plan-frozen` (internal) | `{exec}.frozen` | |
 | `check-report` | `{exec}.report` | `/check/exec/{id}/report` |
 
 An execution and what is under it lie in the partition of its plan, a plan made from an example schema in `example`. A plan and an execution are renamed by their path (`dmt/core/resource_rename.py`).
 
-**The graph of the tool** (`check/graph`, `check_graph`) is a graph of its own in the form of `project/graph`, under the root `/check`: the node of the tool, **the base resources** (the API systems, the connections and pools, the databases with their canvases: `base_graph(project, root)` of `dmt/core/graph.py`, the same nodes and paths the migration's graph holds), the plans and the executions with their reports. A plan holds its scopes as a database holds its own. Edges: a plan to each database parameter (named by the parameter), to what it is reached through, to a schema it takes rules from. **An execution has no edge to its plan**: it froze it into a resource of its own. So the tool stands alone in an executable holding nothing else: a database is made, reached and read there.
+**The graph of the tool** (`check/graph`, `check_graph`) is a graph of its own in the form of `project/graph`, under the root `/check`: the node of the tool, **the base resources** (the API systems, the connections and pools, the databases with their canvases: `base_graph(project, root)` of `dmt/core/graph.py`, the same nodes and paths the migration's graph holds), the plans and the executions with their reports. A plan holds its scopes as a database holds its own, and its tables under one node of them (kind `check-table`, `/check/plan/{id}/table`), renamed by their path. Edges: a plan to each database parameter (named by the parameter), to what it is reached through, to a schema it takes rules from. **An execution has no edge to its plan**: it froze it into a resource of its own. So the tool stands alone in an executable holding nothing else: a database is made, reached and read there.
 
 ## The apis
 
@@ -282,8 +312,9 @@ An execution and what is under it lie in the partition of its plan, a plan made 
 | the operators | `etl/op/list`, `etl/step/apply { stepList, value, row? }` |
 | plans | `check/plan/list`, `/get { id, version? }`, `/create { name?, paramList?, schema? }`, `/update { id, patch }` (name, description, note, option, the order of the actions), `/remove` |
 | versions | `check/plan/save { id, isNewVersion?, note? }`, `/discard`, `/version/list`, `/version/checkout { id, version, isDiscarded? }` ([A document in versions](#a-document-in-versions)) |
-| dependencies | `check/plan/localize { id, param, tableList?, choiceList?, isScopeTaken? }`, `/delocalize`, `/depend/rebind { id, param, table, to, column?, side? }`, `/depend/accept`, `/depend/drop` ([Dependencies](#dependencies)) |
-| parameters | `check/plan/param/set { id, param }` (added, or bound anew, with its scopes), `/param/remove { id, param }`, `check/plan/table/list { id, param }` (the tables and option sets of concern, each table saying whether an action reads it already and whether it is local), `check/plan/table/get { id, param, table }` (one table defined, with its columns, of concern or not: the table a lookup refers to), `check/plan/table-map/list { id, param }` (of a schema parameter) |
+| dependencies | `check/plan/localize { id, param, choiceList?, isScopeTaken? }`, `/depend/rebind { id, table, to?, version?, column?, side? }`, `/depend/accept { id, action?, table? }`, `/depend/drop { id, table, column, side? }` ([Dependencies](#dependencies)) |
+| its tables | `check/plan/table/list { id }` (the plan's tables: where each is assumed to be, its versions, what reads it, what it is against its database as read), `/table/get { id, table, version? }`, `/table/add { id, param, copyFrom?, logical?, name?, note? }`, `/table/set { id, table, patch }`, `/table/column/set { id, table, data, column? }`, `/table/column/remove`, `/table/version/add { id, table, note?, isRead?, isMoved? }`, `/table/use { id, table, version, actionList?, side? }`, `/table/remove`; `check/plan/choice/copy { id, param, choiceList }` ([The tables of a plan](#the-tables-of-a-plan)) |
+| parameters | `check/plan/param/set { id, param }` (added, or bound anew, with its scopes), `/param/remove { id, param }`, `check/plan/table/list { id, param }` (what is offered of it: the tables and option sets of concern, the plan's own there over its database as read, each table saying whether it is the plan's, whether it is in the database as read, whether an action reads it already), `check/plan/table/get { id, param, table }` (one table by its logical name among the definitions, of concern or not: the table a lookup refers to), `check/plan/table-map/list { id, param }` (of a schema parameter) |
 | scopes, suggestions | `scope/*` with the plan as holder ([dmt_core_scope.md](dmt_core_scope.md#the-apis)); `suggest/*` with `{ plan, param }` as a set of tables ([dmt_impl_suggest.md](dmt_impl_suggest.md#the-apis)) |
 | actions | `check/plan/action/add { id, add }` ([Actions added](#actions-added)), `/action/get`, `/action/set { id, action, data }`, `/action/inline`, `/action/remove`, `/action/run { id, action, rowMax? }`; `check/action/kind/list`; `check/action/run { spec, rowMax? }` |
 | option set mappings | `check/plan/choice/get { id, param, choice }`, `/choice/propose`, `/choice/set`, `/choice/import { param, key, name }` (a mapping of a migration schema parameter copied into the plan under a name of its own, an alias; it keeps `from: { param, key }`), `/choice/remove` |
@@ -299,7 +330,10 @@ dmt check-plan try <plan id> <action id> --rows 50                         # tha
 dmt check-plan save <plan id> --new --note "users by sign-in name"          # the changes as a new version (without --new: into the version read)
 dmt check-plan versions <plan id>                                          # its versions, the latest first
 dmt check-plan checkout <plan id> v1 --discard                             # another version read and changed from then on
-dmt check-plan localize <plan id> source                                   # the tables and option sets it uses copied into it
+dmt check-plan tables <plan id>                                            # its tables: where each is assumed to be, versions, what reads it, against its database
+dmt check-plan table-copy <plan id> source.new_unit --into target          # a table copied into the plan, assumed to be in another database
+dmt check-plan table-version <plan id> <table id> --read --move            # copied again from its database as read, its actions moved to it
+dmt check-plan localize <plan id> source                                   # what it still takes from there (option sets, scopes) copied into it
 dmt check-exec create <plan id>
 dmt check-exec run <execution id>                                          # ctrl-c pauses; run again goes on
 dmt check-exec report <execution id>
@@ -309,4 +343,4 @@ dmt check-exec export <execution id> --format yaml
 
 ## Tests
 
-`backend/tests/test_check_depend.py`: a plan saved into its version and as a new one, nothing to save said, changes thrown away, another version checked out (refused with changes not saved), a version read alone never written; an execution freezing its plan into a resource of its own (where it came from, the view and the document with every definition it used), the version it was made from kept as it was, the plan removed and the execution run still; an execution of changes not saved saying so and locking nothing; a table gone leaving its action out, pointed at another table and back; a column gone leaving its rules out, pointed at another column, its rules dropped, a column of a key not dropped from there; a column changed said until accepted; what is localized needing its database no more, a parameter bound to nothing resolving and not running; what a schema gives localized into the actions; a scope gone narrowing nothing. `backend/tests/test_worker.py`: a task given a worker of each type it names or nothing, two of one type when two answer, an unhealthy worker hired by nobody and asked again later, waiting longer each time up to the max; with one connection on each side one batch at a time, more with more workers (a pool, `workerPerConnection`), `maxConcurrency` still the bound; one database on both sides; a worker that stops answering gives its batch back, not counted as a try, every row checked once; a failure of the batch itself tried again as before; a run waiting while no worker of a side answers; a side none of whose workers answer ending the run at its start. `backend/tests/test_scope.py`: what is of concern of a plan through scopes and their groups, actions added for the pairs suggested with their columns matched, the columns left out. `backend/tests/test_check.py`: a plan made from a schema takes its rules from the table maps; what the plan says wrongly is an error and what is not found is tolerated (a rule or an action left out, the rest run, and frozen so); the active reading follows the head a person chose; the example before and after its migration (what is missing before is the same after, but the row changed on purpose); batches cut when the table is about to be checked, of exact sizes; a run that failed goes on without a batch done twice; the report as an item under its execution and as a file; a filter of the source, and one of the target leaving out the rows it does not keep while a missing row stays missing; rows found by a key (missing, ambiguous, an empty key); every way a column is judged the same, a lookup by the records it refers to included (a pair of columns, AND, OR, NOT, a record not where its lookup says); an action run as a function; the name of what a lookup refers to read through the mock Web API; what the tool writes against the kinds its package declares. The example makes a plan and runs it ([dmt_impl_example.md](dmt_impl_example.md)).
+`backend/tests/test_check_depend.py`: a plan saved into its version and as a new one, nothing to save said, changes thrown away, another version checked out (refused with changes not saved), a version read alone never written; an execution freezing its plan into a resource of its own (where it came from, the view and the document with its own tables), the version it was made from kept as it was, the plan removed and the execution run still; an execution of changes not saved saying so and locking nothing; **the tables of a plan**: an action made copying its tables in once; a table not in its database yet checked by a copy assumed to be there (said `table-not-read`, the plan runnable), renamed for it and its change accepted; a version keeping what its actions read, a column taken out of a new one, the actions moved to it and the column said missing, put back, changed and accepted, copied again from its database; an action moved to another table holding what it expects against it; a table not of the plan leaving its action out, pointed at one, a version it lacks; bound to nothing, the actions reading their own tables and not running; a plan of the format before its tables read as one holding them; a plan in a file holding its tables, saved into it, refused a new version, run; a column gone leaving its rules out, pointed at another column, its rules dropped, a column of a key not dropped from there; what a schema gives localized into the actions; a scope gone narrowing nothing. `backend/tests/test_worker.py`: a task given a worker of each type it names or nothing, two of one type when two answer, an unhealthy worker hired by nobody and asked again later, waiting longer each time up to the max; with one connection on each side one batch at a time, more with more workers (a pool, `workerPerConnection`), `maxConcurrency` still the bound; one database on both sides; a worker that stops answering gives its batch back, not counted as a try, every row checked once; a failure of the batch itself tried again as before; a run waiting while no worker of a side answers; a side none of whose workers answer ending the run at its start. `backend/tests/test_scope.py`: what is of concern of a plan through scopes and their groups, actions added for the pairs suggested with their columns matched, the columns left out. `backend/tests/test_check.py`: a plan made from a schema takes its rules from the table maps; what the plan says wrongly is an error and what is not found is tolerated (a rule or an action left out, the rest run, and frozen so); the active reading follows the head a person chose; the example before and after its migration (what is missing before is the same after, but the row changed on purpose); batches cut when the table is about to be checked, of exact sizes; a run that failed goes on without a batch done twice; the report as an item under its execution and as a file; a filter of the source, and one of the target leaving out the rows it does not keep while a missing row stays missing; rows found by a key (missing, ambiguous, an empty key); every way a column is judged the same, a lookup by the records it refers to included (a pair of columns, AND, OR, NOT, a record not where its lookup says); an action run as a function; the name of what a lookup refers to read through the mock Web API; what the tool writes against the kinds its package declares. The example makes a plan and runs it ([dmt_impl_example.md](dmt_impl_example.md)).

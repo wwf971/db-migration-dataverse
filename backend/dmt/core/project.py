@@ -46,6 +46,9 @@ secret/
 # the partition real of the frontend objects: what a person made (the example stays)
 **/.doc-page/object-frontend/*/item/real/
 **/.doc-page/object-frontend/*/item/local/
+# the files opened as External: their items while they are open, and which are (the files are the truth)
+**/.doc-page/object-frontend/*/item/external/
+external/
 # the runs of real executions, and what was moved aside when the layout changed
 run/real/
 .legacy/

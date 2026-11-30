@@ -22,9 +22,10 @@ mig-plan ───── operator nodes + actions (dependencies, groups)
 mig-exec ───── runs bound to accounts; per action: a log, per record: an outcome
 
 database ×2 (+ mig-schema) ┄┄▶ check-plan ┄┄▶ check-exec ──▶ check-report     the data check, beside the migration
-                 named by its parameters  │  a document in versions   │  froze the plan into a resource of its own:
-                 (bound, rebound, or its  │  (+ scopes: its tables    │  says which version it came from, follows none
-                 definitions localized)   │  and option sets of concern)
+                 named by its parameters  │  a document in versions,  │  froze the plan into a resource of its own:
+                 (bound, rebound); a      │  holding its own tables   │  says which version it came from, follows none
+                 table read there copied  │  (each assumed to be in a database parameter, kept in versions)
+                 into it once             │  (+ scopes: its tables and option sets of concern)
 ```
 
 Each resource is a kind of data item of the type `db-migration.workspace` (`react-doc-package/db-migration-tool/type.yaml`; react-doc: `main/doc_page_impl_type.md#kinds-of-data-items`): a connection's shape is a schema there, the one the backend checks; what a read leaves behind (table and choice names, canvases, a frozen reading) is internal to the tool, registered nowhere.
@@ -58,8 +59,11 @@ Each resource is a kind of data item of the type `db-migration.workspace` (`reac
 | --- | --- | --- |
 | Your data | the partition `real` | everything a person makes, the default; kept out of git |
 | An example instance | `example/{instance}` in the partition `example` (`small-1`, `medium-2`) | **managed by the tool**: an instance of a type of example, added as many times as wanted, reset and removed whole (`example/add`, `/reset`, `/remove`); what it is made of beside its items (its local databases, its documents) lies in the folder `example/{instance}/` of the workspace ([dmt_impl_example.md](dmt_impl_example.md)). Kept by git |
+| A file opened as External | `external/{id}` in the partition `external` | **the file is the truth**: its items while it is open, worked on where the file is, saved into it, thrown away, closed; out of git ([dmt_impl_file.md](dmt_impl_file.md#external)) |
 
 A resource is an example because it lies in the folder of an instance, which says of which type and which instance, whatever became of the resource since; whatever is made from a resource goes into its data folder, so a plan derived from an example schema is of the same instance and goes with it when the instance is removed. **The examples are shown or hidden together** (the config `example.isHidden`, switched on the landing page of every tool and in the settings): hidden, they are left out of every list and diagram of resources. A workspace is one folder at a time ([dmt_impl_project.md](dmt_impl_project.md#data-folders)), and every tool works in the same one.
+
+**Every major resource can be a file** ([dmt_impl_file.md](dmt_impl_file.md)): a connection, a pool, a database with its active reading, a migration schema with what it froze, a migration plan, a check plan with its scopes, a diagram; written as one YAML file or a zip of YAML files, with what it names outside itself by key and name. A file is exported, imported as a copy (its id kept when free), or **opened as External**: its items are a data folder of their own while it is open (above), its changes kept beside it (`{name}-temp`) until they are saved into it (the file before kept as `{name}-back`). What it names is a need, never a requirement: not found where it is opened, it is an abnormality of the resource, rebound there. What is made from an External resource lies in your data. A tool takes a file of a kind it shows and says which tool takes any other.
 
 Two things are not items, on purpose:
 
@@ -76,8 +80,10 @@ Two things are not items, on purpose:
 | the resources of one instance | allowed |
 | your data and an instance, in either direction | refused |
 | two instances (two types, or two of one type) | refused |
+| a file opened as External and your data, or another file open | allowed: it is your data while it is open ([dmt_impl_file.md](dmt_impl_file.md#the-rule-of-the-data-folders)) |
+| a file opened as External and an instance | refused |
 
-- A relation is whatever an item names in its data (a key, a path, a file of the workspace). **Every write is checked** (`backend/dmt/core/isolation.py`, called by the one place items are written), and a new kind of item declares what it names, or is refused. **Where something came from, said as an annotation, is no relation** (a check execution saying which version of which plan it was made from, a definition localized into a plan saying which reading it was copied from): never followed, never declared, nothing to break.
+- A relation is whatever an item names in its data (a key, a path, a file of the workspace). **Every write is checked** (`backend/dmt/core/isolation.py`, called by the one place items are written), and a new kind of item declares what it names, or is refused. **Where something came from, said as an annotation, is no relation** (a check execution saying which version of which plan it was made from, a table of a plan saying which reading it was copied from): never followed, never declared, nothing to break.
 - **What is made from or for a resource lies in its data folder**; what names nothing lies in your data. A person may add to an example (a canvas on its database, a pool of it, a plan of its schema): it becomes part of the instance and goes with it.
 - What a built-in resource is (an API system) lies in no folder: anyone may name it.
 - The app offers only what may be named: a choice of what a resource relates to lists those of its folder.

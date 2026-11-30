@@ -35,6 +35,7 @@ import { migSchemaDialogs } from './MigSchema.jsx';
 import { checkDialogs } from './Check.jsx';
 import { scopeDialogs } from '../scope/ScopeDialog.jsx';
 import { tableOrderDialogs } from './MigTableOrder.jsx';
+import { fileDialogs } from '../file/FileDialog.jsx';
 
 // does it, reads everything again, closes, and goes to what was made (dialog-act.js)
 
@@ -644,6 +645,7 @@ function ChoiceDetail({ database, name, onClose }) {
 
 const DIALOG_BY_ID = {
   ...pluginDialogs,
+  ...fileDialogs,
   ...sql2FetchXmlDialogs,
   'ui-state': UiStateDetail, 'message-clear': MessageClear,
   'workspace-open': WorkspaceOpen,

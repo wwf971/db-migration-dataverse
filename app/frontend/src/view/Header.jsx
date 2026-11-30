@@ -9,7 +9,7 @@
 //            beside it, the one after the last what stands below
 //   right    something new of a kind, everything read again, the messages, the menu of the app,
 //            the backend, and, nearest the buttons of the window, the language
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -36,6 +36,9 @@ import Popover from '@mui/material/Popover';
 import TranslateOutlined from '@mui/icons-material/TranslateOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
+import FileOpenOutlined from '@mui/icons-material/FileOpenOutlined';
+import FileUploadOutlined from '@mui/icons-material/FileUploadOutlined';
+import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import { CARD_ICON_BY_NAME } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CompactCard.jsx';
 import { ResourceIcon } from '../components/index.jsx';
@@ -50,6 +53,8 @@ import { checkPlanNew } from './check-act.js';
 // the height, the drag regions and the room of the window's buttons: view/window-chrome.js
 import { DRAG, HEADER_HEIGHT, NO_DRAG, PAD_LEFT, PAD_RIGHT } from './window-chrome.js';
 import { SteadyText } from '../components/SteadyText.jsx';
+import { isApp } from '../api.js';
+import { fileImportPick, fileKindList, fileKindLoad, fileOpenPick, kindOfPath } from '../file/file-act.js';
 
 export { HEADER_HEIGHT };
 
@@ -152,10 +157,27 @@ const HeaderTool = observer(function HeaderTool() {
   );
 });
 
+// the entries of the menu writing and reading resource files (doc/dmt_impl_file.md#in-the-app): a file
+// opened as External, a file imported, the resource shown exported. One that cannot be used says why
+function FileMenuItem({ icon, label, why, onClick }) {
+  return (
+    <MenuItem dense disabled={Boolean(why)} onClick={onClick} sx={{ '&.Mui-disabled': { opacity: 1 } }}>
+      <ListItemIcon sx={{ opacity: why ? 0.5 : 1 }}>{icon}</ListItemIcon>
+      <ListItemText primary={label} secondary={why || undefined}
+        slotProps={{ primary: { sx: { opacity: why ? 0.6 : 1 } }, secondary: { sx: { fontSize: 11.5, whiteSpace: 'normal' } } }} />
+    </MenuItem>
+  );
+}
+
 const HeaderMenus = observer(function HeaderMenus() {
   const [newAnchor, setNewAnchor] = useState(null);
   const [moreAnchor, setMoreAnchor] = useState(null);
   const { workspace, backend } = store;
+  useEffect(() => { if (store.isBackendUp) fileKindLoad(); }, [store.isBackendUp]);
+  // the resource the page shown is of, when its kind is written as a file
+  const shownKind = moreAnchor ? kindOfPath(store.path, fileKindList.list) : null;
+  const shownPath = shownKind ? `${shownKind.pathPrefix}${shownKind.key}` : '';
+  const shownName = shownKind ? t(store.graph.get(shownPath)?.label ?? shownKind.key) : '';
   return (
     <>
       <HeaderButton title={t('New…')} disabled={!workspace} onClick={(event) => setNewAnchor(event.currentTarget)}><AddOutlined sx={{ fontSize: 18 }} /></HeaderButton>
@@ -188,6 +210,14 @@ const HeaderMenus = observer(function HeaderMenus() {
           </MenuItem>
         )}
         {workspace && <MenuItem dense onClick={() => store.dialogOpen('app-config', { section: 'example' })}><ListItemIcon><ScienceOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Example data…')}</MenuItem>}
+        {/* resource files: a file is opened where it is (External), imported as a copy, or written (doc/dmt_impl_file.md) */}
+        {workspace && <Divider />}
+        {workspace && <FileMenuItem icon={<FileOpenOutlined sx={{ fontSize: 18 }} />} label={t('Open a file as External…')} onClick={fileOpenPick}
+          why={isApp() ? '' : t('A browser gives no path of a file: import it instead, or drop it on the window')} />}
+        {workspace && <FileMenuItem icon={<FileUploadOutlined sx={{ fontSize: 18 }} />} label={t('Import a file…')} onClick={fileImportPick} />}
+        {workspace && <FileMenuItem icon={<SaveAltOutlined sx={{ fontSize: 18 }} />} label={shownKind ? t('Export {name}…', { name: shownName }) : t('Export…')}
+          why={shownKind ? '' : t('Shown on the page of a resource kept as a file: a database, a connection, a pool, a migration schema or plan, a check plan, a diagram')}
+          onClick={() => store.dialogOpen('file-export', { key: shownKind.key, name: shownName, container: shownKind.container })} />}
         <Divider />
         <MenuItem dense onClick={() => store.dialogOpen('app-config')}><ListItemIcon><TuneOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Settings…')}</MenuItem>
         {/* the shape the app was left in, and its stale entries (doc/dmt_impl_config.md#remembered-state) */}

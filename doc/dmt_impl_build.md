@@ -91,7 +91,7 @@ node script-build/run-build.js --list
 | `node script-build/run-build.js win win-single --target db-migration-tool,data-check` | the folder holding those two, and their two portable files |
 | `npm run build:win -- --target sql2fetchxml` | the same through the scripts of `package.json` (`build:win`, `build:win:single`, `build:mac`, `build:all`) |
 
-A build always starts with the renderer (vite), then the diagram viewer an exported HTML file holds (`vite.viewer.config.mjs`, into `dist/viewer/`: [The viewer](dmt_impl_plugin_er_diagram_html.md#the-viewer)), then packages. The folder of a package holds **the targets asked for and no other**: an executable of a target left out, made by an earlier build, is removed.
+A build always starts with the renderer (vite), then the diagram viewer an exported HTML file holds (`vite.viewer.config.mjs`, into `dist/viewer/`: [The viewer](dmt_impl_plugin_er_diagram_html.md#the-viewer)), then the runner of react-doc's yaml utilities, bundled into one file (`script-build/yaml-runner-build.js`, into `build/yaml-runner/`: [dmt_impl_yaml_text.md](dmt_impl_yaml_text.md)), then packages. The folder of a package holds **the targets asked for and no other**: an executable of a target left out, made by an earlier build, is removed.
 
 **The time a file of a build was modified says when its content last changed.** electron-builder writes every file anew at each build, Electron's own too, which never change. So a file made again with the same bytes gives way to the one already in the output (`placeKeepingUnchanged`), and keeps its time: after a change of the renderer, the files of the renderer are new and nothing else is. The delivery below goes by that time. `--clear-build-dir` empties the output, so everything is new after it.
 
@@ -118,7 +118,8 @@ build/win/
     app/                   main process, preload                     │ every executable
     frontend/              the built renderer, app-target.json       │
     backend/dmt/           the python package                        │
-    react-doc-package/     the types of the doc page                ─┘
+    react-doc-package/     the types of the doc page                 │
+    yaml-runner/           react-doc's yaml utilities, one file     ─┘
 ```
 
 An executable of Electron is the browser itself; what the app is lies in `resources/`, which the executable reads from the folder it stands in. So a second target needs no second copy of anything but the executable: `run-build.js` copies the first one under the name of the target and writes the target's icon and names into it (`executableDerive`, with the library electron-builder itself uses to set an icon). Started, it reads the same `resources/` and finds its target by its own name. The app's own code is a plain folder (`resources/app/`, `"asar": false` in the configurations of electron-builder), not an `.asar` archive: it is a few small files, and an editor built on Electron (VS Code) opens any `.asar` it walks into as an archive and keeps it locked, so the next build could not replace it.

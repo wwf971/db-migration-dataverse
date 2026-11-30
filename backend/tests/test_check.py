@@ -71,12 +71,14 @@ class TestPlan(CheckCase):
         # what a database parameter is reached through is said, the first connection of the database when none is named
         self.assertEqual(plan['paramList'][0]['connection'], 'legacy-local')
         self.assertEqual(plan['paramList'][0]['reading']['tableCount'], 7)
-        by_table = {one['source']['table']: one for one in plan['actionList']}
+        by_table = {one['tableBySide']['source']['logical']: one for one in plan['actionList']}
+        # every table an action reads is the plan's own, copied from the database as read
+        self.assertEqual(sorted({(one['param'], one['from']['kind']) for one in plan['tableList']}), [('source', 'reading'), ('target', 'reading')])
         # an N:N relationship is not checked yet: the other six table maps each have their action
         self.assertEqual(sorted(by_table), ['new_area', 'new_memberbasic', 'new_property', 'new_propertymaster', 'new_unit', 'systemuser'])
         member = by_table['new_memberbasic']
         self.assertEqual(member['column'], {'from': 'table-map', 'param': 'schema', 'table': 'new_memberbasic'})
-        self.assertEqual(member['target']['table'], 'new_member')
+        self.assertEqual(member['tableBySide']['target']['logical'], 'new_member')
         rule = {one.get('source') or one.get('target'): one for one in member['resolved']['columnList']}
         # copied: the same value; through steps: a pipeline; skipped: not compared (the operator abandon)
         self.assertEqual(rule['new_bonusplan']['compare'], 'same')

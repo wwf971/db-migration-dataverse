@@ -55,7 +55,7 @@ export function iconNodeBuild(resource, { id, width, height, text, isFocus = fal
   const kind = KIND[resource.kind] ?? KIND.home;
   return {
     id, renderer: { type: 'card-icon' }, position: { x: 0, y: 0 }, size: { width, height }, link: link ?? resource.path,
-    data: { title: t(resource.label), text: t(text ?? resource.text), badge: resource.isExample ? t('example') : undefined, isBadgeUnder: isBadgeUnder || undefined, icon: kind.icon, tone: kind.tone, statusTone: statusToneOf(resource.status) || undefined, isFocus },
+    data: { title: t(resource.label), text: t(text ?? resource.text), badge: resource.isExample ? t('example') : resource.isExternal ? t('external') : undefined, isBadgeUnder: isBadgeUnder || undefined, icon: kind.icon, tone: kind.tone, statusTone: statusToneOf(resource.status) || undefined, isFocus },
     handles: handleList,
   };
 }

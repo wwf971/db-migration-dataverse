@@ -22,6 +22,7 @@ export const KIND = {
   // the tool Data check (doc/chk_impl.md): its root, the check plans, their executions and reports
   check: { icon: 'shield', tone: 'teal', one: 'Data check' },
   'check-plan': { icon: 'list-todo', tone: 'teal', one: 'Check plan', many: 'Check plans', what: 'A series of check actions on the databases it is given: which rows are looked for, how each is found, how each column is judged the same.' },
+  'check-table': { icon: 'table', tone: 'slate', one: 'Table of the plan', many: 'Tables of the plan', what: 'A table a check plan holds of its own: copied into it once, kept in versions, assumed to be in one of its databases.' },
   'check-exec': { icon: 'check', tone: 'green', one: 'Check execution', many: 'Check executions', what: 'A check plan frozen and run, batch by batch; complete, it holds its report.' },
   'check-report': { icon: 'file-check', tone: 'green', one: 'Check report', what: 'What an execution found: the receipt of every action, and their counts summed.' },
   // the tool SQL to FetchXML (tool.js): its root, the queries kept, their groups
@@ -55,8 +56,8 @@ export const DATABASE_HELD_LIST = ['canvas', 'scope', 'order'];
 export const pathIsRenamable = (path) => {
   const [kind, id, sub, subId, held, heldId] = pathSegmentList(path);
   if (kind === 'sql2fetchxml') return (id === 'query' || id === 'group' || id === 'tsql') && Boolean(sub) && !subId;
-  // a plan, an execution, and a scope of a plan (/check/plan/{id}/scope/{id})
-  if (kind === 'check') return (id === 'plan' || id === 'exec') && Boolean(sub) && (!subId || (id === 'plan' && subId === 'scope' && Boolean(held) && !heldId));
+  // a plan, an execution, a scope and a table of a plan (/check/plan/{id}/scope/{id}, /check/plan/{id}/table/{id})
+  if (kind === 'check') return (id === 'plan' || id === 'exec') && Boolean(sub) && (!subId || (id === 'plan' && (subId === 'scope' || subId === 'table') && Boolean(held) && !heldId));
   if (!id || kind === 'api') return false;
   return !sub || (DATABASE_HELD_LIST.includes(sub) && Boolean(subId));
 };

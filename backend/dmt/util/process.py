@@ -57,6 +57,14 @@ def detached_kwargs() -> dict:
     return {'start_new_session': True}
 
 
+def windowless_kwargs() -> dict:
+    """the arguments of subprocess.run or Popen for a process the caller waits for, with no window of its
+    own (Windows opens a console for a console program started from a program without one)"""
+    if IS_WINDOWS:
+        return {'creationflags': _CREATE_NO_WINDOW}
+    return {}
+
+
 def process_tree_end(pid) -> None:
     """ends a process and what it started (its group, started with detached_kwargs)"""
     try:

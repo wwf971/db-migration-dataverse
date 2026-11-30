@@ -579,7 +579,7 @@ class CheckExec:
                 'isClean': state['state'] == STATE_COMPLETE and all(receipt['isClean'] for receipt in receipt_list),
                 'actionCount': len(receipt_list), 'actionCleanCount': sum(1 for receipt in receipt_list if receipt['isClean']),
                 'batchCount': sum(len(receipt['batchList']) for receipt in receipt_list), 'count': count, 'option': frozen.get('option') or {},
-                'paramList': [{key: one.get(key) for key in ('id', 'type', 'database', 'schema', 'name', 'throughName', 'connection', 'pool', 'reading', 'local', 'versionByKey') if one.get(key) is not None}
+                'paramList': [{key: one.get(key) for key in ('id', 'type', 'database', 'schema', 'name', 'throughName', 'connection', 'pool', 'reading', 'planTable', 'versionByKey') if one.get(key) is not None}
                               for one in frozen.get('paramList') or []],
                 'leftOutList': frozen.get('leftOutList') or [],
                 'actionList': receipt_list}
@@ -662,7 +662,8 @@ def exec_create(project, plan_id: str, name: str = '') -> dict:
     project.workspace.put(KIND_FROZEN, key_frozen(eid), frozen, partition=plan.partition, lang='json', name=f'{name}: the plan as frozen', path_list=[exec_path(eid, 'frozen')], note='frozen')
     if not frozen['from']['isUnsaved'] and frozen['from'].get('versionId'):
         plan.version_lock(frozen['from']['versionId'])
-    folder = project.run_dir(plan.partition, eid)
+    # its run data beside the folder it lies in: the plan's, or your data for a plan kept in a file
+    folder = project.run_dir(project.workspace.folder_of(eid), eid)
     os.makedirs(folder, exist_ok=True)
     journal = Journal(os.path.join(folder, 'journal.jsonl'))
     journal.open_for_append()

@@ -12,6 +12,10 @@ relation crossing the boundary of an example instance is refused:
     real               -> an example           refused   (a schema of your data on an example database)
     an example         -> real                 refused   (an example database reached by your connection)
     an example         -> another instance     refused   (of another type, or another instance of the same)
+    external/{id}      -> real, another file   allowed   (a file opened as External is your data while it
+    real               -> external/{id}        allowed    is open: what names it meets it gone, by name,
+                                                          once it is closed: an abnormality, never an error)
+    external/{id}      <-> an example          refused
 
 What lies in no data folder is no side of a relation: a built-in resource (an API system, /api/{id}), a
 name that is no item (missing, removed: a problem of whoever reads it, never a relation), a file outside
@@ -31,7 +35,7 @@ import os
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from dmt.core.error import invalid
-from dmt.core.workspace_object import FOLDER_REAL, PARTITION_EXAMPLE, example_folder, example_instance_parse, example_of_folder, folder_is_example
+from dmt.core.workspace_object import FOLDER_REAL, PARTITION_EXAMPLE, example_folder, example_instance_parse, example_of_folder, folder_is_example, folder_is_external
 
 # a name in the data of an item: ('key', item key) | ('path', path of a resource) | ('file', a path of the workspace)
 Ref = Tuple[str, str]
@@ -165,6 +169,8 @@ def folder_label(folder: str) -> str:
     found = example_of_folder(folder)
     if found:
         return f'the example {found["instance"]}'
+    if folder_is_external(folder):
+        return 'a file opened as External'
     return 'the example data' if folder_is_example(folder) else 'your data'
 
 
@@ -198,7 +204,8 @@ def isolation_check(project, kind: str, key: str, data: Any, folder: str) -> Non
 def folder_for(project, ref_list: Iterable[Ref], what: str = 'it') -> str:
     """the data folder of a new resource made from or with what it names: their folder when they all
     lie in one, real when it names nothing; refused when they lie in several and one is an example"""
-    found = {folder for folder in (folder_of_ref(project, ref) for ref in ref_list) if folder is not None}
+    # what is made from a file opened as External lies in your data: the folder of a file holds the file alone
+    found = {FOLDER_REAL if folder_is_external(folder) else folder for folder in (folder_of_ref(project, ref) for ref in ref_list) if folder is not None}
     if not found:
         return FOLDER_REAL
     if len(found) == 1:

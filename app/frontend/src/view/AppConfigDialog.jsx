@@ -35,6 +35,7 @@ import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
+import FileOpenOutlined from '@mui/icons-material/FileOpenOutlined';
 import LayersOutlined from '@mui/icons-material/LayersOutlined';
 import RestartAltOutlined from '@mui/icons-material/RestartAltOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
@@ -42,7 +43,7 @@ import SwapHorizOutlined from '@mui/icons-material/SwapHorizOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
-import { ActionButton, COMPACT_FIELD_SX, DataTable, DetailDialog, SelectField, StatusChip, timeShort } from '../components/index.jsx';
+import { ActionButton, COMPACT_FIELD_SX, DataTable, DetailDialog, ExternalMark, SelectField, StatusChip, timeShort } from '../components/index.jsx';
 import { NumberField } from '../components/NumberField.jsx';
 import { isApp } from '../api.js';
 import { t } from '../i18n.js';
@@ -302,8 +303,10 @@ const DataSection = observer(function DataSection({ section, folder, onSection }
           {folder.folderList.map((one) => (
             <Box key={one.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2, ...(one.isManaged ? { borderStyle: 'dashed' } : {}) }}>
               <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
-                {one.isManaged ? <ScienceOutlined sx={{ fontSize: 20, color: 'text.secondary' }} /> : <FolderOutlined sx={{ fontSize: 20, color: 'text.secondary' }} />}
-                <Typography variant="body2" sx={{ fontWeight: 600 }}>{one.example ? store.exampleLabel(one) : t(one.label)}</Typography>
+                {one.isManaged ? <ScienceOutlined sx={{ fontSize: 20, color: 'text.secondary' }} /> : one.isExternal ? <FileOpenOutlined sx={{ fontSize: 20, color: 'text.secondary' }} /> : <FolderOutlined sx={{ fontSize: 20, color: 'text.secondary' }} />}
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>{one.example ? store.exampleLabel(one) : one.isExternal ? one.label : t(one.label)}</Typography>
+                {/* a file opened as External: its items lie here while it is open (doc/dmt_impl_file.md#external) */}
+                {one.isExternal && <ExternalMark />}
                 {one.isManaged && <StatusChip label={t('managed by the app')} />}
                 {one.isDefault && <StatusChip status="done" label={t('new resources go here')} />}
                 {one.isManaged && one.isHidden && <StatusChip status="paused" label={t('hidden')} />}
@@ -314,6 +317,7 @@ const DataSection = observer(function DataSection({ section, folder, onSection }
               <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5, mb: 0.5 }}>{t(one.what)}</Typography>
               <PathLine label="Resources" path={one.dir} />
               {one.fileDir && <PathLine label="Its files" path={one.fileDir} />}
+              {one.isExternal && <PathLine label="Its file" path={one.external?.path} />}
             </Box>
           ))}
           {!folder.folderList.some((one) => one.isManaged) && (

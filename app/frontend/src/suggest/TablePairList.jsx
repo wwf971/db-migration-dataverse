@@ -3,11 +3,13 @@
 // it stands (a search of the target tables, the likeliest candidates first); how likely the pair is
 // stands beside it, with why under the pointer. It knows nothing of what the pairs become.
 //
-//   <TablePairList pairList targetTableList value onChange usedSet? height? />
+//   <TablePairList pairList targetTableList value onChange usedSet? targetMakeList? height? />
 //     pairList          the answer of suggest/table/pair
 //     targetTableList   [{ logical, name }]: every table a target may be
 //     value             { [source logical]: { isOn, target } } (suggest-data.js pairValueStart); onChange(next)
 //     usedSet           source tables something checks already: said in their row
+//     targetMakeList    [{ id, label, description? }]: targets that are no table of the target yet but what
+//                       the caller makes of the source (a copy of it); a row's target is then the id
 //
 // The list keeps one height (it scrolls inside), its columns one width each whatever a row holds.
 import { useMemo, useState } from 'react';
@@ -35,13 +37,13 @@ const ROW_HEIGHT = 34;
 const ROW_MAX = 300;
 const FILTER_LIST = [['', 'All'], ['paired', 'With a target'], ['unpaired', 'Without']];
 
-export function TablePairList({ pairList, targetTableList, value, onChange, usedSet = new Set(), height = 320 }) {
+export function TablePairList({ pairList, targetTableList, value, onChange, usedSet = new Set(), targetMakeList = [], height = 320 }) {
   const [text, setText] = useState('');
   const [filter, setFilter] = useState('');
   // the row whose target is being chosen: { logical, anchor }
   const [picking, setPicking] = useState(null);
   const wordList = useMemo(() => wordListOf(text), [text]);
-  const targetBy = useMemo(() => new Map((targetTableList ?? []).map((one) => [one.logical, one])), [targetTableList]);
+  const targetBy = useMemo(() => new Map([...(targetTableList ?? []).map((one) => [one.logical, one]), ...targetMakeList.map((one) => [one.id, { logical: '', name: one.label, isMade: true }])]), [targetTableList, targetMakeList]);
   const shownList = useMemo(() => pairList.filter((pair) => {
     const target = value[pair.source.logical]?.target;
     if (filter === 'paired' && !target) return false;
@@ -84,8 +86,8 @@ export function TablePairList({ pairList, targetTableList, value, onChange, used
                 sx={{ minWidth: 0, height: 26, px: 0.75, justifyContent: 'flex-start', gap: 0.75, borderRadius: 1, border: 1, borderColor: 'divider', bgcolor: 'background.paper', textAlign: 'left', '&:hover': { borderColor: 'text.secondary' } }}>
                 {target ? (
                   <>
-                    <Typography noWrap sx={{ fontSize: 13 }}><Highlight text={target.name || target.logical} wordList={wordList} /></Typography>
-                    {target.name && <Typography noWrap color="text.secondary" sx={{ fontSize: 11.5 }}><Highlight text={target.logical} wordList={wordList} /></Typography>}
+                    <Typography noWrap sx={{ fontSize: 13, ...(target.isMade ? { fontStyle: 'italic' } : {}) }}><Highlight text={target.name || target.logical} wordList={wordList} /></Typography>
+                    {target.name && target.logical && <Typography noWrap color="text.secondary" sx={{ fontSize: 11.5 }}><Highlight text={target.logical} wordList={wordList} /></Typography>}
                   </>
                 ) : <Typography noWrap color="text.disabled" sx={{ fontSize: 12.5 }}>{t('no likely table: choose one')}</Typography>}
               </ButtonBase>
@@ -115,6 +117,15 @@ export function TablePairList({ pairList, targetTableList, value, onChange, used
                 );
               }}
               renderInput={(params) => <TextField {...params} autoFocus placeholder={t('A name or a logical name')} />} slotProps={{ listbox: { sx: { maxHeight: 280 } } }} />
+            {/* not a table of the target yet: what the caller makes of the source */}
+            {targetMakeList.length > 0 && (
+              <Stack spacing={0.5} sx={{ mt: 1 }}>
+                {targetMakeList.map((made) => (
+                  <Button key={made.id} size="small" variant={value[pickingPair.source.logical]?.target === made.id ? 'outlined' : 'text'} title={made.description}
+                    onClick={() => { set(pickingPair.source.logical, { target: made.id, isOn: true }); setPicking(null); }} sx={{ justifyContent: 'flex-start', textTransform: 'none' }}>{made.label}</Button>
+                ))}
+              </Stack>
+            )}
             <Stack direction="row" sx={{ mt: 1, justifyContent: 'space-between' }}>
               <Button size="small" color="inherit" onClick={() => { set(pickingPair.source.logical, { target: '', isOn: false }); setPicking(null); }}>{t('No target')}</Button>
               <Button size="small" onClick={() => setPicking(null)}>{t('Close')}</Button>

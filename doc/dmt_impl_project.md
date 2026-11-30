@@ -15,7 +15,9 @@ A **project** is the folder of one workspace of migrations; the app calls it the
   run/{folder}/{exec}/    what the runs of an execution did, by the data folder of the execution: run/real/,
                           run/example/{instance}/ (dmt_impl_execution.md)
   message/message.jsonl   what was asked of the tool and what it answered (dmt_impl_message.md)
-  export/                 the files actions made (an ER diagram, an Excel list)
+  export/                 the files actions made (an ER diagram, an Excel list, a resource written as a file for a browser)
+  external/{id}.yaml      a file opened as External here: where it is, what it holds, the file and its temp as last
+                          read or written (dmt_impl_file.md#external)
   local-db/{db}/          local databases of a rehearsal, when the project has any (dmt_impl_connection.md#the-local-database)
   example/{instance}/     the files of an example instance (small-1, medium-2): its local databases, its
                           documents, example.yaml (dmt_impl_example.md); managed by the tool
@@ -40,7 +42,7 @@ A **project** is the folder of one workspace of migrations; the app calls it the
 | `metadata`, `metadata_set(patch)` | the entry's own record: summaries of the readings of each database (`databaseById`) |
 
 - **The key of a resource is its id**; what it holds lies under it (`{db}.canvas.{id}`, `{schema}.table.{t}`), so a key is unique in the object and a relation is a key.
-- **The data folder of an item is where its record lies**: the partition `real`, or the folder of an example instance inside the partition `example` (`example/small-1`, with an item list of its own: react-doc records an asset in the nearest list above it). In this tool **the partition of a record means that folder** (`records()`, `record()`: `partition`), so whatever is made from a resource is written into the same folder (`put(…, partition=self.partition)`: the readings of a database, the maps of a schema, the plan of a schema, the execution of a plan), and its run data into `run/{folder}/`. An item never leaves its folder, so the folder is the mark of an example: of which type and which instance, whatever became of the item ([dmt_impl_example.md](dmt_impl_example.md#types-and-instances)).
+- **The data folder of an item is where its record lies**: the partition `real`, the folder of a file opened as External inside the partition `external` (`external/{id}`: [dmt_impl_file.md](dmt_impl_file.md#external)), or the folder of an example instance inside the partition `example` (`example/small-1`, with an item list of its own: react-doc records an asset in the nearest list above it). In this tool **the partition of a record means that folder** (`records()`, `record()`: `partition`), so whatever is made from a resource is written into the same folder (`put(…, partition=self.partition)`: the readings of a database, the maps of a schema, the plan of a schema, the execution of a plan), and its run data into `run/{folder}/`. An item never leaves its folder, so the folder is the mark of an example: of which type and which instance, whatever became of the item ([dmt_impl_example.md](dmt_impl_example.md#types-and-instances)).
 - **What is answered says it**: `partition` (the data folder), `isExample`, and of an example `example: { instance, type, number }` (`folder_describe` of `dmt/core/resource.py`); a node of the graph `isExample` and `exampleInstance`.
 - **A new resource lies in the data folder of what it names** (`folder_for` of `dmt/core/isolation.py`): a pool of an example database, a schema of two databases of one instance, a diagram explaining an example resource go into the instance; a resource naming nothing goes into `real`. The example builds its own resources into its folder (`partition` given to a store); the apis take no folder and no `isExample`: nobody makes a resource into an example by hand.
 - **Read again when changed elsewhere**: an instance remembers the times of the item lists and the entry it read, and reads the object again when another process or instance wrote since. Whether one did is looked at when this process began a write (`write_count` of `frontend_object_write`, moved by `write_guard`: at once), and for another process once in a while (`SIGNATURE_CHECK_SECOND`), never at every use: a call of the apis asks for the object hundreds of times, and looking is a scan of its folders.
@@ -91,6 +93,7 @@ An example says so (`isExample`, and the instance it is of: `exampleInstance`): 
 | --- | --- | --- |
 | Your data | the partition `real` | what a person makes: new resources go there |
 | an example instance | `example/{instance}` of the partition `example` | managed by the tool: an instance of a type of example, added, reset, removed whole, its files in `example/{instance}/` of the workspace ([dmt_impl_example.md](dmt_impl_example.md)) |
+| a file opened as External | `external/{id}` of the partition `external` | the items of a file while it is open, the file staying the truth: saved into it, read again from it, taken away whole when it is closed ([dmt_impl_file.md](dmt_impl_file.md#external)) |
 
 The answer says of each where it lies, how many resources it holds, whether the tool manages it, whether new resources go there, and of an example its instance (type, number, when it was made) and whether the examples are hidden. **The workspace is the folder holding them**, with what is never a resource (secrets, run data, messages): a person works in one at a time, every tool in the same one, and switches to another (`project/open`; in the app, *Use another workspace…*, listing the workspaces it knows: `home/get`). More data folders of one's own (a partition bound to a shared place, read beside one's own) are for later ([dmt_impl_TODO.md](dmt_impl_TODO.md)).
 
@@ -124,6 +127,7 @@ The `.gitignore` written by `project/init`:
 | `**/.doc-page/object-frontend/*/item/real/`, `…/item/local/` | the partition `real` of the workspace object (what a person made: real names, real readings) and the local config layers |
 | `run/real/` | the runs of real executions: real records, real conflicts |
 | `.legacy/`, `export/` | what the layout before left, the files actions made |
+| `**/.doc-page/object-frontend/*/item/external/`, `external/` | the items of the files opened as External and which are open: the files are the truth, wherever they lie (a workspace made before has the lines added by hand) |
 
 Everything else (the example instances, the shared config layers, the doc page) is meant to be kept. The partition `real` holds its items and the item list naming them, so a clone without it has a workspace that simply lacks them.
 

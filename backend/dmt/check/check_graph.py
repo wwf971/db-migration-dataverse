@@ -10,6 +10,9 @@ project (dmt/core/graph.py; doc/chk_impl.md#as-resources):
     /check/exec/{id}                an execution
     /check/exec/{id}/report         its report, once it is complete
     /check/plan/{id}/scope/{scope}  a scope of a plan's own (dmt/scope)
+    /check/plan/{id}/table          the tables of a plan's own (doc/chk_impl.md#the-tables-of-a-plan)
+    /check/plan/{id}/table/{table}  one of them: copied into the plan once, kept in versions, assumed
+                                    to be in one of its database parameters
 
     plan      -> a database           {param}        the id of the parameter the database is (source, target)
     plan      -> a connection, pool   through        what the database of a parameter is reached through
@@ -63,6 +66,15 @@ def check_graph(project: Project) -> dict:
                     edge_list.append({'source': path, 'target': f'/connection/{param["connection"]}', 'label': 'through'})
             elif param.get('type') == 'mig-schema' and param.get('schema'):
                 edge_list.append({'source': path, 'target': f'/mig-schema/{param.get("schema")}', 'label': 'rules from'})
+        # the tables of the plan's own, under one node of them: a plan holds many
+        table_list = one.get('tableSummaryList') or []
+        if table_list:
+            table_path = f'{path}/table'
+            node_list.append({'path': table_path, 'parent': path, 'kind': 'check-table', 'label': 'Tables', 'text': _count(len(table_list), 'table'), 'isCollection': True, **example_mark(one)})
+            for table in table_list:
+                node_list.append({'path': f'{table_path}/{table["id"]}', 'parent': table_path, 'kind': 'check-table', 'label': table.get('name') or table.get('logical') or table['id'],
+                                  'text': ' · '.join(part for part in (table.get('logical') if table.get('name') else '', table.get('param'), f'v{table["version"]}' if table.get('version', 1) > 1 else '') if part),
+                                  **example_mark(one)})
         # the scopes of the plan's own: what it holds, as a database holds its own
         if not one.get('problem'):
             for scope in scope_node_list(project, one['id']):

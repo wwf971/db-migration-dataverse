@@ -50,7 +50,7 @@ import { yamlParse } from '@react-doc/main/frontend/src/lib/yaml.js';
 import { ArrowDown, ArrowUp, Check, Copy, Database, EyeOff, Filter, Key, ListChecks, Pencil, Play, Plus, Search, Settings, Table2, Trash2, Undo2, Workflow } from '@react-doc/main/frontend/UICommon.js';
 import { ETL_FILTER_OP_LIST, filterEditEnd, filterValueOf, stepListText, typeClassOf } from '../etl/etl-op.js';
 import { KIND } from '../resource.js';
-import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, identifyText } from '../view/check-data.js';
+import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, identifyText, sideOf, tableOf } from '../view/check-data.js';
 import { typeLabelOf } from './mig-schema-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 import {
@@ -111,7 +111,7 @@ function tableNodeBuild(table, { id, x, y, width = TABLE_WIDTH, handleList = [],
 }
 
 // the name an action goes by: its own, else its two tables
-export const actionNameOf = (action) => action.resolved?.name || action.name || `${action.source.table} → ${action.target.table}`;
+export const actionNameOf = (action) => action.resolved?.name || action.name || `${sideOf(action, 'source').name || sideOf(action, 'source').table} → ${sideOf(action, 'target').name || sideOf(action, 'target').table}`;
 
 // the tone of what an action has to say: red with an error, amber with a warning
 const levelToneOf = (problemList) => ((problemList ?? []).some((one) => one.level === 'error') ? 'red' : (problemList ?? []).some((one) => one.level === 'warning') ? 'amber' : undefined);
@@ -132,15 +132,22 @@ function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
       rowList: paramList.map((param) => ({ id: `param:${param.id}`,
         data: { title: param.name || param.id, text: param.type === 'database' ? [param.id, param.throughName ?? '', param.concern?.tableScope ? word('{count} of {total} tables', { count: param.concern.tableCount, total: param.concern.tableTotal }) : ''].filter(Boolean).join(' · ') : `${param.id} · ${word('migration schema')}`,
           icon: KIND[param.type === 'database' ? 'database' : 'mig-schema']?.icon, tone: KIND[param.type === 'database' ? 'database' : 'mig-schema']?.tone,
-          badge: param.local?.tableCount ? word('local') : undefined, statusTone: param.isMissing || param.binding === 'none' ? 'amber' : undefined } })),
+          badge: param.planTable?.tableCount ? word('{count} tables', { count: param.planTable.tableCount }) : undefined, statusTone: param.isMissing || param.binding === 'none' ? 'amber' : undefined } })),
       ghostList: isReadOnly ? [] : [{ id: 'ghost:param', title: word('Add a database parameter'), link: 'command:param-database' }] },
+    // the tables of the plan's own (doc/chk_impl.md#the-tables-of-a-plan): where each is assumed to be, the
+    // version its actions read, what it is against its database as read; a row opens its page
+    ...((plan.tableList ?? []).length ? [{ id: 'table', tone: 'slate', rowMax: 12,
+      head: head('check-table', word('Tables'), word('{count} of the plan, each assumed to be in a database', { count: plan.tableList.length }), 'table', 'slate'),
+      rowList: plan.tableList.map((table) => ({ id: `table:${table.id}`, link: isReadOnly || !plan.id ? '' : `go:/check/plan/${plan.id}/table/${table.id}`,
+        data: { title: table.name || table.logical, text: [table.param, table.versionList?.length > 1 ? `v${table.version}` : '', table.state?.state === 'not-read' ? word('not there yet') : ''].filter(Boolean).join(' · '),
+          icon: 'table', tone: 'slate', badge: table.state?.state === 'differs' ? word('differs') : undefined, statusTone: table.state?.state === 'differs' ? 'amber' : undefined } })) }] : []),
     { id: 'action', tone: 'teal', rowMax: Infinity,
       head: head('check-plan', word('Actions'), shown ? word('{count} of {total} in the scope chosen, run in this order', { count: actionList.length, total: shown.actionTotal }) : word('{count}, run in this order', { count: actionList.length }), 'list-checks', 'teal', ACTIONS),
       rowList: [...(shown && !actionList.length ? [{ id: 'action:none', data: { title: word('None of its actions is in the scope chosen'), icon: 'filter', tone: 'slate' } }] : []), ...actionList.map((action) => ({ id: `action:${action.id}`, link: actionPathOf(action.id),
         data: { title: `${numberOf(action)}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? 'hash' : 'arrow-right-left', tone: 'teal',
           badge: action.isDisabled ? word('off') : action.isLeftOut ? word('left out') : undefined,
           text: [action.kind === 'row-count' ? word('row count') : word('{count} columns', { count: (action.resolved?.columnList ?? []).filter((one) => ruleWayOf(one, plan) !== WAY_IGNORE).length }),
-            databaseParamCount > 2 ? `${action.source.param} → ${action.target.param}` : ''].filter(Boolean).join(' · '),
+            databaseParamCount > 2 ? `${sideOf(action, 'source').param} → ${sideOf(action, 'target').param}` : ''].filter(Boolean).join(' · '),
           statusTone: levelToneOf(action.problemList) } }))],
       ghostList: isReadOnly ? [] : [{ id: 'ghost:action', title: word('New action'), link: 'command:action-new' }] },
     { id: 'choice', tone: 'violet', rowMax: Infinity,
@@ -173,16 +180,17 @@ function tablesBuild(plan, { word, shown = null }) {
   let yTarget = 0;
   (plan.actionList ?? []).forEach((action, index) => {
     if (shown && !shown.actionIdSet.has(action.id)) return;
-    const source = plan.tableByParam?.[action.source.param]?.[action.source.table];
-    const target = plan.tableByParam?.[action.target.param]?.[action.target.table];
+    const source = tableOf(plan, action, 'source');
+    const target = tableOf(plan, action, 'target');
     if (!source || !target) return;
     // every action its own card at the left (a table may be checked twice); a target table once
     const sourceId = `source:${action.id}`;
     nodes.push(tableNodeBuild(source, { id: sourceId, x: 0, y: ySource, handleList: [handleOf('out', 'out', 'right')], link: actionPathOf(action.id) }));
-    const key = `${action.target.param}\t${action.target.table}`;
+    const targetSide = sideOf(action, 'target');
+    const key = `${targetSide.param}\t${targetSide.tableId ?? targetSide.table}\t${targetSide.version ?? ''}`;
     if (!targetIdByKey.has(key)) {
       const y = Math.max(ySource, yTarget);
-      targetIdByKey.set(key, `target:${action.target.param}:${action.target.table}`);
+      targetIdByKey.set(key, `target:${targetSide.param}:${targetSide.tableId ?? targetSide.table}:${targetSide.version ?? ''}`);
       nodes.push(tableNodeBuild(target, { id: targetIdByKey.get(key), x: TABLE_WIDTH + TABLE_GAP, y, handleList: [handleOf('in', 'in', 'left')] }));
       yTarget = y + tableHeightOf(target) + 48;
     }
@@ -329,8 +337,8 @@ function compareFieldBuild(plan, { word }) {
 // isAbandonShown: the view drawing what is not compared too, a line from each such column to a card
 // 廃棄 of its own under the target table (a line drawn to one is a column not compared)
 export function actionSceneBuild(plan, action, { word, isAbandonShown = false }) {
-  const source = plan.tableByParam?.[action.source.param]?.[action.source.table];
-  const target = plan.tableByParam?.[action.target.param]?.[action.target.table];
+  const source = tableOf(plan, action, 'source');
+  const target = tableOf(plan, action, 'target');
   const resolved = action.resolved ?? {};
   const isCompare = action.kind !== 'row-count';
   // the settings and, beside them, how its rows are found and which are checked
@@ -695,7 +703,7 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
         // narrowed by a scope: among the actions drawn
         const foundList = actionListFind(actionList.filter((action) => !shown || shown.actionIdSet.has(action.id)), text, word);
         return { entryList: foundList.slice(0, 80).map((action) => ({ id: action.id, label: `${actionList.indexOf(action) + 1}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? ListChecks : Table2,
-          description: [`${action.source.param}.${action.source.table} → ${action.target.param}.${action.target.table}`, action.kind === 'row-count' ? word('row count') : '', action.isDisabled ? word('off') : ''].filter(Boolean).join(' · ') })),
+          description: [`${sideOf(action, 'source').param}.${sideOf(action, 'source').table} → ${sideOf(action, 'target').param}.${sideOf(action, 'target').table}`, action.kind === 'row-count' ? word('row count') : '', action.isDisabled ? word('off') : ''].filter(Boolean).join(' · ') })),
         note: foundList.length > 80 ? word('{count} more: type to narrow', { count: foundList.length - 80 }) : foundList.length === 0 ? word('No action by these words.') : undefined };
       },
       choose: (entry, { editor }) => { editor.scene?.go(actionPathOf(entry.id)); } }) });
@@ -704,8 +712,8 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
     const index = actionList.indexOf(action);
     const name = `${index + 1}. ${actionNameOf(action)}`;
     const isCompare = action.kind !== 'row-count';
-    const sourceTable = plan.tableByParam?.[action.source.param]?.[action.source.table];
-    const targetTable = plan.tableByParam?.[action.target.param]?.[action.target.table];
+    const sourceTable = tableOf(plan, action, 'source');
+    const targetTable = tableOf(plan, action, 'target');
     const pairList = (action.resolved?.columnList ?? []).filter((one) => one.source && one.target && ruleWayOf(one, plan) !== WAY_IGNORE);
     const constTargetSet = new Set((action.resolved?.ruleList ?? action.resolved?.columnList ?? []).filter((one) => !one.source && one.target).map((one) => one.target));
     const first = index === 0 ? word('It runs first already') : null;
@@ -834,7 +842,7 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
               choose: (entry) => paramSet(entry.id.startsWith('pool:') ? { pool: entry.id.slice(5) } : entry.id.startsWith('connection:') ? { connection: entry.id.slice(11) } : {})() }) }),
           // what it takes from outside copied into the plan, no action changed (doc/chk_impl.md#dependencies)
           disabledIf(param.binding === 'bound' ? null : word('It is bound to nothing that is there: there is nothing to copy'),
-            { id: 'localize', label: word('Localize what the plan uses…'), description: param.type === 'database' ? word('Its tables and option sets copied into the plan') : word('Its rules and mappings written into the plan'),
+            { id: 'localize', label: word('Localize what the plan uses…'), description: param.type === 'database' ? word('Its option sets and scopes copied into the plan: its tables are the plan\'s already') : word('Its rules and mappings written into the plan'),
               icon: Copy, start: () => { act.dialogOpen('check-plan-localize', { id, param: param.id }); } }),
           ...(param.type === 'database' && param.database ? [{ id: 'page', label: word('Open the database'), icon: Database, start: pageTo(`/database/${param.database}`) }] : []),
           ...(param.type === 'mig-schema' && param.schema ? [{ id: 'page', label: word('Open the migration schema'), icon: Workflow, start: pageTo(`/mig-schema/${param.schema}`) }] : []),
@@ -934,16 +942,16 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
   const columnPickOf = (action) => ({
     id: COLUMN_PICK, label: word('A column of the target'), isHidden: true,
     start: ({ param }) => {
-      const source = plan.tableByParam?.[action.source.param]?.[action.source.table];
-      const target = plan.tableByParam?.[action.target.param]?.[action.target.table];
+      const source = tableOf(plan, action, 'source');
+      const target = tableOf(plan, action, 'target');
       const from = (source?.columnList ?? []).find((column) => column.logical === param?.column);
       if (!target || !from) return null;
       const queryInitial = from.name || from.logical;
       // the columns of the target this column most likely corresponds to (suggest/column/rank), asked once per panel
       let rankAsked = null;
       const rankOf = () => {
-        rankAsked ??= (act?.call ? act.call('suggest/column/rank', { source: { plan: plan.id, param: action.source.param }, sourceTable: action.source.table, column: from.logical,
-          target: { plan: plan.id, param: action.target.param }, targetTable: action.target.table, limit: 6 }).then((out) => out?.candidateList ?? []).catch(() => []) : Promise.resolve([]));
+        rankAsked ??= (act?.call ? act.call('suggest/column/rank', { source: { plan: plan.id, param: sideOf(action, 'source').param }, sourceTable: sideOf(action, 'source').table, column: from.logical,
+          target: { plan: plan.id, param: sideOf(action, 'target').param }, targetTable: sideOf(action, 'target').table, limit: 6 }).then((out) => out?.candidateList ?? []).catch(() => []) : Promise.resolve([]));
         return rankAsked;
       };
       return {
@@ -980,7 +988,7 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
     lineCardGet: act.ruleCard ? (connection, editor) => {
       const at = lineColumnOf(connection);
       if (!at) return null;
-      const column = (plan.tableByParam?.[action.source.param]?.[action.source.table]?.columnList ?? []).find((one) => one.logical === at.column);
+      const column = (tableOf(plan, action, 'source')?.columnList ?? []).find((one) => one.logical === at.column);
       return { title: column?.name || at.column, kindLabel: word('How it is compared'), width: 500, render: () => act.ruleCard({ plan, action, column: at.column, connectionId: connection.id, editor, word }) };
     } : undefined,
     // a line from a column let go on the empty canvas: the columns of the target searched there

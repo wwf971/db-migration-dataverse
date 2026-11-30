@@ -425,7 +425,7 @@ def _lookup_record_compile(said: dict, out: dict, scol: dict, tcol: dict, where:
             ctx.problem_add('note', where, f'the {side} column refers to several tables ({", ".join(target_list)}): its records are looked for in {named} alone')
         table = ctx.table_get(side, named)
         if not table:
-            ctx.missing_add('table-missing', where, f'the table {named} the {side} column refers to is not defined: read it on its database, or localize it', side=side, table=named, isReferred=True)
+            ctx.missing_add('table-missing', where, f'the table {named} the {side} column refers to is not a table of the plan: copy it into the plan from its database', side=side, table=named, isReferred=True)
             return None
         table_by[side] = table
     column_by = {side: {one['logical']: one for one in table_by[side].get('columnList') or []} for side in table_by}

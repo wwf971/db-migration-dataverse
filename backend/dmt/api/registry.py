@@ -92,7 +92,11 @@ def api_call(name: str, param: Optional[dict] = None, ctx: Optional[ApiContext] 
     if missing:
         return {'code': CODE_INVALID, 'data': None, 'message': f'{name} needs {", ".join(missing)}'}
     try:
+        from dmt.schema.frontend_object_write import write_count
+        count_before = write_count()
         data = entry.fn(ctx, **param)
+        if ctx._project is not None and write_count() != count_before:
+            _external_sync(ctx._project)
         return {'code': 0, 'data': data, 'message': ''}
     except DmtError as error:
         return {'code': error.code, 'data': error.data, 'message': error.message}
@@ -100,6 +104,15 @@ def api_call(name: str, param: Optional[dict] = None, ctx: Optional[ApiContext] 
         return {'code': CODE_INVALID, 'data': None, 'message': f'{type(error).__name__}: {error}'}
     except Exception as error:
         return {'code': -1, 'data': {'trace': traceback.format_exc()[-3000:]}, 'message': f'{type(error).__name__}: {error}'}
+
+
+def _external_sync(project) -> None:
+    """after a call that wrote: the temp files of the files opened as External whose items changed
+    (dmt/file/file_external.py). Whatever transport carried the call; never a failure of the call"""
+    try:
+        project.workspace.external_sync()
+    except Exception:
+        pass
 
 
 def api_list() -> List[dict]:
@@ -126,6 +139,6 @@ def _load() -> None:
 
 
 def _load_now() -> None:
-    from dmt.api import api_canvas, api_check, api_config, api_message, api_mig, api_pool, api_project, api_resource, api_scope, api_sql2fetchxml  # noqa: F401 (registers)
+    from dmt.api import api_canvas, api_check, api_config, api_file, api_message, api_mig, api_pool, api_project, api_resource, api_scope, api_sql2fetchxml  # noqa: F401 (registers)
     from dmt.plugins import register
     register()

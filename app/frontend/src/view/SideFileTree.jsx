@@ -15,7 +15,7 @@
 import { useMemo } from 'react';
 import { observer } from 'mobx-react-lite';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { ExampleMark, ResourceIcon } from '../components/index.jsx';
+import { ExampleMark, ExternalMark, ResourceIcon } from '../components/index.jsx';
 import { TreeView } from '../components/TreeView.jsx';
 import { SIDE_TREE_HEAD, sideRelationNoteOf } from '../graph/side-diagram.js';
 import { pathIsRenamable } from '../resource.js';
@@ -24,7 +24,14 @@ import { uiState } from '../ui-state.js';
 import { t } from '../i18n.js';
 
 const go = (item) => { store.go(item.path); store.sideOverlayClose(); };
-const exampleBadge = (item) => (item.isExample ? <ExampleMark sx={{ fontSize: 8.5, lineHeight: '13px', px: '4px' }} /> : null);
+const MARK_SX = { fontSize: 8.5, lineHeight: '13px', px: '4px' };
+// an example, or a file opened as External (the file under the pointer: its name and where it is)
+const exampleBadge = (item) => {
+  if (item.isExample) return <ExampleMark sx={MARK_SX} />;
+  if (!item.isExternal) return null;
+  const file = store.fileOf(item.externalId);
+  return <ExternalMark sx={MARK_SX} title={file ? t('Opened as External: {file}{state}', { file: file.path, state: file.isUnsaved ? t(' · changes not saved') : '' }) : undefined} />;
+};
 const iconOf = (item) => <ResourceIcon kind={item.kind} status={item.status} size={15} isPlain />;
 
 // node: the kind in the graph of the tool shown; style: the style of the panel (the words of the rows)
@@ -38,7 +45,7 @@ export const KindFileTree = observer(function KindFileTree({ node, style }) {
     const heldOf = (path) => graph.childListOf(path).filter((one) => !one.isTree && !one.hasTree);
     const add = (resource, parentId) => {
       const heldList = heldOf(resource.path);
-      out.push({ id: resource.path, parentId, path: resource.path, name: t(resource.label), kind: resource.kind, status: resource.status, isExample: resource.isExample,
+      out.push({ id: resource.path, parentId, path: resource.path, name: t(resource.label), kind: resource.kind, status: resource.status, isExample: resource.isExample, isExternal: resource.isExternal, externalId: resource.externalId,
         text: resource.text ? t(resource.text) : '', isFolder: heldList.length > 0 });
       for (const held of heldList) add(held, resource.path);
     };

@@ -23,8 +23,9 @@ An action is a line of the actions of its plan (`actionList` of the plan's docum
 id: a1
 kind: row-compare
 name: Members                                # empty: "{source table} → {target table}"
-source: { param: source, table: new_memberbasic }      # a table of a database parameter of the plan
-target: { param: target, table: new_member }
+source: { table: t1, version: 1 }                      # a table of the plan and the version read (chk_impl.md#the-tables-of-a-plan)
+target: { table: t2, version: 2 }                      # written to take one in: { param, table } of its database as read,
+                                                       # { param, copyOf: source }, { param, from }, { param, definition }
 filter: { op: eq, column: statecode, value: 0 }         # which source rows are checked; absent: every row
 targetFilter: { op: gt, column: modifiedon, value: '2026-11-01' }   # which rows of the target they are checked against
 identify: { from: inline, by: guid }                    # how a source row finds its row in the target
@@ -155,7 +156,7 @@ One line per source row checked, `{ id, outcome, targetId?, key?, diff?, reason?
   batchSize, noteList }
 ```
 
-Its tables are the **definitions** of each database parameter: those localized into the plan, else of its active reading ([Dependencies](chk_impl.md#dependencies)). An action the plan says wrongly has no spec and an error among the problems of the plan; the plan does not run until it has none. An action whose tables, key or conditions are not found has no spec either: it is left out (`isLeftOut`, `leftOutWhy`), the rest of the plan runs. An execution freezes the specs ([The execution](chk_impl.md#the-execution)).
+Its tables are **tables of the plan's own**, the version each side names ([The tables of a plan](chk_impl.md#the-tables-of-a-plan)): resolved against them alone, read where each is assumed to be when the plan runs. An action the plan says wrongly has no spec and an error among the problems of the plan; the plan does not run until it has none. An action whose tables, key or conditions are not found has no spec either: it is left out (`isLeftOut`, `leftOutWhy`), the rest of the plan runs. An execution freezes the specs ([The execution](chk_impl.md#the-execution)).
 
 ## The receipt
 
@@ -180,7 +181,7 @@ A `row-count` receipt has `count: { sourceRead, sourceCount, targetRead, targetC
 
 | api | what is given | what is kept |
 | --- | --- | --- |
-| `check/action/run { spec: { paramList, choiceMapList?, local?, action, option? }, rowMax? }` | everything: the database parameters (each with what it is reached through), the definitions localized, the action as written, the option set maps it names | nothing: the receipt is the answer |
+| `check/action/run { spec: { paramList, tableList?, choiceList?, choiceMapList?, action, option? }, rowMax? }` | everything: the database parameters (each with what it is reached through), the tables it reads and the option sets their columns use (or sides `{ param, table }`, taken from the databases as read), the action as written, the option set maps it names | nothing: the receipt is the answer |
 | `check/plan/action/run { id, action, rowMax? }` | an action of a plan, resolved as the plan stands | nothing; `rowMax`: the first rows alone, as one batch: the trial of the page of an action |
 
 `action_run_once(spec, env)` prepares, runs every batch one after the other and builds the receipt. The databases named must exist in the workspace: a table is known by a reading, and a database is reached through a connection.

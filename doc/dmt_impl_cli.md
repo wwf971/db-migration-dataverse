@@ -49,6 +49,9 @@ dmt [--project DIR] [--json] …
              try ID ACTION [--rows N]                                 an action run now, nothing kept: its receipt
   check-exec create PLAN [--name] | list | show ID | run ID [--detach] | pause ID | report ID
              outcome ID ACTION [--outcome --batch] | export ID [--format json|yaml] | remove ID
+  file kinds | inspect PATH [--tool T] | export KEY PATH [--container yaml|zip] | import PATH
+       open PATH [--tool T] | list | save KEY [--as PATH --container --overwrite] | discard KEY | close KEY [--discard]
+                                      resource files: written, read as a copy, or opened as External (dmt_impl_file.md)
   local create DIR --from-database DB                     a local database of the tables read of a database
   local serve DIR [--port --token --throttle-every --fail-rate --latency-ms]   the mock Web API
   serve [--port --token --host]       the apis over http        stdio      the apis over stdin / stdout

@@ -61,6 +61,9 @@ if (isWindows) app.setAppUserModelId(TARGET.appId);
 const RESOURCE_DIR = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..');
 const BACKEND_DIR = path.join(RESOURCE_DIR, 'backend');
 const FRONTEND_DIST = app.isPackaged ? path.join(RESOURCE_DIR, 'frontend', 'index.html') : path.join(__dirname, '..', 'frontend', 'dist', 'index.html');
+// the runner of react-doc's yaml utilities (doc/dmt_impl_yaml_text.md): the backend runs it with this
+// app's own runtime (ELECTRON_RUN_AS_NODE=1), so a yaml file it writes keeps a person's comments
+const YAML_RUNNER = app.isPackaged ? path.join(RESOURCE_DIR, 'yaml-runner', 'yaml-runner.cjs') : path.join(__dirname, '..', 'build', 'yaml-runner', 'yaml-runner.cjs');
 
 // ---------- the data folder
 
@@ -185,7 +188,11 @@ function backendSpawn(python) {
     try {
       child = spawn(python.command, argv, {
         cwd: BACKEND_DIR,
-        env: { ...process.env, PYTHONUTF8: '1', DMT_DATA_DIR: DATA_DIR, DMT_VIEWER_DIR: path.join(path.dirname(FRONTEND_DIST), 'viewer'), PYTHONPATH: BACKEND_DIR + (process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : '') },
+        env: {
+          ...process.env, PYTHONUTF8: '1', DMT_DATA_DIR: DATA_DIR, DMT_VIEWER_DIR: path.join(path.dirname(FRONTEND_DIST), 'viewer'),
+          DMT_NODE_RUNTIME: process.env.DMT_NODE_RUNTIME || process.execPath, DMT_YAML_RUNNER: process.env.DMT_YAML_RUNNER || YAML_RUNNER,
+          PYTHONPATH: BACKEND_DIR + (process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : ''),
+        },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       });
@@ -428,6 +435,17 @@ ipcMain.handle('dmt:status', ipcAnswer(() => statusLast));
 ipcMain.handle('dmt:folder-pick', ipcAnswer(async (event, option = {}) => {
   const answer = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'], title: option.title || 'Choose a folder', defaultPath: option.defaultPath });
   return { path: answer.canceled ? null : answer.filePaths[0] };
+}));
+// data { path }: a file chosen, null when the dialog was cancelled (doc/dmt_impl_file.md#in-the-app)
+const filterListOf = (option) => (Array.isArray(option?.filterList) ? option.filterList.filter((one) => one && one.name && Array.isArray(one.extensions)) : []);
+ipcMain.handle('dmt:file-open-pick', ipcAnswer(async (event, option = {}) => {
+  const answer = await dialog.showOpenDialog({ properties: ['openFile'], title: option.title || 'Choose a file', defaultPath: option.defaultPath, filters: filterListOf(option) });
+  return { path: answer.canceled ? null : answer.filePaths[0] };
+}));
+// data { path }: where to save, null when the dialog was cancelled; the system asks before a file is replaced
+ipcMain.handle('dmt:file-save-pick', ipcAnswer(async (event, option = {}) => {
+  const answer = await dialog.showSaveDialog({ title: option.title || 'Save as', defaultPath: option.defaultPath, filters: filterListOf(option) });
+  return { path: answer.canceled ? null : answer.filePath };
 }));
 // a folder or a file opened by the system: what the system says when it cannot is the message
 ipcMain.handle('dmt:path-open', ipcAnswer(async (event, target) => {

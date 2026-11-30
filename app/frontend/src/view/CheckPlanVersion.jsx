@@ -53,7 +53,11 @@ export const PlanVersionBar = observer(function PlanVersionBar({ plan, reload })
         <Typography variant="body2" color="text.secondary" noWrap title={said} sx={{ minWidth: 0, maxWidth: 520, fontVariantNumeric: 'tabular-nums' }}>{said}</Typography>
         {version.isDirty && <Box sx={{ flex: 'none' }}><StatusChip status="warning" label="changes not saved" /></Box>}
       </Stack>
-      {/* what saves it, throws its changes away, lists its versions */}
+      {/* a plan opened from a file: the file is its one version, saved, saved as and discarded on the bar of the file (file/ExternalBar.jsx) */}
+      {plan.isExternal ? (
+        <Typography variant="body2" color="text.secondary">{t('Kept in a file, its one version: saved, saved as another file or discarded on the line of the file.')}</Typography>
+      ) : (
+      /* what saves it, throws its changes away, lists its versions */
       <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
         <ActionButton isCompact variant="outlined" icon={<SaveOutlined />} busyKey="check-plan-save" disabled={Boolean(saveWhy(version, false, t))} disabledWhy={saveWhy(version, false, t)}
           onClick={() => planSave(plan.id, false, '', reload)}>{t('Save into version {number}', { number: version.number ?? '' })}</ActionButton>
@@ -63,6 +67,7 @@ export const PlanVersionBar = observer(function PlanVersionBar({ plan, reload })
           onClick={() => store.dialogOpen('check-plan-discard', { id: plan.id, number: version.number, reload })}>Discard…</ActionButton>
         <ActionButton isCompact variant="outlined" icon={<HistoryOutlined />} onClick={() => store.dialogOpen('check-plan-versions', { id: plan.id, reload })}>{t('Versions ({count})', { count: version.count ?? 0 })}</ActionButton>
       </Stack>
+      )}
     </Box>
   );
 });

@@ -12,7 +12,7 @@ import { DocumentPart, DocumentSection, DocumentSheet } from '../components/Docu
 import { t } from '../i18n.js';
 import {
   ACTION_KIND_LABEL, COMPARE_COLOR, COMPARE_LABEL, DEPEND_EFFECT_LABEL, DEPEND_EFFECT_STATUS, DEPEND_KIND_LABEL, RULE_FROM_LABEL, dependExpectedText, dependWhatOf, filterShownOf, identifyText,
-  planFromText, ruleText, versionText,
+  planFromText, ruleText, sideOf, sideText, tableFromText, tableOf, versionText,
 } from './check-data.js';
 
 // a way of comparing in a small outlined chip, with how many columns have it when count is given
@@ -47,8 +47,10 @@ function ParamPart({ param }) {
         ['Bound to', bound],
         ...(isDatabase ? [
           ['Reached through', param.throughName ?? ''],
-          ['Tables', t('{count} defined: {read} as read {time}, {local} local', { count: param.reading?.tableCount ?? 0, read: param.reading?.readTableCount ?? 0, local: param.local?.tableCount ?? 0,
-            time: param.reading?.time ? timeShort(param.reading.time) : t('never') })],
+          ['Tables', param.planTable ? t('{count} of the plan assumed to be in it; {read} as it was read {time}', { count: param.planTable.tableCount ?? 0, read: param.reading?.readTableCount ?? 0,
+            time: param.reading?.time ? timeShort(param.reading.time) : t('never') })
+            : t('{count} defined: {read} as read {time}, {local} local', { count: param.reading?.tableCount ?? 0, read: param.reading?.readTableCount ?? 0, local: param.local?.tableCount ?? 0,
+              time: param.reading?.time ? timeShort(param.reading.time) : t('never') })],
           ['Of concern', param.concern?.tableScope ? t('{count} of {total} tables, by its scope', { count: param.concern.tableCount, total: param.concern.tableTotal }) : t('every table')],
         ] : [['Offers', t('{tables} table maps, {choices} option set mappings', { tables: param.tableMapCount ?? 0, choices: param.choiceMapCount ?? 0 })]]),
       ]} />
@@ -59,16 +61,16 @@ function ParamPart({ param }) {
 // one action: its tables, its basic things, its rules (those left out said with why)
 function ActionPart({ plan, action, number }) {
   const resolved = action.resolved;
-  const source = plan.tableByParam?.[action.source.param]?.[action.source.table];
-  const target = plan.tableByParam?.[action.target.param]?.[action.target.table];
-  const name = resolved?.name || action.name || `${source?.name || action.source.table} → ${target?.name || action.target.table}`;
+  const source = tableOf(plan, action, 'source');
+  const target = tableOf(plan, action, 'target');
+  const name = resolved?.name || action.name || `${sideText(action, 'source')} → ${sideText(action, 'target')}`;
   const ruleList = resolved?.ruleList ?? action.column?.columnList ?? [];
   const leftOutByIndex = new Map((resolved?.leftOutList ?? []).map((one) => [one.index, one]));
   const choiceMapName = (ref) => (plan.choiceMapList ?? []).find((one) => one.key === ref?.key)?.name ?? ref?.key ?? '';
   const tone = action.isDisabled ? 'disabled' : action.isLeftOut ? 'warning' : (action.problemList ?? []).some((one) => one.level === 'error') ? 'error' : undefined;
   return (
     <DocumentPart number={number} title={name} tone={tone}
-      sub={`${action.source.param}.${action.source.table} → ${action.target.param}.${action.target.table} · ${t(ACTION_KIND_LABEL[action.kind] ?? action.kind)}`}
+      sub={`${sideOf(action, 'source').param}.${sideOf(action, 'source').table} → ${sideOf(action, 'target').param}.${sideOf(action, 'target').table} · ${t(ACTION_KIND_LABEL[action.kind] ?? action.kind)}`}
       badge={action.isDisabled ? <StatusChip status="pending" label="switched off" /> : action.isLeftOut ? <StatusChip status="warning" label="left out" /> : null}>
       {action.isLeftOut && action.leftOutWhy && <Typography variant="body2" color="warning.main" sx={{ mb: 1 }}>{action.leftOutWhy}</Typography>}
       <KeyValue item={[
@@ -151,6 +153,17 @@ export function CheckPlanDocument({ plan, frozen }) {
       <DocumentSection number={++section} title={t('What it is given')} lead={t('Each parameter by its name and its type, and what it was bound to.')}>
         {(plan.paramList ?? []).length ? plan.paramList.map((param) => <ParamPart key={param.id} param={param} />) : <Empty>{t('No parameter.')}</Empty>}
       </DocumentSection>
+      {(plan.tableList ?? []).length > 0 && (
+        <DocumentSection number={++section} title={t('Tables')} lead={t('The tables of the plan\'s own its actions read: each copied into it once, assumed to be in one of its databases, kept in versions.')}>
+          <DataTable rowList={plan.tableList} rowKey={(row) => row.id}
+            columnList={[
+              { key: 'name', title: 'Table', render: (row) => `${row.name || row.logical} (${row.logical})` },
+              { key: 'param', title: 'Assumed to be in', render: (row) => `${row.databaseName || row.param} (${row.param})` },
+              { key: 'version', title: 'Version', isNum: true, isNoWrap: true, render: (row) => (row.versionList.length > 1 ? t('{number} of {count}', { number: row.version, count: row.versionList.length }) : '1') },
+              { key: 'from', title: 'Copied from', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{tableFromText(row.from, t)}</Typography> },
+            ]} />
+        </DocumentSection>
+      )}
       <DocumentSection number={++section} title={t('Actions')} lead={t('In the order they run: for each pair of tables, how a row finds its row, which rows are checked, how each column is judged the same.')}>
         {(plan.actionList ?? []).length ? plan.actionList.map((action, index) => <ActionPart key={action.id} plan={plan} action={action} number={`${section}.${index + 1}`} />) : <Empty>{t('No action.')}</Empty>}
       </DocumentSection>

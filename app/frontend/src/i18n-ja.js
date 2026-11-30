@@ -17,6 +17,7 @@ import { JA_SCOPE, JA_SCOPE_PATTERN_LIST } from './i18n-ja-scope.js';
 import { JA_WORKER } from './i18n-ja-worker.js';
 import { JA_LOGIC } from './i18n-ja-logic.js';
 import { JA_COMPONENTS } from './i18n-ja-components.js';
+import { JA_FILE, JA_FILE_PATTERN_LIST } from './i18n-ja-file.js';
 
 const JA_BASE = {
   'All types': 'すべての種類',
@@ -1316,7 +1317,7 @@ const JA_BASE = {
   'The conversion made a usual assumption: the result is correct unless the assumption is wrong.': '変換は一般的な前提を置きました。前提が誤っていない限り、結果は正しいです。',
 };
 
-export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_SCHEMA, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS };
+export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_SCHEMA, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_FILE };
 
 export const JA_PATTERN_LIST = [
   [/^(\d+) connections?$/, '接続 $1 件'],
@@ -1354,5 +1355,6 @@ export const JA_PATTERN_LIST = [
   [/^(\d+) of (\d+) steps$/, '$2 ステップ中 $1 完了'],
   ...JA_S2F_TSQL_PATTERN_LIST,
   ...JA_SCOPE_PATTERN_LIST,
+  ...JA_FILE_PATTERN_LIST,
   [/^(.+) · (.+)$/, '$1 · $2'],
 ];

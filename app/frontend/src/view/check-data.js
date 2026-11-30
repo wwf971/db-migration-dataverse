@@ -81,10 +81,55 @@ export function ruleText(rule, word = (text) => text, choiceMapName = () => '') 
 
 // ---------- an action found among many (the list Actions of a plan, Find an action… of its scenes)
 
+// ---------- what a side of an action reads (doc/chk_impl.md#the-tables-of-a-plan)
+
+// A side of an action as the pages say it, whatever holds it: a plan's action names a table of the plan
+// and its version ({ table, version }, with tableBySide as the backend answers it); an action of an
+// execution, a receipt, a plan frozen before the plan held its tables name { param, table } (a logical
+// name, or the table itself in a spec). Answers { param, table (logical), name, tableId?, version?,
+// versionCount?, isLatest?, isMissing? }
+export function sideOf(action, side) {
+  const by = action?.tableBySide?.[side];
+  if (by) return { param: by.param, table: by.logical, name: by.name ?? '', tableId: by.id, version: by.version, versionCount: by.versionCount, isLatest: by.isLatest, isMissing: Boolean(by.isMissing) };
+  const said = action?.[side] ?? {};
+  const isSpec = said.table && typeof said.table === 'object';
+  return { param: said.param, table: isSpec ? said.table.logical : said.table, name: (isSpec ? said.table.name : '') || action?.resolved?.[side]?.table?.name || '',
+    tableId: said.tableId, version: said.version };
+}
+
+// the definition of the table a side of an action reads, with its columns: the version it reads of a
+// table of the plan (plan.tableById), or, of a plan frozen before, the table of its parameter by name
+export function tableOf(plan, action, side) {
+  const one = sideOf(action, side);
+  if (one.tableId && plan?.tableById) return plan.tableById[one.tableId]?.definitionByVersion?.[String(one.version)] ?? null;
+  return plan?.tableByParam?.[one.param]?.[one.table] ?? null;
+}
+
+// a side in a few words: 会員情報 v2 (the version only when the table has more than one)
+export function sideText(action, side) {
+  const one = sideOf(action, side);
+  const name = one.name || one.table || '?';
+  return one.versionCount > 1 ? `${name} v${one.version}` : name;
+}
+
+// what a table of the plan is against its database as read (doc/chk_impl.md#the-tables-of-a-plan)
+export const TABLE_STATE_LABEL = { 'as-read': 'As its database was read', differs: 'Differs from its database as read', 'not-read': 'Not in its database as read', unknown: 'Its database not read', unused: 'Read by no action' };
+
+// where a table of the plan came from, in words: Legacy as read 11-28 (said, never followed)
+export function tableFromText(from, word) {
+  const say = wordOf(word);
+  if (!from?.kind) return '';
+  if (from.kind === 'reading') return say('{database} as read', { database: from.databaseName || from.database || '?' });
+  if (from.kind === 'schema') return say('{schema}, as it froze its {side}', { schema: from.schemaName || from.schema || '?', side: say(from.side ?? '') });
+  if (from.kind === 'table') return say('{table} v{version} of the plan', { table: from.tableName || from.table || '?', version: from.version ?? '?' });
+  if (from.kind === 'file') return from.file ? say('the file {file}', { file: from.file }) : say('a file');
+  return say('written in the plan');
+}
+
 // what an action is found by: its name, its two tables by the name people read and by their logical
 // name, the parameters they are of, what it checks
 export function actionSearchText(action, word = (text) => text) {
-  const side = (key) => [action.resolved?.[key]?.table?.name, action[key]?.table, action[key]?.param];
+  const side = (key) => { const one = sideOf(action, key); return [action.resolved?.[key]?.table?.name, one.name, one.table, one.param]; };
   return [action.resolved?.name, action.name, ...side('source'), ...side('target'), word(ACTION_KIND_LABEL[action.kind] ?? action.kind ?? '')].filter(Boolean).join(' ').toLowerCase();
 }
 
@@ -280,15 +325,24 @@ export function actionShownSetOf(actionList, selectedByParam) {
   const setByParam = Object.fromEntries(Object.entries(selectedByParam ?? {}).map(([param, one]) => [param, scopeSetOf(one)]).filter(([, set]) => set));
   if (!Object.keys(setByParam).length) return null;
   const isDrawn = (action) => ['source', 'target'].every((side) => {
-    const set = setByParam[action[side]?.param];
-    return !set || set.has(action[side]?.table);
+    const one = sideOf(action, side);
+    const set = setByParam[one.param];
+    return !set || set.has(one.table);
   });
   return new Set((actionList ?? []).filter(isDrawn).map((action) => action.id ?? action.action?.id));
 }
 
+// the tables of a plan drawn when the tables of its database parameters are narrowed by scopes: a table
+// is drawn when the scope of the parameter it is assumed to be in keeps its logical name (no scope: every
+// table of it). selectedByParam as for actionShownSetOf
+export function tableShownOf(tableList, selectedByParam) {
+  const setByParam = Object.fromEntries(Object.entries(selectedByParam ?? {}).map(([param, one]) => [param, scopeSetOf(one)]).filter(([, set]) => set));
+  return (tableList ?? []).filter((table) => !setByParam[table.param] || setByParam[table.param].has(table.logical));
+}
+
 // the database parameters the actions name, in the order the plan gives its parameters
 export function actionParamListOf(paramList, actionList) {
-  const named = new Set((actionList ?? []).flatMap((action) => [action.source?.param, action.target?.param]));
+  const named = new Set((actionList ?? []).flatMap((action) => [sideOf(action, 'source').param, sideOf(action, 'target').param]));
   return (paramList ?? []).filter((param) => param.type === 'database' && named.has(param.id));
 }
 
@@ -297,7 +351,7 @@ export function actionParamListOf(paramList, actionList) {
 export function paramTableCountText(actionList, paramId, selected) {
   const set = scopeSetOf(selected);
   if (!set) return '';
-  const tableSet = new Set((actionList ?? []).flatMap((action) => ['source', 'target'].filter((side) => action[side]?.param === paramId).map((side) => action[side].table)));
+  const tableSet = new Set((actionList ?? []).flatMap((action) => ['source', 'target'].map((side) => sideOf(action, side)).filter((one) => one.param === paramId).map((one) => one.table)));
   return `${[...tableSet].filter((logical) => set.has(logical)).length}/${tableSet.size}`;
 }
 
@@ -330,50 +384,62 @@ export function saveWhy(version, isNewVersion, word) {
 
 // ---------- what a plan depends on (doc/chk_impl.md#dependencies)
 
-export const DEPEND_KIND_LIST = ['binding-none', 'binding-missing', 'through-missing', 'definition-none', 'table-missing', 'table-map-missing', 'column-missing', 'column-changed', 'choice-missing', 'choice-map-missing', 'scope-missing'];
+export const DEPEND_KIND_LIST = ['binding-none', 'binding-missing', 'through-missing', 'table-missing', 'version-missing', 'table-map-missing', 'column-missing', 'table-changed', 'column-changed',
+  'choice-missing', 'choice-map-missing', 'scope-missing', 'table-not-read', 'table-differs'];
 export const DEPEND_KIND_LABEL = {
-  'binding-none': 'Bound to nothing', 'binding-missing': 'Bound to what is gone', 'through-missing': 'Reached through nothing', 'definition-none': 'No table known',
-  'table-missing': 'Table not found', 'table-map-missing': 'Table map not found', 'column-missing': 'Column not found', 'column-changed': 'Column changed',
-  'choice-missing': 'Option set not found', 'choice-map-missing': 'Mapping of the schema not found', 'scope-missing': 'Scope narrowing nothing',
+  'binding-none': 'Bound to nothing', 'binding-missing': 'Bound to what is gone', 'through-missing': 'Reached through nothing',
+  'table-missing': 'Table not found', 'version-missing': 'Version not found', 'table-map-missing': 'Table map not found', 'column-missing': 'Column not found',
+  'table-changed': 'Another table read', 'column-changed': 'Column changed', 'choice-missing': 'Option set not found', 'choice-map-missing': 'Mapping of the schema not found',
+  'scope-missing': 'Scope narrowing nothing', 'table-not-read': 'Not in its database yet', 'table-differs': 'Differs from its database',
 };
 // what is left out because of it
 export const DEPEND_EFFECT_LABEL = { run: 'Its actions do not run', action: 'The action is left out', rule: 'The rule is left out', none: 'Nothing is left out' };
 export const DEPEND_EFFECT_STATUS = { run: 'error', action: 'warning', rule: 'warning', none: 'pending' };
 
-// what it names, as the plan names it: source.new_unit.new_name, a mapping, a parameter
+// what it names, as the plan names it: source.new_unit.new_name (v2), a mapping, a parameter
 export function dependWhatOf(one) {
   if (one.map) return [one.param, one.map].filter(Boolean).join(' · ');
   if (one.choice) return [one.param, one.choice].filter(Boolean).join('.');
-  return [one.param, one.table, one.column].filter(Boolean).join('.');
+  return [one.param, one.table || one.tableId, one.column].filter(Boolean).join('.') + (one.kind === 'version-missing' && one.version ? ` v${one.version}` : '');
 }
 
 // what was expected of it, in words: FAX · String (or the changes found: type String → Memo)
 export function dependExpectedText(one, word) {
   const say = wordOf(word);
   if (one.kind === 'column-changed') return (one.changeList ?? []).map((change) => say('{key} {expected} → {found}', { key: say(change.key), expected: change.expected ?? say('none'), found: change.found ?? say('none') })).join(', ');
+  if (one.kind === 'table-changed') return say('{expected} → {found}', { expected: one.expected?.logical ?? '?', found: one.found?.logical ?? one.table ?? '?' });
   const expected = one.expected ?? {};
-  return [expected.name, expected.type].filter(Boolean).join(' · ');
+  return [expected.name, expected.type ?? (expected.logical && expected.logical !== one.table ? expected.logical : '')].filter(Boolean).join(' · ');
 }
 
 // what a person can do about it, in the order offered (doc/chk_impl_ui.md#what-it-depends-on)
-//   bind          another instance bound to the parameter (the parameter dialog)
-//   table-rebind  the actions pointed at another table of the parameter
-//   column-rebind the actions pointed at another column of the table
-//   column-drop   the rules naming the column taken out (not of a key, not of a condition)
-//   accept        what is found taken as what is expected
-//   localize      what the plan takes from the parameter copied into it
-//   action        the form of the action (one action meets it)
+//   bind            another instance bound to the parameter (the parameter dialog)
+//   table-rebind    the actions pointed at another table of the plan (or another version of it)
+//   table-open      the page of the table of the plan: its columns changed, another version made
+//   table-copy      the table a lookup refers to copied into the plan from its database as read
+//   table-read      the table copied again from its database as read, as a new version its actions read
+//   column-rebind   the actions pointed at another column of the table
+//   column-drop     the rules naming the column taken out (not of a key, not of a condition)
+//   accept          what is found taken as what is expected
+//   choice-copy     the option set copied into the plan from its database as read
+//   localize        what the plan takes from a migration schema written into it
+//   action          the form of the action (one action meets it)
 export function dependFixListOf(one) {
   const isOfOneAction = (one.actionList ?? []).length === 1;
   const isKeyOrFilter = (one.actionList ?? []).some((action) => action.effect === 'action');
+  const ofAction = isOfOneAction ? ['action'] : [];
   switch (one.kind) {
-    case 'binding-none': case 'binding-missing': case 'through-missing': case 'definition-none': return ['bind'];
-    case 'table-missing': return one.isReferred ? ['action', 'bind'] : ['table-rebind', 'bind'];
-    case 'column-missing': return one.isReferred ? ['action'] : ['column-rebind', ...(isKeyOrFilter ? [] : ['column-drop']), ...(isOfOneAction ? ['action'] : [])];
-    case 'column-changed': return ['accept', ...(isOfOneAction ? ['action'] : [])];
+    case 'binding-none': case 'binding-missing': case 'through-missing': return ['bind'];
+    case 'table-missing': return one.isReferred ? ['table-copy', 'action'] : ['table-rebind', ...ofAction];
+    case 'version-missing': return ['table-rebind', ...ofAction];
+    case 'table-changed': return ['accept', 'table-rebind', 'table-open'];
+    case 'column-missing': return one.isReferred ? ['action'] : ['column-rebind', ...(isKeyOrFilter ? [] : ['column-drop']), 'table-open', ...ofAction];
+    case 'column-changed': return ['accept', 'table-open', ...ofAction];
     case 'table-map-missing': case 'choice-map-missing': return ['localize', 'bind'];
-    case 'choice-missing': return ['localize', 'bind'];
+    case 'choice-missing': return ['choice-copy', 'bind'];
     case 'scope-missing': return ['bind'];
+    case 'table-not-read': return ['table-open'];
+    case 'table-differs': return ['table-read', 'table-open'];
     default: return [];
   }
 }

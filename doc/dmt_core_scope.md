@@ -111,7 +111,7 @@ It is computed each time it is asked, so a scope changed, or a database read aga
 
 Its users:
 
-- **a check plan**: each database parameter names the scopes of its tables and of its option sets, held against the definitions of the parameter whoever holds them (its database, the plan, another database: a scope is a set of names); what is of concern narrows what its forms offer and suggest, and its actions name their tables themselves ([chk_impl.md](chk_impl.md#of-concern)). A parameter localized copies the scopes of its database it is narrowed by into the plan;
+- **a check plan**: each database parameter names the scopes of its tables and of its option sets, held against the definitions of the parameter whoever holds them (its database, the plan, another database: a scope is a set of names; the definitions are the plan's own tables there over its database as read); what is of concern narrows what its forms offer and suggest, and its actions name their tables (tables of the plan's own) themselves ([chk_impl.md](chk_impl.md#of-concern)). A parameter localized copies the scopes of its database it is narrowed by into the plan;
 - **the migration order of tables** of a database, computed for every table read or for those of a table scope ([dmt_core_database.md](dmt_core_database.md#the-migration-order-of-tables));
 - **every view of tables** narrowed by a table scope ([Narrowing a view](#narrowing-a-view)): a scan result or a canvas read narrowed (`canvas/get`), the other views filtering by `scope/select`;
 - **the suggestions**, given a set of tables ([dmt_impl_suggest.md](dmt_impl_suggest.md)).

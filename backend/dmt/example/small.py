@@ -209,7 +209,7 @@ def example_check_create(project: Project, schema_id: str, is_run: bool = True, 
     pid = plan['id']
     # small batches, so the tables of the example are checked in several
     plan_update(project, pid, {'option': {'batchSize': batch_size}})
-    action_by = {one['source']['table']: one['id'] for one in plan['actionList']}
+    action_by = {one['tableBySide']['source']['logical']: one['id'] for one in plan['actionList']}
     plan_action_set(project, pid, action_by['systemuser'], {
         'kind': 'row-compare', 'source': {'param': 'source', 'table': 'systemuser'}, 'target': {'param': 'target', 'table': 'systemuser'},
         'filter': {'op': 'and', 'itemList': [{'column': 'domainname', 'op': 'starts-with', 'value': 'CORP\\'}, {'op': 'not', 'itemList': [{'column': 'fullname', 'op': 'is-empty'}]}]},
