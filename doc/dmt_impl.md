@@ -1,4 +1,4 @@
-<!-- The design of db-migration-tool as a whole: what it is made of and how the parts meet. Its core model is dmt_core.md (one document per resource, dmt_core_{resource}.md); each layer has a document of its own, named dmt_impl_{layer}.md, listed below; what is of sql2fetchxml alone is in s2f_impl.md and s2f_impl_{part}.md, what is of the data check alone in chk_impl.md and chk_impl_{part}.md. -->
+<!-- The design of db-migration-tool as a whole: what it is made of and how the parts meet. Its core model is dmt_core.md (one document per resource, dmt_core_{resource}.md); each layer has a document of its own, named dmt_impl_{layer}.md, listed below; what is of sql2fetchxml alone is in s2f_impl.md and s2f_impl_{part}.md, what is of the migration check alone in chk_impl.md and chk_impl_{part}.md. -->
 
 # db-migration-tool: Design
 
@@ -41,12 +41,12 @@ the workspace folder (dmt_impl_project.md)
 | execution | the engine running a graph of steps with a journal: pause, stop, crash, resume, per-run steps; the actions of a plan as its steps | [dmt_impl_execution.md](dmt_impl_execution.md) |
 | ETL operators | what is common to carrying values and to comparing them: the operators of a value and pipelines of them, values compared as their type means it, row filters; declared once for the backend and the app; the step editor, the filter editor, a pipeline drawn | [dmt_impl_etl_ops.md](dmt_impl_etl_ops.md) |
 | logic expressions | AND, OR and NOT over leaves of an owner's, nested: judged, said, checked, edited (`LogicEditor`) and drawn (`LogicDiagram`) by one module; the row filters and the lookups held together by their records are its users | [dmt_impl_logic.md](dmt_impl_logic.md) |
-| data check | whether the rows of a source table are in a target table, and the same: check actions as functions answering a receipt, check plans on the databases they are given, executions in batches on the same engine, reports. A tool of the app beside the migration, and an executable of its own | [chk_impl.md](chk_impl.md), and its parts `chk_impl_{part}.md` |
+| migration check | whether the rows of a source table are in a target table, and the same: check actions as functions answering a receipt, check plans on the databases they are given, executions in batches on the same engine, reports. A tool of the app beside the migration, and an executable of its own | [chk_impl.md](chk_impl.md), and its parts `chk_impl_{part}.md` |
 | suggestions | what the tool tells from the names and types of tables and columns, proposed and never decided: the table of a target a source table corresponds to, the columns of two tables matched, the option sets some tables use | [dmt_impl_suggest.md](dmt_impl_suggest.md) |
 | message | what was asked of the tool and what it answered, as one log: a request sent to a resource, its reply under it | [dmt_impl_message.md](dmt_impl_message.md) |
 | api | every capability is a named api; transports carry the calls (in-process, http, stdio) | [dmt_impl_api.md](dmt_impl_api.md) |
 | cli | the command line over the apis | [dmt_impl_cli.md](dmt_impl_cli.md) |
-| ui | the Electron app: a shell starting the backend, a React renderer over the http transport, whose pages are structure first (a path system, the graph around a resource, diagrams of react-doc's card diagram framework); the tools it holds (the migration, the data check, SQL to FetchXML) | [dmt_impl_ui.md](dmt_impl_ui.md), [dmt_impl_ui_side.md](dmt_impl_ui_side.md) (the side panel) |
+| ui | the Electron app: a shell starting the backend, a React renderer over the http transport, whose pages are structure first (a path system, the graph around a resource, diagrams of react-doc's card diagram framework); the tools it holds (the migration, the migration check, SQL to FetchXML) | [dmt_impl_ui.md](dmt_impl_ui.md), [dmt_impl_ui_side.md](dmt_impl_ui_side.md) (the side panel) |
 | sql2fetchxml | SQL to FetchXML: a SELECT statement written as the FetchXML query asking for the same rows; T-SQL beyond one query written as a C# program that runs as a batch (tsql2csharp); the queries a person keeps. A tool of the app beside the migration, and an executable of its own | [s2f_impl.md](s2f_impl.md), and its parts `s2f_impl_{part}.md` |
 | resource files | every major resource as a file: one YAML file, or a zip of a folder of YAML files; exported, imported, or opened as External (worked on where the file is, the file staying the truth: a temp beside it until Save, a back of what it held); the tool takes what it shows and says which tool takes the rest | [dmt_impl_file.md](dmt_impl_file.md) |
 | yaml text | a YAML file a person may edit, written keeping their comments and layout: only what changed rewritten, by react-doc's YAML utilities run through their runner (Node.js, or the app's own Electron), else the backend's own dump, said | [dmt_impl_yaml_text.md](dmt_impl_yaml_text.md) |
@@ -89,7 +89,7 @@ main/
                         (etl_compare.py), row filters (etl_filter.py)
       mig/              the migration: schemas (mig_schema.py), plans (mig_plan.py), executions (mig_exec.py and
                         the actions as steps of the engine, mig_exec_handler.py), diagrams (diagram.py)
-      check/            the data check: actions (check_action.py), their rules (check_rule.py), plans
+      check/            the migration check: actions (check_action.py), their rules (check_rule.py), plans
                         (check_plan.py), executions and reports (check_exec.py), its graph (check_graph.py)
       run/              the instance (journal, lock, control) and the engine; tables cut into ranges of ids
                         (id_range.py)

@@ -1,4 +1,4 @@
-"""The tool Data check (doc/chk_impl.md): whether the rows of a source table are in a target table, and
+"""The tool Migration check (doc/chk_impl.md): whether the rows of a source table are in a target table, and
 the same. Apart from the pipeline of a migration (schema, plan, execution), and standing on the same
 databases, connections and readings.
 

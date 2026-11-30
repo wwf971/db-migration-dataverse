@@ -118,7 +118,7 @@ typeList:
       - { id: mig-exec, label: 移行実行, content: { form: data, langList: [yaml] }, pathPrefix: /mig-exec/, isIncomingRefused: true }
       - { id: diagram, label: 図, content: { form: data, langList: [yaml] }, pathPrefix: /diagram/, isIncomingRefused: true }
       - { id: diagram-source, label: 図の取り込み元, content: { form: data, langList: [yaml] }, pathPrefix: /diagram-source/, isIncomingRefused: true }
-      # The tool Data check (doc/chk_impl.md): a check plan, one document kept in versions (its actions,
+      # The tool Migration check (doc/chk_impl.md): a check plan, one document kept in versions (its actions,
       # its own tables, each kept in versions and assumed to be in a database parameter, the option sets
       # their columns use, its own option set mappings), the changes not saved yet beside it, its
       # executions, their reports. An action is the parameters of a function (doc/chk_impl_action.md):

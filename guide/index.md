@@ -922,16 +922,16 @@ sceneList:
 
 To try all of it without a Dataverse: the menu **⋯** of the app, *Example data…*, and *Add* beside a type of example. **Small** adds a few dozen rows of made-up data: two databases read, a migration schema of them, a plan with a manual action, an execution of it bound to a pool of four accounts, a check plan with an execution already run and its report, diagrams held and imported. **Medium** adds thirty-six tables and some seven thousand rows, with what a real database has: hierarchies, a cycle between two tables, N:N relationships, tables renamed, masters found by code; and, on its source database, a scope of the lease business sorted into two groups, with the order its tables are migrated in. A type can be added as many times as wanted; each time is an example of its own (*Small 1*, *Small 2*), its resources named after it (*S1 Legacy*). Everything of an example is marked as an example and kept apart, in a data folder the app manages: **an example relates only to itself**, so nothing of your data, nor of another example, can use its resources (the app offers only what may be chosen), and *Example data…* makes one again as it was (*Reset…*) or takes it away (*Remove…*) whatever was changed in it, leaving your data and the other examples as they are. The button *Example data* at the top right of a landing page hides every example (or shows them again) in every tool, side panel included.
 
-## Another tool: Data check
+## Another tool: Migration check
 
-After a migration, or between any two databases, one question is left: **is every row of the source in the target, and the same?** The tool **Data check**, reached by the switch at the left of the header line (and opened directly by the executable `DataCheck`), answers it. It only reads the two databases; what it finds is a report you can export.
+After a migration, or between any two databases, one question is left: **is every row of the source in the target, and the same?** The tool **Migration check** (the post-migration check), reached by the switch at the left of the header line (and opened directly by the executable `MigrationCheck`), answers it. It only reads the two databases; what it finds is a report you can export.
 
-<!--renderComp=CardDiagramSwitch,height=600,title=The resources of Data check-->
+<!--renderComp=CardDiagramSwitch,height=600,title=The resources of Migration check-->
 ```yaml
 version: 1
 sceneList:
 - path: /check
-  label: Data check
+  label: Migration check
   diagram:
     nodes:
     - id: source

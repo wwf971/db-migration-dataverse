@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 import { stringify } from 'yaml';
 
 // The ETL operators as the renderer reads them (etl/etl-op.js, etl/etl-diagram.js), what the pages of
-// the tool Data check compute (view/check-data.js), the scenes of a check plan
+// the tool Migration check compute (view/check-data.js), the scenes of a check plan
 // (graph/check-plan-scenes.js), their drafts (graph/check-plan-scene-edit.js) and the tools a path is
 // shown in (tool.js)
 let server, op, diagram, data, scenes, edit, tool, ja;
@@ -817,7 +817,7 @@ test('a path is shown in the tool it is of; a base resource stays in the tool th
   assert.equal(tool.toolShownOf('/database/x', 'sql2fetchxml', every), 'migration');
   assert.equal(tool.toolShownOf('/database/x', 'sql2fetchxml', ['check', 'sql2fetchxml']), 'check');
   assert.equal(tool.toolShownOf('/check/exec/x', 'migration', every), 'check');
-  // the executable Data Check holds one tool: the databases are shown, a migration schema is not
+  // the executable Migration Check holds one tool: the databases are shown, a migration schema is not
   assert.equal(tool.pathIsShown('/database/x', ['check']), true);
   assert.equal(tool.pathIsShown('/check/plan', ['check']), true);
   assert.equal(tool.pathIsShown('/mig-schema/x', ['check']), false);

@@ -150,7 +150,7 @@ Before the data folder kept the shape, the browser of the app did (`localStorage
 
 ### What is required
 
-**The executables of one build share a data folder** (`DbMigrationTool`, `DataCheck`, `Sql2FetchXml` standing beside one another: [Build targets](dmt_impl_build.md#build-targets)), and a person may open several of them at once, or two windows of one. Each window has a backend of its own (`dmt serve`) over the same files: the workspace, its objects, the config. Two of them writing one file at the same moment would lose a change (each read the list, each wrote it back with its own line) or leave a file half of each. The requirement:
+**The executables of one build share a data folder** (`DbMigrationTool`, `MigrationCheck`, `Sql2FetchXml` standing beside one another: [Build targets](dmt_impl_build.md#build-targets)), and a person may open several of them at once, or two windows of one. Each window has a backend of its own (`dmt serve`) over the same files: the workspace, its objects, the config. Two of them writing one file at the same moment would lose a change (each read the list, each wrote it back with its own line) or leave a file half of each. The requirement:
 
 - **The data is never broken by two windows**: no change lost, no file half written, whatever the windows do and in whatever order.
 - **A person sees which window works**, and can choose it at any time, with one click; nothing is taken from a window without a person doing something.

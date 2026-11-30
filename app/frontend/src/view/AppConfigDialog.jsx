@@ -6,7 +6,7 @@
 //                  workspace holds, each reset or removed on its own
 //   Data folders   the workspace worked in, and the folders its resources are kept in (your data, each
 //                  example instance, managed by the app); another workspace
-//   {a tool}       the keys of one tool, for each tool the executable holds (Migration, Data check)
+//   {a tool}       the keys of one tool, for each tool the executable holds (Migration, Migration check)
 //   Layers         the layers the values come from, in the order of the stack, and the one a change
 //                  goes into
 //

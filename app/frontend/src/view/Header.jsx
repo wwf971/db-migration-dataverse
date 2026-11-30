@@ -125,7 +125,7 @@ const NEW_LIST_BY_TOOL = {
   migration: [['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create'], ['pool', 'Connection pool', 'pool-create'], ['canvas', 'Canvas of a database', 'canvas-create'],
     ['mig-schema', 'Migration schema, of two databases', 'mig-schema-create'], ['mig-plan', 'Migration plan, derived from a schema', 'mig-plan-derive'], ['mig-exec', 'Migration execution of a plan', 'mig-exec-create'],
     ['diagram', 'Diagram, held or imported', 'diagram-create']],
-  // the data check: what it stands on, as the migration makes it; a check plan made at once, or from a migration schema
+  // the migration check: what it stands on, as the migration makes it; a check plan made at once, or from a migration schema
   check: [['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create'], ['pool', 'Connection pool', 'pool-create'], ['canvas', 'Canvas of a database', 'canvas-create'],
     ['check-plan', 'Check plan', () => checkPlanNew()], ['check-plan', 'Check plan, from a migration schema', 'check-plan-from-schema']],
   // made at once, with no form: each is shown on its page

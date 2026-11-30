@@ -19,8 +19,8 @@ export const KIND = {
   'mig-plan': { icon: 'list-checks', tone: 'slate', one: 'Migration plan', many: 'Migration plans', what: 'How it happens: operator nodes and actions with dependencies.' },
   'mig-exec': { icon: 'play', tone: 'green', one: 'Migration execution', many: 'Migration executions', what: 'A plan run: accounts bound run by run, the log of its actions.' },
   diagram: { icon: 'workflow', tone: 'teal', one: 'Diagram', many: 'Diagrams', what: 'An explanation drawn as a card diagram, attached to what it explains.' },
-  // the tool Data check (doc/chk_impl.md): its root, the check plans, their executions and reports
-  check: { icon: 'shield', tone: 'teal', one: 'Data check' },
+  // the tool Migration check (doc/chk_impl.md): its root, the check plans, their executions and reports
+  check: { icon: 'shield', tone: 'teal', one: 'Migration check' },
   'check-plan': { icon: 'list-todo', tone: 'teal', one: 'Check plan', many: 'Check plans', what: 'A series of check actions on the databases it is given: which rows are looked for, how each is found, how each column is judged the same.' },
   'check-table': { icon: 'table', tone: 'slate', one: 'Table of the plan', many: 'Tables of the plan', what: 'A table a check plan holds of its own: copied into it once, kept in versions, assumed to be in one of its databases.' },
   'check-exec': { icon: 'check', tone: 'green', one: 'Check execution', many: 'Check executions', what: 'A check plan frozen and run, batch by batch; complete, it holds its report.' },

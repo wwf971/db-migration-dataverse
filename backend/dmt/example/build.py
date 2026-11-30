@@ -1,5 +1,5 @@
 """The example data (doc/dmt_impl_example.md): resources made of example data, so the tools working on
-databases (the migration, the data check) can be seen working with no Dataverse at hand.
+databases (the migration, the migration check) can be seen working with no Dataverse at hand.
 
 **There are several types of example** (EXAMPLE_TYPE_LIST), and **each is added as many times as
 wanted**: every time makes an **instance** ({type}-{n}: small-1, medium-2), which is

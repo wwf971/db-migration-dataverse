@@ -1,4 +1,4 @@
-// What the pages of the tool Data check compute from what the backend answers (doc/chk_impl_ui.md):
+// What the pages of the tool Migration check compute from what the backend answers (doc/chk_impl_ui.md):
 // the ways a column is compared and the outcomes of a row with their words and tones, a rule and a
 // key in words, the state of an execution, its batches as blocks. Pure: the views (CheckPlan.jsx,
 // CheckExec.jsx, CheckPlanDialog.jsx) and the tests use it alike.

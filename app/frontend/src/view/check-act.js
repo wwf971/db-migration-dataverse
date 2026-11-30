@@ -1,4 +1,4 @@
-// What is made at once in the tool Data check (doc/chk_impl_ui.md): no form, a default name, its
+// What is made at once in the tool Migration check (doc/chk_impl_ui.md): no form, a default name, its
 // page shown. A module of its own, so the header line and the overview need nothing of the pages.
 import { store } from '../store.js';
 

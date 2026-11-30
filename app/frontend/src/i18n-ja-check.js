@@ -1,4 +1,4 @@
-// The Japanese of the tool Data check (view/Check*.jsx, check-data.js, graph/check-plan-scenes.js) and of
+// The Japanese of the tool Migration check (view/Check*.jsx, check-data.js, graph/check-plan-scenes.js) and of
 // the ETL operators (etl/, and the labels of backend/dmt/etl/etl_op.yaml), by the English wording: a
 // part of JA (i18n-ja.js).
 //   check 検証 · check plan 検証計画 · check execution 検証実行 · report レポート · action アクション
@@ -361,7 +361,7 @@ export const JA_CHECK = {
   'Its rules and mappings written into the plan': 'ルールと対応を計画に書き込む',
   'Its sections: parameters, what it depends on, actions, scopes, option set mappings, problems': 'セクション：パラメーター、依存しているもの、アクション、スコープ、選択肢セットの対応、問題',
   // the tool, its resources
-  'Data check': 'データ検証',
+  'Migration check': '移行検証',
   'Whether the rows of a source table are in a target table, and the same: check plans, their executions and reports': '移行元テーブルの行が移行先テーブルにあり、同じ内容かどうかを確認します。検証計画、その実行とレポート',
   'Check plan': '検証計画',
   'Check plans': '検証計画',

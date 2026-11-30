@@ -24,7 +24,7 @@ const one = (id, exeName, more = '') => `  - { id: ${id}, name: ${id}, exeName: 
 
 test('the declared targets: the first holds every tool, each has its own executable, identity and icon', () => {
   const targetList = appTargetListRead();
-  assert.deepEqual(targetList.map((target) => target.id), ['db-migration-tool', 'sql2fetchxml', 'data-check']);
+  assert.deepEqual(targetList.map((target) => target.id), ['db-migration-tool', 'sql2fetchxml', 'migration-check']);
   assert.deepEqual(targetList[0].toolList, ['migration', 'check', 'sql2fetchxml']);
   assert.deepEqual(targetList[1].toolList, ['sql2fetchxml']);
   assert.deepEqual(targetList[2].toolList, ['check']);

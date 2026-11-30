@@ -1,4 +1,4 @@
-"""The tool Data check on the example (doc/chk_impl.md, chk_impl_action.md): a plan resolved against
+"""The tool Migration check on the example (doc/chk_impl.md, chk_impl_action.md): a plan resolved against
 the active readings of its databases, its rules taken from a migration schema or written in it, its
 batches cut when a table is about to be checked, rows found by id and by key, every way a column is
 judged the same, an action run alone, an execution run to its report, a run that failed going on."""

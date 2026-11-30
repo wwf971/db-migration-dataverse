@@ -21,7 +21,7 @@ mig-plan ───── operator nodes + actions (dependencies, groups)
      ▼
 mig-exec ───── runs bound to accounts; per action: a log, per record: an outcome
 
-database ×2 (+ mig-schema) ┄┄▶ check-plan ┄┄▶ check-exec ──▶ check-report     the data check, beside the migration
+database ×2 (+ mig-schema) ┄┄▶ check-plan ┄┄▶ check-exec ──▶ check-report     the migration check (post-migration), beside the migration
                  named by its parameters  │  a document in versions,  │  froze the plan into a resource of its own:
                  (bound, rebound); a      │  holding its own tables   │  says which version it came from, follows none
                  table read there copied  │  (each assumed to be in a database parameter, kept in versions)

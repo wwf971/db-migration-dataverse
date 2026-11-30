@@ -1,4 +1,4 @@
-// The tool Data check (doc/chk_impl_ui.md): whether the rows of a source table are in a target table,
+// The tool Migration check (doc/chk_impl_ui.md): whether the rows of a source table are in a target table,
 // and the same. Its pages stand under /check; the databases, connections and pools it works on are
 // the base resources, drawn by the pages the migration has for them (App.jsx).
 //

@@ -17,7 +17,7 @@ import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { fileClose, fileDiscard, fileImport, fileSave, fileSaveAs, resourceExport } from './file-act.js';
 
-const TOOL_LABEL = { migration: 'Migration', check: 'Data check', sql2fetchxml: 'SQL to FetchXML' };
+const TOOL_LABEL = { migration: 'Migration', check: 'Migration check', sql2fetchxml: 'SQL to FetchXML' };
 
 // what a file names outside itself, each said found here or not
 function NeedTable({ needList }) {

@@ -6,8 +6,8 @@ One source is built into **several executables**. Each executable is a **build t
 
 ```text
 app/app-target.yaml            the build targets
-  DbMigrationTool                the migration tool, with the data check and the SQL to FetchXML tool inside it
-  DataCheck                       the data check alone
+  DbMigrationTool                the migration tool, with the migration check and the SQL to FetchXML tool inside it
+  MigrationCheck                       the migration check alone
   Sql2FetchXml                    the SQL to FetchXML tool alone
         │
         │  node script-build/run-build.js <package>... [--target <id>,...]
@@ -23,12 +23,12 @@ app/build/mac/                 one app per target
 
 ## Build targets
 
-**Every target runs the same code**: the same renderer, the same backend, the same data folder and configuration. A target only says what the executable is called, how it looks, and which tools it shows. So a query kept in `Sql2FetchXml` or a check plan made in `DataCheck` is there in `DbMigrationTool` too, and a tool behaves the same in every executable holding it.
+**Every target runs the same code**: the same renderer, the same backend, the same data folder and configuration. A target only says what the executable is called, how it looks, and which tools it shows. So a query kept in `Sql2FetchXml` or a check plan made in `MigrationCheck` is there in `DbMigrationTool` too, and a tool behaves the same in every executable holding it.
 
 | target (`id`) | executable | tools ([The tools](dmt_impl_ui.md#the-tools)) |
 | --- | --- | --- |
-| `db-migration-tool` | `DbMigrationTool` | the migration, the data check and SQL to FetchXML: the header line switches between them |
-| `data-check` | `DataCheck` | the data check alone, with the base resources it works on (databases, connections, pools): no switch |
+| `db-migration-tool` | `DbMigrationTool` | the migration, the migration check and SQL to FetchXML: the header line switches between them |
+| `migration-check` | `MigrationCheck` | the migration check alone, with the base resources it works on (databases, connections, pools): no switch |
 | `sql2fetchxml` | `Sql2FetchXml` | SQL to FetchXML alone: no switch |
 
 The targets are declared once, in `app/app-target.yaml`:
@@ -88,7 +88,7 @@ node script-build/run-build.js --list
 | --- | --- |
 | `node script-build/run-build.js win` | every executable in `build/win/` |
 | `node script-build/run-build.js win --target sql2fetchxml` | `build/win/` holding `Sql2FetchXml.exe` alone |
-| `node script-build/run-build.js win win-single --target db-migration-tool,data-check` | the folder holding those two, and their two portable files |
+| `node script-build/run-build.js win win-single --target db-migration-tool,migration-check` | the folder holding those two, and their two portable files |
 | `npm run build:win -- --target sql2fetchxml` | the same through the scripts of `package.json` (`build:win`, `build:win:single`, `build:mac`, `build:all`) |
 
 A build always starts with the renderer (vite), then the diagram viewer an exported HTML file holds (`vite.viewer.config.mjs`, into `dist/viewer/`: [The viewer](dmt_impl_plugin_er_diagram_html.md#the-viewer)), then the runner of react-doc's yaml utilities, bundled into one file (`script-build/yaml-runner-build.js`, into `build/yaml-runner/`: [dmt_impl_yaml_text.md](dmt_impl_yaml_text.md)), then packages. The folder of a package holds **the targets asked for and no other**: an executable of a target left out, made by an earlier build, is removed.
@@ -112,7 +112,7 @@ Windows packages build on macOS, with no Wine. Each package has a config of elec
 ```text
 build/win/
   DbMigrationTool.exe      the first target asked for: made by electron-builder
-  DataCheck.exe, Sql2FetchXml.exe   the other targets: the same executable under their own names, each with its own icon
+  MigrationCheck.exe, Sql2FetchXml.exe   the other targets: the same executable under their own names, each with its own icon
   *.dll, *.pak, locales/   Electron's own files                     ─┐
   resources/                                                         │ one copy, used by
     app/                   main process, preload                     │ every executable
@@ -141,7 +141,7 @@ One folder per target and per version, `app/icon/{target}/{YYYYMMDD}/`: the icon
 | target | what its icon draws |
 | --- | --- |
 | `db-migration-tool` | a source database (outlined), a target database (filled), the right-angled line of a migration between them |
-| `data-check` | a source database (outlined) and a target database (filled) side by side, and over them the mark of a check that found them the same |
+| `migration-check` | a source database (outlined) and a target database (filled) side by side, and over them the mark of a check that found them the same |
 | `sql2fetchxml` | the letters SQL (outlined), the same right-angled line, the angle brackets of the FetchXML it becomes |
 
 ## Delivering a build to a test machine
@@ -153,7 +153,7 @@ The app is tried on a Windows machine other than the one it is built on. A build
 ```text
 {destination}/                 one folder per app on the test machine
   multi/                       the folder build        python3 ../copy_to_dest.py           (after a win build)
-    DbMigrationTool.exe, DataCheck.exe, Sql2FetchXml.exe, resources/ ...
+    DbMigrationTool.exe, MigrationCheck.exe, Sql2FetchXml.exe, resources/ ...
   single/                      the portable files      python3 ../copy_to_dest-single.py    (after a win-single build)
   data/                        the data folder of every executable there: written on that machine
     project/example/           with --example: an example project, when none is there

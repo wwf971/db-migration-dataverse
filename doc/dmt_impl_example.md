@@ -2,7 +2,7 @@
 
 # The Example Data: Design
 
-**Example data is what the tools working on databases (the migration, the data check) are tried with when no Dataverse is at hand**: databases read, a migration schema made from them with what a person decided, a plan, an execution to run, pause, kill and resume, a check plan with an execution already run and its report. The tool makes it, beside your own data in the workspace you work in, and takes it away again. SQL to FetchXML has examples of another kind (what a new query starts with: `sql2fetchxml/example/list`), which are not this.
+**Example data is what the tools working on databases (the migration, the migration check) are tried with when no Dataverse is at hand**: databases read, a migration schema made from them with what a person decided, a plan, an execution to run, pause, kill and resume, a check plan with an execution already run and its report. The tool makes it, beside your own data in the workspace you work in, and takes it away again. SQL to FetchXML has examples of another kind (what a new query starts with: `sql2fetchxml/example/list`), which are not this.
 
 ## Types and instances
 

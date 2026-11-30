@@ -1,6 +1,6 @@
 """The windows working on one data folder at once (doc/dmt_impl_config.md#several-windows-on-one-data-folder).
 
-Every executable of the app (DbMigrationTool, DataCheck, Sql2FetchXml, and a second window of any of
+Every executable of the app (DbMigrationTool, MigrationCheck, Sql2FetchXml, and a second window of any of
 them) starts a backend of its own (dmt serve) on the same data folder: the same workspaces, the same
 config, the same objects. Two of them writing one file at the same moment would lose a change, or leave
 the file half of each. So **one window writes at a time**: the one holding the lease of the data folder.

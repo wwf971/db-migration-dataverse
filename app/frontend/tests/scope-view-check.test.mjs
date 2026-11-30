@@ -1,4 +1,4 @@
-// Views of the data check and of a migration order narrowed by a table scope (doc/dmt_core_scope.md#narrowing-a-view):
+// Views of the migration check and of a migration order narrowed by a table scope (doc/dmt_core_scope.md#narrowing-a-view):
 // which actions a plan, an execution or a report draws when the tables of its parameters are narrowed,
 // the scenes of a plan narrowed (numbers kept, mappings following the actions), an order narrowed (levels
 // numbered as in the whole, lookups out of the scope said, a cycle crossing the scope said whole), and

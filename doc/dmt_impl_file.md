@@ -20,14 +20,14 @@
 
 | kind | the parts with it | container | tools taking it |
 | --- | --- | --- | --- |
-| `connection` | — (no secret ever: they lie in `secret/{id}.yaml` and are no items; where one is read on this machine, `auth.password: env:…`, is cut too) | yaml | Migration, Data check |
-| `pool` | — | yaml | Migration, Data check |
-| `database` | **its active reading**: the heads of its name lists (`.table-list`, `.choice-list`) and canvases (`.canvas.*`: every table as read last), its scopes (`.scope.*`), its migration orders (`.table-order.*`) | zip | Migration, Data check |
+| `connection` | — (no secret ever: they lie in `secret/{id}.yaml` and are no items; where one is read on this machine, `auth.password: env:…`, is cut too) | yaml | Migration, Migration check |
+| `pool` | — | yaml | Migration, Migration check |
+| `database` | **its active reading**: the heads of its name lists (`.table-list`, `.choice-list`) and canvases (`.canvas.*`: every table as read last), its scopes (`.scope.*`), its migration orders (`.table-order.*`) | zip | Migration, Migration check |
 | `mig-schema` | the readings it froze (`.frozen.*`), its table maps (`.table.*`), its option set maps (`.choice.*`) | zip | Migration |
 | `mig-plan` | — | yaml | Migration |
-| `check-plan` | its scopes (`.scope.*`); **as a person works on it**: what its draft holds (`.draft`, not saved yet) folded into it | yaml | Data check |
+| `check-plan` | its scopes (`.scope.*`); **as a person works on it**: what its draft holds (`.draft`, not saved yet) folded into it | yaml | Migration check |
 | `diagram` | — | yaml | Migration |
-| `check-report` | what an execution found, written by `check/exec/export` ([chk_impl.md](chk_impl.md#a-report-as-a-file)): the plan as frozen (`.plan`), the execution as it was (`.exec`) **and its run folder as files** (`isRunFile`), each as chosen. **Read only** (`isReadOnly`): opened, never saved into, only saved as another file | zip (YAML without the execution) | Data check |
+| `check-report` | what an execution found, written by `check/exec/export` ([chk_impl.md](chk_impl.md#a-report-as-a-file)): the plan as frozen (`.plan`), the execution as it was (`.exec`) **and its run folder as files** (`isRunFile`), each as chosen. **Read only** (`isReadOnly`): opened, never saved into, only saved as another file | zip (YAML without the execution) | Migration check |
 
 A new kind a person makes gets its line in `FILE_KIND`, its tool, and a round trip in `tests/test_file.py`. A file of a kind the tool does not declare is refused, saying what a file may hold. **A file holding a main item alone**, of a format a kind declares (`bareFormat`: `dmt.check-report/` for a report a version before wrote as JSON or YAML), is read as a pack of that kind under a new key (`pack_of_bare`); JSON text is read as JSON.
 

@@ -90,7 +90,7 @@ export const ExampleShownButton = observer(function ExampleShownButton() {
   );
 });
 
-// tool: the tool whose landing page this is, drawn from its own graph (the migration, the data check)
+// tool: the tool whose landing page this is, drawn from its own graph (the migration, the migration check)
 export const Overview = observer(function Overview({ tool = 'migration' }) {
   const option = OVERVIEW_BY_TOOL[tool];
   const graph = useMemo(() => store.graphOf(tool), [tool, store.graphByTool, store.appConfig]); // eslint-disable-line react-hooks/exhaustive-deps

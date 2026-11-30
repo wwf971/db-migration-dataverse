@@ -1,4 +1,4 @@
-"""The apis of the tool Data check (doc/chk_impl.md#the-apis): the check plans, the check executions
+"""The apis of the tool Migration check (doc/chk_impl.md#the-apis): the check plans, the check executions
 with their reports, an action run alone; and the ETL operators every pipeline is made of
 (doc/dmt_impl_etl_ops.md)."""
 from __future__ import annotations
@@ -32,7 +32,7 @@ def api_etl_step_apply(ctx, stepList: List[dict], value: Any = None, row: Option
 
 # ---------- the graph of the tool
 
-@api('check/graph', 'the resources of the tool Data check as a graph of the root /check: the databases and what reaches them, the check plans, the check executions with their reports')
+@api('check/graph', 'the resources of the tool Migration check as a graph of the root /check: the databases and what reaches them, the check plans, the check executions with their reports')
 def api_check_graph(ctx):
     from dmt.check.check_graph import check_graph
     return check_graph(ctx.project)

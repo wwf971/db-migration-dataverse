@@ -135,7 +135,7 @@ class RoundTripCase(Base):
         seen = self.call('file/inspect', path=path, tool='check')
         self.assertFalse(seen['isTaken'])
         self.assertIn('Migration', seen['takenWhy'])
-        self.assertIn('Data check does not take', self.refused('file/open', path=path, tool='check'))
+        self.assertIn('Migration check does not take', self.refused('file/open', path=path, tool='check'))
 
 
 class SecretCase(Base):

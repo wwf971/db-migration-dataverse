@@ -1,4 +1,4 @@
-"""The resources of the tool Data check as a graph of their own root, in the form of the graph of the
+"""The resources of the tool Migration check as a graph of their own root, in the form of the graph of the
 project (dmt/core/graph.py; doc/chk_impl.md#as-resources):
 
     /check                          the tool: its landing page draws this graph
@@ -50,7 +50,7 @@ def exec_status_of(one: dict) -> str:
 
 
 def check_graph(project: Project) -> dict:
-    node_list: List[dict] = [{'path': ROOT_PATH, 'parent': None, 'kind': 'check', 'label': 'Data check', 'text': ''}]
+    node_list: List[dict] = [{'path': ROOT_PATH, 'parent': None, 'kind': 'check', 'label': 'Migration check', 'text': ''}]
     base_node_list, edge_list = base_graph(project, ROOT_PATH)
     node_list.extend(base_node_list)
     plans = plan_list(project)

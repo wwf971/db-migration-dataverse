@@ -10,7 +10,7 @@
 //                 connections and pools, the databases with their canvases), under its own root
 export const TOOL = {
   migration: { id: 'migration', root: '/', label: 'Migration', what: 'The databases, the migration schema, plans and executions', icon: 'database', isBaseShown: true },
-  check: { id: 'check', root: '/check', label: 'Data check', what: 'Whether the rows of a source table are in a target table, and the same: check plans, their executions and reports', icon: 'shield', isBaseShown: true },
+  check: { id: 'check', root: '/check', label: 'Migration check', what: 'Whether the rows of a source table are in a target table, and the same: check plans, their executions and reports', icon: 'shield', isBaseShown: true },
   'sql2fetchxml': { id: 'sql2fetchxml', root: '/sql2fetchxml', label: 'SQL to FetchXML', what: 'A SELECT statement written as a FetchXML query; the queries kept', icon: 'arrow-right-left' },
 };
 

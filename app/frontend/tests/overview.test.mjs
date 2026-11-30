@@ -22,7 +22,7 @@ after(async () => { await server?.close(); delete globalThis.document; });
 function graphBuild(connectionCount = 9) {
   const connectionList = Array.from({ length: connectionCount }, (_, index) => `c${index + 1}`);
   const nodeList = [
-    { path: '/check', parent: null, kind: 'check', label: 'Data check' },
+    { path: '/check', parent: null, kind: 'check', label: 'Migration check' },
     { path: '/api', parent: '/check', kind: 'api', label: 'API systems', text: '1 API system', isCollection: true },
     { path: '/api/webapi', parent: '/api', kind: 'api', label: 'Dataverse Web API', text: 'built in' },
     { path: '/connection', parent: '/check', kind: 'connection', label: 'Connections', text: `${connectionCount} connections`, isCollection: true, hasTree: true },

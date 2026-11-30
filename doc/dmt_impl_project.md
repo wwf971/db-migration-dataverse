@@ -79,7 +79,7 @@ edge   { source, target, label }: source uses target
          is bound to it (source through, target through), a diagram what it explains (explains)
 ```
 
-**Every tool has a graph of its own in this one form**, with a root of its own; `project/graph` is the migration's and holds nothing of the others. The data check: `check/graph`, `/check/…` ([As resources](chk_impl.md#as-resources)); the queries kept by the SQL to FetchXML tool: `sql2fetchxml/graph`, `/sql2fetchxml/…` ([As resources](s2f_impl_query.md#as-resources)).
+**Every tool has a graph of its own in this one form**, with a root of its own; `project/graph` is the migration's and holds nothing of the others. The migration check: `check/graph`, `/check/…` ([As resources](chk_impl.md#as-resources)); the queries kept by the SQL to FetchXML tool: `sql2fetchxml/graph`, `/sql2fetchxml/…` ([As resources](s2f_impl_query.md#as-resources)).
 
 **The base resources are common to the tools working on databases**: the API systems, the connections and pools, the databases with their canvases, with the edges among them. `base_graph(project, root)` answers them as nodes standing under the root of a tool, at the same paths in each (`/database/{id}`): `project_graph` puts them under `/`, `check_graph` under `/check`. A resource of one tool may use a resource of another (a check plan a migration schema it takes its rules from): the edge is in the graph of the first, and whoever holds both graphs draws it.
 

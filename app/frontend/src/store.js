@@ -89,7 +89,7 @@ export class AppStore {
   diagramList = [];
   // the config of the workspace (doc/dmt_core_config.md): { value, sourceByKey, layerList, declareList, problemList }
   appConfig = null;
-  // the tool Data check (doc/chk_impl.md): its plans and their executions
+  // the tool Migration check (doc/chk_impl.md): its plans and their executions
   checkPlanList = [];
   checkExecList = [];
   // the files opened as External, as file/list answers them (file/file-act.js)

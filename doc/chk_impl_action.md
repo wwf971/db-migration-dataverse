@@ -1,4 +1,4 @@
-<!-- The check actions of the tool Data check: an action as a function of its parameters, its kinds, how the rows of each side are chosen, how a row finds its row in the target, how each column of the pair is judged the same, what becomes of a row, the receipt. Parent document: chk_impl.md -->
+<!-- The check actions of the tool Migration check: an action as a function of its parameters, its kinds, how the rows of each side are chosen, how a row finds its row in the target, how each column of the pair is judged the same, what becomes of a row, the receipt. Parent document: chk_impl.md -->
 
 # Check Actions: Design
 

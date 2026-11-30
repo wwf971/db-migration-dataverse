@@ -80,7 +80,7 @@ A suggestion is given the tables it works on as **a set of tables**: `{ plan, pa
 | *New action…* of the scenes of a plan | the table looked into: the likeliest tables of the table read from stand first, each saying how likely |
 | a column rule (its form, the card of its line) | the columns of the target offered the likeliest first, each saying how likely; a way of comparing chosen takes the likeliest column when none of the same name is there |
 | a table scope | *Derive an option set scope…* ([dmt_core_scope.md](dmt_core_scope.md#in-the-app)) |
-| *Settings › Data check* | the columns left out when columns are matched |
+| *Settings › Migration check* | the columns left out when columns are matched |
 
 ```text
 app/frontend/src/suggest/

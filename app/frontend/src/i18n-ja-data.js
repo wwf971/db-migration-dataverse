@@ -104,7 +104,7 @@ export const JA_DATA = {
   'The same data folder is open in {name} too. One window changes it at a time, so no change is lost and no file is left half written.': '同じデータフォルダーが {name} でも開かれています。変更が失われたりファイルが書きかけのまま残ったりしないよう、変更できるのは一度に 1 つのウィンドウだけです。',
   'Taking it over…': '切り替えています…',
   'Click anywhere to work in this window: the other one is covered instead': 'どこかをクリックするとこのウィンドウで作業できます。代わりにもう一方のウィンドウが覆われます',
-  'Data Check': 'データ検証',
+  'Migration Check': '移行検証',
   // the accounts and the pools of the side panel
   'The accounts': 'アカウント',
   'Search the accounts': 'アカウントを検索',
