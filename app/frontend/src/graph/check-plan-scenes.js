@@ -1070,3 +1070,41 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
     commandListGet: (path, target) => (act ? checkPlanCommandListGet(plan, { word, act, shown }, path, target) : []),
   };
 }
+
+// what the scenes of a plan are drawn anew for (the signature of its provider): its items as saved and
+// not saved, what its parameters read, its actions, what the scenes say by name or state (a plan, a
+// parameter, an action, a mapping or an execution renamed writes no version), the language
+export function checkPlanSceneSignatureOf(plan, languageCode = '') {
+  const nameList = [plan.name, (plan.paramList ?? []).map((one) => [one.id, one.name, one.throughName, one.isMissing]), (plan.actionList ?? []).map((one) => [one.resolved?.name, one.name, one.isDisabled]),
+    (plan.choiceMapList ?? []).map((one) => one.name), (plan.execList ?? []).map((one) => [one.id, one.name, one.state])];
+  return `${plan.id}:${JSON.stringify(plan.versionByKey)}:${JSON.stringify((plan.paramList ?? []).map((one) => [one.reading?.hash, one.concern?.tableCount, one.concern?.choiceCount]))}:${JSON.stringify((plan.actionList ?? []).map((one) => one.id))}:${JSON.stringify(nameList)}:${languageCode}`;
+}
+
+// the commands of an action's scene that go to another scene: left out where its scene is shown alone
+const SCENE_LEAVING_COMMAND_SET = new Set(['action-find', 'open']);
+
+// One action's scene alone (the dialog of an action, view/CheckPlanDialog.jsx: its visual mode): the
+// provider of the plan narrowed to that scene, so nothing there leads to another one. It is the root: no
+// path above it, no scene under it; of its commands those going to another scene are left out (an action
+// found by its name); what its edits and commands do is the provider's (act). Null when the plan has no
+// such action
+export function actionProviderOf(provider, actionId) {
+  const root = actionPathOf(actionId);
+  if (!provider?.sceneGet(root)) return null;
+  const narrow = (answer) => {
+    if (Array.isArray(answer)) return answer.filter((one) => !SCENE_LEAVING_COMMAND_SET.has(one.id));
+    if (answer && Array.isArray(answer.list)) return { ...answer, list: answer.list.filter((one) => !SCENE_LEAVING_COMMAND_SET.has(one.id)) };
+    return answer;
+  };
+  return {
+    ...provider,
+    signature: `${provider.signature}:alone:${actionId}`,
+    root,
+    title: provider.sceneGet(root)?.title ?? provider.labelGet(root),
+    labelGet: (path) => provider.labelGet(path),
+    childListGet: () => [],
+    sceneGet: (path) => (path === root ? provider.sceneGet(path) : null),
+    commandListGet: (path, target) => (path === root ? narrow(provider.commandListGet(path, target)) : []),
+  };
+}
+

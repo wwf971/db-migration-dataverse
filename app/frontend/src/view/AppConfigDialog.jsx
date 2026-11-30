@@ -43,7 +43,7 @@ import SwapHorizOutlined from '@mui/icons-material/SwapHorizOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
-import { ActionButton, COMPACT_FIELD_SX, DataTable, DetailDialog, ExternalMark, SelectField, StatusChip, timeShort } from '../components/index.jsx';
+import { ActionButton, COMPACT_FIELD_SX, DataTable, DetailDialog, ExternalMark, SelectField, StatusChip, StickyHead, timeShort } from '../components/index.jsx';
 import { NumberField } from '../components/NumberField.jsx';
 import { isApp } from '../api.js';
 import { t } from '../i18n.js';
@@ -92,15 +92,20 @@ function ToolIcon({ toolId }) {
 }
 
 // a section's head: its title and what it is about
+// the head of a section of the settings: its title and what is done to it stay while the section scrolls
+// (StickyHead: doc/dmt_core_principle.md#the-app); what it is about scrolls with it
 function SectionHead({ section, children }) {
   return (
-    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start', mb: 1.5 }}>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 650 }}>{t(section.label)}</Typography>
-        <Typography variant="body2" color="text.secondary">{t(section.what)}</Typography>
-      </Box>
-      {children}
-    </Stack>
+    <>
+      {/* in a dialog: the paper's background */}
+      <StickyHead sx={{ pb: 0.5, bgcolor: 'background.paper' }}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minHeight: 32 }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 650, flex: 1, minWidth: 0 }}>{t(section.label)}</Typography>
+          {children}
+        </Stack>
+      </StickyHead>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, mb: 1.5 }}>{t(section.what)}</Typography>
+    </>
   );
 }
 
@@ -235,6 +240,12 @@ const ExampleSection = observer(function ExampleSection({ section, state, onChan
           <Stack spacing={1.5}>
             {instanceList.map((one) => {
               const name = store.exampleLabel({ example: one });
+              // while an example is being made, made again or removed, no other is touched: one being
+              // made is not finished, so its card is there before it is (its buttons greyed out, saying why)
+              const workingKey = Object.keys(store.busy).find((key) => key.startsWith('example-') && store.busy[key]);
+              const workingWhy = !workingKey ? '' : !one.isComplete && workingKey.startsWith('example-add:') ? t('It is being made: wait until it is done.')
+                : workingKey === `example-reset:${one.instance}` ? t('It is being made again: wait until it is done.')
+                  : workingKey === `example-remove:${one.instance}` ? t('It is being removed.') : t('An example is being made or removed: wait until it is done.');
               return (
                 <Box key={one.instance} sx={{ border: 1, borderColor: 'divider', borderStyle: 'dashed', borderRadius: 2, p: 2 }}>
                   <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
@@ -248,8 +259,9 @@ const ExampleSection = observer(function ExampleSection({ section, state, onChan
                     </Typography>
                     {sure !== `reset:${one.instance}` && sure !== `remove:${one.instance}` && (
                       <Stack direction="row" spacing={0.5}>
-                        <ActionButton size="small" icon={<RestartAltOutlined />} disabled={!one.isTypeKnown} disabledWhy={t('This version of the app makes no example of its type: it can only be removed.')} onClick={() => setSure(`reset:${one.instance}`)}>Reset…</ActionButton>
-                        <Button size="small" color="error" startIcon={<DeleteOutline />} onClick={() => setSure(`remove:${one.instance}`)}>{t('Remove…')}</Button>
+                        <ActionButton size="small" icon={<RestartAltOutlined />} disabled={Boolean(workingWhy) || !one.isTypeKnown}
+                          disabledWhy={workingWhy || t('This version of the app makes no example of its type: it can only be removed.')} onClick={() => setSure(`reset:${one.instance}`)}>Reset…</ActionButton>
+                        <ActionButton size="small" color="error" icon={<DeleteOutline />} disabled={Boolean(workingWhy)} disabledWhy={workingWhy} onClick={() => setSure(`remove:${one.instance}`)}>Remove…</ActionButton>
                       </Stack>
                     )}
                   </Stack>

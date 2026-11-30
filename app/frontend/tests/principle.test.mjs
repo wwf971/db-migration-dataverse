@@ -140,3 +140,18 @@ test('a weight that follows a state is SteadyText\'s alone: words turning bold k
   }
   assert.deepEqual(foundList, []);
 });
+
+// The head stays (doc/dmt_core_principle.md#the-app): the head of a page or a pane (what it is, what is done to
+// it) stays in sight while what is under it scrolls. A page is Page, whose head is a StickyHead; a page of its
+// own that heads itself (an h1) puts its head in a StickyHead too. A document's own title (DocumentSheet: a
+// sheet read, its title part of what is read) is no head of a page.
+test('the head of every page stays while it scrolls: an h1 stands in a StickyHead', () => {
+  const HEAD_FREE = new Set([`components${path.sep}DocumentSheet.jsx`]);
+  const foundList = [];
+  for (const { file, text } of sourceList()) {
+    if (HEAD_FREE.has(file) || !/component="h1"/.test(text)) continue;
+    if (!/<StickyHead\b/.test(text)) foundList.push(file);
+  }
+  assert.deepEqual(foundList, []);
+});
+

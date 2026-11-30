@@ -14,6 +14,9 @@ export const JA_COMPONENTS = {
   // why a control cannot be used, across the pages (doc/dmt_core_principle.md#leading-a-person)
   'A column of the schema uses it.': 'スキーマの列が使用しています。',
   'An example is being made or removed: wait until it is done.': 'サンプルを作成または削除しています：終わるまでお待ちください。',
+  'It is being made: wait until it is done.': '作成中です：終わるまでお待ちください。',
+  'It is being made again: wait until it is done.': '作り直しています：終わるまでお待ちください。',
+  'It is being removed.': '削除しています。',
   'An execution uses it: it is removed once none does.': '実行が使用しています：使用する実行がなくなれば削除できます。',
   'Choose a T-SQL text first.': '先に T-SQL テキストを選んでください。',
   'Choose a version first.': '先にバージョンを選んでください。',

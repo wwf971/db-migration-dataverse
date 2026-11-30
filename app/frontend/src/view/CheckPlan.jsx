@@ -40,7 +40,7 @@ import { CompareChip } from './CheckPlanDocument.jsx';
 import { DependSection } from './CheckPlanDepend.jsx';
 import { PlanVersionBar, planRun } from './CheckPlanVersion.jsx';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
-import { checkPlanProviderBuild, checkPlanShownOf } from '../graph/check-plan-scenes.js';
+import { checkPlanProviderBuild, checkPlanSceneSignatureOf, checkPlanShownOf } from '../graph/check-plan-scenes.js';
 import { ScopeViewChip, useScopeSelect } from '../scope/ScopeViewChip.jsx';
 import { SCOPE_VIEW_ENTRY, scopeViewRead, scopeViewWrite } from '../scope/scope-view.js';
 import { uiState } from '../ui-state.js';
@@ -342,9 +342,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
     if (!data || data.error) return null;
     // what the scenes say by name or state is in it too: the plan, a parameter, an action, a mapping or an
     // execution renamed (resource/rename writes no version) is drawn anew
-    const nameList = [data.name, (data.paramList ?? []).map((one) => [one.id, one.name, one.throughName, one.isMissing]), data.actionList.map((one) => [one.resolved?.name, one.name, one.isDisabled]),
-      (data.choiceMapList ?? []).map((one) => one.name), (data.execList ?? []).map((one) => [one.id, one.name, one.state])];
-    const signature = `${id}:${JSON.stringify(data.versionByKey)}:${JSON.stringify(data.paramList.map((one) => [one.reading?.hash, one.concern?.tableCount, one.concern?.choiceCount]))}:${JSON.stringify(data.actionList.map((one) => one.id))}:${JSON.stringify(nameList)}:${language.code}`;
+    const signature = checkPlanSceneSignatureOf(data, language.code);
     return checkPlanProviderBuild(data, { word: t, act, shown, signature: `${signature}:${shown ? [...shown.actionIdSet].sort().join(',') : '*'}` });
   }, [data, id, act, shown]);
   useEffect(() => {

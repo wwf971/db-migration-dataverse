@@ -3,7 +3,7 @@
 // tables, how its rows are found, which rows are checked, the last two each opening a form of its own;
 // its settings, its column rules, a trial of it), a column rule, an option set mapping of the plan, its
 // options, removing it. Gathered in checkPlanDialogs, which Check.jsx hands to the dialogs of the app.
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
@@ -31,7 +31,13 @@ import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
 import KeyOutlined from '@mui/icons-material/KeyOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
 import TableChartOutlined from '@mui/icons-material/TableChartOutlined';
-import { ActionButton, ActionMenu, DataTable, DetailDialog, FormDialog, KeyValue, SelectField, TwoLine } from '../components/index.jsx';
+import { ActionButton, ActionMenu, DataTable, DetailDialog, Empty, FormDialog, KeyValue, SelectField, TwoLine } from '../components/index.jsx';
+import { PageModeSwitch } from '../components/PageModeSwitch.jsx';
+import HubOutlined from '@mui/icons-material/HubOutlined';
+import ViewAgendaOutlined from '@mui/icons-material/ViewAgendaOutlined';
+import { DiagramScenes } from '../diagram/DiagramHost.jsx';
+import { actionPathOf, actionProviderOf, checkPlanProviderBuild, checkPlanSceneSignatureOf } from '../graph/check-plan-scenes.js';
+import { uiState } from '../ui-state.js';
 import { ChoiceCards, StepDialog } from '../components/StepDialog.jsx';
 import { FactTile, FactTileGrid } from '../components/FactTile.jsx';
 import { CheckList } from '../components/FormFields.jsx';
@@ -53,8 +59,9 @@ import { EtlStepEditor } from '../etl/EtlStepEditor.jsx';
 import { filterEditEnd, filterEditStart, filterProblem, filterText, stepProblem, typeClassOf } from '../etl/etl-op.js';
 import { typeLabelOf } from '../graph/mig-schema-scenes.js';
 import { store } from '../store.js';
-import { t } from '../i18n.js';
-import { checkPlanNew } from './check-act.js';
+import { language, t } from '../i18n.js';
+import { checkExecNew, checkPlanNew } from './check-act.js';
+import { ruleCardOf } from './CheckRuleCard.jsx';
 import {
   ACTION_KIND_LABEL, ACTION_KIND_LIST, ACTION_KIND_WHAT, CHOICE_BY_LABEL, CHOICE_BY_LIST, CHOICE_MAP_FROM_LABEL, COMPARE_LABEL, COMPARE_LIST, IDENTIFY_BY_LIST, IDENTIFY_LABEL,
   ACTION_ADD_STEP_LABEL, CHOICE_ON_MISSING_LABEL, LOOKUP_BY_LABEL, LOOKUP_BY_LIST, actionAddPathOf, filterPresetAdd, filterPresetListOf, filterWords, identifyText, lookupMatchStart, lookupMatchText, ruleText, sideOf, sideText,
@@ -742,8 +749,17 @@ function ActionTitleAction({ action, nameDefault, onRename, onRemove }) {
 // column made), isTrial (run at once on its first rows). That form alone is shown, closing with it;
 // a rule taken from a table map cannot be changed there, so the form of the action is shown instead
 const FILTER_LEAD = 'Conditions on the columns of the table, joined by groups: all of, any of, none of, nested as needed. With no condition, every row. The tool judges them on the rows it reads, so they mean the same whatever the database is reached through.';
+// the two ways an action is shown in its dialog (uiState check-plan-action.mode): its form, or its scene
+// alone, drawn and changed as the plan's scenes are (graph/check-plan-scenes.js actionProviderOf)
+const ACTION_MODE_LIST = [
+  { value: 'form', label: 'Form', icon: ViewAgendaOutlined, tip: 'Its tables, how its rows are found, which rows are checked, its settings and its column rules, one under another' },
+  { value: 'visual', label: 'Visual', icon: HubOutlined, tip: 'Its two tables drawn, a line per column compared, changed where they are drawn: its scene alone' },
+];
+// a constant column made: the form of a rule asking for its column and its value
+const CONST_NEW = { index: null, rule: { compare: 'pipeline', target: '', stepList: [{ op: 'const', value: '' }] }, sourceColumn: null, targetColumn: null, isConst: true };
 const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId, ruleKey = '', filterKey: filterKeyInitial = '', isIdentify: isIdentifyInitial = false, isConstNew = false, isTrial = false, onClose }) {
-  const [plan] = usePlan(id);
+  const [plan, planLoad] = usePlan(id);
+  const mode = uiState.get('check-plan-action.mode');
   const [detail, setDetail] = useState(null);
   const [editing, setEditing] = useState(null);
   const [filterKey, setFilterKey] = useState(filterKeyInitial);
@@ -787,9 +803,41 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
       const row = rowList.find((one) => (isConst ? !one.rule.source && one.rule.target === ruleKey.slice(7) : one.rule.source === ruleKey));
       if (row) { setEditing(row); setIsSole(true); }
     }
-    if (isConstNew && isRuleOwn) { setEditing({ index: null, rule: { compare: 'pipeline', target: '', stepList: [{ op: 'const', value: '' }] }, sourceColumn: null, targetColumn: null, isConst: true }); setIsSole(true); }
+    if (isConstNew && isRuleOwn) { setEditing(CONST_NEW); setIsSole(true); }
   }, [detail === null]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (isTrial && detail?.isRunnable) tryRun(); }, [Boolean(detail?.isRunnable)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- its scene alone (the visual mode): drawn by the plan's scenes, narrowed to it, changed where it is drawn
+  // a form of this action a command of its scene asks for: opened here, in this dialog
+  const formOpenRef = useRef(null);
+  formOpenRef.current = (param) => {
+    if (param.isIdentify) setIsIdentify(true);
+    else if (param.filterKey) setFilterKey(param.filterKey);
+    else if (param.isConstNew) setEditing(CONST_NEW);
+    else if (param.ruleKey) {
+      const isConst = param.ruleKey.startsWith('target:');
+      const row = rowList.find((one) => (isConst ? !one.rule.source && one.rule.target === param.ruleKey.slice(7) : one.rule.source === param.ruleKey));
+      if (row) setEditing(row);
+    }
+  };
+  // what its edits and commands do: the plan and the action read again (the page behind too); going to
+  // another scene or page leaves the dialog (the action removed: the actions of the plan)
+  const sceneAct = useMemo(() => {
+    const reload = async () => { await Promise.all([planLoad(), load()]); store.refresh(); };
+    return {
+      dialogOpen: (dialog, param) => (dialog === 'check-plan-action' && param?.action === actionId ? formOpenRef.current(param) : store.dialogOpen(dialog, param)),
+      call: (name, param) => store.call(name, param),
+      run: (key, work, message) => store.run(key, work, message),
+      go: (to) => { onClose(); store.go(to); },
+      reload,
+      sceneGo: async (to) => { if (to === actionPathOf(actionId)) { await reload(); return; } onClose(); await store.refresh(); },
+      execNew: () => checkExecNew(id),
+      ruleCard: ruleCardOf,
+      listOf: () => [],
+      throughListOf: () => [],
+    };
+  }, [id, actionId, planLoad, load, onClose]);
+  const sceneProvider = useMemo(() => (plan && !plan.error
+    ? actionProviderOf(checkPlanProviderBuild(plan, { word: t, act: sceneAct, signature: checkPlanSceneSignatureOf(plan, language.code) }), actionId) : null), [plan, sceneAct, actionId]);
   if (isSole) {
     if (!detail || !plan) return null;
     return (
@@ -803,13 +851,26 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
     );
   }
   const nameDefault = action ? (action.name ? `${sideText(detail, 'source')} → ${sideText(detail, 'target')}` : title) : '';
+  const isReady = detail && !detail.error && plan && !plan.error;
+  // one size in either mode: switching never makes it jump (doc/dmt_core_principle.md#leading-a-person)
   return (
-    <DetailDialog title={title} width="lg" onClose={onClose}
+    <DetailDialog title={title} isLarge onClose={onClose}
       titleAction={action && <ActionTitleAction action={action} nameDefault={nameDefault} onRename={(name) => save({ ...action, name: name || undefined })}
         onRemove={() => act('check-plan-action-remove', () => store.call('check/plan/action/remove', { id, action: actionId }), { success: 'Removed.' })} />}
-      headerActions={detail?.isRunnable && <ActionButton icon={<ScienceOutlined />} busyKey="check-plan-action-try" onClick={tryRun} title={t('Run it now on its first {count} rows: nothing is kept', { count: TRIAL_ROW_MAX })}>Try it</ActionButton>}>
+      headerActions={<>
+        <PageModeSwitch value={mode} onChange={(next) => uiState.set('check-plan-action.mode', next)} label="How the action is shown" modeList={ACTION_MODE_LIST} />
+        {detail?.isRunnable && <ActionButton icon={<ScienceOutlined />} busyKey="check-plan-action-try" onClick={tryRun} title={t('Run it now on its first {count} rows: nothing is kept', { count: TRIAL_ROW_MAX })}>Try it</ActionButton>}
+      </>}>
       {detail?.error && <Alert severity="error">{detail.error}</Alert>}
-      {detail && !detail.error && plan && !plan.error && (
+      {isReady && mode === 'visual' && (
+        sceneProvider ? (
+          // its scene alone: no path to another scene, the forms its commands ask for opened here
+          <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <DiagramScenes provider={sceneProvider} title={title} />
+          </Box>
+        ) : <Empty>{t('The plan read has no such action: it was removed, or the plan was checked out at a version without it.')}</Empty>
+      )}
+      {isReady && mode !== 'visual' && (
         <>
           {/* its four basic things, alike: its two tables, how a row finds its row, which rows are checked */}
           <ActionBasics plan={plan} detail={detail} onIdentify={() => setIsIdentify(true)} onFilter={setFilterKey} onTable={setSideEditing} />
@@ -827,7 +888,7 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
                   {isRuleOwn ? t('Written in the action: a row opens its rule.') : t('Taken from the table map {table} of {schema}: what the migration writes is what the check expects. Write them into the action to change them.', { table: action.column.table, schema: schemaName(action.column.param) })}
                 </Typography>
                 {isRuleOwn
-                  ? <Button size="small" startIcon={<AddOutlined />} onClick={() => setEditing({ index: null, rule: { compare: 'pipeline', target: '', stepList: [{ op: 'const', value: '' }] }, sourceColumn: null, targetColumn: null, isConst: true })}>{t('A constant column')}</Button>
+                  ? <Button size="small" startIcon={<AddOutlined />} onClick={() => setEditing(CONST_NEW)}>{t('A constant column')}</Button>
                   : <ActionButton size="small" icon={<EditNoteOutlined />} busyKey="check-plan-action-inline" onClick={inline}>Write them into the action</ActionButton>}
               </Stack>
               <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>

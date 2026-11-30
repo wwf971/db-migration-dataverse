@@ -69,6 +69,11 @@ entryList:
     valueList: [icon, list]
     default: icon
     description: how the check plans are shown on their page - each as an icon (a document) or one a row of a list (ItemGallery)
+  - key: check-plan-action.mode
+    type: enum
+    valueList: [form, visual]
+    default: form
+    description: how an action of a check plan is shown in its dialog - its form (its basic things, settings and column rules) or its scene alone, drawn and changed where it is drawn
   - key: check-plan-read.mode
     type: enum
     valueList: [document, scenes]

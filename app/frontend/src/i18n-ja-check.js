@@ -1282,4 +1282,11 @@ export const JA_CHECK = {
   'Downloaded by the browser': 'ブラウザーでダウンロード',
   'The file was written without the plan: export the report again with it, from the execution.': 'このファイルは計画なしで書き出されました：検証実行から、計画を含めてもう一度書き出してください。',
   'The file was written without the execution: export the report again with it, from the execution.': 'このファイルは検証実行なしで書き出されました：検証実行から、検証実行を含めてもう一度書き出してください。',
+  // the dialog of an action in its two modes (view/CheckPlanDialog.jsx): its form, or its scene alone
+  Form: 'フォーム',
+  Visual: 'ビジュアル',
+  'How the action is shown': 'アクションの表示方法',
+  'Its tables, how its rows are found, which rows are checked, its settings and its column rules, one under another': 'テーブル、行の対応付け、検証する行、設定、列の比較ルールを順に並べて表示します',
+  'Its two tables drawn, a line per column compared, changed where they are drawn: its scene alone': '2 つのテーブルを描き、比較する列ごとに線を引きます。描かれた場所で変更できます（このアクションのシーンのみ）',
+  'The plan read has no such action: it was removed, or the plan was checked out at a version without it.': '読み込んだ計画にこのアクションはありません：削除されたか、このアクションのないバージョンがチェックアウトされました。',
 };

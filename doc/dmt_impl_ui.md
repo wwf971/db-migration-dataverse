@@ -6,7 +6,7 @@ The app is a client of the http transport ([Transports](dmt_impl_api.md#transpor
 
 **Before writing new UI, check whether a general-purpose component already does it.** What you need → the component(s) to use (in `src/components/` unless said otherwise; each is described in [Pieces](#pieces)):
 
-- the page of a resource and its parts → `Page`, `Section`, `PartCard`, `CardColumns` (cards in columns)
+- the page of a resource and its parts → `Page`, `Section`, `PartCard`, `CardColumns` (cards in columns); the head of a page or a pane heading itself, kept in sight while it scrolls → `StickyHead` (`Page` has it: [dmt_core_principle.md](dmt_core_principle.md#the-app), *The head stays*)
 - rows in columns, with resizable column widths → `DataTable`; rows a person puts in order → `ReorderTable`
 - **a page of a resource shown as a canvas or as its sections** (a database, a check plan) → `PageModeSwitch` with `pageModeListOf` at the top right, the mode remembered ([A page in two modes](#a-page-in-two-modes))
 - **words bold while chosen, current or shown** (a row, a tab, a segment, a chip, a step) → `SteadyText` (`isBold`): as wide either way, so nothing after them moves. **Never a `fontWeight` chosen by a condition** ([Words that turn bold](#words-that-turn-bold))
@@ -496,7 +496,7 @@ Every form is a dialog over the page (`view/Dialog.jsx`, `FormDialog`), opened w
 | section | what it holds |
 | --- | --- |
 | General | the keys every tool shares (the language at the start) |
-| Example data | the examples shown or hidden (one switch for all), and that an example relates only to itself; **the types** (*Small*, *Medium*), each with what it holds and *Add* (a new instance every time); **the instances** the workspace holds, each with its name (*Small 1*), its id, how much of it there is (by kind), when it was made, whether it was finished, *Reset…* and *Remove…* asking once more in its row what they take away, and where its items and its files lie |
+| Example data | the examples shown or hidden (one switch for all), and that an example relates only to itself; **the types** (*Small*, *Medium*), each with what it holds and *Add* (a new instance every time); **the instances** the workspace holds, each with its name (*Small 1*), its id, how much of it there is (by kind), when it was made, whether it was finished, *Reset…* and *Remove…* asking once more in its row what they take away, and where its items and its files lie. **While an example is being made, made again or removed, the *Reset…* and *Remove…* of every instance are greyed out, saying why** (the one being made: *It is being made*, its card there before it is finished); one left unfinished by an add that failed keeps them, to be removed |
 | Data folders | the workspace worked in (its folder, shown in the file browser by the app), *Use another workspace…* (the workspaces the app knows, or any folder), and where the resources are kept: your data (new resources go there), then each example instance (managed by the app: its actions are in Example data), then each file opened as External (its items while it is open), each with how many resources and its folder |
 | {a tool} | the keys of one tool, for each tool the executable holds that has some (Migration, Data check) |
 | Layers | where the values come from: the layer a change goes into, the layers in the order of the stack, made, put out of use; what a layer holds that no key takes |
@@ -673,7 +673,8 @@ The registries are the domain's: the problems of a conversion have `PROBLEM_TAG`
 
 | Piece | What it is |
 | --- | --- |
-| `Page` | a page: the mark of its resource, title, badges, a sentence, its actions; with the `path` of its resource, the button renaming it (`RenameButton`); `sub`: what stands under the title before the sentence (the version of a document read, and what saves it) |
+| `Page` | a page: the mark of its resource, title, badges, a sentence, its actions; with the `path` of its resource, the button renaming it (`RenameButton`); `sub`: what stands under the title before the sentence (the version of a document read, and what saves it). **Its head (the title with its marks and badge, `sub`, the actions) stays while the page scrolls** (`StickyHead`); the sentence scrolls with what it holds |
+| `StickyHead`, `useStuck` | the head of a page or a pane kept at the top of what scrolls (`position: sticky`, the page's background, `gutter`: the side padding of its box it covers too), of one height whatever happens, with a line under it once something has gone under it (`useStuck`: a mark of one pixel before it, watched leaving the view) |
 | `Section` | a part of a page under a heading, with a sentence and actions |
 | `PartCard` | a card saying one thing of a resource: a title, what can be done with it at the right, what it holds |
 | `CardColumns` | responsive independent card columns with uniform 12px gaps; distributes cards by row index, without sharing row heights. Used on connection, API, pool, database and schema card groups, including API/pool lists. Narrow layouts restore the original single-column order |

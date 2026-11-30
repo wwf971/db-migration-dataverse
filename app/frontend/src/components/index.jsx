@@ -208,29 +208,69 @@ export function StatusChip({ status, label, color }) {
   return <Chip label={t(label ?? status)} color={color ?? COLOR_BY_STATUS[status] ?? 'default'} sx={{ height: 22 }} />;
 }
 
+// whether a head kept at the top of what scrolls (position sticky) has something under it now: true once
+// the mark put just before it has left the view (scrolled out of the box that scrolls, or of the window).
+// [isStuck, markRef]: the mark is an empty box of one pixel standing right before the head
+export function useStuck() {
+  const [isStuck, setIsStuck] = useState(false);
+  const observerRef = useRef(null);
+  const markRef = useCallback((mark) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    const Observer = mark?.ownerDocument?.defaultView?.IntersectionObserver;
+    if (!mark || !Observer) return;
+    // the box that scrolls clips what it holds: the mark is out of the view once it is scrolled out of it
+    observerRef.current = new Observer(([entry]) => setIsStuck(!entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0) + 1), { threshold: 0 });
+    observerRef.current.observe(mark);
+  }, []);
+  return [isStuck, markRef];
+}
+
+// The head of a page or a pane that stays where it is while what is under it scrolls
+// (doc/dmt_core_principle.md#the-app, *The head stays*): what it is and what is done to it are always
+// in sight. A line under it once something has gone under it; its height never changes, so nothing
+// moves when it is reached. gutter: the padding at its sides of the box it stands in, which it covers
+// too (what scrolls under it never shows beside it). Its background is that of the page
+export function StickyHead({ children, gutter = 0, top = 0, sx }) {
+  const [isStuck, markRef] = useStuck();
+  return (
+    <>
+      <Box ref={markRef} aria-hidden sx={{ height: '1px', mb: '-1px', flex: 'none' }} />
+      <Box component="header" sx={[{ position: 'sticky', top, zIndex: 'appBar', flex: 'none', mx: gutter ? -gutter : 0, px: gutter, bgcolor: 'background.default',
+        borderBottom: 1, borderColor: isStuck ? 'divider' : 'transparent', transition: 'border-color 120ms' }, ...(Array.isArray(sx) ? sx : [sx])]}>
+        {children}
+      </Box>
+    </>
+  );
+}
+
 // a page: what it is in a title and a sentence, then what it holds. kind: the icon of its resource
 // before the title. Where it stands among the others is the path bar's to say, not the page's
 // path: the path of the resource the page is about; one a person names gets a button renaming it
 // isExample: the resource was made by the example. isFill: what it holds fills the height of the page
 // under its head (a canvas), the head standing where it stands on any page
 // sub: what stands under the title, before the lead (the version of a document read and what saves it)
+// **Its head stays while the page scrolls** (StickyHead): the title with its marks and badge, what
+// stands under it (sub) and the actions; the lead scrolls with what the page holds
 export const Page = observer(function Page({ kind, status, title, badge, sub, lead, action, children, isWide = false, path, isExample = false, isFill = false }) {
   return (
-    <Box sx={{ maxWidth: isWide ? 1480 : 1120, mx: 'auto', px: 4.5, pt: 3.5, pb: isFill ? 3 : 8, ...(isFill ? { height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' } : {}) }}>
-      <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <Box sx={{ minWidth: 0 }}>
-          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            {kind && <ResourceIcon kind={kind} status={status} size={34} />}
-            <Typography variant="h4" component="h1">{title}</Typography>
-            {isExample && <ExampleMark sx={{ fontSize: 10.5, lineHeight: '17px' }} />}
-            {path && pathIsRenamable(path) && <RenameButton path={path} name={title} />}
-            {badge}
-          </Stack>
-          {sub}
-          {lead && <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 760, fontSize: 15 }}>{lead}</Typography>}
-        </Box>
-        {action && <Stack direction="row" spacing={1} sx={{ flexShrink: 0, pt: 0.5 }}>{action}</Stack>}
-      </Stack>
+    <Box sx={{ maxWidth: isWide ? 1480 : 1120, mx: 'auto', px: 4.5, pt: 2, pb: isFill ? 3 : 8, ...(isFill ? { height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' } : {}) }}>
+      <StickyHead gutter={4.5} sx={{ pt: 1.5, pb: 1 }}>
+        <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <Box sx={{ minWidth: 0 }}>
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              {kind && <ResourceIcon kind={kind} status={status} size={34} />}
+              <Typography variant="h4" component="h1">{title}</Typography>
+              {isExample && <ExampleMark sx={{ fontSize: 10.5, lineHeight: '17px' }} />}
+              {path && pathIsRenamable(path) && <RenameButton path={path} name={title} />}
+              {badge}
+            </Stack>
+            {sub}
+          </Box>
+          {action && <Stack direction="row" spacing={1} sx={{ flexShrink: 0, pt: 0.5 }}>{action}</Stack>}
+        </Stack>
+      </StickyHead>
+      {lead && <Typography color="text.secondary" sx={{ maxWidth: 760, fontSize: 15, flex: 'none' }}>{lead}</Typography>}
       {isFill ? <Box sx={{ flex: 1, minHeight: 420, display: 'flex', flexDirection: 'column', mt: 3 }}>{children}</Box> : children}
     </Box>
   );

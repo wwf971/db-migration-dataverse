@@ -878,6 +878,27 @@ test('what the file of a report holds with it, and why a part of it cannot be op
   assert.ok(data.reportHeldWhy({}, 'exec', (text) => ja.JA[text]).includes('検証実行なし'));
 });
 
+test('an action\'s scene alone: no scene above it or under it, nothing leading to another one, edited as in the plan', () => {
+  const act = actBuild();
+  const provider = scenes.checkPlanProviderBuild(plan, { act, signature: 'test' });
+  const alone = scenes.actionProviderOf(provider, 'a1');
+  assert.equal(alone.root, '/plan/actions/a1');
+  assert.deepEqual(alone.childListGet(alone.root), []);
+  assert.equal(alone.sceneGet('/plan'), null, 'the plan is not a scene of it');
+  assert.equal(alone.sceneGet('/plan/actions/a2'), null, 'nor another action');
+  const scene = alone.sceneGet(alone.root);
+  assert.ok(scene.edit, 'changed where it is drawn');
+  assert.equal(scene.viewList.length, 2, 'its two views are its own');
+  const said = alone.commandListGet(alone.root, {});
+  const idList = (Array.isArray(said) ? said : said.list).map((one) => one.id);
+  assert.ok(!idList.includes('action-find') && !idList.includes('open'), 'nothing going to another scene');
+  assert.ok(idList.includes('remove'), 'what is done to it stays');
+  assert.deepEqual(alone.commandListGet('/plan', {}), []);
+  assert.notEqual(alone.signature, provider.signature);
+  assert.equal(scenes.actionProviderOf(provider, 'nope'), null, 'an action the plan does not hold');
+  assert.equal(scenes.checkPlanSceneSignatureOf(plan, 'en'), scenes.checkPlanSceneSignatureOf(structuredClone(plan), 'en'), 'the same plan, the same signature');
+});
+
 test('every word of the check pages and of the operators has its Japanese', () => {
   const wordList = [
     ...Object.values(data.ACTION_KIND_LABEL), ...Object.values(data.ACTION_KIND_WHAT), ...Object.values(data.COMPARE_LABEL), ...Object.values(data.IDENTIFY_LABEL),

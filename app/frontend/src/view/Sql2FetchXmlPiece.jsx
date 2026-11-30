@@ -5,7 +5,7 @@ import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import LockOutlined from '@mui/icons-material/LockOutlined';
-import { RenameButton, ResourceIcon } from '../components/index.jsx';
+import { RenameButton, ResourceIcon, StickyHead } from '../components/index.jsx';
 import { t } from '../i18n.js';
 
 // what each target is called where it is said
@@ -23,18 +23,19 @@ export const WorkPage = observer(function WorkPage({ kind, title, path, badge, l
   return (
     // the texts take the width: the page keeps a narrow edge at each side of them
     <Box sx={{ height: '100%', minHeight: 600, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', px: 2, pt: 2.5, pb: 2 }}>
-      <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flex: 'none' }}>
-        <Box sx={{ minWidth: 0 }}>
-          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
+      {/* its head stays while a short window scrolls the page (StickyHead: doc/dmt_core_principle.md#the-app) */}
+      <StickyHead gutter={2} sx={{ pb: 0.75 }}>
+        <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5, minWidth: 0 }}>
             <ResourceIcon kind={kind} size={30} />
             <Typography variant="h5" component="h1">{title}</Typography>
             {path && <RenameButton path={path} name={title} />}
             {badge}
           </Stack>
-          {lead && <Typography color="text.secondary" sx={{ mt: 0.75, maxWidth: 860, fontSize: 14 }}>{lead}</Typography>}
-        </Box>
-        {action && <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>{action}</Stack>}
-      </Stack>
+          {action && <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>{action}</Stack>}
+        </Stack>
+      </StickyHead>
+      {lead && <Typography color="text.secondary" sx={{ maxWidth: 860, fontSize: 14, flex: 'none' }}>{lead}</Typography>}
       {children}
     </Box>
   );

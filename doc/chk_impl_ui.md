@@ -239,7 +239,9 @@ Every form is a dialog (`FormDialog`, `DetailDialog`), registered in `checkPlanD
 | localized, another table or column, rules dropped | [What it depends on](#what-it-depends-on) |
 | a table added, a column, the actions of a table moved to a version, where a table is assumed to be, its names, its removal | [The tables of a plan](#the-tables-of-a-plan) |
 
-A dialog of an action keeps one size while it is open; a rule is a second dialog over it. What a dialog saves is checked by the backend, and what it refuses is said in the dialog.
+**The dialog of an action is shown in one of two modes**, switched at the top right of its head beside *Try it* (`PageModeSwitch`, remembered for every action: uiState `check-plan-action.mode`): its **form** (above), the first, and **Visual**: **its scene alone**, the scene the plan's overview draws of it (its two tables, a line per column compared, its labels *Settings*, *Rows found by*, *Rows of the source / target checked*, its two views), **changed where it is drawn** as there (`DiagramScenes` with the provider `actionProviderOf` of `graph/check-plan-scenes.js`: the plan's provider narrowed to that scene). Nothing there leads to another scene: it is the root of its provider, its path bar names nothing above it (the framework's `switchPathChainFrom`: a provider whose root is deep names no scene above it), no scene stands under it, and the commands going to another scene (*Find an action…*, *Open*) are left out. A form of this action a command asks for (how its rows are found, which rows are checked, a constant) opens in this dialog; the action removed, or a page gone to, closes it. What it saves reads the plan and the action again, and the page behind.
+
+A dialog of an action keeps one size while it is open, in either mode (`isLarge`); a rule is a second dialog over it. What a dialog saves is checked by the backend, and what it refuses is said in the dialog.
 
 ### Adding actions
 
