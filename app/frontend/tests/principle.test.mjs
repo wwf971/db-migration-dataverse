@@ -91,6 +91,41 @@ test('every reason a form gives on its greyed-out action has its Japanese', () =
   assert.deepEqual([...missingList], []);
 });
 
+// One English word has one Japanese (doc/dmt_impl_ui.md#languages): the dictionary is keyed by the
+// English, its parts merged, so a word written twice with another Japanese is decided by which part comes
+// last, whatever place uses it (a column Read once read 読む, the verb, for the time something was read)
+test('every English word of the dictionary has one Japanese, in whichever part it stands', () => {
+  const byWord = new Map();
+  for (const file of fs.readdirSync(SRC).filter((one) => /^i18n-ja.*\.js$/.test(one))) {
+    const text = fs.readFileSync(path.join(SRC, file), 'utf8');
+    for (const m of text.matchAll(/^\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|([A-Za-z_]\w*))\s*:\s*\n?\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/gm)) {
+      const word = m[1] ?? m[2] ?? m[3];
+      const value = m[4] ?? m[5];
+      if (!byWord.has(word)) byWord.set(word, new Map());
+      byWord.get(word).set(value, file);
+    }
+  }
+  const clashList = [...byWord].filter(([, valueBy]) => valueBy.size > 1).map(([word, valueBy]) => `${word}: ${[...valueBy].map(([value, file]) => `${value} (${file})`).join(' | ')}`);
+  assert.deepEqual(clashList, []);
+});
+
+// A block of a block map has one size wherever it is drawn (doc/dmt_impl_ui.md#block-maps): no page gives
+// BlockMap a size; maps shown together stand in one BlockMapGroup and take the side of the largest
+test('a block map takes no size of its own; maps shown together share one side', async () => {
+  const sizedList = [];
+  for (const { file, text } of sourceList()) {
+    for (const [tag] of text.matchAll(/<BlockMap\s[^>]*>/g)) if (/\ssize=\{/.test(tag)) sizedList.push(`${file}: ${tag.slice(0, 100)}`);
+  }
+  assert.deepEqual(sizedList, []);
+  const block = await server.ssrLoadModule('/src/components/block-map-data.js');
+  assert.deepEqual([block.blockSideOf(2), block.blockSideOf(700), block.blockSideOf(701), block.blockSideOf(2401)], [14, 14, 11, 8]);
+  const sectionOf = (count) => [{ id: 's', groupList: [{ id: 'g', label: 'g', blockList: Array.from({ length: count }, (_, index) => ({ id: String(index), state: 'done' })) }] }];
+  assert.equal(block.blockCountOf(sectionOf(3)), 3);
+  // the execution page draws its workers and its batches in one group
+  const exec = sourceList().find((one) => one.file.endsWith('CheckExec.jsx')).text;
+  assert.match(exec, /<BlockMapGroup sectionListList=\{\[workerSectionList, batchSectionList\]\}>/);
+});
+
 // The principles of the app, checked over the sources (doc/dmt_core_principle.md#the-app): a scrollbar
 // stays where the eye expects it. A box scrolled sideways (overflowX auto or scroll, a TableContainer of
 // Material UI, which is one) has its scrollbar at its own bottom, out of sight when the box is taller

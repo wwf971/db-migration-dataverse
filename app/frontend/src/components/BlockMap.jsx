@@ -3,7 +3,8 @@
 // failed. It knows nothing of what a block stands for; whoever uses it says the states there are
 // and hands it the blocks.
 //
-//   <BlockMap stateList sectionList size? onBlockClick? />
+//   <BlockMap stateList sectionList onBlockClick? />
+//   <BlockMapGroup sectionListList> … maps … </BlockMapGroup>
 //
 //   stateList     [{ id, label, tone, look }]: the states a block may be in, in the order of the legend
 //                   tone   slate | blue | green | teal | amber | red | violet
@@ -13,16 +14,22 @@
 //                 under a heading where there are several sections
 //   a block       { id, state, title?, fieldList?: [{ label, value }] }: what is said of it when the
 //                 pointer is on it
-//   size          the side of a block in px; absent: by how many there are (14, 11 or 8)
 //   onBlockClick  (block, group): a block that can be opened shows a pointer
 //
+// **A block has one size wherever it is drawn**, never chosen by whoever draws a map: the side follows
+// how many blocks there are (blockSideOf of block-map-data.js: 14 px, 11 past 700, 8 past 2400), so every map of the app
+// looks alike. Maps shown together (the workers and the batches of an execution) stand in a
+// BlockMapGroup, given the sections of each: they take one side, that of the largest of them, so their
+// blocks stay the same size however many each holds.
+//
 // One listener and one tooltip serve every block, so a map of thousands stays light.
-import { useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Popper from '@mui/material/Popper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { t } from '../i18n.js';
+import { blockCountOf, blockSideOf } from './block-map-data.js';
 
 const TONE = { slate: '#64748b', blue: '#2563eb', green: '#16a34a', teal: '#0d9488', amber: '#d97706', red: '#dc2626', violet: '#7c3aed' };
 
@@ -35,7 +42,16 @@ const lookStyle = (tone, look) => {
   return { border: `1px solid ${color}`, background: color };
 };
 
-export function BlockMap({ stateList, sectionList, size, onBlockClick }) {
+const BlockSideContext = createContext(null);
+
+// maps shown together, one side for all: sectionListList, the sections of each map of the group
+export function BlockMapGroup({ sectionListList, children }) {
+  const side = blockSideOf(Math.max(0, ...(sectionListList ?? []).map(blockCountOf)));
+  return <BlockSideContext.Provider value={side}>{children}</BlockSideContext.Provider>;
+}
+
+export function BlockMap({ stateList, sectionList, onBlockClick }) {
+  const groupSide = useContext(BlockSideContext);
   const [hover, setHover] = useState(null);
   const rootRef = useRef(null);
   const blockByKey = useMemo(() => {
@@ -48,7 +64,7 @@ export function BlockMap({ stateList, sectionList, size, onBlockClick }) {
     for (const { block } of blockByKey.values()) count[block.state] = (count[block.state] ?? 0) + 1;
     return count;
   }, [blockByKey]);
-  const side = size ?? (blockByKey.size > 2400 ? 8 : blockByKey.size > 700 ? 11 : 14);
+  const side = groupSide ?? blockSideOf(blockByKey.size);
   const stateSx = useMemo(() => Object.fromEntries(stateList.map((state) => [`& [data-state="${state.id}"]`, lookStyle(state.tone, state.look)])), [stateList]);
   const found = (event) => {
     const element = event.target.closest?.('[data-block]');

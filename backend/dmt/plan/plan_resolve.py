@@ -70,6 +70,7 @@ class TableResolver:
         self.problem_list: List[dict] = []
         self.abnormal_list: List[dict] = []
         self._external: Dict[str, Optional[dict]] = {}
+        self._external_index: Dict[str, Optional[SchemaIndex]] = {}
         self.tables_set(table_list, choice_list)
         # the tables the users read (by table, the versions read), and those their lookups refer to:
         # what is drawn, held against the databases as read
@@ -122,6 +123,25 @@ class TableResolver:
                     found = None
             self._external[param_id] = found
         return self._external[param_id]
+
+    def external_index(self, param_id: str) -> Optional[SchemaIndex]:
+        if param_id not in self._external_index:
+            external = self.external(param_id)
+            self._external_index[param_id] = SchemaIndex(external['schema']) if external else None
+        return self._external_index[param_id]
+
+    def readable_of(self, param_id: str, definition: dict) -> dict:
+        """A table of the plan as rows of it are read: what its database as read says no row answers (a
+        column not valid for read: snapshot_format.column_unreadable_reason) marked so on its columns of
+        the same name. That is the platform's, not the plan's: a table copied into the plan before its
+        database was read with it learns it when the database is read again, its versions untouched. The
+        definition itself when nothing is to be marked"""
+        index = self.external_index(param_id)
+        read = index.table(str(definition.get('logical') or '')) if index else None
+        unreadable = {one['logical'] for one in (read or {}).get('columnList') or [] if one.get('isValidForRead') is False}
+        if not any(one.get('logical') in unreadable and one.get('isValidForRead') is not False for one in definition.get('columnList') or []):
+            return definition
+        return {**definition, 'columnList': [{**one, 'isValidForRead': False} if one.get('logical') in unreadable else one for one in definition.get('columnList') or []]}
 
     def choice_list_of(self, param_id: str) -> List[dict]:
         return [one for one in self.choice_list if str(one.get('param') or '') == param_id]
@@ -307,7 +327,7 @@ class TableResolver:
             if external is None:
                 out[table['id']] = {'state': 'unknown', 'text': ''}
                 continue
-            read = SchemaIndex(external['schema']).table(logical)
+            read = self.external_index(table['param']).table(logical)
             found = table_difference(definition, read)
             found['text'] = difference_text(found)
             found['timeRead'] = (external.get('meta') or {}).get('time')

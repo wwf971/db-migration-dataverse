@@ -33,7 +33,7 @@ from dmt.core.error import invalid
 from dmt.logic import logic_check, logic_is_empty, logic_leaf_list, logic_map, logic_text
 from dmt.etl import OP_DESCRIPTIVE, step_check, step_list_is_abandoned, step_list_text, step_type_class_after, step_type_problem, type_class_of
 from dmt.plan.plan_choice import ON_MISSING_LIST
-from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SYSTEM_COLUMN_REASON, type_compatible
+from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SYSTEM_COLUMN_REASON, column_unreadable_reason, type_compatible
 from dmt.suggest import EXCLUDE_DEFAULT, column_match
 
 COMPARE_LIST = ['same', 'pipeline', 'lookup', 'choice', 'ignore']
@@ -174,6 +174,12 @@ def rule_list_propose(source_table: dict, target_table: dict, exclude_list: Opti
             out.append({'source': logical, **({'target': logical} if logical in target_by else {}), 'compare': 'ignore', 'reason': REASON_EXCLUDED})
         elif logical in COLUMN_PLATFORM_REASON:
             out.append({'source': logical, **({'target': logical} if logical in target_by else {}), 'compare': 'ignore', 'reason': COLUMN_PLATFORM_REASON[logical]})
+        elif column_unreadable_reason(column) or column_unreadable_reason(target or target_by.get(logical)):
+            # a column a row never answers, on either side (the target matched, or of the same name though its
+            # type kept it from being matched): never read, so never compared
+            other = target or target_by.get(logical)
+            out.append({'source': logical, **({'target': other['logical']} if other else {}), 'compare': 'ignore',
+                        'reason': column_unreadable_reason(column) or column_unreadable_reason(other)})
         elif not target:
             # a column of the same name whose type cannot carry its values is said so: a person chooses how
             same = target_by.get(logical)
@@ -330,6 +336,13 @@ def rule_compile(rule: dict, index: int, ctx: RuleContext) -> Optional[dict]:
     if not tcol:
         ctx.missing_add('column-missing', where, f'the target table has no column {target}', side='target', column=target)
         return None
+    # a column a row never answers cannot be compared (a $select naming it is refused whole): the rule is
+    # compiled as not compared and said, the rest of the action still is (doc/chk_impl_action.md#column-rules)
+    for side, column in (('source', scol), ('target', tcol)):
+        unreadable = column_unreadable_reason(column)
+        if unreadable:
+            ctx.problem_add('warning', where, f'the {side} column {column["logical"]} cannot be read ({unreadable}): not compared')
+            return {**out, 'judge': 'ignore', 'stepList': [{'op': 'abandon'}], 'reason': unreadable, 'label': f'not compared: {unreadable}'}
     if compare == 'same':
         if not scol:
             ctx.problem_add('error', where, 'the same value of which column? The rule names no source column')
@@ -444,6 +457,11 @@ def _lookup_record_compile(said: dict, out: dict, scol: dict, tcol: dict, where:
             if not found[side]:
                 ctx.missing_add('column-missing', where, f'the {side} record\'s table {table_by[side]["logical"]} has no column {leaf.get(side)}', side=side,
                                 table=table_by[side]['logical'], column=leaf.get(side), isReferred=True)
+                is_ok = False
+            elif column_unreadable_reason(found[side]):
+                # read of every record referred to, as a key is: the records cannot be held together without it
+                ctx.problem_add('error', where, f'the column {leaf.get(side)} of the {side} record\'s table {table_by[side]["logical"]} is read to hold the records together '
+                                                f'and cannot be: {column_unreadable_reason(found[side])}')
                 is_ok = False
         if found['source'] and found['target'] and not type_compatible(found['source'].get('type'), found['target'].get('type')):
             ctx.problem_add('warning', where, f'{leaf["source"]} ({found["source"].get("type")}) against {leaf["target"]} ({found["target"].get("type")}): the values may never be the same')

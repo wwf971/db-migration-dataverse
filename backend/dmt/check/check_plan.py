@@ -70,7 +70,7 @@ from dmt.plan.plan_take import (SIDE_TAKE_WORD, choice_copy, choice_put, choice_
                                 side_definition, side_is_taken, side_take, sides_take, table_add, table_by_id_of, table_by_side_of, table_column_remove,
                                 table_column_set, table_describe_list, table_detail, table_put, table_remove, table_set, table_use, table_version_add, tables_offered)
 from dmt.schema.database_object import DatabaseObject
-from dmt.schema.snapshot_format import LOOKUP_TYPE_SET, SchemaIndex
+from dmt.schema.snapshot_format import LOOKUP_TYPE_SET, SchemaIndex, column_unreadable_reason
 from dmt.scope.scope_group import group_id_list_resolve
 from dmt.scope.scope_set import reading_scoped, scope_ref_check
 from dmt.scope.scope_store import ScopeStore
@@ -320,6 +320,8 @@ class PlanResolver(TableResolver):
         if not found_source or not found_target:
             return self._left_out(abnormal_before)
         (source, source_table), (target, target_table) = found_source, found_target
+        # what no row answers, as the databases are read now: never read (rule_compile, _unreadable_check)
+        source_table, target_table = self.readable_of(source['param'], source_table), self.readable_of(target['param'], target_table)
         if not name:
             name = f'{source["table"]["name"] or source["table"]["logical"]} → {target["table"]["name"] or target["table"]["logical"]}'
             where = f'action {name}'
@@ -342,12 +344,13 @@ class PlanResolver(TableResolver):
         if kind == 'row-count':
             spec['readSource'] = [_read_of(source_table, logical) for logical in filter_column_list(spec.get('filter')) if logical in source_type]
             spec['readTarget'] = [_read_of(target_table, logical) for logical in filter_column_list(spec.get('targetFilter')) if logical in target_type]
+            self._unreadable_check(spec, source_table, target_table, where)
             if self.error_count != error_before:
                 return None
             return self._left_out(abnormal_before) if self._is_action_left_out(abnormal_before) else spec
         ctx = RuleContext(source_table, target_table, self.choice_by(source['param']), self.choice_by(target['param']), self.choice_map_get,
                           lambda level, column, message: self.problem(level, f'{where} · {column}', message),
-                          table_get=lambda side, logical: self.table_read(param_of[side], logical),
+                          table_get=lambda side, logical: self._table_referred_read(param_of[side], logical),
                           missing_add=lambda kind_of, at, message, **detail: self._missing(kind_of, at, message, **detail))
         # how a row of the source finds its row of the target, and how each column is judged: as the action says, or as a table map does
         identify_said = action.get('identify') or {'from': 'inline', 'by': 'guid'}
@@ -394,11 +397,27 @@ class PlanResolver(TableResolver):
         spec['batchSize'] = int(action.get('batchSize') or self.option['batchSize'])
         if spec['identify']:
             spec['readSource'], spec['readTarget'] = _read_list_of(spec, source_table, target_table)
+            self._unreadable_check(spec, source_table, target_table, where)
         if self.error_count != error_before:
             return None
         if self._is_action_left_out(abnormal_before) or not spec['identify']:
             return self._left_out(abnormal_before)
         return spec
+
+    def _table_referred_read(self, param_id: str, logical: str) -> Optional[dict]:
+        """a table a lookup refers to, as its records are read"""
+        found = self.table_read(param_id, logical)
+        return self.readable_of(param_id, found) if found else None
+
+    def _unreadable_check(self, spec: dict, source_table: dict, target_table: dict, where: str) -> None:
+        """a column no row answers, still read (by the key, a filter, a step looking at another column;
+        a column compared is left out as it is compiled): an error, or every batch of the action fails"""
+        for side, table in (('source', source_table), ('target', target_table)):
+            column_by = {column['logical']: column for column in table.get('columnList') or []}
+            for one in spec.get('readSource' if side == 'source' else 'readTarget') or []:
+                unreadable = column_unreadable_reason(column_by.get(one['logical']))
+                if unreadable:
+                    self.problem('error', f'{where} · {one["logical"]}', f'the {side} column {one["logical"]} is read (by the key, a filter or a step) and cannot be: {unreadable}')
 
     def action_label(self, action: dict) -> str:
         """an action without a name of its own, as it is called: its two tables"""
@@ -697,6 +716,13 @@ _choice_take = choice_take
 _table_put = table_put
 _side_take = side_take
 _side_definition = side_definition
+
+
+def _side_readable(resolver: PlanResolver, ref: Optional[dict]) -> Optional[dict]:
+    """the definition a side reads, as rows of it are read (PlanResolver.readable_of): what rules are proposed from"""
+    definition = _side_definition(resolver, ref)
+    table = resolver.tables.get(str((ref or {}).get('table') or ''))
+    return resolver.readable_of(table['param'], definition) if definition and table else definition
 
 
 def _referred_take(plan: 'CheckPlan', resolver: PlanResolver, action: dict) -> None:
@@ -1066,7 +1092,7 @@ def _action_add(plan: CheckPlan, add: dict) -> List[str]:
         for pair in pair_list:
             action = sides_take(plan, resolver, action_check({'kind': add.get('kind') or 'row-compare', 'source': (pair or {}).get('source'), 'target': (pair or {}).get('target')}))
             if action['kind'] == 'row-compare':
-                source, target = _side_definition(resolver, action['source']), _side_definition(resolver, action['target'])
+                source, target = _side_readable(resolver, action['source']), _side_readable(resolver, action['target'])
                 if not source or not target:
                     raise invalid('an action of a pair of tables reads two tables of the plan')
                 action['column'] = {'from': 'inline', 'columnList': rule_list_propose(source, target, exclude_list) if is_matched else []}

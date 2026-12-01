@@ -4,9 +4,11 @@ batches cut when a table is about to be checked, rows found by id and by key, ev
 judged the same, an action run alone, an execution run to its report, a run that failed going on."""
 from __future__ import annotations
 
+import copy
 import os
 import unittest
 import uuid
+from unittest import mock
 
 import yaml
 
@@ -17,10 +19,11 @@ from dmt.check import check_action
 from dmt.check.check_action import RowCompare
 from dmt.check.check_exec import KIND_REPORT, CheckExec, exec_create, exec_list, key_report
 from dmt.check.check_graph import check_graph
-from dmt.check.check_plan import plan_action_add, plan_action_get, plan_action_set, plan_create, plan_get, plan_param_set, plan_update
+from dmt.check.check_plan import plan_action_add, plan_action_get, plan_action_set, plan_create, plan_freeze, plan_get, plan_param_set, plan_update
 from dmt.driver.local import local_store_open
 from dmt.example.small import example_check_create
 from dmt.schema.database_object import DatabaseObject
+from dmt.schema.snapshot_format import REASON_NOT_VALID_FOR_READ
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -30,6 +33,20 @@ def run_to_end(project, plan_id: str, name: str = '') -> CheckExec:
     result = one.run()
     assert result['reason'] == 'completed', result
     return CheckExec(project, one.id)
+
+
+def reading_marked(mark: dict):
+    """DatabaseObject.reading_active with columns of it changed: { (table, column): { key: value } }, as a
+    real database read again says them"""
+    original = DatabaseObject.reading_active
+
+    def marked(database):
+        found = copy.deepcopy(original(database))
+        for table in (found.get('schema') or {}).get('tableList') or []:
+            for column in table.get('columnList') or []:
+                column.update(mark.get((table['logical'], column['logical'])) or {})
+        return found
+    return mock.patch.object(DatabaseObject, 'reading_active', marked)
 
 
 def summary_of(one: CheckExec) -> dict:
@@ -164,6 +181,54 @@ class TestPlan(CheckCase):
         self.assertNotEqual(answer['code'], 0)
         # a parameter something uses is not taken out
         self.assertNotEqual(api_call('check/plan/param/remove', {'id': plan['id'], 'param': 'source'}, self.ctx)['code'], 0)
+
+    def test_a_column_a_row_never_answers_is_never_read(self):
+        """a column no row answers (not valid for read; a party list): Dataverse refuses a whole $select
+        naming one, so every batch of its action would fail. Never read: proposed as not compared, a rule
+        comparing it compiled as not compared with a warning, a key or a match needing it an error"""
+        legacy_cloud = [{'type': 'database', 'database': 'legacy'}, {'type': 'database', 'database': 'cloud'}]
+        with reading_marked({('new_unit', 'new_number'): {'isValidForRead': False}, ('new_room', 'new_layout'): {'type': 'PartyList'}}):
+            pid = plan_create(self.project, param_list=legacy_cloud)['id']
+            added = plan_action_add(self.project, pid, {'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'table': 'new_room'}})
+            aid, action = added['addedList'][0], dict(added['actionList'][0])
+            proposed = {rule.get('source'): rule for rule in action['column']['columnList']}
+            self.assertEqual((proposed['new_number']['compare'], proposed['new_number']['reason']), ('ignore', REASON_NOT_VALID_FOR_READ))
+            self.assertEqual(proposed['new_layout']['compare'], 'ignore')
+            self.assertIn('party list', proposed['new_layout']['reason'])
+            # written as compared all the same: not compared and said, the plan runs (plans written before need no editing)
+            written = {key: action[key] for key in ('kind', 'source', 'target', 'identify')}
+            same = [{'source': 'new_number', 'target': 'new_number', 'compare': 'same'}, {'source': 'new_layout', 'target': 'new_layout', 'compare': 'same'}]
+            got = plan_action_set(self.project, pid, aid, {**written, 'column': {'from': 'inline', 'columnList': same}})
+            self.assertTrue(got['isRunnable'], got['problemList'])
+            self.assertEqual([column['judge'] for column in got['resolved']['columnList']], ['ignore', 'ignore'])
+            self.assertEqual(len([one for one in got['problemList'] if one['level'] == 'warning' and 'cannot be read' in one['message']]), 2)
+            frozen = plan_freeze(self.project, pid)['actionList'][0]
+            self.assertNotIn('new_number', [one['logical'] for one in frozen['readSource']])
+            self.assertNotIn('new_layout', [one['logical'] for one in frozen['readTarget']])
+            # a key needing it: the check cannot do without it, an error
+            key = {'from': 'inline', 'by': 'key', 'columnList': [{'source': 'new_number', 'target': 'new_number'}]}
+            got = plan_action_set(self.project, pid, aid, {**written, 'identify': key, 'column': {'from': 'inline', 'columnList': []}})
+            self.assertFalse(got['isRunnable'])
+            self.assertTrue(any(one['level'] == 'error' and 'new_number is read' in one['message'] for one in got['problemList']), got['problemList'])
+        # the tables copied into a plan before the database was read with the flag: read again, the plan knows it
+        # without its tables taken again (it is the platform's, not the plan's), its versions untouched
+        pid = plan_create(self.project, param_list=legacy_cloud)['id']
+        added = plan_action_add(self.project, pid, {'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'table': 'new_room'}})
+        aid, action = added['addedList'][0], dict(added['actionList'][0])
+        plan_action_set(self.project, pid, aid, {**{key: action[key] for key in ('kind', 'source', 'target', 'identify')}, 'column': {'from': 'inline', 'columnList': same[:1]}})
+        self.assertEqual(plan_action_get(self.project, pid, aid)['resolved']['columnList'][0]['judge'], 'equal')
+        with reading_marked({('new_unit', 'new_number'): {'isValidForRead': False}}):
+            got = plan_action_get(self.project, pid, aid)
+            self.assertEqual(got['resolved']['columnList'][0]['judge'], 'ignore')
+            self.assertNotIn('isValidForRead', next(one for one in got['table']['source']['columnList'] if one['logical'] == 'new_number'))
+            self.assertNotIn('new_number', [one['logical'] for one in plan_freeze(self.project, pid)['actionList'][0]['readSource']])
+            # the records a lookup refers to held together by such a column: read of every record, an error
+            match = {'source': 'new_thirdareaid', 'target': 'new_thirdareaid', 'compare': 'lookup', 'lookup': {'by': 'record', 'match': {'source': 'new_name', 'target': 'new_name'}}}
+            pid_area = self.plan_of_pair('new_property', 'new_estate', column={'from': 'inline', 'columnList': [match]})
+        with reading_marked({('new_area', 'new_name'): {'isValidForRead': False}}):
+            got = plan_action_get(self.project, pid_area, plan_get(self.project, pid_area)['actionList'][0]['id'])
+            self.assertFalse(got['isRunnable'])
+            self.assertTrue(any(one['level'] == 'error' and 'hold the records together' in one['message'] for one in got['problemList']), got['problemList'])
 
     def test_the_active_reading_follows_the_head_a_person_chose(self):
         known = DatabaseObject(self.project, 'legacy')
@@ -482,6 +547,30 @@ class TestWebApi(unittest.TestCase):
             for row in page:
                 self.assertTrue(row['new_thirdareaid@name'].endswith('エリア'), row)
             self.assertNotIn('new_thirdareaid@name', driver.row_page(table, [{'logical': 'new_thirdareaid', 'isLookup': True}], None, 1)[0])
+        finally:
+            server.stop()
+            example.close()
+
+
+    def test_a_column_not_valid_for_read_is_said_so_by_the_scan(self):
+        """the scan keeps IsValidForRead (only when false), and Dataverse refuses a $select naming such a column"""
+        from dmt.driver.base import DriverError
+        from dmt.driver.webapi import WebApiDriver
+        from dmt.local.mock_webapi import MockServer
+        example = ExampleProject(row_count=10)
+        store = local_store_open(example.project.path('local-db', 'legacy'))
+        store.index.column('new_property', 'new_name')['isValidForRead'] = False
+        server = MockServer(store).start()
+        try:
+            driver = WebApiDriver({'id': 'mock', 'url': server.url, 'auth': {'kind': 'none'}, 'option': {}}, lambda key: None)
+            table = next(one for one in driver.schema_read(['new_property'])['tableList'] if one['logical'] == 'new_property')
+            column_by = {column['logical']: column for column in table['columnList']}
+            self.assertIs(column_by['new_name']['isValidForRead'], False)
+            self.assertNotIn('isValidForRead', column_by['new_thirdareaid'])
+            with self.assertRaisesRegex(DriverError, "Could not find a property named 'new_name'"):
+                driver.row_page(table, [{'logical': 'new_name'}], None, 1)
+            # not asked for, it is not in the answer: the rest of the row is read
+            self.assertEqual(len(driver.row_page(table, [{'logical': 'new_thirdareaid', 'isLookup': True}], None, 2)), 2)
         finally:
             server.stop()
             example.close()

@@ -261,7 +261,7 @@ class WebApiDriver(Driver):
     def _table_read(self, definition: dict):
         logical = definition['LogicalName']
         root = f"EntityDefinitions(LogicalName='{logical}')"
-        attribute_list = self.get_all(f'{root}/Attributes?$select=LogicalName,AttributeType,DisplayName,RequiredLevel,IsValidForCreate,IsValidForUpdate,AttributeOf,IsPrimaryId,IsPrimaryName')
+        attribute_list = self.get_all(f'{root}/Attributes?$select=LogicalName,AttributeType,DisplayName,RequiredLevel,IsValidForCreate,IsValidForUpdate,IsValidForRead,AttributeOf,IsPrimaryId,IsPrimaryName')
         max_by = {one['LogicalName']: one.get('MaxLength') for one in self.get_all(f'{root}/Attributes/Microsoft.Dynamics.CRM.StringAttributeMetadata?$select=LogicalName,MaxLength')}
         max_by.update({one['LogicalName']: one.get('MaxLength') for one in self.get_all(f'{root}/Attributes/Microsoft.Dynamics.CRM.MemoAttributeMetadata?$select=LogicalName,MaxLength')})
         target_by = {one['LogicalName']: one.get('Targets') or [] for one in self.get_all(f'{root}/Attributes/Microsoft.Dynamics.CRM.LookupAttributeMetadata?$select=LogicalName,Targets')}
@@ -286,6 +286,10 @@ class WebApiDriver(Driver):
                       'isRequired': level in ('ApplicationRequired', 'SystemRequired'),
                       'isValidForCreate': attr.get('IsValidForCreate') is not False,
                       'isValidForUpdate': attr.get('IsValidForUpdate') is not False}
+            # a column a row never answers stays in the reading (the migration and the pages show it), said
+            # so; only when false, as readings are large (snapshot_format.column_unreadable_reason)
+            if attr.get('IsValidForRead') is False:
+                column['isValidForRead'] = False
             if attr.get('IsPrimaryId'):
                 column['isPrimaryId'] = True
             if attr.get('IsPrimaryName'):

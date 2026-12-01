@@ -26,7 +26,7 @@ import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import { isApp } from '../api.js';
 import { ActionButton, ActionMenu, Bar, DataTable, DetailDialog, Empty, FormDialog, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, countPad, timeShort, useInterval } from '../components/index.jsx';
-import { BlockMap } from '../components/BlockMap.jsx';
+import { BlockMap, BlockMapGroup } from '../components/BlockMap.jsx';
 import { WORKER_STATE_LIST, workerBlockMap, workerWaitList } from '../blockmap/block-data.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
@@ -34,7 +34,7 @@ import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, BATCH_STATE_LIST, OUTCOME_COLOR,
 import { ParamScopeChip, paramScopeHolderList, useScopeListByHolder } from './CheckPlan.jsx';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import { actionParamListOf, actionShownSetOf } from './check-data.js';
-import { OutcomeTable, ReceiptView, leftOutHint } from './CheckReceipt.jsx';
+import { ReceiptView, leftOutHint } from './CheckReceipt.jsx';
 import { ErrorSection, LogSection, RunSection, SaidLink } from './CheckRunLog.jsx';
 import { act } from './dialog-act.js';
 
@@ -70,10 +70,10 @@ export const ReportExportButton = ({ id, name, variant }) => (
 
 export const CheckExecList = observer(function CheckExecList() {
   return (
-    <Page kind="check-exec" title={t('Check executions')}
-      lead={t('A check plan frozen and run, batch by batch: paused at any moment and run again until it is complete. What it found is the outcome of every row, summed in its report. To check again, run the plan again: a new execution.')}>
+    <Page kind="check-exec" title={t('Migration check executions')}
+      lead={t('A migration check plan frozen and run, batch by batch: paused at any moment and run again until it is complete. What it found is the outcome of every row, summed in its report. To check again, run the plan again: a new execution.')}>
       <Section>
-        <DataTable tableId="check-exec" rowList={store.listShown(store.checkExecList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/check/exec/${row.id}`)} empty="No check execution yet: run a check plan."
+        <DataTable tableId="check-exec" rowList={store.listShown(store.checkExecList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/check/exec/${row.id}`)} empty="No migration check execution yet: run a migration check plan."
           columnList={[
             { key: 'name', title: 'Execution', render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
             { key: 'state', title: 'State', isNoWrap: true, render: (row) => <CheckExecStateChip exec={row} /> },
@@ -223,6 +223,9 @@ export function ExecBody({ data, id, reportKey, planWhy = '', isOngoing = false 
   const isComplete = data.state === 'complete';
   const progress = data.progress ?? {};
   const dialogOf = (param) => (reportKey ? { ...param, reportKey } : param);
+  // the workers and the batches: two maps of one execution, their blocks of one size (BlockMapGroup)
+  const workerSectionList = workerBlockMap(data.workerList ?? [], data.paramList, t);
+  const batchSectionList = checkBlockMap(data.actionList.filter((one) => !shownSet || shownSet.has(one.id)), t);
   return (
     <>
       {data.problem && <Alert severity="error" sx={{ mt: 2 }}>{data.problem}</Alert>}
@@ -245,13 +248,15 @@ export function ExecBody({ data, id, reportKey, planWhy = '', isOngoing = false 
           </Alert>
         )}
       </Section>
-      <WorkerSection data={data} isOngoing={isOngoing} isHeld={Boolean(reportKey)} />
+      <BlockMapGroup sectionListList={[workerSectionList, batchSectionList]}>
+      <WorkerSection data={data} sectionList={workerSectionList} isOngoing={isOngoing} isHeld={Boolean(reportKey)} />
       <Section title={t('Batches')} lead={t('A block per batch, by action, in its state now: a table is cut into batches of ids when it is about to be checked. A block opens the rows of its batch.')} action={scopeChips}>
         <ScopeShownNote shownSet={shownSet} total={data.actionList.length} />
         <Card><CardContent>
-          <BlockMap stateList={BATCH_STATE_LIST} sectionList={checkBlockMap(data.actionList.filter((one) => !shownSet || shownSet.has(one.id)), t)} onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', dialogOf({ id, action: group.id, batch: Number(block.id), name: group.label }))} />
+          <BlockMap stateList={BATCH_STATE_LIST} sectionList={batchSectionList} onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', dialogOf({ id, action: group.id, batch: Number(block.id), name: group.label }))} />
         </CardContent></Card>
       </Section>
+      </BlockMapGroup>
       <Section title={t('Actions')} lead={t('Each action with the counts of its rows; a row opens its receipt: what it was asked, its batches, the columns that differ, its rows by outcome.')}>
         <ActionTable actionList={data.actionList.filter((one) => !shownSet || shownSet.has(one.id))} onOpen={(row) => store.dialogOpen('check-exec-action', dialogOf({ id, action: row.id }))} />
       </Section>
@@ -272,7 +277,7 @@ export function ExecBody({ data, id, reportKey, planWhy = '', isOngoing = false 
 // The workers of the last run (doc/chk_impl.md#workers): a block each, by the database parameter it
 // works for. A batch starts once it has a worker of each side, so these say why batches wait; a worker
 // that does not answer is asked again, later each time. A block opens its connection
-function WorkerSection({ data, isOngoing, isHeld }) {
+function WorkerSection({ data, sectionList, isOngoing, isHeld }) {
   const workerList = data.workerList ?? [];
   const waitList = isOngoing ? workerWaitList(workerList) : [];
   return (
@@ -282,7 +287,7 @@ function WorkerSection({ data, isOngoing, isHeld }) {
       ))}
       <Card><CardContent>
         {workerList.length
-          ? <BlockMap stateList={WORKER_STATE_LIST} sectionList={workerBlockMap(workerList, data.paramList, t)} size={18} onBlockClick={(block) => block.connection && (!isHeld || store.graph.get(`/connection/${block.connection}`)) && store.go(`/connection/${block.connection}`)} />
+          ? <BlockMap stateList={WORKER_STATE_LIST} sectionList={sectionList} onBlockClick={(block) => block.connection && (!isHeld || store.graph.get(`/connection/${block.connection}`)) && store.go(`/connection/${block.connection}`)} />
           : <Typography variant="body2" color="text.secondary">{t('Not run yet: its workers are made when a run starts.')}</Typography>}
       </CardContent></Card>
     </Section>
@@ -292,71 +297,52 @@ function WorkerSection({ data, isOngoing, isHeld }) {
 
 // ---------- forms
 
-// the receipt of one action of an execution: its rows are read from the run folder, outcome by outcome.
-// Of a report read from a file (reportKey): the receipt its file holds, every row read from the run
-// folder it carries when it holds the execution, else the first rows of each outcome the receipt carries
-const CheckExecAction = observer(function CheckExecAction({ id, action, reportKey, onClose }) {
+// the receipt of one action of an execution, or of one batch of it (batch): its rows are read from the
+// run folder, of the outcomes chosen. Of a report read from a file (reportKey): the receipt its file
+// holds, every row read from the run folder it carries when it holds the execution, else the first rows
+// of each outcome the receipt carries
+function useReceipt(id, action, reportKey) {
   const [receipt, setReceipt] = useState(null);
   useEffect(() => {
+    setReceipt(null);
     const load = reportKey ? store.call('check/report/receipt', { key: reportKey, action }) : store.call('check/exec/receipt', { id, action });
     load.then(setReceipt).catch((error) => setReceipt({ error: error.message }));
   }, [id, action, reportKey]);
-  const outcomeLoad = reportKey ? (receipt?.isRowRead ? (outcome) => store.call('check/report/outcome/list', { key: reportKey, action, outcome, limit: 300 }) : undefined)
-    : (outcome) => store.call('check/exec/outcome/list', { id, action, outcome, limit: 300 });
+  return receipt;
+}
+
+// the rows of outcomes (outcomeList; []: every row) of an action, of one batch of it
+const rowLoadOf = (id, action, reportKey, receipt, batch = null) => {
+  const param = { action, outcomeList: [], limit: 300, ...(batch === null ? {} : { batch }) };
+  if (reportKey) return receipt?.isRowRead ? (outcomeList) => store.call('check/report/outcome/list', { key: reportKey, ...param, outcomeList }) : undefined;
+  return (outcomeList) => store.call('check/exec/outcome/list', { id, ...param, outcomeList });
+};
+
+const CheckExecAction = observer(function CheckExecAction({ id, action, reportKey, onClose }) {
+  const receipt = useReceipt(id, action, reportKey);
   return (
-    <DetailDialog title={receipt?.action?.name ?? t('Reading…')} width="lg" onClose={onClose}
+    <DetailDialog title={receipt?.action?.name || t('Reading…')} width="lg" onClose={onClose}
       lead={reportKey && receipt && !receipt.error && !receipt.isRowRead ? t('The file of the report was written without the execution: the first rows of each outcome are what it holds.') : undefined}>
       {receipt?.error && <Alert severity="error">{receipt.error}</Alert>}
-      {receipt && !receipt.error && <ReceiptView receipt={receipt} outcomeLoad={outcomeLoad} />}
+      {receipt && !receipt.error && <ReceiptView receipt={receipt} rowLoad={rowLoadOf(id, action, reportKey, receipt)} />}
     </DetailDialog>
   );
 });
 
-// the rows of one batch, by outcome: of an execution here, or from the run folder a report file carries (reportKey)
-function CheckExecBatch({ id, action, batch, name, reportKey, onClose }) {
-  const [outcome, setOutcome] = useState('');
-  const [loaded, setLoaded] = useState(null);
-  useEffect(() => {
-    setLoaded(null);
-    const param = { action, batch, ...(outcome ? { outcome } : {}), limit: 300 };
-    (reportKey ? store.call('check/report/outcome/list', { key: reportKey, ...param }) : store.call('check/exec/outcome/list', { id, ...param }))
-      .then(setLoaded).catch((error) => setLoaded({ outcomeList: [], total: 0, error: error.message }));
-  }, [id, action, batch, outcome, reportKey]);
-  const count = {};
-  for (const row of loaded?.outcomeList ?? []) count[row.outcome] = (count[row.outcome] ?? 0) + 1;
+// one batch of an action: the same view, its rows and counts alone
+const CheckExecBatch = observer(function CheckExecBatch({ id, action, batch, name, reportKey, onClose }) {
+  const receipt = useReceipt(id, action, reportKey);
   return (
-    <DetailDialog title={t('{name}: batch {index}', { name, index: batch + 1 })} width="lg" onClose={onClose}>
-      <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75, flex: 'none' }}>
-        <Chip size="small" label={t('All')} color={outcome === '' ? 'primary' : 'default'} onClick={() => setOutcome('')} />
-        {OUTCOME_LIST.map((one) => <Chip key={one} size="small" label={t(OUTCOME_LABEL[one])} color={outcome === one ? 'primary' : 'default'} variant={outcome === one ? 'filled' : 'outlined'} onClick={() => setOutcome(one)} />)}
-      </Stack>
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        {loaded?.error && <Alert severity="info" sx={{ mb: 1.5 }}>{loaded.error}</Alert>}
-        {loaded && outcome === '' ? (
-          loaded.outcomeList.length === 0 ? <Empty>{t('No row: the batch is not done yet, or holds none.')}</Empty> : (
-            <Box>
-              <DataTable rowList={loaded.outcomeList} rowKey={(row) => row.id}
-                columnList={[{ key: 'id', title: 'Row of the source', isNoWrap: true, render: (row) => <Typography component="span" sx={{ fontSize: 12.5 }}>{row.id}</Typography> },
-                  { key: 'outcome', title: 'Outcome', isNoWrap: true, render: (row) => <Typography component="span" variant="body2" sx={{ color: OUTCOME_COLOR[row.outcome] }}>{t(OUTCOME_LABEL[row.outcome] ?? row.outcome)}</Typography> },
-                  { key: 'detail', title: 'Detail', render: (row) => <OutcomeDetail row={row} /> }]} />
-              {loaded.total > loaded.outcomeList.length && <Typography variant="caption" color="text.secondary">{t('The first {count} of {total}.', { count: loaded.outcomeList.length, total: loaded.total })}</Typography>}
-            </Box>
-          )
-        ) : <OutcomeTable rowList={loaded?.outcomeList} total={loaded?.total ?? 0} outcome={outcome} />}
-      </Box>
+    <DetailDialog title={t('{name}: batch {index}', { name: name || receipt?.action?.name || '', index: batch + 1 })} width="lg" onClose={onClose}>
+      {receipt?.error && <Alert severity="error">{receipt.error}</Alert>}
+      {receipt && !receipt.error && <ReceiptView receipt={receipt} batch={batch} rowLoad={rowLoadOf(id, action, reportKey, receipt, batch)} />}
     </DetailDialog>
   );
-}
-
-function OutcomeDetail({ row }) {
-  const text = row.reason ?? (row.outcome === 'ambiguous' ? t('{count} rows of the target have the key {key}', { count: row.targetCount ?? 0, key: row.key ?? '' }) : row.outcome === 'missing' && row.key ? t('no row of the target has the key {key}', { key: row.key }) : '');
-  if (row.diff?.length) return <Typography variant="body2" component="span" sx={{ fontSize: 12.5, overflowWrap: 'anywhere' }}>{row.diff.map((one) => `${one.column}: ${one.expected ?? one.source ?? '–'} / ${one.target ?? '–'}`).join(' · ')}</Typography>;
-  return <Typography variant="body2" component="span" sx={{ fontSize: 12.5, overflowWrap: 'anywhere' }}>{text}</Typography>;
-}
+});
 
 function CheckExecRemove({ id, name, onClose }) {
   return (
-    <FormDialog title={t('Remove the check execution {name}?', { name: name ?? id })} actionLabel={t('Remove')} actionColor="error" busyKey="check-exec-remove" onClose={onClose}
+    <FormDialog title={t('Remove the migration check execution {name}?', { name: name ?? id })} actionLabel={t('Remove')} actionColor="error" busyKey="check-exec-remove" onClose={onClose}
       lead={t('The execution leaves the workspace with the plan it froze, its report and its run folder (the outcome of every row). A report written as a file stays where it was written, and is opened again by dropping it on the window.')}
       onAction={() => act('check-exec-remove', () => store.call('check/exec/remove', { id }), { go: '/check/exec' })} />
   );

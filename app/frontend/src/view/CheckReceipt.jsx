@@ -1,26 +1,31 @@
-// The receipt of a check action, drawn (doc/chk_impl_action.md#the-receipt): what it was asked, its
-// counts, the columns that differ most, and its rows by outcome. The same wherever a receipt is
-// shown: an action tried from its plan (nothing kept), an action of an execution, of a report.
+// The receipt of a check action, drawn (doc/chk_impl_action.md#the-receipt): what it compares (the two
+// tables, as database.table with the logical name light), how its rows are found and which are checked,
+// its result; then its rows, the main of it: a table of every row (the id of its row of the source, of
+// the target when it differs, its outcome, what differs column by column or why), chosen by outcome with
+// small filters, several at once. The same wherever a receipt is shown: an action tried from its plan
+// (nothing kept), an action of an execution or of a report, one batch of it.
 //
-//   <ReceiptView receipt outcomeLoad? />
-//     outcomeLoad(outcome, batch?)   the rows of an outcome, read from the execution ({ outcomeList,
-//                                    total }); absent, the first rows the receipt itself carries
-//   <CountFigureRow count />          the counts of rows as a row of figures
-//   <OutcomeTable rowList total />    rows of one outcome, each with what differs
-import { useEffect, useState } from 'react';
+//   <ReceiptView receipt rowLoad? batch? />
+//     rowLoad(outcomeList)   the rows of those outcomes ([]: every row), read from the run folder
+//                            ({ outcomeList, total, countByOutcome }); absent, the first rows of each
+//                            outcome the receipt itself carries (a trial, a report written without the
+//                            execution)
+//     batch                  the index of one batch: its rows alone, its counts
+//   <TablePair source target />   the two tables an action compares
+//   <RowTable rowList total isBatchShown isTargetShown />   rows of a check, each with what differs or why
+import { useEffect, useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
-import ButtonBase from '@mui/material/ButtonBase';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { DataTable, Empty, KeyValue, StatusChip, timeShort } from '../components/index.jsx';
+import { DataTable, Empty, FilterChipSet, KeyValue, StatusChip, timeShort } from '../components/index.jsx';
 import { t } from '../i18n.js';
-import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_SHORT, OUTCOME_WHAT, diffLineList, filterShownOf, identifyText, outcomeDetailText } from './check-data.js';
+import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, OUTCOME_SHORT, OUTCOME_WHAT, diffLineList, filterShownOf, identifyText, outcomeDetailText } from './check-data.js';
 
 const filterShown = (filter, text) => filterShownOf(filter, text, t);
+// how many rows are listed at once
+const ROW_MAX = 300;
 
-// one count: a word over a number, the number in the tone of its outcome when it is not zero. With
-// onClick it is a button choosing its outcome, marked while it is the one chosen
 // what the conditions of each side left out of the rows read, under the count of the rows checked
 export function leftOutHint(count) {
   if (!count.filtered && !count.filteredTarget) return t('The rows of the source the conditions of both sides keep');
@@ -28,109 +33,137 @@ export function leftOutHint(count) {
   return `${t('{read} read', { read: count.read })}: ${part.join(', ')}`;
 }
 
-function CountFigure({ label, value, color, hint, isChosen, onClick }) {
-  const sx = { minWidth: 92, flex: '1 1 92px', px: 1.25, py: 0.75, border: 1, borderColor: isChosen ? 'text.primary' : 'divider', borderRadius: 1.5, textAlign: 'left', display: 'block',
-    bgcolor: isChosen ? 'action.selected' : 'transparent', ...(onClick ? { '&:hover': { bgcolor: isChosen ? 'action.selected' : 'action.hover' } } : {}) };
-  const body = (
-    <>
-      <Typography variant="caption" color="text.secondary" noWrap component="div">{t(label)}</Typography>
-      <Typography component="div" sx={{ fontSize: 19, fontWeight: 600, lineHeight: 1.3, fontVariantNumeric: 'tabular-nums', color: value ? color : 'text.disabled' }}>{value ?? 0}</Typography>
-    </>
+// one side of an action: database.table, the logical name light after it (when it is not the name)
+function TableSide({ side }) {
+  if (!side) return <Typography component="span" variant="inherit" color="text.disabled">–</Typography>;
+  const name = side.tableName || side.table;
+  return (
+    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'baseline', gap: 0.75, flexWrap: 'wrap', minWidth: 0 }}>
+      <span>{side.databaseName ? `${side.databaseName}.` : ''}{name}</span>
+      {side.table && side.table !== name && <Typography component="span" sx={{ fontSize: 11.5, color: 'text.disabled' }}>{side.table}</Typography>}
+    </Box>
   );
-  return onClick ? <ButtonBase title={hint || undefined} aria-pressed={Boolean(isChosen)} onClick={onClick} sx={sx}>{body}</ButtonBase> : <Box title={hint || undefined} sx={sx}>{body}</Box>;
 }
 
-// outcome, onOutcome: the figures of the outcomes choose which rows are listed under them
-export function CountFigureRow({ count, outcome, onOutcome }) {
-  if (!count) return null;
-  if (count.sourceCount !== undefined) {
-    return (
-      <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <CountFigure label="Rows of the source" value={count.sourceCount} color="text.primary" />
-        <CountFigure label="Rows of the target" value={count.targetCount} color="text.primary" />
-        <CountFigure label="Difference" value={Math.abs(count.sourceCount - count.targetCount)} color="warning.main" />
-      </Stack>
-    );
-  }
+export function TablePair({ source, target }) {
   return (
-    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-      <CountFigure label="Checked" value={count.checked} color="text.primary" hint={leftOutHint(count)} />
-      {OUTCOME_LIST.map((key) => <CountFigure key={key} label={OUTCOME_SHORT[key]} value={count[key]} color={OUTCOME_COLOR[key]} hint={`${t(OUTCOME_LABEL[key])}: ${t(OUTCOME_WHAT[key])}`}
-        isChosen={outcome === key} onClick={onOutcome ? () => onOutcome(key) : undefined} />)}
+    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'baseline', columnGap: 1, rowGap: 0.25, flexWrap: 'wrap' }}>
+      <TableSide side={source} />
+      <Typography component="span" variant="inherit" color="text.secondary">→</Typography>
+      <TableSide side={target} />
+    </Box>
+  );
+}
+
+// what differs of a row, column by column: the value of the source (and what it becomes) / of the target
+function DiffList({ diff }) {
+  return (
+    <Stack spacing={0.25}>
+      {diffLineList(diff, t).map((one) => (
+        <Typography key={one.column} variant="body2" component="div" sx={{ fontSize: 12.5, overflowWrap: 'anywhere' }}>
+          <Box component="span" sx={{ fontWeight: 600 }}>{one.column}</Box>
+          <Box component="span" sx={{ color: 'text.secondary', mx: 0.75 }}>·</Box>
+          {one.source}
+          <Box component="span" sx={{ color: 'text.disabled', mx: 0.75 }}>/</Box>
+          <Box component="span" sx={{ color: 'warning.main' }}>{one.target}</Box>
+        </Typography>
+      ))}
     </Stack>
   );
 }
 
-// rows of one outcome: the row, its row of the target when it has one, what differs or why
-export function OutcomeTable({ rowList, total, outcome }) {
+// rows of a check: the id of its row of the source, of its row of the target (isTargetShown: rows found
+// by a key, whose row of the target has another id), its outcome, its batch (isBatchShown), what differs
+// or why
+export function RowTable({ rowList, total, isBatchShown = true, isTargetShown = false, empty }) {
   if (!rowList) return <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography>;
-  if (rowList.length === 0) return <Empty>{t('No row of this outcome.')}</Empty>;
+  if (rowList.length === 0) return <Empty>{t(empty ?? 'No row of the outcomes chosen.')}</Empty>;
+  const cell = (text) => <Typography component="span" sx={{ fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>{text}</Typography>;
   return (
     <Box>
-      <DataTable rowList={rowList} rowKey={(row) => `${row.batch}:${row.id}`}
+      <DataTable rowList={rowList} rowKey={(row) => `${row.batch}:${row.id}`} tableId="check-row"
         columnList={[
-          { key: 'id', title: 'Row of the source', isNoWrap: true, render: (row) => <Typography component="span" sx={{ fontSize: 12.5 }}>{row.id}</Typography> },
-          { key: 'batch', title: 'Batch', isNum: true, render: (row) => (row.batch ?? 0) + 1 },
-          ...(outcome === 'same' ? [] : [{ key: 'detail', title: outcome === 'different' ? 'What differs: the source (and what it becomes) / the target' : 'Why', render: (row) => (row.diff?.length
-            ? <Stack spacing={0.25}>{diffLineList(row.diff, t).map((one) => (
-              <Typography key={one.column} variant="body2" component="div" sx={{ fontSize: 12.5, overflowWrap: 'anywhere' }}>
-                <b>{one.column}</b>: {one.source} <Typography component="span" variant="inherit" color="text.secondary">/</Typography> {one.target}
-              </Typography>))}</Stack>
-            : <Typography variant="body2" component="span" sx={{ fontSize: 12.5, overflowWrap: 'anywhere' }}>{outcomeDetailText(row, t)}</Typography>) }]),
+          { key: 'id', title: 'Row of the source', isNoWrap: true, render: (row) => cell(row.id) },
+          ...(isTargetShown ? [{ key: 'targetId', title: 'Row of the target', isNoWrap: true, render: (row) => (row.targetId ? cell(row.targetId) : (row.targetIdList ?? []).length ? cell(t('{count} rows', { count: row.targetIdList.length })) : cell('–')) }] : []),
+          { key: 'outcome', title: 'Outcome', isNoWrap: true, render: (row) => <Typography component="span" variant="body2" title={t(OUTCOME_WHAT[row.outcome] ?? '')} sx={{ color: OUTCOME_COLOR[row.outcome] }}>{t(OUTCOME_LABEL[row.outcome] ?? row.outcome)}</Typography> },
+          ...(isBatchShown ? [{ key: 'batch', title: 'Batch', isNum: true, isNoWrap: true, render: (row) => (row.batch ?? 0) + 1 }] : []),
+          { key: 'detail', title: 'What differs (the source / the target), or why', render: (row) => (row.diff?.length ? <DiffList diff={row.diff} />
+            : <Typography variant="body2" component="span" sx={{ fontSize: 12.5, overflowWrap: 'anywhere', color: 'text.secondary' }}>{outcomeDetailText(row, t)}</Typography>) },
         ]} />
       {total > rowList.length && <Typography variant="caption" color="text.secondary">{t('The first {count} of {total}.', { count: rowList.length, total })}</Typography>}
     </Box>
   );
 }
 
-const outcomeFirst = (count) => OUTCOME_LIST.filter((key) => key !== 'same').find((key) => Number(count?.[key] || 0) > 0) ?? 'same';
+// the outcomes listed at first: those of a problem there are rows of, else every row
+const chosenFirst = (count) => OUTCOME_PROBLEM_LIST.filter((key) => Number(count?.[key] || 0) > 0);
 
-export function ReceiptView({ receipt, outcomeLoad }) {
+export function ReceiptView({ receipt, rowLoad, batch = null }) {
   const isCount = receipt.kind === 'row-count';
-  const [outcome, setOutcome] = useState(() => outcomeFirst(receipt.count));
+  const batchOne = batch === null || batch === undefined ? null : (receipt.batchList ?? []).find((one) => one.index === Number(batch)) ?? { index: Number(batch), state: 'pending' };
+  // the counts of the rows shown: of the batch, else of the action
+  const count = batchOne ? batchOne.count ?? null : receipt.count;
+  const [chosenList, setChosenList] = useState(() => chosenFirst(count));
   const [loaded, setLoaded] = useState(null);
-  const key = `${receipt.action?.id}:${receipt.state}:${JSON.stringify(receipt.count)}`;
+  const key = `${receipt.action?.id}:${batch}:${receipt.state}:${JSON.stringify(count)}`;
   useEffect(() => {
     if (isCount) return undefined;
-    if (!outcomeLoad) { setLoaded(outcome === 'same' ? { outcomeList: [], total: receipt.count?.same ?? 0, isSameLeftOut: true } : { outcomeList: receipt.sampleList?.[outcome] ?? [], total: receipt.count?.[outcome] ?? 0 }); return undefined; }
+    if (!rowLoad) {
+      // the first rows of each outcome the receipt carries; the rows that are the same are not among them
+      const list = (chosenList.length ? chosenList : OUTCOME_LIST).filter((one) => one !== 'same')
+        .flatMap((one) => (receipt.sampleList?.[one] ?? []).filter((row) => !batchOne || row.batch === batchOne.index));
+      const total = (chosenList.length ? chosenList : OUTCOME_LIST).filter((one) => one !== 'same').reduce((sum, one) => sum + Number(count?.[one] || 0), 0);
+      setLoaded({ outcomeList: list, total, isSameLeftOut: chosenList.length === 0 || chosenList.includes('same') });
+      return undefined;
+    }
     let isCurrent = true;
     setLoaded(null);
-    outcomeLoad(outcome).then((out) => { if (isCurrent) setLoaded(out); }).catch(() => { if (isCurrent) setLoaded({ outcomeList: [], total: 0 }); });
+    rowLoad(chosenList).then((out) => { if (isCurrent) setLoaded(out); }).catch((error) => { if (isCurrent) setLoaded({ outcomeList: [], total: 0, error: error.message }); });
     return () => { isCurrent = false; };
-  }, [outcome, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chosenList, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const countOf = (outcome) => count?.[outcome] ?? loaded?.countByOutcome?.[outcome] ?? 0;
   const batchDone = (receipt.batchList ?? []).filter((one) => one.state === 'done').length;
+  // the row of the target is said when rows are found by a key, or when one of them has another id
+  const isTargetShown = useMemo(() => receipt.identify?.by === 'key' || (loaded?.outcomeList ?? []).some((row) => (row.targetId && row.targetId !== row.id) || (row.targetIdList ?? []).length), [receipt.identify, loaded]);
+  const resultChip = receipt.state === 'done' ? <StatusChip status={receipt.isClean ? 'done' : 'warning'} label={receipt.isClean ? 'clean' : 'not clean'} />
+    : <StatusChip status={receipt.state === 'failed' ? 'failed' : 'pending'} label={ACTION_STATE_LABEL[receipt.state] ?? receipt.state} />;
   return (
-    <Stack spacing={1.75} sx={{ minHeight: 0 }}>
+    <Stack spacing={1.5} sx={{ minHeight: 0, flex: 1 }}>
       <KeyValue item={[
+        ['Tables', <TablePair key="tables" source={receipt.source} target={receipt.target} />],
         ['Check', t(ACTION_KIND_LABEL[receipt.kind] ?? receipt.kind)],
-        ['Tables', `${receipt.source?.tableName} (${receipt.source?.databaseName}) → ${receipt.target?.tableName} (${receipt.target?.databaseName})`],
         !isCount && ['Rows found by', identifyText(receipt.identify, t)],
         [isCount ? 'Rows of the source counted' : 'Rows of the source checked', filterShown(receipt.filter, receipt.filterText)],
         [isCount ? 'Rows of the target counted' : 'Rows of the target checked', filterShown(receipt.targetFilter, receipt.targetFilterText)],
-        ['Result', <Box key="result" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-          {receipt.state === 'done' ? <StatusChip status={receipt.isClean ? 'done' : 'warning'} label={receipt.isClean ? 'clean' : 'not clean'} /> : <StatusChip status={receipt.state === 'failed' ? 'failed' : 'pending'} label={ACTION_STATE_LABEL[receipt.state] ?? receipt.state} />}
-          {(receipt.batchList ?? []).length > 0 && <Typography component="span" variant="body2" color="text.secondary">{t('{done} of {count} batches done', { done: batchDone, count: receipt.batchList.length })}</Typography>}
-          {receipt.timeEnd && <Typography component="span" variant="body2" color="text.secondary">{timeShort(receipt.timeEnd)}</Typography>}
-        </Box>],
-        receipt.error && ['Error', String(receipt.error)],
+        batchOne
+          ? ['Batch', <Box key="batch" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <span>{t('{index} of {count}', { index: batchOne.index + 1, count: (receipt.batchList ?? []).length })}</span>
+            {(batchOne.lo || batchOne.hi) && <Typography component="span" variant="body2" color="text.secondary">{t('ids {lo} – {hi}', { lo: batchOne.lo ?? t('the first'), hi: batchOne.hi ?? t('the last') })}</Typography>}
+            <StatusChip status={batchOne.state === 'done' ? 'done' : batchOne.state === 'failed' ? 'failed' : 'pending'} label={ACTION_STATE_LABEL[batchOne.state] ?? batchOne.state} />
+            {batchOne.timeEnd && <Typography component="span" variant="body2" color="text.secondary">{timeShort(batchOne.timeEnd)}</Typography>}
+          </Box>]
+          : ['Result', <Box key="result" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            {resultChip}
+            {(receipt.batchList ?? []).length > 0 && <Typography component="span" variant="body2" color="text.secondary">{t('{done} of {count} batches done', { done: batchDone, count: receipt.batchList.length })}</Typography>}
+            {receipt.timeEnd && <Typography component="span" variant="body2" color="text.secondary">{timeShort(receipt.timeEnd)}</Typography>}
+          </Box>],
+        isCount && count && ['Rows', t('{source} in the source, {target} in the target: a difference of {difference}', { source: count.sourceCount ?? 0, target: count.targetCount ?? 0, difference: Math.abs((count.sourceCount ?? 0) - (count.targetCount ?? 0)) })],
+        (batchOne?.error || receipt.error) && ['Error', String(batchOne?.error ?? receipt.error)],
         receipt.keyIndex && ['Keys of the target', t('{rows} rows read: {empty} without a key, {twice} keys several rows have', { rows: receipt.keyIndex.rowCount ?? 0, empty: receipt.keyIndex.emptyCount ?? 0, twice: receipt.keyIndex.duplicateCount ?? 0 })],
+        !batchOne && (receipt.columnDiffList ?? []).length > 0 && ['Columns that differ', <Stack key="columns" direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+          {receipt.columnDiffList.map((one) => <Chip key={one.column} size="small" variant="outlined" color="warning" label={`${one.column} ${one.count}`} sx={{ height: 21, fontVariantNumeric: 'tabular-nums' }} />)}
+        </Stack>],
       ]} />
-      <CountFigureRow count={receipt.count} outcome={isCount ? undefined : outcome} onOutcome={isCount ? undefined : setOutcome} />
-      {(receipt.columnDiffList ?? []).length > 0 && (
-        <Box>
-          <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{t('Columns that differ')}</Typography>
-          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-            {receipt.columnDiffList.map((one) => <Chip key={one.column} size="small" variant="outlined" color="warning" label={`${one.column} ${one.count}`} sx={{ height: 21, fontVariantNumeric: 'tabular-nums' }} />)}
-          </Stack>
-        </Box>
-      )}
       {!isCount && (
         <>
-          {/* the rows of the outcome chosen above: its figure is the button */}
-          <Typography variant="subtitle2" sx={{ flex: 'none' }}>{t('Rows: {outcome}', { outcome: t(OUTCOME_LABEL[outcome]) })}</Typography>
-          <Box sx={{ flex: 1, minHeight: 120, overflowY: 'auto', mt: '6px !important' }}>
-            {loaded?.isSameLeftOut ? <Empty>{t('The rows that are the same are not listed by a trial: an execution keeps them.')}</Empty>
-              : <OutcomeTable rowList={loaded?.outcomeList} total={loaded?.total ?? 0} outcome={outcome} />}
+          {/* the rows: chosen by outcome, several at once; none chosen, every row */}
+          <FilterChipSet chosenList={chosenList} onChange={setChosenList} allLabel="Checked" allCount={count?.checked ?? loaded?.total} allHint={count ? leftOutHint(count) : ''}
+            itemList={OUTCOME_LIST.map((one) => ({ id: one, label: OUTCOME_SHORT[one], count: countOf(one), color: OUTCOME_COLOR[one], hint: `${t(OUTCOME_LABEL[one])}: ${t(OUTCOME_WHAT[one])}` }))} />
+          <Box sx={{ flex: 1, minHeight: 160, overflowY: 'auto', mt: '8px !important' }}>
+            {loaded?.error && <Typography variant="body2" color="error.main" sx={{ mb: 1 }}>{loaded.error}</Typography>}
+            {loaded?.isSameLeftOut && !rowLoad && <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.75 }}>{t('The rows that are the same are not listed here: only an execution keeps them.')}</Typography>}
+            <RowTable rowList={loaded?.outcomeList} total={loaded?.total ?? 0} isBatchShown={!batchOne} isTargetShown={isTargetShown}
+              empty={batchOne && batchOne.state !== 'done' ? 'No row: the batch is not done yet.' : undefined} />
           </Box>
         </>
       )}

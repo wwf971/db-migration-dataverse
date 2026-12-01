@@ -96,6 +96,29 @@ A key is compared as a text, trimmed and without case (as the database itself co
 - **The primary name of a lookup** is asked of the database with the row: the Web API answers it as the formatted value of the lookup (`Prefer: odata.include-annotations`), the local database joins the table referred to (`dmt/driver/base.py`: a column read as `{ logical, isLookup, isNameWanted }`, the name under `{logical}@name`).
 - **An option set mapping** has the shape every plan keeps them in, a migration plan as a migration check plan (a line of `choiceMapList`: `{ key, name, source: { param, choice }, target: { param, choice }, optionList: [{ source, target }], onMissing }`, [Option set mappings](dmt_core_plan.md#option-set-mappings)). One of the plan maps an option set of one database parameter to one of another; it is made by taking the two option sets from the database parameters, never from nothing. `onMissing` says what a source value the mapping has no pair for does: the row cannot be judged (`fail`), it is compared as empty (`null`), or as it is (`keep`). An option set is local (of one column) or global: a rule names the column, the reading says which option set it has.
 - What a rule needs and is not there is **an abnormality, the rule left out** (`RuleContext.missing_add`; the spec's `leftOutList`, each with why), the other rules compared: a column of either table that is not defined, the option set whose labels a rule compares, a mapping of a migration plan parameter, a table a lookup refers to, a column of the records referred to. What a rule says wrongly itself is a **problem of the plan**, said with the action and the column: a step that lacks a parameter, an operator used on a value of another type class (a warning), a lookup rule on columns that are not lookups on both sides (a warning: a name is only known of a lookup), a mapping of the plan's own that is not there, a pair of columns of the records referred to that names no column yet. A column of the key, or of a condition of the rows checked, that is not there leaves the whole action out: which rows are checked, and how they are found, cannot be judged without it.
+- **A column no row answers is never read**, never compared ([Columns no row answers](#columns-no-row-answers)): a party list, a column not valid for read. A rule comparing it is compiled as not compared with a warning; a key, a filter, a step or a pair of columns of the records a lookup refers to needing it is an error.
+
+### Columns no row answers
+
+**Dataverse refuses a whole page whose `$select` names a column no row answers**, so one such column compared made every batch of its action fail and the run pause (*Paused: a batch failed*), and nothing of the action was checked. Which columns they are is decided in one place, `column_unreadable_reason` of `snapshot_format.py`, from the reading ([The active reading](dmt_core_database.md#the-active-reading)):
+
+| the column | examples | what is lost by not reading it |
+| --- | --- | --- |
+| **not valid for read** (`isValidForRead: false`) | `usergroupid` of `businessunit`, `supportingsolutionid`, `filepointer` of `annotation`, `activedirectoryguid` of `systemuser` | nothing: no API answers it, and the migration cannot read it either |
+| **a party list** (type `PartyList`) | `to`, `cc`, `bcc`, `from` of an email; the attendees of an appointment | **who an activity was with**: its parties are rows of `activityparty`, never a value of the row, and they are not verified |
+| **calendar rules** (type `CalendarRules`) | `calendarrules` of `calendar` | the rules of a calendar, rows of `calendarrule`: not verified |
+
+**What the check does today:**
+
+- **It never reads one.** A rule proposed for it is `ignore`, with why ([Rules proposed](#rules-proposed)); a rule written comparing it is compiled as not compared (`judge: ignore`, `label` *not compared: why*) **and a warning of the plan**, the rest of the action compared: a plan written before needs no editing to run.
+- **What cannot do without it is an error**: a column of the key, of a condition of the rows checked, one a step looks at beside its value (`PlanResolver._unreadable_check`, on the columns the spec reads), a pair of columns of the records a lookup refers to (`_lookup_record_compile`). A plan with an error is never frozen, so it never reaches a batch.
+- **It is the platform's, not the plan's**: the tables an action reads are marked from the active reading of their database each time the plan is resolved (`TableResolver.readable_of`), the rules proposed too. A database read again is enough: the tables of the plan are not taken in again, their versions untouched. A reading made before `isValidForRead` was kept knows only the types (party lists, calendar rules), until the database is read again; an execution made before keeps the specs it froze, and fails as before when resumed.
+
+**Its limits** (what is left: [dmt_impl_TODO.md](dmt_impl_TODO.md#migration-check)):
+
+- **A party list is not verified.** An action says a row is the same while its parties differ: an email sent to someone else is *the same*.
+- **It is said by the plan alone**: a warning per column, the rule *not compared* (drawn as *Abandon* in the scenes), kept in the plan an execution froze. The result details of an action (its receipt) and the report do not say which columns were not compared, nor why.
+- **The parties can be checked by an action of their own**, written by hand: `activityparty` to `activityparty`, its rows found by their ids when the parties were migrated with them, by a key (`activityid`, `partyid`, `participationtypemask`) otherwise. Not tried on a real database yet; the migration itself does not carry parties yet ([Table maps](dmt_core_mig_plan.md#table-maps)).
 
 ### Rules from a table map
 
@@ -123,6 +146,7 @@ For a pair of tables no table map gives the rules of, the rules are proposed by 
 | matched by more than the same logical name | the same, with a note saying how it was found (*matched to new_preferredcontact: display names alike*) |
 | one of the columns left out (by default who made and changed a row, and when: the config `check.columnMatchExcludeList`) | `ignore`: *left out when the columns were matched* |
 | one the platform writes itself (`versionnumber`, `importsequencenumber`, …) | `ignore`, with why |
+| one no row answers, on either side (not valid for read, a party list: [Columns no row answers](#columns-no-row-answers)), matched or of the same name | `ignore`, with why |
 | no column of the target is likely enough; or one of the same name whose type cannot carry its values | `ignore`, with why: a person chooses |
 
 They are written into the action when it is made (unless the columns are not to be matched: then no column is compared yet), and changed freely.

@@ -6,7 +6,7 @@ types) without the shape of any of its apis.
     { format: dmt.schema/1,
       tableList: [{ logical, name, entitySet, primaryId, primaryName, isIntersect, isCustom,
                     columnList: [{ logical, name, type, isRequired, maxLength?, isValidForCreate,
-                                   isValidForUpdate, targetList?, navigation?, choice? }],
+                                   isValidForUpdate, isValidForRead?, targetList?, navigation?, choice? }],
                     keyList: [{ logical, columnList }] }],
       relationshipManyToManyList: [{ schema, intersect, table1, column1, navigation1,
                                      table2, column2, navigation2 }],
@@ -40,6 +40,10 @@ TYPE_LABEL_BY_TYPE = {
     'Owner': 'Owner',
     'EntityName': 'Entity name',
     'Virtual': 'Virtual',
+    # in a reading of a real database too, though no row answers the first two (column_unreadable_reason)
+    'PartyList': 'Party list',
+    'CalendarRules': 'Calendar rules',
+    'ManagedProperty': 'Managed property',
 }
 TYPE_BY_LABEL = {label.lower(): kind for kind, label in TYPE_LABEL_BY_TYPE.items()}
 TYPE_BY_LABEL.update({'text': 'String', 'choice': 'Picklist', 'lookup': 'Lookup', 'datetime': 'DateTime',
@@ -58,6 +62,27 @@ SYSTEM_COLUMN_REASON = {
     'overriddencreatedon': 'the plan writes createdon into it', 'importsequencenumber': 'a number of an import of the source',
     'owningbusinessunit': 'follows the owner', 'owninguser': 'follows the owner', 'owningteam': 'follows the owner',
 }
+
+# columns a row read never answers ($select refuses them, and with them the whole page): by their type,
+# so also of a reading made before isValidForRead was kept, and any column the metadata says is not
+# valid for read (kept as isValidForRead: false, only when false)
+UNREADABLE_TYPE_REASON = {
+    'PartyList': 'a party list: its parties are rows of activityparty, never a value of the row',
+    'CalendarRules': 'calendar rules: rows of calendarrule, never a value of the row',
+}
+REASON_NOT_VALID_FOR_READ = 'not valid for read: Dataverse never answers it in a row'
+
+
+def column_unreadable_reason(column: Optional[dict]) -> str:
+    """why a column cannot be read as a value of its row; '' when it can. The only place deciding it:
+    whatever reads rows (a check, a migration) asks it before naming a column in a read"""
+    if not column:
+        return ''
+    if column.get('type') in UNREADABLE_TYPE_REASON:
+        return UNREADABLE_TYPE_REASON[column['type']]
+    if column.get('isValidForRead') is False:
+        return REASON_NOT_VALID_FOR_READ
+    return ''
 
 # types that may carry each other's values, beyond the same type
 TYPE_COMPATIBLE = {('String', 'Memo'), ('Memo', 'String'), ('Integer', 'BigInt'), ('Integer', 'Decimal'), ('Integer', 'Double'),

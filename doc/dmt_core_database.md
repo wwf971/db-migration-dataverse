@@ -28,11 +28,13 @@ What a table is, as read, in every reading (the **neutral form**, `dmt/schema/sn
 { format: dmt.schema/1,
   tableList: [{ logical, name, entitySet, primaryId, primaryName, isIntersect, isCustom,
                 columnList: [{ logical, name, type, isRequired, maxLength?, isValidForCreate, isValidForUpdate,
-                               targetList?, navigation?, navigationByTarget?, choice? }],
+                               isValidForRead?, targetList?, navigation?, navigationByTarget?, choice? }],
                 keyList: [{ logical, columnList }] }],
   relationshipManyToManyList: [{ schema, intersect, table1, column1, navigation1, table2, column2, navigation2 }],
   choiceList: [{ name, displayName?, isGlobal, optionList: [{ value, label }] }] }
 ```
+
+**A column no row answers is kept in the reading, and said so**: by `isValidForRead: false` (the attribute metadata's `IsValidForRead`, kept only when false, as readings are large; a reading made before it was kept lacks it, and the database is read again to have it), or by its type (`PartyList`: to, cc, bcc…, its parties rows of `activityparty`; `CalendarRules`: rows of `calendarrule`). The migration plan and the pages still show such a column (a party list is valid for create), but **Dataverse refuses a whole `$select` naming one**, so whatever reads rows asks `column_unreadable_reason` of `snapshot_format.py` first, the one place deciding it. What it means for the data: a column not valid for read is the platform's own, answered by no API, so nothing of it is lost; **a party list is data** (who an activity was with), kept as rows of `activityparty`, and **neither the migration nor the check carries it yet**: the migration check never reads one and does not verify the parties ([Columns no row answers](chk_impl_action.md#columns-no-row-answers)); the migration proposes it as copied and fails on it until it is skipped by hand ([Table maps](dmt_core_mig_plan.md#table-maps)). It is the platform's, not a plan's: a table a plan copied before the database was read again learns it from the active reading each time the plan is resolved, its versions untouched.
 
 ## Scans
 

@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 from dmt.local.store import LocalDataverse, LocalError
-from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET
+from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, column_unreadable_reason
 from dmt.util.ids import guid_sort_key
 
 API_PREFIX_REGEX = re.compile(r'^/api/data/v[0-9.]+/')
@@ -293,6 +293,12 @@ class MockWebApi:
             found = re.match(r'^_(.+)_value$', name)
             logical = found.group(1) if found else name
             column = column_by.get(logical)
+            if column_unreadable_reason(column):
+                # a column the metadata has and the entity type of the Web API does not: asked for, Dataverse
+                # refuses the request; not asked for (no $select), it is not in the answer
+                if not select:
+                    continue
+                raise MockError(400, f"Could not find a property named '{name}' on type 'Microsoft.Dynamics.CRM.{table['logical']}'.", '0x80060888')
             if column and column.get('type') in LOOKUP_TYPE_SET:
                 out[f'_{logical}_value'] = row.get(logical)
                 if is_annotated and row.get(logical):
@@ -393,7 +399,7 @@ class MockWebApi:
             one = {'LogicalName': column['logical'], 'AttributeType': kind, 'DisplayName': label(column.get('name') or column['logical']),
                    'RequiredLevel': {'Value': 'ApplicationRequired' if column.get('isRequired') else 'None'},
                    'IsValidForCreate': column.get('isValidForCreate') is not False, 'IsValidForUpdate': column.get('isValidForUpdate') is not False,
-                   'AttributeOf': None, 'IsPrimaryId': column['logical'] == table.get('primaryId'), 'IsPrimaryName': column['logical'] == table.get('primaryName')}
+                   'IsValidForRead': column.get('isValidForRead') is not False, 'AttributeOf': None, 'IsPrimaryId': column['logical'] == table.get('primaryId'), 'IsPrimaryName': column['logical'] == table.get('primaryName')}
             if cast in ('StringAttributeMetadata', 'MemoAttributeMetadata'):
                 one['MaxLength'] = column.get('maxLength') or 100
             if cast == 'LookupAttributeMetadata':
