@@ -1,9 +1,12 @@
-// Migration executions (doc/dmt_core_mig_exec.md): a plan run, as it was when the execution was made.
-// The page of one says its state and why (before, ongoing, paused and why, exited: finished or
-// ended), runs, pauses and ends it, binds the accounts each side is worked through (between runs),
-// shows the actions as a map of blocks and as the scenes of its plan coloured by their states, the
-// counts of the records, the conflicts and failures record by record, and the runs, each with the
-// accounts it ran with. While a run goes, it is read again every second.
+// Migration executions (doc/dmt_core_mig_exec.md): a migration plan frozen into a resource of its own and
+// run. The page of one says where its plan came from (said, never followed: a click reads the plan as it
+// froze it, MigPlanRead), its state and why (before, ongoing, paused and why, exited: finished or ended),
+// runs, pauses and ends it, binds the accounts each side is worked through (between runs), shows the
+// actions as a map of blocks and as the scenes of how its plan runs coloured by their states, the counts
+// of the records, the conflicts and failures record by record, the runs (each with the accounts it ran
+// with), every error met and the log of what the runs did (CheckRunLog.jsx, told from its journal), and
+// its report, written as a file at any moment (the export of CheckReport.jsx, of the kind mig). While a
+// run goes, it is read again every second.
 import { useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
@@ -32,6 +35,13 @@ import { NumberField } from '../components/NumberField.jsx';
 import { ACTION_KIND_LABEL, ACTION_STATE_LIST, actionCountText, actionLabelOf, actionStateOf, groupLabelOf, migPlanScoped } from '../graph/mig-plan-scenes.js';
 import { DiagramAttachedSection } from './Diagram.jsx';
 import { PlanScenes, shownCountText, useSideTableScope } from './MigPlan.jsx';
+import { ErrorSection, LogSection, PrintedSection } from './CheckRunLog.jsx';
+import { ReportExportDialog } from './CheckReport.jsx';
+import { planFromText } from './check-data.js';
+import { exportOfPathRegister } from '../file/file-act.js';
+import { pathSegmentList } from '../resource.js';
+import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
+import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import { act } from './dialog-act.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
@@ -85,14 +95,14 @@ function stateSentence(exec, manualLabel) {
 
 export const MigExecList = observer(function MigExecList() {
   const execList = store.listShown(store.execList);
-  const planExecutable = store.planList.some((one) => one.isExecutable);
+  const hasPlan = store.planList.length > 0;
   return (
     <Page kind="mig-exec" title={t('Migration executions')}
-      lead={t('A plan run, as it was when the execution was made: paused at any moment, given other accounts and run again, as many times as needed, until it is over. What it did is the log of its actions and the outcome of every record.')}
-      action={<ActionButton icon={<AddOutlined />} variant="contained" disabled={!planExecutable} disabledWhy={t('No migration plan can be executed yet: derive one from a schema, and see its problems.')} onClick={() => store.dialogOpen('mig-exec-create')}>{t('New execution')}</ActionButton>}>
+      lead={t('A migration plan frozen into a resource of its own and run: paused at any moment, given other accounts and run again, as many times as needed, until it is over. It says which version of which plan it was made from, and follows none of it. What it did is the log of its actions and the outcome of every record.')}
+      action={<ActionButton icon={<AddOutlined />} variant="contained" disabled={!hasPlan} disabledWhy={t('There is no migration plan yet: make one first.')} onClick={() => store.dialogOpen('mig-exec-create')}>{t('New execution…')}</ActionButton>}>
       <Section>
         <DataTable tableId="execution" rowList={execList} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/mig-exec/${row.id}`)}
-          empty={planExecutable ? 'No execution yet.' : 'No execution yet: derive an executable plan first.'}
+          empty={hasPlan ? 'No execution yet: Execute on the page of a migration plan freezes it into one.' : 'No execution yet: make a migration plan first.'}
           columnList={[
             { key: 'name', title: 'Execution', render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
             { key: 'state', title: 'State', isNoWrap: true, render: (row) => <ExecStateChip exec={row} /> },
@@ -102,7 +112,8 @@ export const MigExecList = observer(function MigExecList() {
                 <Typography variant="caption" color="text.secondary" noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{countPad(row.progress?.actionDone, row.progress?.actionTotal)}/{row.progress?.actionTotal ?? 0}</Typography>
               </Stack>) },
             { key: 'count', title: 'Records', render: (row) => actionCountText(row.count) },
-            { key: 'plan', title: 'Plan', render: (row) => (row.plan?.key ? <ResourceLink path={`/mig-plan/${row.plan.key}`} /> : '') },
+            // where its plan came from: said, never followed (the plan may have changed since, or be gone)
+            { key: 'from', title: 'Made from', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{planFromText(row.from, t)}</Typography> },
             { key: 'timeCreated', title: 'Made', isNoWrap: true, render: (row) => timeShort(row.timeCreated) },
           ]} />
       </Section>
@@ -129,14 +140,10 @@ function bindingText(side, one) {
   return t('The {side} through the connection {name}', { side: t(side), name });
 }
 
-const EVENT_SHOWN = new Set(['run-start', 'run-end', 'run-interrupted', 'run-stop-request', 'step-start', 'step-done', 'step-fail', 'task-fail', 'step-reopen', 'exec-exit', 'instance-create']);
-const EVENT_WORD = { 'run-start': 'run started', 'run-end': 'run ended', 'run-interrupted': 'a run found unfinished', 'run-stop-request': 'pause asked', 'step-start': 'action started', 'step-done': 'action done',
-  'step-fail': 'action failed', 'task-fail': 'attempt failed', 'step-reopen': 'done again by this run', 'exec-exit': 'ended', 'instance-create': 'made' };
 
 export const MigExecDetail = observer(function MigExecDetail({ id }) {
   const [data, setData] = useState(null);
   const [plan, setPlan] = useState(null);
-  const [eventList, setEventList] = useState([]);
   const [outcome, setOutcome] = useState({ conflict: null, failed: null });
   const [outcomeShown, setOutcomeShown] = useState('conflict');
   const [isStarting, setIsStarting] = useState(false);
@@ -145,15 +152,14 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
     const next = await store.call('mig-exec/get', { id }).catch((error) => ({ error: error.message }));
     setData(next);
     if (next.error) return next;
-    const event = await store.call('mig-exec/event/list', { id, since: 0, limit: 100000 }).catch(() => ({ eventList: [] }));
-    setEventList(event.eventList.filter((one) => EVENT_SHOWN.has(one.type)).slice(-80).reverse());
     return next;
   };
   const outcomeLoad = () => Promise.all(['conflict', 'failed'].map((kind) => store.call('mig-exec/outcome/list', { id, outcome: kind, limit: 300 }).catch(() => ({ outcomeList: [], total: 0 }))))
     .then(([conflict, failed]) => setOutcome({ conflict, failed }));
   useEffect(() => { setData(null); setPlan(null); setOutcome({ conflict: null, failed: null }); }, [id]);
   useEffect(() => { load(); outcomeLoad(); }, [id, store.refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { store.call('mig-exec/plan', { id }).then(setPlan).catch((error) => setPlan({ error: error.message })); }, [id]);
+  // the plan it froze, a resource of its own: what it compiled to, as the scenes of how it runs read it
+  useEffect(() => { store.call('mig-exec/frozen', { id }).then((frozen) => setPlan({ ...frozen.compiled, name: frozen.view?.name ?? '', hash: frozen.hash })).catch((error) => setPlan({ error: error.message })); }, [id]);
   // the actions shown (the blocks and the scenes) narrowed by a table scope of each side
   // (doc/dmt_core_scope.md#narrowing-a-view), remembered as the view mig-exec:{id}
   const sideScope = useSideTableScope(`mig-exec:${id}`, { source: plan?.source?.database, target: plan?.target?.database });
@@ -190,11 +196,18 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
   const count = data.count || {};
   return (
     <Page kind="mig-exec" path={path} status={status} title={data.name} isExample={data.isExample} badge={<ExecStateChip exec={data} />}
+      // where its plan came from, said and never followed: the plan as it froze it opens read only
+      sub={<Stack direction="row" spacing={1} sx={{ mt: 0.75, alignItems: 'center' }}>
+        <Chip size="small" icon={<ResourceIcon kind="mig-plan" size={16} />} sx={{ pl: 0.5 }} label={t('Made from {what}', { what: planFromText(data.from, t) })}
+          onClick={() => store.dialogOpen('mig-plan-read', { execId: id })} />
+        {data.from?.plan && store.graph.get(`/mig-plan/${data.from.plan}`) && <Typography variant="caption" color="text.secondary">{t('The plan may have changed since: what runs is the plan as frozen.')}</Typography>}
+      </Stack>}
       lead={stateSentence(data, manualWaiting[0]?.label)}
       action={<>
         <ActionButton icon={data.state === 'before' ? <PlayArrowOutlined /> : <ReplayOutlined />} variant="contained" busyKey="exec-run" disabled={!canRun} disabledWhy={t(isOver ? 'It has exited: make a new execution to run the plan again.' : isOngoing ? 'It is going already.' : 'It is starting.')} onClick={run}>{data.state === 'before' ? t('Run') : t('Run again')}</ActionButton>
         <ActionButton icon={<PauseOutlined />} busyKey="exec-pause" disabled={!isOngoing} disabledWhy={t('It is not going: nothing to pause.')} onClick={() => store.run('exec-pause', () => store.call('mig-exec/pause', { id }), 'Pausing: the actions going end at their next page.')}>{t('Pause')}</ActionButton>
         <ActionButton icon={<ExitToAppOutlined />} disabled={isOngoing || isOver} disabledWhy={t(isOngoing ? 'Pause it first.' : 'It has exited already.')} onClick={() => store.dialogOpen('mig-exec-exit', { id, name: data.name })}>{t('Exit…')}</ActionButton>
+        <ActionButton icon={<SaveAltOutlined />} onClick={() => store.dialogOpen('mig-report-export', { id, name: data.name })}>{t('Export a report…')}</ActionButton>
         {isApp() && <ActionButton icon={<FolderOpenOutlined />} onClick={() => window.dmtApp.pathOpen(`${store.projectRoot}/${data.dir}`)}>{t('Folder')}</ActionButton>}
       </>}>
       {manualWaiting.length > 0 && (
@@ -275,18 +288,14 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
             { key: 'binding', title: 'Accounts', render: (row) => <Box sx={{ minWidth: 200 }}>{runBindingText(row.binding)}</Box> },
             { key: 'request', title: 'Requests', isNum: true, render: (row) => Object.values(row.stat || {}).reduce((sum, one) => sum + (one.request || 0), 0) || '' }]} />
       </Section>
-      <Section title={t('Journal')} lead={t('The latest events, newest first; every event is in journal.jsonl of its run folder.')}>
-        <Box sx={{ maxHeight: 360, overflowY: 'auto' }}>
-          <DataTable rowList={eventList} rowKey={(row) => `${row.time}:${row.type}:${row.stepId ?? ''}`}
-            columnList={[{ key: 'time', title: 'When', isNoWrap: true, render: (row) => timeShort(row.time) }, { key: 'type', title: 'Event', isNoWrap: true, render: (row) => t(EVENT_WORD[row.type] ?? row.type) },
-              { key: 'what', title: 'What', render: (row) => (
-                <Typography variant="body2" component="span">
-                  {row.stepId ? (actionMap.has(row.stepId) ? actionLabelOf(plan, actionMap.get(row.stepId)) : row.stepId) : ''}
-                  {row.reason ? ` ${t(row.reason)}` : ''}{row.note ? ` ${row.note}` : ''}
-                  {row.error && <Typography component="span" variant="body2" color="error"> {String(row.error).slice(0, 240)}</Typography>}
-                </Typography>) }]} />
-        </Box>
-      </Section>
+      <Section title={t('Report')}
+        lead={data.hasReport ? t('Kept as an item of its own once the execution was over: its counts by table, every action, what its runs did, every error.') : t('Built at any moment from what the runs left so far: written as a file of its own, complete or not, with the plan as frozen and the execution as it was as chosen.')}
+        action={<>
+          {data.hasReport && <ActionButton icon={<ArticleOutlined />} onClick={() => store.go(`${path}/report`)}>{t('Read it')}</ActionButton>}
+          <ActionButton icon={<SaveAltOutlined />} onClick={() => store.dialogOpen('mig-report-export', { id, name: data.name })}>{t('Export a report…')}</ActionButton>
+        </>} />
+      <ErrorSection errorList={data.errorList ?? []} />
+      <LogSection logList={data.logList ?? []} />
       <DiagramAttachedSection path={path} />
     </Page>
   );
@@ -387,7 +396,7 @@ const BindingFields = observer(function BindingFields({ databaseBySide, value, o
 });
 
 const MigExecCreate = observer(function MigExecCreate({ plan: planGiven, onClose }) {
-  const planList = store.listShown(store.planList).filter((one) => one.isExecutable);
+  const planList = store.listShown(store.planList);
   const [plan, setPlan] = useState(planGiven || planList[0]?.id || '');
   const [name, setName] = useState('');
   const [binding, setBinding] = useState({});
@@ -396,14 +405,14 @@ const MigExecCreate = observer(function MigExecCreate({ plan: planGiven, onClose
   const databaseBySide = { source: planItem?.source?.database, target: planItem?.target?.database };
   return (
     <FormDialog title={t('New migration execution')} actionLabel={t('Make')} busyKey="exec-create" isDisabled={!plan} onClose={onClose}
-      lead={t('It runs the head of the plan, copied into its run folder and frozen: a plan derived again later changes nothing of it. It lies where its plan lies: {where}.',
+      lead={t('The plan as it is read now frozen into a resource of its own, the version it came from kept as it was: what becomes of the plan later changes nothing of it. It lies where its plan lies: {where}.',
         { where: planItem?.isExample ? t('the example {name}', { name: store.exampleLabel(planItem) }) : t('your data, kept out of git') })}
       onAction={() => act('exec-create', () => store.call('mig-exec/create', {
         plan, name: name.trim() || placeholder,
         binding: Object.fromEntries(Object.entries(binding).map(([side, value]) => [side, bindingOf(value || '')]).filter(([, value]) => value)),
       }), { go: (out) => `/mig-exec/${out.id}` })}>
-      {planList.length === 0 && <Typography variant="body2" color="text.secondary">{t('No executable plan yet: derive one first.')}</Typography>}
-      <SelectField label={t('Plan')} value={plan} onChange={setPlan} optionList={planList.map((one) => ({ value: one.id, label: t('{name} ({count} actions)', { name: one.name, count: one.actionCount }) }))} />
+      {planList.length === 0 && <Typography variant="body2" color="text.secondary">{t('No migration plan yet: make one first.')}</Typography>}
+      <SelectField label={t('Migration plan')} value={plan} onChange={setPlan} optionList={planList.map((one) => ({ value: one.id, label: t('{name} ({count} table maps)', { name: one.name, count: one.tableMapCount ?? 0 }) }))} />
       <NameField autoFocus={false} value={name} onChange={setName} placeholder={placeholder} />
       {planItem && <BindingFields databaseBySide={databaseBySide} value={binding} onChange={setBinding} />}
     </FormDialog>
@@ -467,7 +476,7 @@ const MigExecAction = observer(function MigExecAction({ id, action: actionId, on
   const [shown, setShown] = useState('');
   useEffect(() => {
     store.call('mig-exec/get', { id }).then(setData).catch(() => {});
-    store.call('mig-exec/plan', { id }).then(setPlan).catch(() => {});
+    store.call('mig-exec/frozen', { id }).then((frozen) => setPlan({ ...frozen.compiled, name: frozen.view?.name ?? '', hash: frozen.hash })).catch(() => {});
   }, [id]);
   useEffect(() => { store.call('mig-exec/outcome/list', { id, action: actionId, ...(shown ? { outcome: shown } : {}), limit: 500 }).then(setOutcome).catch(() => setOutcome({ outcomeList: [], total: 0 })); }, [id, actionId, shown]);
   const action = plan?.actionList?.find((one) => one.id === actionId);
@@ -517,4 +526,14 @@ function MigExecRun({ run, onClose }) {
   );
 }
 
-export const migExecDialogs = { 'mig-exec-create': MigExecCreate, 'mig-exec-bind': MigExecBind, 'mig-exec-exit': MigExecExit, 'mig-exec-action': MigExecAction, 'mig-exec-run': MigExecRun };
+// the menu of the header exports a report on the page of an execution (file/file-act.js exportOfPath)
+exportOfPathRegister((path) => {
+  const [root, id, sub] = pathSegmentList(path);
+  if (root !== 'mig-exec' || !id || sub) return null;
+  const name = store.graph.get(`/mig-exec/${id}`)?.label ?? id;
+  return { label: t('Export a report of {name}…', { name }), onClick: () => store.dialogOpen('mig-report-export', { id, name }) };
+});
+
+const MigReportExport = (props) => <ReportExportDialog kind="mig" {...props} />;
+
+export const migExecDialogs = { 'mig-report-export': MigReportExport, 'mig-exec-create': MigExecCreate, 'mig-exec-bind': MigExecBind, 'mig-exec-exit': MigExecExit, 'mig-exec-action': MigExecAction, 'mig-exec-run': MigExecRun };

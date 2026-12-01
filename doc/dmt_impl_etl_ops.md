@@ -1,13 +1,13 @@
-<!-- The ETL operators: the operators of a value and a pipeline of them, values compared as their type means it, row filters; declared once, read by the backend and by the app; the step editor, the filter editor and the drawing of a pipeline. Used by the migration schema, the plan compiled from it and the check actions. Parent document: dmt_impl.md -->
+<!-- The ETL operators: the operators of a value and a pipeline of them, values compared as their type means it, row filters; declared once, read by the backend and by the app; the step editor, the filter editor and the drawing of a pipeline. Used by the migration plan (its table maps, what it compiles to and its execution) and by the check actions of the migration check. Parent document: dmt_impl.md -->
 
 # The ETL Operators: Design
 
-**What is common to everything that carries values from a table to another, or holds the values of one against those of another**, in one module with nothing of a migration or of a check in it: `backend/dmt/etl/` and `app/frontend/src/etl/`. Its users:
+**What is common to everything that carries values from a table to another, or holds the values of one against those of another**, in one module with nothing of a migration or of a migration check in it: `backend/dmt/etl/` and `app/frontend/src/etl/`. Its users:
 
 | user | what it takes |
 | --- | --- |
-| the migration schema ([dmt_core_mig_schema.md](dmt_core_mig_schema.md)) | the steps of a column (`stepList`), edited with the step editor, drawn as a pipeline |
-| the plan and its execution ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#operators)) | a row converted column by column through its steps; a record found in the target compared with `value_equal` |
+| the migration plan ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#operators)) | the steps of a column of a table map (`stepList`), edited with the step editor, drawn as a pipeline |
+| the migration execution ([dmt_impl_execution.md](dmt_impl_execution.md#the-actions-as-steps)) | a row converted column by column through its steps, as the plan compiled them; a record found in the target compared with `value_equal` |
 | the check actions ([chk_impl_action.md](chk_impl_action.md#column-rules)) | the same pipelines on the source value (and on the target value), the same comparison, and row filters |
 
 ```text
@@ -119,11 +119,11 @@ filter:
 
 | component | what it is | used by |
 | --- | --- | --- |
-| `EtlStepEditor` | the steps of a pipeline, in order: an operator chosen from the groups (those not for the type class of the column are listed apart, not hidden), its parameters as fields, a name, moved up and down; under them **a value typed is shown after every step**, by the backend | a column of a table map (`MigSchemaDialog.jsx`), a column rule and a key column of a check action (`CheckPlanDialog.jsx`) |
+| `EtlStepEditor` | the steps of a pipeline, in order: an operator chosen from the groups (those not for the type class of the column are listed apart, not hidden), its parameters as fields, a name, moved up and down; under them **a value typed is shown after every step**, by the backend | a column of a table map (`MigPlanDialog.jsx`), a column rule and a key column of a check action (`CheckPlanDialog.jsx`) |
 | `EtlFilterEditor` | a filter as nested groups (*All of*, *Any of*, *None of*: the general `LogicEditor`), a condition a line: its column, its condition (those of the type class of the column), its value typed as the column types it; `topAction` holds the conditions said at once of its user | the rows of the source and of the target a check action checks (with the filter drawn under it by `LogicDiagram`) |
 | `EtlPipelineDiagram` | a pipeline drawn: the source column, a card per step, the target column; **a check meets in the middle** (the steps of the source value from the left, those of the target value from the right, at the card *the same?*); an abandoned one ends on the Abandon card | the same dialogs, while the steps are edited |
 
-The cards are those of react-doc's card diagram framework (`card-note`, `operator-node`, `operator-abandon` of the migration views of cloud-dev-vis), the same a migration schema and a plan draw their pipelines with in their scenes: an operator looks the same wherever it is drawn. `etl-diagram.js` builds the data (`etlPipelineDiagramBuild`), `DiagramStill` draws it, fitted to its place while it is not much wider, scrolled when it is.
+The cards are those of react-doc's card diagram framework (`card-note`, `operator-node`, `operator-abandon` of the migration views of cloud-dev-vis), the same the scenes of a migration plan draw its pipelines with: an operator looks the same wherever it is drawn. `etl-diagram.js` builds the data (`etlPipelineDiagramBuild`), `DiagramStill` draws it, fitted to its place while it is not much wider, scrolled when it is.
 
 `stepText`, `stepListText`, `filterText` say a step, a pipeline and a filter in the language shown (they take the app's `t`). **A condition is a sentence whose word order is the language's**: `{column} {op} {value}` in English, the value before its condition in Japanese (`statecode が 0 と等しい`), `not ({text})` likewise, so the label of a condition is written to stand where its language puts it. `stepProblem` and `filterProblem` say what one lacks before it can be kept, as the backend checks it.
 

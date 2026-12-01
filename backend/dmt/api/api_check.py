@@ -83,7 +83,7 @@ def api_check_plan_version_checkout(ctx, id: str, version: str, isDiscarded: boo
     return plan_version_checkout(ctx.project, id, version, isDiscarded)
 
 
-@api('check/plan/localize', 'what a check plan takes from a parameter copied into it: of a database (whose tables are the plan\'s already), the option sets their columns use (choiceList; none named: all) and the scopes of the database it is narrowed by; of a migration schema, the rules and mappings its actions take from it. No action changes')
+@api('check/plan/localize', 'what a check plan takes from a parameter copied into it: of a database (whose tables are the plan\'s already), the option sets their columns use (choiceList; none named: all) and the scopes of the database it is narrowed by; of a migration plan, the rules and mappings its actions take from it. No action changes')
 def api_check_plan_localize(ctx, id: str, param: str, tableList: Optional[List[str]] = None, choiceList: Optional[List[str]] = None, isScopeTaken: bool = True):
     from dmt.check.check_plan import plan_localize
     return plan_localize(ctx.project, id, param, tableList, choiceList, isScopeTaken)
@@ -107,10 +107,10 @@ def api_check_plan_depend_drop(ctx, id: str, table: str, column: str, side: str 
     return plan_depend_drop(ctx.project, id, table, column, side)
 
 
-@api('check/plan/create', 'a check plan made at once: empty, with paramList, or from a migration schema (schema: its two databases and itself as parameters, an action per table map)')
-def api_check_plan_create(ctx, name: str = '', description: str = '', schema: str = '', paramList: Optional[List[dict]] = None):
+@api('check/plan/create', 'a migration check plan made at once: empty, with paramList, or from a migration plan (migPlan: its two databases and itself as parameters, an action per table map)')
+def api_check_plan_create(ctx, name: str = '', description: str = '', migPlan: str = '', paramList: Optional[List[dict]] = None):
     from dmt.check.check_plan import plan_create
-    return plan_create(ctx.project, name, description, schema, paramList)
+    return plan_create(ctx.project, name, description, migPlan, paramList)
 
 
 @api('check/plan/update', 'the name, description, note of a check plan; its options (batchSize, pageSize, maxConcurrency, sampleMax, retryMax); the order of its actions')
@@ -126,7 +126,7 @@ def api_check_plan_remove(ctx, id: str):
     return {'removedList': plan_remove(ctx.project, id)}
 
 
-@api('check/plan/param/set', 'a parameter of a check plan added, or the one of its id bound anew (to another instance of its type, or to none): { id?, type: database, database?, connection? | pool? } or { id?, type: mig-schema, schema? }')
+@api('check/plan/param/set', 'a parameter of a check plan added, or the one of its id bound anew (to another instance of its type, or to none): { id?, type: database, database?, connection? | pool? } or { id?, type: mig-plan, plan? }')
 def api_check_plan_param_set(ctx, id: str, param: dict):
     from dmt.check.check_plan import plan_param_set
     return plan_param_set(ctx.project, id, param)
@@ -198,13 +198,13 @@ def api_check_plan_choice_copy(ctx, id: str, param: str, choiceList: List[str]):
     return plan_choice_copy(ctx.project, id, param, choiceList)
 
 
-@api('check/plan/table-map/list', 'the table maps and option set maps of a migration schema parameter: what an action may take its rules from')
+@api('check/plan/table-map/list', 'the table maps and option set mappings of a migration plan parameter: what an action may take its rules from')
 def api_check_plan_table_map_list(ctx, id: str, param: str):
     from dmt.check.check_plan import plan_table_map_list
     return plan_table_map_list(ctx.project, id, param)
 
 
-@api('check/plan/action/add', 'actions added: { from: table-map, param, tableList } one per table map of a schema parameter; { source: { param, table }, target: { param, table }, kind? } one for a pair of tables, its rules proposed from the names; { action } one written whole')
+@api('check/plan/action/add', 'actions added: { from: table-map, param, mapList } one per table map of a migration plan parameter; { source: { param, table }, target: { param, table }, kind? } one for a pair of tables, its rules proposed from the names; { action } one written whole')
 def api_check_plan_action_add(ctx, id: str, add: dict):
     from dmt.check.check_plan import plan_action_add
     return plan_action_add(ctx.project, id, add)
@@ -290,7 +290,7 @@ def api_check_plan_choice_set(ctx, id: str, map: dict, key: str = ''):
     return plan_choice_set(ctx.project, id, map, key)
 
 
-@api('check/plan/choice/import', 'an option set mapping of a migration schema parameter copied into the plan under a name of its own (name: an alias): its option sets those of the database parameters standing for the schema\'s databases')
+@api('check/plan/choice/import', 'an option set mapping of a migration plan parameter copied into the plan under a name of its own (name: an alias): its option sets those of the database parameters standing for the migration plan\'s databases')
 def api_check_plan_choice_import(ctx, id: str, param: str, key: str, name: str = ''):
     from dmt.check.check_plan import plan_choice_import
     return plan_choice_import(ctx.project, id, param, key, name)
@@ -353,10 +353,10 @@ def api_check_exec_receipt(ctx, id: str, action: str):
     return CheckExec(ctx.project, id).receipt(action)
 
 
-@api('check/exec/outcome/list', 'the outcomes of the rows of an action: of an outcome (same, different, missing, ambiguous, failed), of a batch')
-def api_check_exec_outcome_list(ctx, id: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0):
+@api('check/exec/outcome/list', 'the outcomes of the rows of an action: of an outcome (same, different, missing, ambiguous, failed) or of several (outcomeList), of a batch; with how many rows of each outcome the action or the batch holds (countByOutcome)')
+def api_check_exec_outcome_list(ctx, id: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0, outcomeList: Optional[List[str]] = None):
     from dmt.check.check_exec import CheckExec
-    return CheckExec(ctx.project, id).outcome_list(action, outcome, batch, limit, offset)
+    return CheckExec(ctx.project, id).outcome_list(action, outcomeList if outcomeList is not None else outcome, batch, limit, offset)
 
 
 @api('check/exec/report', 'the report of a check execution: the item written when it completed, else as it is now (isLive)')
@@ -407,10 +407,10 @@ def api_check_report_receipt(ctx, key: str, action: str):
     return report_receipt(ctx.project, key, action)
 
 
-@api('check/report/outcome/list', 'the outcomes of the rows of an action of a report, from the run folder its file carries (written with the execution)')
-def api_check_report_outcome_list(ctx, key: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0):
+@api('check/report/outcome/list', 'the outcomes of the rows of an action of a report, from the run folder its file carries (written with the execution): of an outcome or of several (outcomeList), of a batch; with countByOutcome')
+def api_check_report_outcome_list(ctx, key: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0, outcomeList: Optional[List[str]] = None):
     from dmt.check.check_report import report_outcome_list
-    return report_outcome_list(ctx.project, key, action, outcome, batch, limit, offset)
+    return report_outcome_list(ctx.project, key, action, outcomeList if outcomeList is not None else outcome, batch, limit, offset)
 
 
 @api('check/report/remove', 'a check report imported taken out, with its run folder (one opened from its file is closed instead)')

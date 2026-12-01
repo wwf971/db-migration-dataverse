@@ -5,7 +5,7 @@ import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import LockOutlined from '@mui/icons-material/LockOutlined';
-import { RenameButton, ResourceIcon, StickyHead } from '../components/index.jsx';
+import { HeadLine, RenameButton, ResourceIcon, StickyHead, TitleLine } from '../components/index.jsx';
 import { t } from '../i18n.js';
 
 // what each target is called where it is said
@@ -25,15 +25,13 @@ export const WorkPage = observer(function WorkPage({ kind, title, path, badge, l
     <Box sx={{ height: '100%', minHeight: 600, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', px: 2, pt: 2.5, pb: 2 }}>
       {/* its head stays while a short window scrolls the page (StickyHead: doc/dmt_core_principle.md#the-app) */}
       <StickyHead gutter={2} sx={{ pb: 0.75 }}>
-        <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5, minWidth: 0 }}>
-            <ResourceIcon kind={kind} size={30} />
+        <HeadLine action={action}>
+          <TitleLine variant="h5" icon={<ResourceIcon kind={kind} size={30} />}>
             <Typography variant="h5" component="h1">{title}</Typography>
             {path && <RenameButton path={path} name={title} />}
             {badge}
-          </Stack>
-          {action && <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>{action}</Stack>}
-        </Stack>
+          </TitleLine>
+        </HeadLine>
       </StickyHead>
       {lead && <Typography color="text.secondary" sx={{ maxWidth: 860, fontSize: 14, flex: 'none' }}>{lead}</Typography>}
       {children}

@@ -11,20 +11,21 @@ export const KIND = {
   pool: { icon: 'layers', tone: 'amber', one: 'Connection pool', many: 'Connection pools', what: 'Several connections to one database, worked through side by side.' },
   database: { icon: 'database', tone: 'blue', one: 'Database', many: 'Databases', what: 'What is migrated from and to.' },
   canvas: { icon: 'network', tone: 'teal', one: 'Canvas', what: 'Tables of a database as they were read, looked at together.' },
-  // what a database or a check plan holds beside its readings (doc/dmt_core_scope.md, dmt_core_database.md#the-migration-order-of-tables)
+  // what a database or a plan holds beside its readings (doc/dmt_core_scope.md, dmt_core_database.md#the-migration-order-of-tables)
   scope: { icon: 'filter', tone: 'blue', one: 'Scope', many: 'Scopes', what: 'A set of tables, or a set of option sets: what is of concern, named by logical name, display name, or both.' },
   'table-order': { icon: 'waypoints', tone: 'violet', one: 'Migration order', many: 'Migration orders', what: 'The order the tables of a database can be migrated in, told from their lookups.' },
-  // the migration (doc/dmt_core.md): a schema between two databases, a plan derived from it, its executions
-  'mig-schema': { icon: 'book', tone: 'violet', one: 'Migration schema', many: 'Migration schemas', what: 'What should happen between a source and a target database, on frozen readings of both.' },
-  'mig-plan': { icon: 'list-checks', tone: 'slate', one: 'Migration plan', many: 'Migration plans', what: 'How it happens: operator nodes and actions with dependencies.' },
-  'mig-exec': { icon: 'play', tone: 'green', one: 'Migration execution', many: 'Migration executions', what: 'A plan run: accounts bound run by run, the log of its actions.' },
+  // the migration (doc/dmt_core.md): a plan between two databases (one document in versions: its own tables,
+  // its table maps, how it runs), its executions (each freezing it), their reports (written as files, read again)
+  'mig-plan': { icon: 'book', tone: 'violet', one: 'Migration plan', many: 'Migration plans', what: 'What should happen between a source and a target database, and how: tables of its own, a table map each, the actions it compiles to. One document kept in versions.' },
+  'mig-exec': { icon: 'play', tone: 'green', one: 'Migration execution', many: 'Migration executions', what: 'A migration plan frozen into a resource of its own and run: accounts bound run by run, the log of its actions.' },
+  'mig-report': { icon: 'file-check', tone: 'green', one: 'Migration execution report', many: 'Migration execution reports', what: 'What a migration execution did, at any moment of it: counts by table, every action, the runs, the log, the errors met. Written as a file, read again here.' },
   diagram: { icon: 'workflow', tone: 'teal', one: 'Diagram', many: 'Diagrams', what: 'An explanation drawn as a card diagram, attached to what it explains.' },
-  // the tool Migration check (doc/chk_impl.md): its root, the check plans, their executions and reports
+  // the tool Migration check (doc/chk_impl.md): its root, the migration check plans, their executions and reports
   check: { icon: 'shield', tone: 'teal', one: 'Migration check' },
-  'check-plan': { icon: 'list-todo', tone: 'teal', one: 'Check plan', many: 'Check plans', what: 'A series of check actions on the databases it is given: which rows are looked for, how each is found, how each column is judged the same.' },
-  'check-table': { icon: 'table', tone: 'slate', one: 'Table of the plan', many: 'Tables of the plan', what: 'A table a check plan holds of its own: copied into it once, kept in versions, assumed to be in one of its databases.' },
-  'check-exec': { icon: 'check', tone: 'green', one: 'Check execution', many: 'Check executions', what: 'A check plan frozen and run, batch by batch; complete, it holds its report.' },
-  'check-report': { icon: 'file-check', tone: 'green', one: 'Check report', many: 'Check reports', what: 'What an execution found, at any moment of it: the receipt of every action, the runs, the log, the errors met. Written as a file, read again here.' },
+  'check-plan': { icon: 'list-todo', tone: 'teal', one: 'Migration check plan', many: 'Migration check plans', what: 'A series of check actions on the databases it is given: which rows are looked for, how each is found, how each column is judged the same.' },
+  'check-table': { icon: 'table', tone: 'slate', one: 'Table of the plan', many: 'Tables of the plan', what: 'A table a plan holds of its own: copied into it once, kept in versions, assumed to be in one of its databases.' },
+  'check-exec': { icon: 'check', tone: 'green', one: 'Migration check execution', many: 'Migration check executions', what: 'A migration check plan frozen and run, batch by batch; complete, it holds its report.' },
+  'check-report': { icon: 'file-check', tone: 'green', one: 'Migration check execution report', many: 'Migration check execution reports', what: 'What an execution found, at any moment of it: the receipt of every action, the runs, the log, the errors met. Written as a file, read again here.' },
   // the tool SQL to FetchXML (tool.js): its root, the queries kept, their groups
   'sql2fetchxml': { icon: 'arrow-right-left', tone: 'blue', one: 'SQL to FetchXML' },
   // a playground, first under its conversion; the overview of the playgrounds, pointing at each
@@ -59,10 +60,12 @@ export const pathIsRenamable = (path) => {
   // a plan, an execution, a scope and a table of a plan (/check/plan/{id}/scope/{id}, /check/plan/{id}/table/{id})
   if (kind === 'check') return (id === 'plan' || id === 'exec') && Boolean(sub) && (!subId || (id === 'plan' && (subId === 'scope' || subId === 'table') && Boolean(held) && !heldId));
   if (!id || kind === 'api') return false;
+  // a table of a migration plan's own (/mig-plan/{id}/table/{id}), as a scope of it
+  if (kind === 'mig-plan' && sub === 'table') return Boolean(subId);
   return !sub || (DATABASE_HELD_LIST.includes(sub) && Boolean(subId));
 };
 
-// what a path names: { kind, id, sub, subId }: /database/{id}/canvas/{subId}, /mig-schema/{id}/table/{subId}
+// what a path names: { kind, id, sub, subId }: /database/{id}/canvas/{subId}, /mig-plan/{id}/table/{subId}
 export function pathRead(path) {
   const [kind = '', id = '', sub = '', subId = ''] = pathSegmentList(path);
   return { kind, id, sub, subId };

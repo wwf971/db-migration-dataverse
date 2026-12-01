@@ -27,7 +27,8 @@ import { ErrorDetail } from './view/ErrorDetail.jsx';
 import { DiagramDetail, DiagramList } from './view/Diagram.jsx';
 import { MigExecDetail, MigExecList } from './view/MigExec.jsx';
 import { MigPlanDetail, MigPlanList } from './view/MigPlan.jsx';
-import { MigSchemaDetail, MigSchemaList } from './view/MigSchema.jsx';
+import { MigReportDetail, MigReportView } from './view/MigReport.jsx';
+import { CheckPlanTableDetail, CheckPlanTableList } from './view/CheckPlanTable.jsx';
 import { Overview } from './view/Overview.jsx';
 import { Header } from './view/Header.jsx';
 import { InstanceCover } from './view/InstanceCover.jsx';
@@ -65,10 +66,14 @@ const Content = observer(function Content() {
   if (kind === 'database') return id ? <DatabaseDetail id={id} /> : <DatabaseList />;
   if (kind === 'connection') return id ? <ConnectionDetail id={id} /> : <ConnectionList />;
   if (kind === 'pool') return id ? <PoolDetail id={id} /> : <PoolList />;
-  // the migration (doc/dmt_core.md): schemas, plans, executions; diagrams explaining any resource
-  if (kind === 'mig-schema') return id ? <MigSchemaDetail id={id} sub={sub} subId={subId} /> : <MigSchemaList />;
+  // the migration (doc/dmt_core.md): its plans (with their own tables and scopes), their executions, the
+  // reports of executions here and read from files; diagrams explaining any resource
+  if (kind === 'mig-plan' && id && sub === 'table') return subId ? <CheckPlanTableDetail id={id} table={subId} kind="mig-plan" /> : <CheckPlanTableList id={id} kind="mig-plan" />;
+  if (kind === 'mig-plan' && id && sub === 'scope' && subId) return <ScopeDetail holder={id} id={subId} />;
   if (kind === 'mig-plan') return id ? <MigPlanDetail id={id} /> : <MigPlanList />;
+  if (kind === 'mig-exec' && id && sub === 'report') return <MigReportDetail id={id} />;
   if (kind === 'mig-exec') return id ? <MigExecDetail id={id} /> : <MigExecList />;
+  if (kind === 'mig-report') return <MigReportView id={id} sub={sub} />;
   if (kind === 'diagram') return id ? <DiagramDetail id={id} /> : <DiagramList />;
   // the landing page of a tool working on databases: its own graph on a canvas
   return <Overview tool={store.tool} />;

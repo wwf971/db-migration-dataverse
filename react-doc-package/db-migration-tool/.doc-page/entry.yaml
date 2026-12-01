@@ -5,7 +5,7 @@
 # templates are read from comp-mdx/ and service-template-*/ at its top.
 # design: main/doc_page_impl_package.md#a-package-as-a-doc-page
 docEntry:
-  title: "Database migration tool: the migration schema type that derives a plan"
+  title: "Database migration tool: the types of the objects it writes"
   titleShort: db-migration-tool
   homeDoc: ~db-migration-tool/doc/README.md
 source:

@@ -102,7 +102,7 @@ def _progress_printer():
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog='dmt', description='db-migration-tool: migrate between two Dataverse databases, by a migration schema, a plan and its executions (doc/dmt_core.md)')
+    parser = argparse.ArgumentParser(prog='dmt', description='db-migration-tool: migrate between two Dataverse databases, by a migration plan and its executions; and the migration check (doc/dmt_core.md)')
     parser.add_argument('--project', help='the folder of the project (default: the one holding the current folder)')
     parser.add_argument('--json', action='store_true', help='print answers as JSON')
     sub = parser.add_subparsers(dest='group')
@@ -172,7 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('scan', help='what is read from a database: the names of its tables, its option sets, tables into a canvas').add_subparsers(dest='command')
     one = p.add_parser('list', help='the scans of a database, each with what it made last')
     one.add_argument('database')
-    one = p.add_parser('run', help='a scan run now: scan-table-list, scan-choice-list, scan-all, scan-custom, scan-system, scan-intersect, scan-schema')
+    one = p.add_parser('run', help='a scan run now: scan-table-list, scan-choice-list, scan-all, scan-custom, scan-system, scan-intersect, scan-plan')
     one.add_argument('database')
     one.add_argument('action')
     one = p.add_parser('tables', help='the names of the tables as they were listed last')
@@ -186,26 +186,6 @@ def build_parser() -> argparse.ArgumentParser:
     one = sub.add_parser('rename', help='a resource given another name, by its path (dmt graph)')
     one.add_argument('path')
     one.add_argument('name')
-
-    p = sub.add_parser('mig-schema', help='migration schemas').add_subparsers(dest='command')
-    p.add_parser('list')
-    one = p.add_parser('show')
-    one.add_argument('id')
-    one = p.add_parser('create', help='a schema made from two databases: tables of concern frozen, maps proposed')
-    one.add_argument('source')
-    one.add_argument('target')
-    one.add_argument('--name', default='')
-    one.add_argument('--table', action='append', help='a table of concern (default: the custom tables found by name on both)')
-    one = p.add_parser('add', help='tables of concern added')
-    one.add_argument('id')
-    one.add_argument('table', nargs='+')
-    one = p.add_parser('freeze', help='a side frozen again from the newest readings')
-    one.add_argument('id')
-    one.add_argument('side', choices=['source', 'target'])
-    one = p.add_parser('check')
-    one.add_argument('id')
-    one = p.add_parser('remove')
-    one.add_argument('id')
 
     p = sub.add_parser('canvas', help='canvases: tables of a database looked at together').add_subparsers(dest='command')
     one = p.add_parser('list')
@@ -259,16 +239,36 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_parser('status')
     p.add_parser('stop')
 
-    p = sub.add_parser('mig-plan', help='migration plans').add_subparsers(dest='command')
-    one = p.add_parser('derive')
-    one.add_argument('schema')
-    one.add_argument('--name', default='')
-    one.add_argument('--into', help='derived again into this plan (a new version)')
-    one.add_argument('--option', action='append', help='key=value: rangeCount, pageSize, maxConcurrency, retryMax ...')
-    one.add_argument('--dry-run', action='store_true', help='derive and show, keep nothing')
+    p = sub.add_parser('mig-plan', help='migration plans: one document in versions (doc/dmt_core_mig_plan.md)').add_subparsers(dest='command')
     p.add_parser('list')
-    one = p.add_parser('show')
+    one = p.add_parser('create', help='a plan of two databases: a table map per table of the source (default: its custom tables found by name in the target)')
+    one.add_argument('source')
+    one.add_argument('target')
+    one.add_argument('--name', default='')
+    one.add_argument('--table', action='append', help='a table of the source to map')
+    one = p.add_parser('show', help='the plan as resolved: its table maps, what it compiles to, its problems')
     one.add_argument('id')
+    one.add_argument('--version', default='', help='a version alone (v2), read only')
+    one = p.add_parser('add', help='table maps added for tables of the source')
+    one.add_argument('id')
+    one.add_argument('table', nargs='+')
+    one = p.add_parser('save', help='its changes saved: into the version read, or as a new version (--new)')
+    one.add_argument('id')
+    one.add_argument('--new', action='store_true')
+    one.add_argument('--note', default='')
+    one = p.add_parser('discard')
+    one.add_argument('id')
+    one = p.add_parser('versions')
+    one.add_argument('id')
+    one = p.add_parser('checkout')
+    one.add_argument('id')
+    one.add_argument('version')
+    one.add_argument('--discard', action='store_true')
+    one = p.add_parser('tables', help='its own tables: where each is assumed to be, versions, what reads it, against its database')
+    one.add_argument('id')
+    one = p.add_parser('option', help='its options: key=value (rangeCount, pageSize, maxConcurrency, retryMax ...)')
+    one.add_argument('id')
+    one.add_argument('option', nargs='+')
     one = p.add_parser('remove')
     one.add_argument('id')
 
@@ -295,6 +295,11 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ('pause', 'report'):
         one = p.add_parser(name)
         one.add_argument('id')
+    one = p.add_parser('export', help='its report written as a file, at any moment: with the plan as frozen (--plan), with the execution as it was (--exec: a zip)')
+    one.add_argument('id')
+    one.add_argument('--plan', action='store_true')
+    one.add_argument('--exec', action='store_true')
+    one.add_argument('--out', required=True, help='the file written')
     one = p.add_parser('exit', help='ended by a person: no run after it')
     one.add_argument('id')
     one.add_argument('--note', default='')
@@ -310,21 +315,27 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('--since', type=int, default=0)
     one.add_argument('--follow', action='store_true')
 
-    p = sub.add_parser('check-plan', help='check plans: the rows of source tables looked for in target tables (doc/chk_impl.md)').add_subparsers(dest='command')
+    p = sub.add_parser('mig-report', help='migration execution reports read from files (dmt file open | import)').add_subparsers(dest='command')
     p.add_parser('list')
-    one = p.add_parser('create', help='a plan: empty, or from a migration schema (an action per table map)')
+    one = p.add_parser('show')
+    one.add_argument('key')
+    one.add_argument('--log', action='store_true', help='the log of what its runs did')
+
+    p = sub.add_parser('check-plan', help='migration check plans: the rows of source tables looked for in target tables (doc/chk_impl.md)').add_subparsers(dest='command')
+    p.add_parser('list')
+    one = p.add_parser('create', help='a plan: empty, or from a migration plan (an action per table map)')
     one.add_argument('--name', default='')
-    one.add_argument('--schema', default='', help='a migration schema: its two databases and itself become the parameters')
+    one.add_argument('--mig-plan', default='', help='a migration plan: its two databases and itself become the parameters')
     for name in ('show', 'remove'):
         one = p.add_parser(name)
         one.add_argument('id')
-    one = p.add_parser('param', help='a parameter added or replaced: a database with what it is reached through, or a migration schema')
+    one = p.add_parser('param', help='a parameter added or replaced: a database with what it is reached through, or a migration plan')
     one.add_argument('id')
-    one.add_argument('--param', default='', help='the id of the parameter (source, target, schema …)')
+    one.add_argument('--param', default='', help='the id of the parameter (source, target, migration …)')
     one.add_argument('--database')
     one.add_argument('--connection')
     one.add_argument('--pool')
-    one.add_argument('--schema')
+    one.add_argument('--mig-plan')
     one = p.add_parser('add', help='an action for a pair of tables, its rules proposed from the names of the columns')
     one.add_argument('id')
     one.add_argument('source', help='param.table of the source, as source.new_area')
@@ -346,7 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('id')
     one.add_argument('version')
     one.add_argument('--discard', action='store_true', help='throwing away the changes not saved')
-    one = p.add_parser('localize', help='what the plan takes from a parameter copied into it (a database: the option sets its tables use and its scopes; a schema: its rules and mappings)')
+    one = p.add_parser('localize', help='what the plan takes from a parameter copied into it (a database: the option sets its tables use and its scopes; a migration plan: its rules and mappings)')
     one.add_argument('id')
     one.add_argument('param')
     one = p.add_parser('tables', help='the tables of a plan: where each is assumed to be, its versions, what reads it, what it is against its database as read')
@@ -363,7 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('--move', action='store_true')
     one.add_argument('--note', default='')
 
-    p = sub.add_parser('check-exec', help='check executions: a check plan frozen and run, its report').add_subparsers(dest='command')
+    p = sub.add_parser('check-exec', help='migration check executions: a migration check plan frozen and run, its report').add_subparsers(dest='command')
     one = p.add_parser('create')
     one.add_argument('plan')
     one.add_argument('--name', default='')
@@ -386,7 +397,7 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('--outcome', choices=['same', 'different', 'missing', 'ambiguous', 'failed'])
     one.add_argument('--batch', type=int)
 
-    p = sub.add_parser('check-report', help='check reports read from files (open one: dmt file open <file>; or import it)').add_subparsers(dest='command')
+    p = sub.add_parser('check-report', help='migration check execution reports read from files (open one: dmt file open <file>; or import it)').add_subparsers(dest='command')
     p.add_parser('list')
     one = p.add_parser('show', help='a report: its state, its actions, its runs, the errors met')
     one.add_argument('key')
@@ -616,36 +627,18 @@ def run_command(cli: Cli) -> int:
     if group == 'rename':
         cli.out(cli.call('resource/rename', path=a.path, name=a.name))
         return 0
-    if group == 'mig-schema':
-        if command == 'list':
-            cli.out(cli.call('mig-schema/list'), lambda d: _print_table([{**one, 'source': (one.get('source') or {}).get('database'), 'target': (one.get('target') or {}).get('database')}
-                                                                     for one in d['schemaList']], ['id', 'name', 'source', 'target', 'tableMapCount', 'choiceMapCount', 'partition']))
-        elif command == 'show':
-            cli.out(cli.call('mig-schema/get', id=a.id), _schema_print)
-        elif command == 'create':
-            cli.out(cli.call('mig-schema/create', source=a.source, target=a.target, name=a.name, tableList=a.table), _schema_print)
-        elif command == 'add':
-            cli.out(cli.call('mig-schema/table/add', id=a.id, tableList=a.table), _schema_print)
-        elif command == 'freeze':
-            cli.out(cli.call('mig-schema/freeze', id=a.id, side=a.side), lambda d: print(f'{d["changeCount"]} changes: {json.dumps(d["diff"], ensure_ascii=False)}'))
-        elif command == 'check':
-            cli.out(cli.call('mig-schema/check', id=a.id), lambda d: _print_table(d['problemList'], ['level', 'where', 'message']))
-        elif command == 'remove':
-            cli.call('mig-schema/remove', id=a.id)
-            cli.done()
-        return 0
     if group == 'canvas':
         if command == 'list':
             cli.out(cli.call('canvas/list', database=a.database), lambda d: _print_table(d['canvasList'], ['database', 'id', 'name', 'origin', 'tableCount', 'time']))
         elif command == 'show':
             data = cli.call('canvas/get', database=a.database, id=a.id)
-            cli.out(data, lambda d: (_print_table(d['tableList'], ['logical', 'name', 'columnCount', 'timeRead', 'isInSchema']),
+            cli.out(data, lambda d: (_print_table(d['tableList'], ['logical', 'name', 'columnCount', 'timeRead', 'isInPlan']),
                                      print('looked up, not on the canvas: ' + (', '.join(one['logical'] for one in d['externalList']) or 'nothing'))))
         elif command == 'create':
             cli.out(cli.call('canvas/create', database=a.database, name=a.name, tableList=a.table))
         elif command in ('add', 'take'):
             data = cli.call('canvas/table/add' if command == 'add' else 'canvas/table/remove', database=a.database, id=a.id, tableList=a.table)
-            cli.out(data, lambda d: _print_table(d['tableList'], ['logical', 'name', 'columnCount', 'timeRead', 'isInSchema']))
+            cli.out(data, lambda d: _print_table(d['tableList'], ['logical', 'name', 'columnCount', 'timeRead', 'isInPlan']))
         elif command == 'refresh':
             data = cli.call('canvas/refresh', database=a.database, id=a.id)
             cli.out(data, lambda d: print(f'{d["canvas"]["name"]}: {d["canvas"]["tableCount"]} tables read {d["canvas"]["time"]}; changed: {(d["changeList"] or [{}])[0].get("count", 0)}'))
@@ -669,21 +662,44 @@ def run_command(cli: Cli) -> int:
         cli.out(cli.call(name, **param))
         return 0
     if group == 'mig-plan':
-        if command == 'derive':
-            data = cli.call('mig-plan/derive', schema=a.schema, name=a.name, id=a.into, option=_option_parse(a.option) or None, isSaved=not a.dry_run)
-            cli.out(data, _plan_print)
-        elif command == 'list':
-            data = cli.call('mig-plan/list')
-            cli.out(data, lambda d: _print_table([{**one, 'executable': one.get('isExecutable'), 'problem': ' '.join(f'{k} {v}' for k, v in (one.get('problemCount') or {}).items() if v)}
-                                                  for one in d['planList']], ['id', 'name', 'tableCount', 'actionCount', 'executable', 'problem']))
+        if command == 'list':
+            cli.out(cli.call('mig-plan/list'), lambda d: _print_table([{**one, 'source': (one.get('source') or {}).get('name'), 'target': (one.get('target') or {}).get('name'),
+                                                                     'version': (one.get('version') or {}).get('number')} for one in d['planList']],
+                                                                    ['id', 'name', 'source', 'target', 'tableMapCount', 'choiceMapCount', 'version', 'partition']))
+        elif command == 'create':
+            cli.out(cli.call('mig-plan/create', source=a.source, target=a.target, name=a.name, tableList=a.table), _plan_print)
         elif command == 'show':
-            cli.out(cli.call('mig-plan/get', id=a.id), _plan_print)
+            cli.out(cli.call('mig-plan/get', id=a.id, version=a.version), _plan_print)
+        elif command == 'add':
+            cli.out(cli.call('mig-plan/map/add', id=a.id, add={'tableList': a.table}), _plan_print)
+        elif command == 'save':
+            cli.out(cli.call('mig-plan/save', id=a.id, isNewVersion=a.new, note=a.note), _plan_print)
+        elif command == 'discard':
+            cli.out(cli.call('mig-plan/discard', id=a.id), _plan_print)
+        elif command == 'versions':
+            cli.out(cli.call('mig-plan/version/list', id=a.id), lambda d: _print_table(d['versionList'], ['number', 'time', 'note', 'isHead', 'isLocked']))
+        elif command == 'checkout':
+            cli.out(cli.call('mig-plan/version/checkout', id=a.id, version=a.version, isDiscarded=a.discard), _plan_print)
+        elif command == 'tables':
+            cli.out(cli.call('mig-plan/table/list', id=a.id), lambda d: _print_table([{**one, 'state': (one.get('state') or {}).get('state'), 'read by': len(one.get('mapList') or [])}
+                                                                                     for one in d['tableList']], ['id', 'param', 'logical', 'name', 'version', 'state', 'read by']))
+        elif command == 'option':
+            cli.out(cli.call('mig-plan/update', id=a.id, patch={'option': _option_parse(a.option)}), _plan_print)
         elif command == 'remove':
             cli.call('mig-plan/remove', id=a.id)
             cli.done()
         return 0
     if group == 'mig-exec':
         return _exec_command(cli, command)
+    if group == 'mig-report':
+        if command == 'list':
+            cli.out(cli.call('mig-report/list'), lambda d: _print_table(d['reportList'], ['key', 'name', 'state', 'reason', 'isComplete', 'isClean', 'time', 'hasPlan', 'hasExec']))
+        elif command == 'show':
+            data = cli.call('mig-report/get', key=a.key)
+            cli.out(data, lambda d: (print(f'{d["name"]}: {d["state"]} {d.get("reason") or ""}  records {d.get("count")}'),
+                                     _print_table(d.get('tableList') or [], ['key', 'source', 'target', 'created', 'same', 'conflict', 'failed']),
+                                     _print_table(d.get('logList') or [], ['time', 'level', 'text']) if a.log else None))
+        return 0
     if group in ('check-plan', 'check-exec', 'check-report'):
         return _check_command(cli, group, command)
     if group == 'local':
@@ -738,31 +754,25 @@ def _sql_command(cli: Cli, command: str) -> int:
     return 1
 
 
-def _schema_print(data: dict) -> None:
-    print(f'schema {data["id"]}: {data["name"]}  {data["source"].get("name")} → {data["target"].get("name")}  ({data.get("partition")})')
-    _print_table([{'source': one['key'], 'target': one.get('target') or '', 'match': one.get('match'), 'skipped': bool(one.get('isSkipped')),
-                   **{process: sum(1 for entry in one.get('columnList') or [] if entry.get('process') == process) for process in ('copy', 'choice', 'const', 'skip', 'undecided')}}
-                  for one in data.get('tableMapList') or []], ['source', 'target', 'match', 'skipped', 'copy', 'choice', 'const', 'skip', 'undecided'])
-    if data.get('choiceMapList'):
-        _print_table([{'key': one['key'], 'source': (one.get('source') or {}).get('choice'), 'target': (one.get('target') or {}).get('choice'),
-                       'options': len(one.get('optionList') or [])} for one in data['choiceMapList']], ['key', 'source', 'target', 'options'])
-    if data.get('problemList'):
-        _print_table(data['problemList'], ['level', 'where', 'message'])
-
-
 def _plan_print(data: dict) -> None:
-    print(f'plan {data.get("id") or "(not kept)"}: {data.get("name")}  executable: {data.get("isExecutable")}')
-    _print_table([{'rank': t.get('rank'), 'source': t['source']['logical'], 'target': t['target']['logical'], 'match': t['match'], 'write': t['write'],
-                   'columns': t['columnCount'], 'fixup': t['fixupCount']} for t in data.get('tableList') or []], ['rank', 'source', 'target', 'match', 'write', 'columns', 'fixup'])
+    version = data.get('version') or {}
+    print(f'migration plan {data["id"]}: {data["name"]}  {(data.get("source") or {}).get("name")} → {(data.get("target") or {}).get("name")}  '
+          f'v{version.get("number")}{" (changes not saved)" if version.get("isDirty") else ""}  ({data.get("partition")})  runnable: {data.get("isRunnable")}')
+    _print_table([{'map': one['id'], 'source': (one.get('tableBySide') or {}).get('source', {}).get('logical'), 'target': (one.get('tableBySide') or {}).get('target', {}).get('logical') or '',
+                   'state': one.get('state'), 'match': one.get('match'), **(one.get('count') or {})}
+                  for one in data.get('tableMapList') or []], ['map', 'source', 'target', 'state', 'match', 'copy', 'choice', 'const', 'skip', 'undecided'])
+    compiled = data.get('compiled') or {}
     print('groups of actions:')
-    for group in data.get('groupList') or []:
+    for group in compiled.get('groupList') or []:
         print(f'  {group["id"]:<36} {len(group["actionIdList"]):>4} actions  after: {", ".join(group.get("dependsOn") or []) or "-"}')
     if data.get('problemList'):
         _print_table(data['problemList'], ['level', 'where', 'message'])
 
 
 def _exec_print(data: dict) -> None:
-    print(f'execution {data["id"]}: {data.get("name")}  {data["state"]}{" (" + data["reason"] + ")" if data.get("reason") else ""}  plan {data["plan"].get("key")}')
+    came = data.get('from') or {}
+    print(f'execution {data["id"]}: {data.get("name")}  {data["state"]}{" (" + data["reason"] + ")" if data.get("reason") else ""}  '
+          f'from {came.get("planName") or came.get("plan")} v{came.get("versionNumber")}{" (changes not saved)" if came.get("isUnsaved") else ""}')
     print(f'  records: {data["count"]}   actions {data["progress"]["actionDone"]}/{data["progress"]["actionTotal"]}')
     for action_id, one in (data.get('actionById') or {}).items():
         if one['status'] != 'pending':
@@ -786,7 +796,7 @@ def _exec_command(cli: Cli, command: str) -> int:
     elif command == 'list':
         data = cli.call('mig-exec/list')
         cli.out(data, lambda d: _print_table([{**one, 'progress': f'{(one.get("progress") or {}).get("actionDone", "?")}/{(one.get("progress") or {}).get("actionTotal", "?")}',
-                                               'plan': (one.get('plan') or {}).get('key')} for one in d['execList']],
+                                               'plan': (one.get('from') or {}).get('planName')} for one in d['execList']],
                                              ['id', 'name', 'state', 'reason', 'progress', 'plan', 'timeCreated']))
     elif command == 'show':
         cli.out(cli.call('mig-exec/get', id=a.id), _exec_print)
@@ -810,7 +820,9 @@ def _exec_command(cli: Cli, command: str) -> int:
         cli.out(cli.call('mig-exec/manual/done', id=a.id, action=a.action), _exec_print)
     elif command == 'report':
         cli.out(cli.call('mig-exec/report', id=a.id), lambda d: (print(f'{d["state"]} {d["reason"]}: {d["count"]}'),
-                                                               _print_table(d['tableList'], ['table', 'created', 'same', 'conflict', 'failed'])))
+                                                               _print_table(d['tableList'], ['key', 'source', 'target', 'created', 'same', 'conflict', 'failed'])))
+    elif command == 'export':
+        cli.out(cli.call('mig-exec/export', id=a.id, isPlan=a.plan, isExec=a.exec, path=a.out), lambda d: print(f'written {d["path"]} ({d["size"]} bytes, {d["container"]})'))
     elif command == 'outcome':
         data = cli.call('mig-exec/outcome/list', id=a.id, action=a.action, outcome=a.outcome)
         cli.out(data, lambda d: _print_table([{**one, 'detail': one.get('reason') or json.dumps(one.get('diff') or '', ensure_ascii=False)[:120]}
@@ -840,7 +852,7 @@ def _check_plan_print(plan: dict) -> None:
     version = plan.get('version') or {}
     print(f'{plan["name"]} ({plan["id"]}), version {version.get("number")} of {version.get("count")}' + (' with changes not saved' if version.get('isDirty') else '')
           + f': {"can run" if plan.get("isRunnable") else "cannot run yet"}')
-    _print_table([{**one, 'what': one.get('database') or one.get('schema'), 'through': one.get('throughName') or ''} for one in plan['paramList']], ['id', 'type', 'what', 'name', 'through'])
+    _print_table([{**one, 'what': one.get('database') or one.get('plan'), 'through': one.get('throughName') or ''} for one in plan['paramList']], ['id', 'type', 'what', 'name', 'through'])
     def side_text(one: dict, side: str) -> str:
         said = (one.get('tableBySide') or {}).get(side) or {}
         return f'{said.get("param") or "?"}.{said.get("logical") or said.get("id") or "?"} v{said.get("version") or "?"}' + (' (gone)' if said.get('isMissing') else '')
@@ -892,15 +904,15 @@ def _check_command(cli: Cli, group: str, command: str) -> int:
         if command == 'list':
             cli.out(cli.call('check/plan/list'), lambda d: _print_table(d['planList'], ['id', 'name', 'partition', 'actionCount', 'choiceMapCount']))
         elif command == 'create':
-            cli.out(cli.call('check/plan/create', name=a.name, schema=a.schema), _check_plan_print)
+            cli.out(cli.call('check/plan/create', name=a.name, migPlan=a.mig_plan), _check_plan_print)
         elif command == 'show':
             cli.out(cli.call('check/plan/get', id=a.id), _check_plan_print)
         elif command == 'remove':
             cli.call('check/plan/remove', id=a.id)
             cli.done()
         elif command == 'param':
-            param = {key: value for key, value in (('id', a.param), ('database', a.database), ('connection', a.connection), ('pool', a.pool), ('schema', a.schema)) if value}
-            param['type'] = 'mig-schema' if a.schema else 'database'
+            param = {key: value for key, value in (('id', a.param), ('database', a.database), ('connection', a.connection), ('pool', a.pool), ('plan', a.mig_plan)) if value}
+            param['type'] = 'mig-plan' if a.mig_plan else 'database'
             cli.out(cli.call('check/plan/param/set', id=a.id, param=param), _check_plan_print)
         elif command == 'add':
             side = {}

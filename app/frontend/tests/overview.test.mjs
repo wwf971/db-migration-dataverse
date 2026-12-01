@@ -34,9 +34,13 @@ function graphBuild(connectionCount = 9) {
     { path: '/database/d1/canvas/k1', parent: '/database/d1', kind: 'canvas', label: 'Scan: every table', text: 'scan' },
     { path: '/database/d1/canvas/k2', parent: '/database/d1', kind: 'canvas', label: 'Members', text: '2 tables' },
     { path: '/database/d2', parent: '/database', kind: 'database', label: 'Cloud', text: '7 tables' },
-    { path: '/check/plan', parent: '/check', kind: 'check-plan', label: 'Check plans', text: '1 plan', isCollection: true },
+    { path: '/check/plan', parent: '/check', kind: 'check-plan', label: 'Migration check plans', text: '1 plan', isCollection: true },
     { path: '/check/plan/q1', parent: '/check/plan', kind: 'check-plan', label: 'Legacy against Cloud', text: '3 actions' },
-    { path: '/check/exec', parent: '/check', kind: 'check-exec', label: 'Check executions', text: '1 execution', isCollection: true },
+    // the tables of the plan: a collection under it, held by it (never resources on their own)
+    { path: '/check/plan/q1/table', parent: '/check/plan/q1', kind: 'check-table', label: 'Tables', text: '2 tables', isCollection: true },
+    { path: '/check/plan/q1/table/t1', parent: '/check/plan/q1/table', kind: 'check-table', label: 'Members', text: 'new_member · source' },
+    { path: '/check/plan/q1/table/t2', parent: '/check/plan/q1/table', kind: 'check-table', label: 'Members', text: 'new_member · target' },
+    { path: '/check/exec', parent: '/check', kind: 'check-exec', label: 'Migration check executions', text: '1 execution', isCollection: true },
     { path: '/check/exec/e1', parent: '/check/exec', kind: 'check-exec', label: 'First run', text: '3 of 3 actions' },
     { path: '/check/exec/e1/report', parent: '/check/exec/e1', kind: 'check-report', label: 'Report', text: 'clean' },
   ];
@@ -161,7 +165,7 @@ test('by what hangs together: a block per group, whole columns wide, the columns
   for (const isLineShown of [true, false]) {
     const diagram = overview.overviewLinkedBuild(graph, overview.OVERVIEW_BY_TOOL.check, { isLineShown });
     const caption = diagram.nodes.filter((node) => node.renderer.type === 'card-caption').map((node) => node.data.text);
-    assert.ok(caption.includes('Check plan: Legacy against Cloud'), caption.join(' | '));
+    assert.ok(caption.includes('Migration check plan: Legacy against Cloud'), caption.join(' | '));
     assert.ok(caption.includes('Joined to nothing yet') && caption.includes('What can be made'), caption.join(' | '));
     const blockList = diagram.nodes.filter((node) => node.renderer.type === 'color-block');
     for (const [index, one] of blockList.entries()) for (const other of blockList.slice(index + 1)) assert.ok(isApart(rectOf(one), rectOf(other)), `${one.id} over ${other.id}`);
@@ -175,6 +179,9 @@ test('by what hangs together: a block per group, whole columns wide, the columns
     assert.ok(!diagram.nodes.some((node) => node.id === 'r:/connection/c2'));
     assert.ok(diagram.nodes.some((node) => node.id === 'r:/pool/p1>/connection/c2'));
     assert.ok(diagram.nodes.some((node) => node.id === 'r:/connection/c1'));
+    // the tables of a plan stand in it (its row Tables), never as cards joined to nothing
+    assert.ok(diagram.nodes.some((node) => node.id === 'r:/check/plan/q1/table'));
+    assert.ok(!diagram.nodes.some((node) => node.id.startsWith('r:/check/plan/q1/table/')), 'a table of a plan drawn as a card of its own');
     const canvas = diagram.nodes.find((node) => node.id === 'r:/database/d1/canvas/k1');
     assert.equal(canvas.data.isCompact, true);
     if (!isLineShown) { assert.equal(diagram.connections.length, 0); continue; }

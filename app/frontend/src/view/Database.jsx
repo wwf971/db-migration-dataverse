@@ -2,7 +2,7 @@
 // The page of one is shown in one of two modes, switched at its top right and remembered (uiState
 // database.mode): its overview, a canvas of scenes of everything read from it and done to it
 // (DatabaseOverview.jsx), or its details, which say what it is (its API system, its connections, the
-// migration schemas it is the source or the target of: a role of the schema, not of the database) and
+// migration plans it is the source or the target of: a role of the plan, not of the database) and
 // what was read from it: the names of its tables and its option sets as tags under a search, and its
 // scans and canvases as a table; then its scopes (scope/ScopeSection.jsx) and the migration orders
 // computed for it (MigTableOrder.jsx). Nothing is read from the database by opening the page: reading is
@@ -50,9 +50,9 @@ import { TableOrderSection } from './MigTableOrder.jsx';
 
 const Never = () => <Typography component="span" variant="inherit" color="text.secondary">{t('never')}</Typography>;
 
-// the migration schemas a database is the source or the target of: a role each schema gives it
-const schemaListOf = (id) => store.schemaList.filter((one) => one.source?.database === id || one.target?.database === id);
-const roleOf = (schema, id) => (schema.source?.database === id && schema.target?.database === id ? 'source and target' : schema.source?.database === id ? 'source' : 'target');
+// the migration plans a database is the source or the target of: a role each plan gives it
+const planListOf = (id) => store.planList.filter((one) => one.source?.database === id || one.target?.database === id);
+const roleOf = (plan, id) => (plan.source?.database === id && plan.target?.database === id ? 'source and target' : plan.source?.database === id ? 'source' : 'target');
 
 export const DatabaseList = observer(function DatabaseList() {
   return (
@@ -63,7 +63,7 @@ export const DatabaseList = observer(function DatabaseList() {
         <DataTable tableId="database" rowList={store.listShown(store.databaseList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/database/${row.id}`)} empty={t('No database yet.')}
           columnList={[
             { key: 'name', title: 'Database', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> }, { key: 'api', title: 'API system', isNoWrap: true, render: (row) => <ResourceLink path={`/api/${row.api}`} /> },
-            { key: 'schema', title: 'In migration schemas', render: (row) => <ResourceLinkList pathList={schemaListOf(row.id).map((one) => `/mig-schema/${one.id}`)} /> },
+            { key: 'plan', title: 'In migration plans', render: (row) => <ResourceLinkList pathList={planListOf(row.id).map((one) => `/mig-plan/${one.id}`)} /> },
             { key: 'connection', title: 'Connections', render: (row) => <ResourceLinkList pathList={(row.connectionList || []).slice(0, 3).map((one) => `/connection/${one}`)} /> },
             { key: 'tableList', title: 'Tables listed', isNum: true, render: (row) => (row.tableList?.time ? row.tableList.count : <Never />) },
             { key: 'timeRead', title: 'Read last', isNoWrap: true, render: (row) => (row.timeRead ? timeShort(row.timeRead) : <Never />) },
@@ -259,13 +259,13 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
         <Card><CardContent>
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.75, minHeight: 32 }}>
             <Typography variant="subtitle2">{t('In the migration')}</Typography>
-            <ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('mig-schema-create', { source: id })}>{t('New migration schema')}</ActionButton>
+            <ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('mig-plan-create', { source: id })}>{t('New migration plan…')}</ActionButton>
           </Stack>
-          {schemaListOf(id).length === 0 && <Typography variant="body2" color="text.secondary">{t('No migration schema names it yet: a schema makes a database its source or its target.')}</Typography>}
+          {planListOf(id).length === 0 && <Typography variant="body2" color="text.secondary">{t('No migration plan names it yet: a plan makes a database its source or its target.')}</Typography>}
           <Stack spacing={0.25} sx={{ mx: -0.75, maxHeight: 180, overflowY: 'auto' }}>
-            {schemaListOf(id).map((one) => (
-              <ButtonBase key={one.id} onClick={() => store.go(`/mig-schema/${one.id}`)} sx={{ justifyContent: 'flex-start', gap: 1, px: 0.75, py: 0.5, borderRadius: 1, textAlign: 'left', '&:hover': { bgcolor: 'action.hover' } }}>
-                <ResourceIcon kind="mig-schema" size={24} />
+            {planListOf(id).map((one) => (
+              <ButtonBase key={one.id} onClick={() => store.go(`/mig-plan/${one.id}`)} sx={{ justifyContent: 'flex-start', gap: 1, px: 0.75, py: 0.5, borderRadius: 1, textAlign: 'left', '&:hover': { bgcolor: 'action.hover' } }}>
+                <ResourceIcon kind="mig-plan" size={24} />
                 <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 500, minWidth: 0, flex: 1 }}>{one.name}</Typography>
                 <StatusChip label={t(roleOf(one, id))} />
               </ButtonBase>

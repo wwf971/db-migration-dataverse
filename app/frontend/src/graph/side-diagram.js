@@ -11,7 +11,7 @@
 //   │   └─◯ Pools             ┆     the right edge joins it to what it uses and to what uses it, the
 //   │       └─◉ accounts ┄┄┄┄┄┘     arrow at what is used: a pool to its connections, a connection to
 //   ⊞─◯ Databases                   the pools holding it
-//   └─◯ Migration schema
+//   └─◯ Migration plan
 //
 // What is drawn depends on the resources there are and on what the reader folded, never on which
 // one is shown: going anywhere moves the mark and the dashed lines, and nothing else.
@@ -45,7 +45,7 @@ const TRUNK_INSET = 4;
 // line leaving words that fill their row (the anchor TEXT_ANCHOR_GAP after them) still runs left of
 // the trunk, long enough for its arrow, whatever the width of the panel (doc/dmt_impl_ui_side.md, 8)
 export const SIDE_LANE = TEXT_ANCHOR_GAP + 14 + TRUNK_INSET;
-const KIND_ORDER = ['api', 'connection', 'database', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram', 'check-plan', 'check-exec', 'check-report', 'playground-list', 'tsql-list', 'sql2fetchxml', 'tsql2csharp', 'tsql2javascript', 'runtime-list', 'sql-query'];
+const KIND_ORDER = ['api', 'connection', 'database', 'mig-plan', 'mig-exec', 'mig-report', 'diagram', 'check-plan', 'check-exec', 'check-report', 'playground-list', 'tsql-list', 'sql2fetchxml', 'tsql2csharp', 'tsql2javascript', 'runtime-list', 'sql-query'];
 // the head of the tree of a kind (Queries) stands where the mark of a node would: its fold is the IconTree's.
 // Its rows are as high as a compact row with its gap. The dashed lines come to its rows from the right:
 // what a row says and the buttons of the head stand right after their words (isRightClear of TreeView)

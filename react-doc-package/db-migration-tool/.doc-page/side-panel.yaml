@@ -3,4 +3,4 @@ sidePanelById:
   main:
     tree:
       - doc: ~db-migration-tool/doc/README.md
-        text: "Database migration tool: the migration schema type that derives a plan"
+        text: "Database migration tool: the types of the objects it writes"

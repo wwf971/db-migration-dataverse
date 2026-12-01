@@ -1,8 +1,10 @@
-// A check plan as a document kept in versions (doc/chk_impl_ui.md#a-plan-as-a-document): the line under
-// its title saying which version is read and whether it has changes not saved, with what saves them
-// (into the version, or as a new one), throws them away, and lists the versions; the dialogs of these;
-// what Run asks when there are changes not saved; and the plan read whole, read only, in a large dialog
-// (a version of it, or the plan an execution froze: CheckPlanRead), as a document or as its scenes.
+// A plan as a document kept in versions (doc/dmt_core_plan.md#a-document-in-versions), of either kind (a
+// migration check plan, a migration plan: view/plan-kind.js): the line under its title saying which
+// version is read and whether it has changes not saved, with what saves them (into the version, or as a
+// new one), throws them away, and lists the versions; the dialogs of these (planVersionDialogsOf(kind));
+// what Run asks when there are changes not saved. The plan of a check read whole, read only, in a large
+// dialog (a version of it, or the plan an execution froze: CheckPlanRead) is the check's own; a migration
+// plan's is MigPlanRead (MigPlanDialog.jsx).
 import { useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
@@ -29,10 +31,11 @@ import { language, t } from '../i18n.js';
 import { CheckPlanDocument } from './CheckPlanDocument.jsx';
 import { planFromText, saveWhy, versionText } from './check-data.js';
 import { checkExecNew } from './check-act.js';
+import { planKindOf } from './plan-kind.js';
 
 // the plan saved, then read again by whoever shows it (reload)
-const planSave = (id, isNewVersion, note, reload) => store.run(isNewVersion ? 'check-plan-save-new' : 'check-plan-save', async () => {
-  const out = await store.call('check/plan/save', { id, isNewVersion, note });
+const planSave = (kind, id, isNewVersion, note, reload) => store.run(isNewVersion ? `${planKindOf(kind).dialog}-save-new` : `${planKindOf(kind).dialog}-save`, async () => {
+  const out = await store.call(`${planKindOf(kind).api}/save`, { id, isNewVersion, note });
   store.dialogClose();
   await reload?.();
   store.refresh().catch(() => {});
@@ -41,7 +44,8 @@ const planSave = (id, isNewVersion, note, reload) => store.run(isNewVersion ? 'c
 
 // The line under the title of a plan: the version read, when it was saved, whether it has changes not
 // saved; Save (into the version), Save as a new version…, Discard…, Versions…
-export const PlanVersionBar = observer(function PlanVersionBar({ plan, reload }) {
+export const PlanVersionBar = observer(function PlanVersionBar({ plan, reload, kind = 'check-plan' }) {
+  const K = planKindOf(kind);
   const version = plan.version ?? {};
   const said = [version.time ? t('saved {time}', { time: timeShort(version.time) }) : '', version.note ? `“${version.note}”` : ''].filter(Boolean).join(' · ');
   return (
@@ -59,13 +63,13 @@ export const PlanVersionBar = observer(function PlanVersionBar({ plan, reload })
       ) : (
       /* what saves it, throws its changes away, lists its versions */
       <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
-        <ActionButton isCompact variant="outlined" icon={<SaveOutlined />} busyKey="check-plan-save" disabled={Boolean(saveWhy(version, false, t))} disabledWhy={saveWhy(version, false, t)}
-          onClick={() => planSave(plan.id, false, '', reload)}>{t('Save into version {number}', { number: version.number ?? '' })}</ActionButton>
+        <ActionButton isCompact variant="outlined" icon={<SaveOutlined />} busyKey={`${K.dialog}-save`} disabled={Boolean(saveWhy(version, false, t))} disabledWhy={saveWhy(version, false, t)}
+          onClick={() => planSave(kind, plan.id, false, '', reload)}>{t('Save into version {number}', { number: version.number ?? '' })}</ActionButton>
         <ActionButton isCompact variant="outlined" icon={<LibraryAddOutlined />} disabled={Boolean(saveWhy(version, true, t))} disabledWhy={saveWhy(version, true, t)}
-          onClick={() => store.dialogOpen('check-plan-save', { id: plan.id, number: (version.count ?? 0) + 1, reload })}>Save as a new version…</ActionButton>
+          onClick={() => store.dialogOpen(`${K.dialog}-save`, { id: plan.id, number: (version.count ?? 0) + 1, reload })}>Save as a new version…</ActionButton>
         <ActionButton isCompact variant="outlined" icon={<UndoOutlined />} disabled={!version.isDirty} disabledWhy={t('Nothing changed since it was saved.')}
-          onClick={() => store.dialogOpen('check-plan-discard', { id: plan.id, number: version.number, reload })}>Discard…</ActionButton>
-        <ActionButton isCompact variant="outlined" icon={<HistoryOutlined />} onClick={() => store.dialogOpen('check-plan-versions', { id: plan.id, reload })}>{t('Versions ({count})', { count: version.count ?? 0 })}</ActionButton>
+          onClick={() => store.dialogOpen(`${K.dialog}-discard`, { id: plan.id, number: version.number, reload })}>Discard…</ActionButton>
+        <ActionButton isCompact variant="outlined" icon={<HistoryOutlined />} onClick={() => store.dialogOpen(`${K.dialog}-versions`, { id: plan.id, reload })}>{t('Versions ({count})', { count: version.count ?? 0 })}</ActionButton>
       </Stack>
       )}
     </Box>
@@ -73,32 +77,34 @@ export const PlanVersionBar = observer(function PlanVersionBar({ plan, reload })
 });
 
 // the changes saved as a new version, with what it is said to be
-function CheckPlanSave({ id, number, reload, onClose }) {
+function PlanSave({ kind, id, number, reload, onClose }) {
   const [note, setNote] = useState('');
   return (
-    <FormDialog title={t('Save as version {number}', { number })} actionLabel={t('Save as version {number}', { number })} busyKey="check-plan-save-new" onClose={onClose}
+    <FormDialog title={t('Save as version {number}', { number })} actionLabel={t('Save as version {number}', { number })} busyKey={`${planKindOf(kind).dialog}-save-new`} onClose={onClose}
       lead={t('The version read now stays as it was; the changes become a new version, the one read and changed from then on.')}
-      onAction={() => planSave(id, true, note, reload)}>
+      onAction={() => planSave(kind, id, true, note, reload)}>
       <TextField label={t('What changed (optional)')} value={note} onChange={(event) => setNote(event.target.value)} fullWidth autoFocus multiline minRows={2} />
     </FormDialog>
   );
 }
 
-function CheckPlanDiscard({ id, number, reload, onClose }) {
+function PlanDiscard({ kind, id, number, reload, onClose }) {
+  const K = planKindOf(kind);
   return (
-    <FormDialog title={t('Discard the changes?')} actionLabel={t('Discard them')} actionColor="error" busyKey="check-plan-discard" onClose={onClose}
+    <FormDialog title={t('Discard the changes?')} actionLabel={t('Discard them')} actionColor="error" busyKey={`${K.dialog}-discard`} onClose={onClose}
       lead={t('Every change made since it was saved is thrown away: the plan is version {number} as it was saved.', { number })}
-      onAction={() => store.run('check-plan-discard', async () => { await store.call('check/plan/discard', { id }); store.dialogClose(); await reload?.(); store.refresh().catch(() => {}); }, 'Discarded.')} />
+      onAction={() => store.run(`${K.dialog}-discard`, async () => { await store.call(`${K.api}/discard`, { id }); store.dialogClose(); await reload?.(); store.refresh().catch(() => {}); }, 'Discarded.')} />
   );
 }
 
 // the versions of a plan, the latest first: one is read whole, or checked out
-const CheckPlanVersions = observer(function CheckPlanVersions({ id, reload, onClose }) {
+const PlanVersions = observer(function PlanVersions({ kind, id, reload, onClose }) {
+  const K = planKindOf(kind);
   const [data, setData] = useState(null);
-  useEffect(() => { store.call('check/plan/version/list', { id }).then(setData).catch((error) => setData({ error: error.message })); }, [id]);
+  useEffect(() => { store.call(`${K.api}/version/list`, { id }).then(setData).catch((error) => setData({ error: error.message })); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const version = data?.version ?? {};
-  const checkout = (row) => store.run(`check-plan-checkout:${row.versionId}`, async () => {
-    await store.call('check/plan/version/checkout', { id, version: row.versionId });
+  const checkout = (row) => store.run(`${K.dialog}-checkout:${row.versionId}`, async () => {
+    await store.call(`${K.api}/version/checkout`, { id, version: row.versionId });
     store.dialogClose();
     await reload?.();
     store.refresh().catch(() => {});
@@ -108,7 +114,7 @@ const CheckPlanVersions = observer(function CheckPlanVersions({ id, reload, onCl
     <DetailDialog title={t('Versions')} onClose={onClose} width="md"
       lead={t('Each save as a new version is kept: one is read whole as it was, or checked out to be read and changed from then on. A version an execution was made from is kept as it was.')}>
       {!data ? <Empty>{t('Reading…')}</Empty> : data.error ? <Empty>{data.error}</Empty> : (
-        <DataTable rowList={data.versionList} rowKey={(row) => row.versionId} onRowClick={(row) => store.dialogOpen('check-plan-read', { planId: id, version: row.versionId })}
+        <DataTable rowList={data.versionList} rowKey={(row) => row.versionId} onRowClick={(row) => store.dialogOpen(`${K.dialog}-read`, { planId: id, version: row.versionId })}
           columnList={[
             { key: 'number', title: 'Version', isNoWrap: true, isNum: true, render: (row) => row.number },
             { key: 'time', title: 'Saved', isNoWrap: true, render: (row) => timeShort(row.time) },
@@ -120,8 +126,8 @@ const CheckPlanVersions = observer(function CheckPlanVersions({ id, reload, onCl
               </Stack>) },
             { key: 'action', title: '', isNoWrap: true, render: (row) => (
               <RowActions slotList={[
-                { key: 'read', width: 72, node: <ActionButton size="small" onClick={() => store.dialogOpen('check-plan-read', { planId: id, version: row.versionId })}>Read</ActionButton> },
-                { key: 'checkout', width: 104, node: <ActionButton size="small" busyKey={`check-plan-checkout:${row.versionId}`} disabled={Boolean(checkoutWhy(row))} disabledWhy={checkoutWhy(row)}
+                { key: 'read', width: 72, node: <ActionButton size="small" onClick={() => store.dialogOpen(`${K.dialog}-read`, { planId: id, version: row.versionId })}>Read</ActionButton> },
+                { key: 'checkout', width: 104, node: <ActionButton size="small" busyKey={`${K.dialog}-checkout:${row.versionId}`} disabled={Boolean(checkoutWhy(row))} disabledWhy={checkoutWhy(row)}
                   onClick={() => checkout(row)}>Check out</ActionButton> },
               ]} />) },
           ]} />
@@ -132,17 +138,18 @@ const CheckPlanVersions = observer(function CheckPlanVersions({ id, reload, onCl
 
 // Run, while the plan has changes not saved: an execution says which version it was made from, so they
 // are saved first (into the version, or as a new one), or run as they are and said so
-function CheckPlanRun({ id, version, reload, onClose }) {
+function PlanRun({ kind, id, version, reload, execNew, onClose }) {
+  const K = planKindOf(kind);
   const lockWhy = saveWhy(version, false, t);
   const [how, setHow] = useState(lockWhy ? 'new' : 'save');
-  const run = () => store.run('check-plan-run', async () => {
-    if (how !== 'unsaved') await store.call('check/plan/save', { id, isNewVersion: how === 'new' });
+  const run = () => store.run(`${K.dialog}-run`, async () => {
+    if (how !== 'unsaved') await store.call(`${K.api}/save`, { id, isNewVersion: how === 'new' });
     store.dialogClose();
-    await checkExecNew(id);
+    await (execNew ?? checkExecNew)(id);
     await reload?.();
   });
   return (
-    <FormDialog title={t('Run the plan with its changes not saved?')} actionLabel={t('Run')} actionIcon={<PlayArrowOutlined />} busyKey="check-plan-run" onClose={onClose} width="md"
+    <FormDialog title={t('Run the plan with its changes not saved?')} actionLabel={t('Run')} actionIcon={<PlayArrowOutlined />} busyKey={`${K.dialog}-run`} onClose={onClose} width="md"
       lead={t('An execution says which version of the plan it was made from, and keeps that version as it was. The changes are saved first, or run as they are.')}
       onAction={run}>
       <ChoiceCards value={how} onChange={setHow} columnCount={3} label={t('How the changes are run')}
@@ -155,8 +162,10 @@ function CheckPlanRun({ id, version, reload, onClose }) {
   );
 }
 
-// what Run does: at once when the plan is saved, else what CheckPlanRun asks
-export const planRun = (plan, reload) => (plan.version?.isDirty ? store.dialogOpen('check-plan-run', { id: plan.id, version: plan.version, reload }) : checkExecNew(plan.id));
+// what Run does: at once when the plan is saved, else what PlanRun asks. execNew: what makes an
+// execution of it (the check's checkExecNew; a migration plan gives its own)
+export const planRun = (plan, reload, kind = 'check-plan', execNew = checkExecNew) => (plan.version?.isDirty
+  ? store.dialogOpen(`${planKindOf(kind).dialog}-run`, { id: plan.id, version: plan.version, reload, execNew }) : execNew(plan.id));
 
 // the two ways a plan read whole is shown (uiState check-plan-read.mode)
 const READ_MODE_LIST = [
@@ -212,6 +221,11 @@ const CheckPlanRead = observer(function CheckPlanRead({ planId, version, execId,
   );
 });
 
-export const checkPlanVersionDialogs = {
-  'check-plan-save': CheckPlanSave, 'check-plan-discard': CheckPlanDiscard, 'check-plan-versions': CheckPlanVersions, 'check-plan-run': CheckPlanRun, 'check-plan-read': CheckPlanRead,
-};
+// the dialogs of the versions of a plan of a kind: { '{dialog}-save': …, … }
+export function planVersionDialogsOf(kind) {
+  const prefix = planKindOf(kind).dialog;
+  const of = (Component) => function PlanDialog(props) { return <Component kind={kind} {...props} />; };
+  return { [`${prefix}-save`]: of(PlanSave), [`${prefix}-discard`]: of(PlanDiscard), [`${prefix}-versions`]: of(PlanVersions), [`${prefix}-run`]: of(PlanRun) };
+}
+
+export const checkPlanVersionDialogs = { ...planVersionDialogsOf('check-plan'), 'check-plan-read': CheckPlanRead };

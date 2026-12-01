@@ -109,7 +109,7 @@ export const PoolDetail = observer(function PoolDetail({ id }) {
       </CardColumns>
       <Section title={t('Connections')} lead={t('Each block is a connection, an account of its own, in the state its last test found it. A block opens its connection.')}>
         <Card><CardContent>
-          <BlockMap stateList={POOL_STATE_LIST} sectionList={poolBlockMap(detail, detail.connectionDetailList, testRowListOf(path))} size={18} onBlockClick={(block) => store.go(`/connection/${block.id}`)} />
+          <BlockMap stateList={POOL_STATE_LIST} sectionList={poolBlockMap(detail, detail.connectionDetailList, testRowListOf(path))} onBlockClick={(block) => store.go(`/connection/${block.id}`)} />
         </CardContent></Card>
       </Section>
       <MessageSection target={path} />

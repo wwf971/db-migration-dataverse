@@ -63,7 +63,7 @@ entryList:
     type: enum
     valueList: [overview, detail]
     default: overview
-    description: how the page of a check plan is shown - its overview (the plan as scenes, changed where it is drawn) or its details (its sections, without the scenes)
+    description: how the page of a migration check plan is shown - its overview (the plan as scenes, changed where it is drawn) or its details (its sections, without the scenes)
   - key: check-plan-list.mode
     type: enum
     valueList: [icon, list]
@@ -79,6 +79,21 @@ entryList:
     valueList: [document, scenes]
     default: document
     description: how a check plan read whole (a version of it, the plan an execution froze) is shown in its dialog - as a document or as its scenes, read only
+  - key: mig-plan.mode
+    type: enum
+    valueList: [overview, detail]
+    default: overview
+    description: how the page of a migration plan is shown - its overview (the plan on one canvas, its table maps and how it runs mounted under it, changed where it is drawn) or its details (its sections)
+  - key: mig-plan-list.mode
+    type: enum
+    valueList: [icon, list]
+    default: icon
+    description: how the migration plans are shown on their page - each as an icon (a document) or one a row of a list (ItemGallery)
+  - key: mig-plan-read.mode
+    type: enum
+    valueList: [document, scenes]
+    default: document
+    description: how a migration plan read whole (a version of it, the plan an execution froze, the plan of a report file) is shown in its dialog - as a document or as its canvas, read only
   - key: database.readingChosen
     type: string-map
     default: null
@@ -87,7 +102,7 @@ entryList:
   - key: scope.viewChosen
     type: string-map
     default: null
-    description: the scope a view of tables is narrowed by (doc/dmt_core_scope.md#narrowing-a-view) - {view} (mig-schema:{id}:source, check-plan:{id}:{param}, mig-plan:{id}:target, order:{database}/{id}) to {holder}/{scope id}, or {holder}/{scope id}/{group id},{group id}...
+    description: the scope a view of tables is narrowed by (doc/dmt_core_scope.md#narrowing-a-view) - {view} (mig-plan:{id}:source, check-plan:{id}:{param}, mig-exec:{id}:target, order:{database}/{id}) to {holder}/{scope id}, or {holder}/{scope id}/{group id},{group id}...
 
   - key: canvas.relationShape
     type: string-map

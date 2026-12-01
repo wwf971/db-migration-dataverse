@@ -1,10 +1,8 @@
 // The Japanese of the workspace, the config, the databases and the side panel, by the English wording:
-// a part of JA (i18n-ja.js). The words of the domain: migration schema 移行スキーマ · migration plan 移行計画 ·
+// a part of JA (i18n-ja.js). The words of the domain: migration plan 移行計画 ·
 // migration execution 移行実行 · diagram 図 · config layer 設定レイヤー · partition パーティション
 export const JA_CORE = {
   // the kinds of resource
-  'Migration schema': '移行スキーマ',
-  'Migration schemas': '移行スキーマ',
   'Migration plan': '移行計画',
   'Migration plans': '移行計画',
   'Migration execution': '移行実行',
@@ -15,8 +13,6 @@ export const JA_CORE = {
   'How it happens: operator nodes and actions with dependencies.': 'どう実行するか。演算ノードと、依存関係を持つアクション。',
   'A plan run: accounts bound run by run, the log of its actions.': '計画の実行。実行ごとにアカウントを割り当て、アクションのログを残します。',
   'An explanation drawn as a card diagram, attached to what it explains.': 'カード図で描いた説明。説明する対象に添付します。',
-  'Migration schema, of two databases': '移行スキーマ（2 つのデータベースから）',
-  'Migration plan, derived from a schema': '移行計画（スキーマから導出）',
   'Migration execution of a plan': '計画の移行実行',
   'Diagram, held or imported': '図（保持またはインポート）',
   // the settings
@@ -30,8 +26,6 @@ export const JA_CORE = {
   'local, this checkout only': 'ローカル・このチェックアウトのみ',
   Setting: '設定項目',
   Value: '値',
-  From: '由来',
-  default: '既定値',
   'Take it out of this layer: the layer below, or the default, gives it': 'このレイヤーから外す（下のレイヤーまたは既定値が使われます）',
   'Take it out of this layer': 'このレイヤーから外す',
   'Layers, in the order of the stack': 'レイヤー（重ねる順）',
@@ -48,7 +42,6 @@ export const JA_CORE = {
   Why: '理由',
   'What it holds': '内容',
   stale: '不明なキー',
-  type: '型が違う',
   range: '範囲外',
   enum: '選択肢外',
   shared: '共有',
@@ -71,14 +64,9 @@ export const JA_CORE = {
   'an animation': 'アニメーション',
   'migration scenes': '移行のシーン',
   // the databases
-  'A database instance. Whether it is migrated from or to is said by a migration schema, not by the database. It speaks one API system, chosen now and kept for good, and is reached by connections of it: a rehearsal and the production run are the same database, reached otherwise.':
-    'データベースインスタンスです。移行元か移行先かはデータベースではなく移行スキーマが決めます。API システムは 1 つで、ここで選んだら変更できません。その API システムの接続で到達します。リハーサルと本番は同じデータベースへの別の到達方法です。',
-  'In migration schemas': '移行スキーマ',
-  'New migration schema': '新しい移行スキーマ',
-  'No migration schema names it yet: a schema makes a database its source or its target.': 'まだどの移行スキーマにも含まれていません。移行元・移行先はスキーマが決めます。',
+  'A database instance. Whether it is migrated from or to is said by a migration plan, not by the database. It speaks one API system, chosen now and kept for good, and is reached by connections of it: a rehearsal and the production run are the same database, reached otherwise.':
+    'データベースインスタンスです。移行元か移行先かはデータベースではなく移行計画が決めます。API システムは 1 つで、ここで選んだら変更できません。その API システムの接続で到達します。リハーサルと本番は同じデータベースへの別の到達方法です。',
   'source and target': '移行元かつ移行先',
-  'Scan: tables of the migration schemas': 'スキャン：移行スキーマのテーブル',
-  'The tables the migration schemas of the workspace name on this database, and those they look up.': 'ワークスペースの移行スキーマがこのデータベースで指定するテーブルと、その参照先。',
   // a viewport of scenes as large as the window (diagram/DiagramHost.jsx)
   'Open as large as the window': 'ウィンドウいっぱいに開く',
   'This drawing is changed in its editor.': 'この図は編集画面で変更します。',

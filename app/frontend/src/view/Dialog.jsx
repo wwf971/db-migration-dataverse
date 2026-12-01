@@ -31,7 +31,7 @@ import { AppConfigDialog } from './AppConfigDialog.jsx';
 import { diagramDialogs } from './Diagram.jsx';
 import { migExecDialogs } from './MigExec.jsx';
 import { migPlanDialogs } from './MigPlan.jsx';
-import { migSchemaDialogs } from './MigSchema.jsx';
+import { migReportDialogs } from './MigReport.jsx';
 import { checkDialogs } from './Check.jsx';
 import { scopeDialogs } from '../scope/ScopeDialog.jsx';
 import { tableOrderDialogs } from './MigTableOrder.jsx';
@@ -342,7 +342,7 @@ function DatabaseCreate({ connection: connectionGiven = '', api: apiGiven = '', 
   const placeholder = nameDefault('Database', store.databaseList);
   const apiSet = (api) => setForm({ ...form, api, connection: methodOf(form.connection) === api ? form.connection : '' });
   return (
-    <FormDialog title={t('New database')} lead={t('A database instance. Whether it is migrated from or to is said by a migration schema, not by the database. It speaks one API system, chosen now and kept for good, and is reached by connections of it: a rehearsal and the production run are the same database, reached otherwise.')} actionLabel={t('Register')} busyKey="db-create" onClose={onClose}
+    <FormDialog title={t('New database')} lead={t('A database instance. Whether it is migrated from or to is said by a migration plan, not by the database. It speaks one API system, chosen now and kept for good, and is reached by connections of it: a rehearsal and the production run are the same database, reached otherwise.')} actionLabel={t('Register')} busyKey="db-create" onClose={onClose}
       onAction={() => act('db-create', () => store.call('database/create', { ...form, name: form.name.trim() || placeholder }), { success: 'Registered.', go: (out) => `/database/${out.id}` })}>
       <NameField value={form.name} onChange={(name) => setForm({ ...form, name })} placeholder={placeholder} />
       <TextField select label={t('API system')} value={form.api} onChange={(e) => apiSet(e.target.value)} helperText={t('How the tool speaks to it. It cannot be changed afterwards.')}>
@@ -355,7 +355,7 @@ function DatabaseCreate({ connection: connectionGiven = '', api: apiGiven = '', 
 
 function DatabaseRemove({ id, name, onClose }) {
   return (
-    <FormDialog title={t('Remove the database {name}?', { name: name ?? id })} lead={t('The database leaves the workspace with its canvases and its lists of names. What was read from it stays on disk, marked deleted; its connections and the migration schema are left as they are.')}
+    <FormDialog title={t('Remove the database {name}?', { name: name ?? id })} lead={t('The database leaves the workspace with its canvases and its lists of names. What was read from it stays on disk, marked deleted; its connections and the migration plans are left as they are.')}
       actionLabel={t('Remove')} actionColor="error" busyKey="db-remove" onClose={onClose}
       onAction={() => act('db-remove', () => store.call('database/remove', { id }), { go: '/database' })} />
   );
@@ -463,7 +463,7 @@ function CanvasCreate({ database: databaseGiven, onClose }) {
 
 function CanvasRemove({ database, id, name, onClose }) {
   return (
-    <FormDialog title={t('Remove the canvas {name}?', { name: name ?? id })} lead={t('Only the canvas goes: the database, its other canvases and the migration schema are left as they are. What a plan knows of the tables this canvas alone read goes with it.')} actionLabel={t('Remove')} actionColor="error" busyKey="canvas-remove" onClose={onClose}
+    <FormDialog title={t('Remove the canvas {name}?', { name: name ?? id })} lead={t('Only the canvas goes: the database, its other canvases and the migration plans are left as they are. What a plan knows of the tables this canvas alone read goes with it.')} actionLabel={t('Remove')} actionColor="error" busyKey="canvas-remove" onClose={onClose}
       onAction={() => act('canvas-remove', () => store.call('canvas/remove', { database, id }), { go: store.path.includes(`/canvas/${id}`) ? `/database/${database}` : undefined })} />
   );
 }
@@ -653,7 +653,7 @@ const DIALOG_BY_ID = {
   'canvas-create': CanvasCreate, 'canvas-remove': CanvasRemove, 'canvas-change': CanvasChange, 'item-version': ItemDetail, 'table-detail': TableDetail, 'choice-detail': ChoiceDetail,
   'pool-create': PoolCreate, 'pool-edit': PoolEdit, 'pool-account-add': PoolAccountAdd,
   'app-config': AppConfigDialog,
-  ...migSchemaDialogs, ...migPlanDialogs, ...migExecDialogs, ...diagramDialogs, ...checkDialogs, ...scopeDialogs, ...tableOrderDialogs,
+  ...migPlanDialogs, ...migExecDialogs, ...migReportDialogs, ...diagramDialogs, ...checkDialogs, ...scopeDialogs, ...tableOrderDialogs,
 };
 
 export const DialogHost = observer(function DialogHost() {

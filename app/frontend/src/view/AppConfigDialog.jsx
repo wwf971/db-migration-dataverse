@@ -177,9 +177,9 @@ const KeyTable = observer(function KeyTable({ groupId, layer, onLayerFirst }) {
 // what the example holds, by kind, in a few words: "6 connections · 2 databases"
 const COUNT_WORD = {
   connection: ['{count} connection', '{count} connections'], pool: ['{count} pool', '{count} pools'], database: ['{count} database', '{count} databases'],
-  canvas: ['{count} canvas', '{count} canvases'], 'mig-schema': ['{count} migration schema', '{count} migration schemas'], 'mig-plan': ['{count} migration plan', '{count} migration plans'],
+  canvas: ['{count} canvas', '{count} canvases'], 'mig-plan': ['{count} migration plan', '{count} migration plans'],
   'mig-exec': ['{count} migration execution', '{count} migration executions'], diagram: ['{count} diagram', '{count} diagrams'], 'diagram-source': ['{count} place diagrams come from', '{count} places diagrams come from'],
-  'check-plan': ['{count} check plan', '{count} check plans'], 'check-exec': ['{count} check execution', '{count} check executions'],
+  'check-plan': ['{count} migration check plan', '{count} migration check plans'], 'check-exec': ['{count} migration check execution', '{count} migration check executions'],
 };
 function exampleCountText(countByKind = {}) {
   return Object.entries(countByKind).filter(([kind]) => COUNT_WORD[kind]).map(([kind, count]) => t(COUNT_WORD[kind][count === 1 ? 0 : 1], { count })).join(' · ');

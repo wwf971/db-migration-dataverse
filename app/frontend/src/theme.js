@@ -41,6 +41,9 @@ export const theme = createTheme({
   },
   shape: { borderRadius: 6 },
   components: {
+    // a Stack spaces what it holds by gaps, never by a margin on each item: a row that wraps starts its
+    // next line where the first starts (with margins, a wrapped item keeps the margin it had beside another)
+    MuiStack: { defaultProps: { useFlexGap: true } },
     // a field and a button have one height (CONTROL_HEIGHT), so they stand on one line wherever they meet
     MuiButton: { defaultProps: { size: 'small', variant: 'outlined', disableElevation: true }, styleOverrides: { root: { whiteSpace: 'nowrap' }, sizeSmall: { height: CONTROL_HEIGHT, paddingTop: 0, paddingBottom: 0 } } },
     MuiTextField: { defaultProps: { size: 'small', fullWidth: true } },

@@ -51,7 +51,7 @@ PACK_FORMAT = 'dmt.resource/1'
 MANIFEST_FILE = 'resource.yaml'
 ITEM_FOLDER = 'item'
 # what was read from a database, kept as the tool wrote it inside a zip: large, read by machines
-READING_KIND_SET = {'table-list', 'choice-list', 'canvas', 'mig-schema-frozen'}
+READING_KIND_SET = {'table-list', 'choice-list', 'canvas'}
 HEADER = ('# A resource of db-migration-tool (doc/dmt_impl_file.md): open it in the app (drop it on the window), or\n'
           '# import it: dmt file open | import <file>. What it names outside itself is listed under needList.\n')
 ZIP_MAGIC = b'PK\x03\x04'
@@ -102,7 +102,7 @@ def _need_list(project, main_key: str, item_list: List[dict]) -> List[dict]:
         for ref_kind, value in ref_list:
             if ref_kind != 'key' or value == main_key or value.startswith(main_key + '.'):
                 continue
-            # an item held under another resource (the reading {db}.canvas.{c} a schema froze) is named by
+            # an item held under another resource (the reading {db}.canvas.{c} a plan copied a table from) is named by
             # that resource: what a person binds anew is a database, never one of its readings
             value = value.split('.', 1)[0]
             if value == main_key or value in seen:

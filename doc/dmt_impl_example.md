@@ -2,7 +2,7 @@
 
 # The Example Data: Design
 
-**Example data is what the tools working on databases (the migration, the migration check) are tried with when no Dataverse is at hand**: databases read, a migration schema made from them with what a person decided, a plan, an execution to run, pause, kill and resume, a check plan with an execution already run and its report. The tool makes it, beside your own data in the workspace you work in, and takes it away again. SQL to FetchXML has examples of another kind (what a new query starts with: `sql2fetchxml/example/list`), which are not this.
+**Example data is what the tools working on databases (the migration, the migration check) are tried with when no Dataverse is at hand**: databases read, a migration plan made of them with what a person decided (its second version), an execution of it to run, pause, kill and resume, a migration check plan with an execution already run and its report. The tool makes it, beside your own data in the workspace you work in, and takes it away again. SQL to FetchXML has examples of another kind (what a new query starts with: `sql2fetchxml/example/list`), which are not this.
 
 ## Types and instances
 
@@ -33,7 +33,7 @@ Its resources are named after it: their names start with its short label (`S1 Le
 - **list** finds the instances by their data folders, by their records and by the folders of their files, so an instance half made, or whose files are gone, is listed and can be removed.
 - `dmt example create DIR [--type T] [--webapi]` makes a new workspace holding one instance (the command line, the tests).
 
-An instance reaches its databases directly (API system *local*) or, made with `--webapi`, through the mock Web API (`dmt local serve example/{instance}/local-db/source --port P`): each instance takes the first pair of ports no connection of the workspace names (45201 and 45202 for the first). Read through the mock Web API, a database must be served to be read, so the scans, the schema and the plan are left to a person.
+An instance reaches its databases directly (API system *local*) or, made with `--webapi`, through the mock Web API (`dmt local serve example/{instance}/local-db/source --port P`): each instance takes the first pair of ports no connection of the workspace names (45201 and 45202 for the first). Read through the mock Web API, a database must be served to be read, so the scans, the migration plan and the migration check plan are left to a person.
 
 ## Isolation
 
@@ -41,19 +41,20 @@ An instance reaches its databases directly (API system *local*) or, made with `-
 
 - **Every write of the workspace object passes the rule** (`WorkspaceObject.put` calls `isolation_check`): what the data of the item names (by key, by path, or a file of the workspace) is found by its kind (`REFERENCE_BY_KIND`), each name resolved to the data folder it lies in, and a name crossing the boundary of an instance is refused, with the names of both sides. A file lies in a data folder too: the files of an instance (`example/{instance}/…`) in its folder, any other file of the workspace in your data; a built-in resource (an API system) and a name that is no item lie in none.
 - **A new kind of item declares what it names** in `REFERENCE_BY_KIND` (`[]` when nothing outside itself); a kind written without a declaration is refused, and `tests/test_isolation.py` fails for it.
-- **What is made from or for an example goes into its instance** (`folder_for`): the data folder of a new resource is the folder of everything it names, all in one; named nothing, it is your data. So a plan derived from an example schema, a pool of an example database, a canvas on it, a diagram explaining an example resource, a check plan given its databases, a connection reading its local database, all go into the instance and go with it. Nobody makes a resource into an example by hand: the apis take no `isExample`.
-- **The app offers only what may be named**: the choice of a target database follows the folder of the source, the connections of a database or a pool are of its folder, the parameters of a check plan of the plan's, a diagram and what it explains of one folder (`store.folderOf`, `store.listOfFolder`), so the refusal of the backend is never what a person meets first.
+- **What is made from or for an example goes into its instance** (`folder_for`): the data folder of a new resource is the folder of everything it names, all in one; named nothing, it is your data. So a migration plan of example databases and its executions, a pool of an example database, a canvas on it, a diagram explaining an example resource, a migration check plan given its databases, a connection reading its local database, all go into the instance and go with it. Nobody makes a resource into an example by hand: the apis take no `isExample`.
+- **The app offers only what may be named**: the choice of a target database follows the folder of the source, the connections of a database or a pool are of its folder, the parameters of a plan of the plan's, a diagram and what it explains of one folder (`store.folderOf`, `store.listOfFolder`), so the refusal of the backend is never what a person meets first.
 
 | relation | where it is written | refused across |
 | --- | --- | --- |
 | a database reached through connections | `database.connectionList` | a connection of another folder |
 | a pool of a database, its accounts | `pool.database`, `pool.connectionList` | a database or an account of another folder |
 | a connection reading a local database | `connection.url` (method `local`) | the files of another instance |
-| a schema of two databases, what it froze | `mig-schema.source/target`, `mig-schema-frozen` | databases of two folders |
-| a plan of a schema, an execution of a plan, its accounts | `mig-plan.schema`, `mig-exec.plan`, `mig-exec.binding` | (follows the schema, the plan; accounts of the plan's databases) |
+| a migration plan of two databases, the scopes it is narrowed by | `mig-plan.paramList` (and its draft) | databases or scopes of two folders |
+| a migration execution, its accounts, what it froze | `mig-exec.binding`, `mig-plan-frozen` (the databases a run reaches); where its plan came from is said, never followed | accounts or databases of another folder (it lies with its plan) |
 | a diagram explaining resources, imported from a source | `diagram.attachList`, `diagram.import.source`, `diagram-source.path` | a resource, a source, files of another folder |
-| a check plan given databases, accounts, schemas | `check-plan.paramList` | anything of another folder |
-| a check execution of a plan | `check-exec.plan` | (follows the plan) |
+| a migration check plan given databases, accounts, migration plans | `check-plan.paramList` (and its draft) | anything of another folder |
+| a migration check execution, what it froze | `check-plan-frozen` (what a run reaches); where its plan came from is said, never followed | (it lies with its plan) |
+| a report of an execution, read from a file | `mig-report`, `check-report` and their parts | (names nothing) |
 
 What lies outside the workspace object is not of the example: a query of SQL to FetchXML naming a database is of its own tool and kept as it is.
 
@@ -65,8 +66,8 @@ The scenario the tool began with, at the size of a few dozen rows a side (`SMALL
 dmt/example/small-legacy.yaml, small-cloud.yaml   the tables of the two databases, in the neutral form
 dmt/example/small.py
   seed_rows              the rows of Legacy, and what Cloud has already (sizes and failing records by parameter)
-  example_schema_decide  what a person decided in the schema beyond what the names told
-  example_check_create   the check plan, showing each way a rule may be said, and its execution, run
+  example_plan_decide    what a person decided in the migration plan beyond what the names told
+  example_check_create   the migration check plan, showing each way a rule may be said, and its execution, run
   build                  an instance
 ```
 
@@ -77,17 +78,17 @@ dmt/example/small.py
 | connections | to each database one of its API system: local, or the mock Web API |
 | accounts | a pool of four connections to the target |
 | readings | *Scan: every table* and the option sets (global and local, with their columns) of each database; a canvas of a person on the source |
-| migration | a schema of Legacy into Cloud, its 7 tables frozen with what Cloud has: users found by their sign-in name (`upn`), masters found by code and the others created, members, properties and rooms by id with their columns decided (a constant, option set maps, a local option set mapped by the column, `check-length`, columns 移管対象外), the N:N as associations |
-| plan | 4 ranges a table, 5 records a page, a manual action before the migration |
-| execution | of the plan, the target bound to the pool |
-| check | a check plan made from the schema ([chk_impl.md](chk_impl.md)), batches of 10 rows: **the users** written in the action (their sign-in name through `upn`, only the on-premises accounts with a name: a filter of *and* and *not*; the name through `nfkc`, the mail through a replacement); **the members** with their rules written into the action and the contact method through an option set map of the plan's own; the properties counted as well (`row-count`). Run when the instance is made, **before the migration**: the areas and masters Cloud has found the same, the renamed area different, the rest missing |
-| diagrams | *How a record is migrated* (held, attached to the plan); two imported from `doc/explain.md` of the instance, attached to the schema |
+| migration plan | of Legacy into Cloud: a table map for each of its 7 tables, the tables of both sides copied into the plan, the maps proposed from the names (version 1) and decided (version 2): users found by their sign-in name (`upn`), masters found by code and the others created, members, properties and rooms by id with their columns decided (a constant, option set mappings, a local option set mapped by the column, `check-length`, columns 移管対象外), the N:N as associations |
+| its options | 4 ranges a table, 5 records a page, 6 actions at once, a step by hand before the migration (*Switch off the plugins of the target*) |
+| migration execution | of version 2 of the plan, frozen, the target bound to the pool; not run yet (`dmt mig-exec run`) |
+| migration check | a migration check plan made from the migration plan ([chk_impl.md](chk_impl.md)), batches of 10 rows: **the users** written in the action (their sign-in name through `upn`, only the on-premises accounts with a name: a filter of *and* and *not*; the name through `nfkc`, the mail through a replacement); **the members** with their rules written into the action and the contact method through an option set mapping of the plan's own; the properties counted as well (`row-count`). Run when the instance is made, **before the migration**: the areas and masters Cloud has found the same, the renamed area different, the rest missing |
+| diagrams | *How a record is migrated* (held), and two imported from `doc/explain.md` of the instance, all attached to the migration plan |
 
 Meant to fail or to meet something, so the logs have something to show: a member whose town is longer than Cloud holds (`check-length`), a property with no name (Cloud requires one) and its two rooms (their property is missing), the areas of the user Cloud lacks, an area Cloud has renamed (a conflict, never overwritten), an area Cloud has the same, the masters Cloud has (found by code: same).
 
 ## The medium example
 
-Thirty-six tables of a facility and lease business and about seven thousand rows, so a migration and a check meet what a real database has. The tables are written once in a compact form (`TABLE_LIST`, `INTERSECT_LIST`, `CHOICE` of `dmt/example/medium.py`); Legacy is built from it, Cloud from it with what Cloud does otherwise (`TARGET_*`). Rows are seeded, the same every time. Names of no real system, person or company.
+Thirty-six tables of a facility and lease business and about seven thousand rows, so a migration and a migration check meet what a real database has. The tables are written once in a compact form (`TABLE_LIST`, `INTERSECT_LIST`, `CHOICE` of `dmt/example/medium.py`); Legacy is built from it, Cloud from it with what Cloud does otherwise (`TARGET_*`). Rows are seeded, the same every time. Names of no real system, person or company.
 
 | pattern | where |
 | --- | --- |
@@ -104,7 +105,7 @@ Thirty-six tables of a facility and lease business and about seven thousand rows
 | met in Cloud | ten accounts with the same ids (eight the same, two changed since: conflicts), the masters found by code (the same) |
 | what is of concern | a table scope of Legacy, *lease business*, of eleven tables in two groups (*Places*, from a region down to a unit; *Leases*, a lease and what follows it; the unit is in both), the option sets its tables use derived from it ([dmt_core_scope.md](dmt_core_scope.md)); the migration order of every table read (nine levels, the cycle of account and contact with its lookup deferred) and of the scope ([dmt_core_database.md](dmt_core_database.md#the-migration-order-of-tables)) |
 
-**Its migration fails only what it was made to fail, and nothing because something else did**: 3 units of the type Cloud lacks, 2 work orders without the subject Cloud requires, 1 assigned to the user Cloud lacks, 4 documents whose address is longer than Cloud keeps; none of them has anything depending on it. 46 records are found the same, 2 in conflict; everything else is created (`tests/test_example.py`). The plan warns of the unit type a person let fail, and notes the cycle and the lookups to their own tables. Its check plan is made from the schema (an action per table it migrates, the meter readings counted as well), batches of 200, run when the instance is made.
+**Its migration fails only what it was made to fail, and nothing because something else did**: 3 units of the type Cloud lacks, 2 work orders without the subject Cloud requires, 1 assigned to the user Cloud lacks, 4 documents whose address is longer than Cloud keeps; none of them has anything depending on it. 46 records are found the same, 2 in conflict; everything else is created (`tests/test_example.py`). The plan warns of the unit type a person let fail, and notes the cycle and the lookups to their own tables. Its migration plan is saved as its second version, as decided. Its migration check plan is made from the migration plan (an action per table it migrates, the meter readings counted as well), batches of 200, run when the instance is made.
 
 ## Writing another type
 

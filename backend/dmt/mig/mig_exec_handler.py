@@ -1,10 +1,10 @@
 """The actions of a migration plan as steps of the engine (doc/dmt_core_mig_plan.md#actions): one step
 per action, one task per step, so the engine's concurrency is the number of actions at once.
 
-    check-connection   the first connection of a side answers (WhoAmI)
-    check-account      every account bound to a side answers, as whom (done again by every run)
-    check-schema       the tables and columns the plan names are still what the database has
-    check-target       how many records a target table holds already
+    preflight-connection   the first connection of a side answers (WhoAmI)
+    preflight-account      every account bound to a side answers, as whom (done again by every run)
+    preflight-table        the tables and columns the plan names are what the database has (read now)
+    preflight-target       how many records a target table holds already
     manual             waits until a person says it is done (manual/{action}.json of the run folder)
     idmap-build        the id map of a table found by key: idmap/{table}.json
     batch-migrate      the records of one range of ids, a page at a time: read → convert → the target
@@ -228,9 +228,9 @@ class ActionHandler(StepHandler):
         return dict(next(iter(result_by_task.values()), None) or {})
 
 
-# ---------- checks
+# ---------- the preflight: what is true of the databases before anything is written
 
-class CheckConnectionHandler(ActionHandler):
+class PreflightConnectionHandler(ActionHandler):
     def task_run(self, step, task, ctx: TaskContext) -> dict:
         side = step['param']['side']
         driver = ctx.run.shared['firstDriverBySide'][side]
@@ -241,7 +241,7 @@ class CheckConnectionHandler(ActionHandler):
         return {'side': side, 'user': who.get('userId') or who.get('UserId'), 'version': who.get('version')}
 
 
-class CheckAccountHandler(ActionHandler):
+class PreflightAccountHandler(ActionHandler):
     def task_run(self, step, task, ctx: TaskContext) -> dict:
         side = step['param']['side']
         driver = driver_of(ctx, side)
@@ -266,7 +266,7 @@ class CheckAccountHandler(ActionHandler):
         return {'side': side, 'accountList': account_list, 'binding': ctx.run.shared.get('bindingBySide', {}).get(side), 'sameUserList': twice}
 
 
-class CheckSchemaHandler(ActionHandler):
+class PreflightTableHandler(ActionHandler):
     def task_run(self, step, task, ctx: TaskContext) -> dict:
         side = step['param']['side']
         plan = plan_of(ctx)
@@ -298,11 +298,11 @@ class CheckSchemaHandler(ActionHandler):
                     if navigation and navigation != column['lookup']['navigation']:
                         problem.append(f'{ref["logical"]}.{name}: its navigation is {navigation}, the plan says {column["lookup"]["navigation"]}')
         if problem:
-            raise TaskFatal(f'the {side} is not as frozen: ' + '; '.join(problem[:12]) + ' — freeze the schema again and derive the plan again')
+            raise TaskFatal(f'the tables of the {side} are not as the plan says: ' + '; '.join(problem[:12]) + ' — change the tables of the plan (copy them again from the database as read, a new version), then make a new execution')
         return {'side': side, 'tableCount': len(wanted)}
 
 
-class CheckTargetHandler(ActionHandler):
+class PreflightTargetHandler(ActionHandler):
     def task_run(self, step, task, ctx: TaskContext) -> dict:
         table = table_of(ctx, step['param']['table'])
         try:
@@ -580,8 +580,8 @@ class CountCompareHandler(ActionHandler):
 
 
 HANDLER_BY_KIND = {
-    'check-connection': CheckConnectionHandler(), 'check-account': CheckAccountHandler(), 'check-schema': CheckSchemaHandler(),
-    'check-target': CheckTargetHandler(), 'manual': ManualHandler(), 'idmap-build': IdmapBuildHandler(),
+    'preflight-connection': PreflightConnectionHandler(), 'preflight-account': PreflightAccountHandler(), 'preflight-table': PreflightTableHandler(),
+    'preflight-target': PreflightTargetHandler(), 'manual': ManualHandler(), 'idmap-build': IdmapBuildHandler(),
     'batch-migrate': BatchMigrateHandler(), 'batch-fixup': BatchFixupHandler(), 'batch-associate': BatchAssociateHandler(),
     'count-compare': CountCompareHandler(),
 }

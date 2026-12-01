@@ -2,7 +2,7 @@
 
 # Database
 
-A **database** (`/database/{id}`) is one Dataverse database instance: `{ name, description, kind: dataverse, api, connectionList, note }`, an item of kind `database` of the workspace object. It is **neither a source nor a target**: a migration schema makes it one or the other ([dmt_core_mig_schema.md](dmt_core_mig_schema.md)). It speaks one API system for good (`api`) and is reached through its connections, the first by default ([dmt_core_connection.md](dmt_core_connection.md)).
+A **database** (`/database/{id}`) is one Dataverse database instance: `{ name, description, kind: dataverse, api, connectionList, note }`, an item of kind `database` of the workspace object. It is **neither a source nor a target**: a migration plan makes it one or the other, by its parameters ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#its-two-databases)). It speaks one API system for good (`api`) and is reached through its connections, the first by default ([dmt_core_connection.md](dmt_core_connection.md)).
 
 ## Readings
 
@@ -14,13 +14,13 @@ A **database** (`/database/{id}`) is one Dataverse database instance: `{ name, d
 | `choice-list` | `{db}.choice-list` | option sets with their options: `itemList: [{ name, displayName, isGlobal, optionList, isBoolean?, usageList? }]`, `scan { scope, columns }` | a version per reading, the note ending with its parameters (`-global-nocols`, `-all-cols` …) |
 | `canvas` | `{db}.canvas.{id}` | [a canvas](#canvases) | every reading, every saved drawing |
 
-**The versions are kept, and a person chooses among them**, by the rules of react-doc's asset layer: the head is what is searched, drawn and frozen by default; it may be moved to an older version, an old version removed for good (never the head). What a later resource takes from a reading it names by item and version: a migration schema ([frozen readings](dmt_core_mig_schema.md#frozen-readings)), an export.
+**The versions are kept, and a person chooses among them**, by the rules of react-doc's asset layer: the head is what is searched, drawn and copied by default; it may be moved to an older version, an old version removed for good (never the head). What a later resource takes from a reading says the item and the version it came from, and follows neither: a table copied into a plan ([The tables of a plan](dmt_core_plan.md#the-tables-of-a-plan)), an export.
 
 ### The active reading
 
 **What the tool takes a database to be while nothing names a version**: every canvas joined, each at its head, so a table is as it was read last, whichever canvas read it; the option sets likewise, with those of the head of the option-set scan. It is not an item: it follows the heads, so a person changes it by reading again (a scan, a canvas refreshed) or by moving the head of a reading to an older version.
 
-It answers with **where everything came from** (`tableFrom`, `choiceFrom`: the item and the version each table and option set was taken from, and when that was read; `meta`: a hash, the latest time, the counts), so whatever is built on it can freeze it and say what it froze. Its readers: a table asked by name (`database/table/get`), a local database made for a rehearsal, and **the check plan**, whose database parameters stand for their active readings ([chk_impl.md](chk_impl.md#parameters)). A migration schema does not read it: it freezes readings it names, version by version ([frozen readings](dmt_core_mig_schema.md#frozen-readings)).
+It answers with **where everything came from** (`tableFrom`, `choiceFrom`: the item and the version each table and option set was taken from, and when that was read; `meta`: a hash, the latest time, the counts), so whatever copies from it says what it copied. Its readers: a table asked by name (`database/table/get`), a local database made for a rehearsal, and **every plan** (a migration plan, a migration check plan): what is offered of a database parameter is the plan's own tables over the active reading of its database, a table is copied from it into the plan once, and every table of the plan is held against it each time the plan is resolved ([Parameters](dmt_core_plan.md#parameters), [The tables of a plan](dmt_core_plan.md#the-tables-of-a-plan)).
 
 What a table is, as read, in every reading (the **neutral form**, `dmt/schema/snapshot_format.py`, the words of Dataverse without the shape of any of its apis):
 
@@ -44,7 +44,7 @@ A **scan** is an action of a database that reads from it and keeps what it read 
 | `scan-choice-list` | option sets; `scope` `global` (default) or `all` (the local sets of every table too), `columns` `false` (default) or `true` (the columns using each set) | a version of `choice-list`, and the canvas *Scan: option sets* (every set read a card of its own, with where it is used when the columns were read; read again with the parameters it was read with: `scanParam`) |
 | `scan-all` | every table with its columns, local option sets, keys, relationships; every global option set | the canvas *Scan: every table* |
 | `scan-custom`, `scan-system`, `scan-intersect` | the custom tables; the system's; the intersect tables of N:N relationships | a canvas each |
-| `scan-schema` | the tables the migration schemas of the workspace name on this database, and those they look up | a canvas |
+| `scan-plan` | the tables the migration plans of the workspace hold of this database (assumed to be in a parameter bound to it, as source or as target), and those their lookups refer to | the canvas *Scan: tables of the migration plans* |
 
 Every scan of tables lists the names first, so the list is never older than a canvas. A scan of many tables takes minutes on a real database: `database/action/progress` says where one is, and one database runs one scan at a time. A list of option sets scanned before such a scan made a canvas is given its canvas when its database is opened or the tree of resources is read (`database/get`, `base_graph`: `choice_canvas_adopt`), from the head of the list, read at the time the list was read: nothing is read from the database.
 
@@ -99,7 +99,7 @@ The order itself is a pure function of a schema in the neutral form (`table_orde
 
 ## Scopes
 
-**A database holds scopes**: sets of its tables and sets of its option sets, saying what is of concern, each with groups inside it ([dmt_core_scope.md](dmt_core_scope.md)). A scope is held against what was read of the database (the names listed, the active reading) and keeps what its items find there. A check plan given the database takes its tables and option sets of concern from one, the migration order above is computed for one, and a scan result is looked at narrowed to one ([Canvases](#canvases)).
+**A database holds scopes**: sets of its tables and sets of its option sets, saying what is of concern, each with groups inside it ([dmt_core_scope.md](dmt_core_scope.md)). A scope is held against what was read of the database (the names listed, the active reading) and keeps what its items find there. A plan given the database (a migration plan, a migration check plan) takes its tables and option sets of concern from one, the migration order above is computed for one, and a scan result is looked at narrowed to one ([Canvases](#canvases)).
 
 ## The ER diagram, as a file
 

@@ -54,13 +54,13 @@ class MediumCase(unittest.TestCase):
 
     def test_2_its_plan_is_executable_with_its_cycle_and_hierarchies_written_by_the_fixup(self):
         plan = plan_get(self.project, self.made['plan'])
-        self.assertTrue(plan['isExecutable'])
+        self.assertTrue(plan['isRunnable'], plan['runnableWhy'])
         # what it warns of is what a person let fail: the unit type Cloud lacks
-        self.assertEqual([one['where'] for one in plan['problemList'] if one['level'] in ('error', 'warning')], ['schema · table new_unit · new_unittype'])
+        self.assertEqual([one['where'] for one in plan['problemList'] if one['level'] in ('error', 'warning')], ['table map 区画 → 区画 · new_unittype'])
         note = ' '.join(one['message'] for one in plan['problemList'] if one['level'] == 'note')
         self.assertIn('closes a cycle', note)
         self.assertIn('a lookup to itself', note)
-        self.assertEqual(sum(1 for one in plan['groupList'] if one['id'].startswith('associate.')), 4)
+        self.assertEqual(sum(1 for one in plan['compiled']['groupList'] if one['id'].startswith('associate.')), 4)
 
     def test_3_its_migration_fails_only_what_it_was_made_to_fail(self):
         one = run_to_end(self.project, self.made['exec'])
@@ -75,7 +75,7 @@ class SmallCase(unittest.TestCase):
         project = project_init(root, 'test')
         try:
             made = example_add(project, 'small')
-            self.assertTrue(plan_get(project, made['plan'])['isExecutable'])
+            self.assertTrue(plan_get(project, made['plan'])['isRunnable'])
             count = run_to_end(project, made['exec']).describe()['count']
             self.assertTrue(60 <= count['created'] + count['same'] + count['conflict'] + count['failed'] <= 140, count)
             self.assertGreaterEqual(count['failed'], 2, 'a town too long, a property without a name')

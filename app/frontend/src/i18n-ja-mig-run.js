@@ -5,44 +5,20 @@
 //   done by hand 手作業 · diagram 図 · held 保持 · imported 取り込み · source (of an import) 取り込み元
 export const JA_MIG_RUN = {
   // ---------- plans
-  'How a migration happens: operator nodes, what records go through, and actions, the units of work an execution runs, each depending on others. A plan is derived from a migration schema and decides everything an execution does.':
-    '移行をどう行うか：レコードが通る演算ノードと、実行が動かす作業の単位であるアクション（それぞれ他のアクションに依存する）。計画は移行スキーマから導出され、実行が行うことをすべて決めます。',
-  'Derived {time} from the schema {schema}: {actions} actions in {groups} groups, over {tables} tables. Derived again, it is a new version; an execution runs the version it was made from.':
-    '{time} にスキーマ {schema} から導出：{tables} テーブルにわたる {groups} グループ・{actions} アクション。導出し直すと新しいバージョンになり、実行は作成時のバージョンを動かします。',
   Execute: '実行する',
-  'Derive again': '導出し直す',
-  'Not executable: {count} errors below. Correct the schema, then derive again.': '実行できません：下に {count} 件のエラーがあります。スキーマを直してから導出し直してください。',
   Actions: 'アクション',
-  'The groups of actions by what each waits for, top to bottom: what waits for nothing left undone runs, side by side. A cell of a group of batches is an action, one range of ids; a group opens on its actions, an action on the operator nodes its records go through.':
-    'アクションのグループを、待つものの順に上から下へ並べています。待つものがすべて済んだものから並行して動きます。バッチのグループのセルは 1 つのアクション（ID の範囲 1 つ）です。グループを開くとそのアクションが、アクションを開くとレコードが通る演算ノードが表示されます。',
   'In the order of loading: a table after those it refers to by the same id.': '読み込みの順：同じ ID で参照するテーブルの後に並びます。',
   'Change…': '変更…',
   '{count} records': '{count} 件',
   'Edit…': '編集…',
-  'No manual action: everything is done by the tool.': '手作業はありません。すべてツールが行います。',
-  'What could not be resolved, or is only noted: an error makes the plan not executable.': '解決できなかったこと、または注記のみのこと。エラーがあると計画は実行できません。',
-  'Every derivation is a version; the head is what a new execution runs.': '導出のたびにバージョンが作られ、新しい実行は先頭のバージョンを動かします。',
-  'Derive {name} again': '{name} を導出し直す',
-  'Derive a migration plan': '移行計画を導出',
-  'The schema read again, item by item at their heads: a new version of the plan. The executions made from it keep the version they run.':
-    'スキーマを各データ項目の先頭バージョンで読み直し、計画の新しいバージョンを作ります。この計画から作った実行は、動かしているバージョンのままです。',
-  'Everything an execution does, compiled from the schema: names resolved in its frozen readings, lookups ordered, each table cut into ranges of ids. It lies where its schema lies: {where}.':
-    '実行が行うことをすべてスキーマから組み立てます。名前は固定した読み取り結果で解決し、ルックアップの順序を決め、各テーブルを ID の範囲に分けます。スキーマと同じ場所（{where}）に置かれます。',
   'a batch action each': '範囲ごとにバッチアクション 1 つ',
   'An action stops and the execution pauses when, among its records, more than these fail or are in conflict:': 'アクションのレコードのうち、次の割合を超えて失敗または競合すると、アクションは止まり実行は一時停止します：',
   'Done by hand': '手作業',
-  'Something a person does during the migration (switching off the plugins of the target, telling the users), placed before or after the migration: the actions after it wait until it is said done. Saved, the plan is derived again with them.':
-    '移行中に人が行うこと（移行先のプラグインを止める、利用者に知らせるなど）を移行の前か後に置きます。その後のアクションは、完了と伝えられるまで待ちます。保存すると、これを含めて計画を導出し直します。',
-  'Save and derive again': '保存して導出し直す',
   'What is done': '行うこと',
-  When: 'いつ',
   'before the migration': '移行の前',
   'after the migration': '移行の後',
   'What the person reads': '担当者への説明',
   'Add one': '追加',
-  'Remove the plan {name}?': '計画 {name} を削除しますか？',
-  'The plan leaves the workspace; the {count} executions made from it keep the copy they run.': '計画はワークスペースから外れます。この計画から作った {count} 件の実行は、動かしているコピーを保持します。',
-  'The plan leaves the workspace; its files stay, marked deleted.': '計画はワークスペースから外れます。ファイルは削除済みの印を付けて残ります。',
   'Derived from': '導出元',
   Rank: '順位',
   'the same id': '同じ ID',
@@ -65,23 +41,18 @@ export const JA_MIG_RUN = {
   'Failed, in %': '失敗（%）',
   'In conflict, in %': '競合（%）',
   'Counted from (records)': '判定開始（レコード数）',
-  'No plan yet: make a migration schema first.': '計画はまだありません。先に移行スキーマを作ってください。',
 
   // ---------- the scenes of a plan
-  'Checks before': '事前チェック',
   'After the migration': '移行の後',
   'Before the migration': '移行の前',
   'Rows found by key': 'キーで特定する行',
   'Migrate {table}': '{table} を移行',
   'Associate {table}': '{table} を関連付け',
   'Fix up {table}': '{table} の後処理',
-  'Checks after': '事後チェック',
   'The source answers': '移行元が応答する',
   'The target answers': '移行先が応答する',
   'The accounts of the source answer': '移行元のアカウントが応答する',
   'The accounts of the target answer': '移行先のアカウントが応答する',
-  'The source is still as frozen': '移行元が固定した時のまま',
-  'The target is still as frozen': '移行先が固定した時のまま',
   'What {table} holds already': '{table} に既にあるもの',
   'Find the rows of {table} by key': '{table} の行をキーで特定',
   '{table}, range {index} of {count}': '{table}・範囲 {index}/{count}',
@@ -104,9 +75,7 @@ export const JA_MIG_RUN = {
   'lookup {table} by {strategy}': '{table} を{strategy}で参照',
   'its id map': 'ID 対応表',
   'after: {list}': '先行：{list}',
-  'connection check': '接続チェック',
   'account check': 'アカウントチェック',
-  'schema check': 'スキーマチェック',
   'target count': '移行先の件数',
   'done by hand': '手作業',
   'id map': 'ID 対応表',
@@ -123,10 +92,7 @@ export const JA_MIG_RUN = {
   '{count} failed': '失敗 {count}',
 
   // ---------- executions
-  'A plan run, as it was when the execution was made: paused at any moment, given other accounts and run again, as many times as needed, until it is over. What it did is the log of its actions and the outcome of every record.':
-    '実行を作った時点の計画を動かします。いつでも一時停止でき、別のアカウントを割り当てて何度でも再開できます。行ったことは、アクションのログと各レコードの結果として残ります。',
   'No execution yet.': '実行はまだありません。',
-  'No execution yet: derive an executable plan first.': '実行はまだありません。先に実行可能な計画を導出してください。',
   State: '状態',
   Records: 'レコード',
   Made: '作成日時',
@@ -206,11 +172,8 @@ export const JA_MIG_RUN = {
   'attempt failed': '試行失敗',
   'done again by this run': 'この実行でやり直し',
   'New migration execution': '新しい移行の実行',
-  'It runs the head of the plan, copied into its run folder and frozen: a plan derived again later changes nothing of it. It lies where its plan lies: {where}.':
-    '計画の先頭バージョンを実行フォルダにコピーして固定し、それを動かします。後で計画を導出し直しても影響しません。計画と同じ場所（{where}）に置かれます。',
   'the example {name}': 'サンプル {name}',
   'your data, kept out of git': 'あなたのデータ・git に含めない',
-  '{name} ({count} actions)': '{name}（アクション {count} 件）',
   'The source, {name}, worked through': '移行元 {name} の接続先',
   'The target, {name}, worked through': '移行先 {name} の接続先',
   'its first connection': '最初の接続',
@@ -364,6 +327,5 @@ export const JA_MIG_RUN = {
   'Import source': '取り込み元',
   // a plan, an execution narrowed by the table scope of each side (doc/dmt_core_scope.md#narrowing-a-view)
   'outside the scope: waited for': 'スコープ外：待機先',
-  'No table of the plan is in the scopes chosen.': '選んだスコープに含まれる計画のテーブルがありません。',
   'The plan names no database of this side.': '計画にこの側のデータベースがありません。',
 };

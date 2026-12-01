@@ -65,14 +65,15 @@ class RoundTripCase(Base):
     def key_of(self, kind: str) -> str:
         if kind == 'connection':
             return 'c-web'
-        if kind == 'check-report':
-            # a report is a resource of its own once read from a file (doc/chk_impl.md#a-report-as-a-file): the
-            # report of the example's execution with its plan, imported (the execution's own is {exec}.report)
+        if kind in ('check-report', 'mig-report'):
+            # a report is a resource of its own once read from a file (doc/dmt_impl_execution.md#a-report-as-a-file):
+            # the report of the example's execution with its plan, imported (the execution's own is {exec}.report)
             found = next((one['key'] for one in self.project.workspace.records(kind) if '.' not in one['key']), None)
             if found:
                 return found
-            execution = next(one['key'] for one in self.project.workspace.records('check-exec'))
-            out = self.call('check/exec/export', id=execution, isPlan=True, container='yaml')
+            exec_kind, api = ('check-exec', 'check/exec/export') if kind == 'check-report' else ('mig-exec', 'mig-exec/export')
+            execution = next(one['key'] for one in self.project.workspace.records(exec_kind) if '.' not in one['key'])
+            out = self.call(api, id=execution, isPlan=True, container='yaml')
             return self.call('file/import', path=self.project.path('export', 'resource', out['exportId'] + '.yaml'))['key']
         return next(one['key'] for one in self.project.workspace.records(kind))
 
@@ -130,8 +131,8 @@ class RoundTripCase(Base):
         self.assertEqual(self.project.workspace.record(made['key'])['pathList'], [f'/check/plan/{made["key"]}'])
 
     def test_tool_says_what_it_takes(self):
-        path = os.path.join(self.out, 'schema.yaml')
-        self.call('file/export', key=self.key_of('mig-schema'), path=path)
+        path = os.path.join(self.out, 'plan.yaml')
+        self.call('file/export', key=self.key_of('mig-plan'), path=path)
         seen = self.call('file/inspect', path=path, tool='check')
         self.assertFalse(seen['isTaken'])
         self.assertIn('Migration', seen['takenWhy'])

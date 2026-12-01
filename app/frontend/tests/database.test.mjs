@@ -128,7 +128,7 @@ const VIEW = {
   scopeList: [{ id: 's1', name: 'Members', type: 'table', itemCount: 3, path: '/database/db/scope/s1', groupList: [{ id: 'g1', name: 'Core', itemCount: 1 }] },
     { id: 's2', name: 'Their sets', type: 'choice', itemCount: 2, path: '/database/db/scope/s2', derive: { scope: 's1' }, groupList: [] }],
   orderList: [{ id: 'o1', name: 'Migration order 1', from: { kind: 'canvas', canvas: 'all' }, scope: { scope: 's1', text: 'Members' }, count: { table: 3, cycle: 0 } }],
-  useList: [{ path: '/mig-schema/m1', kind: 'mig-schema', label: 'schema', text: 'source' }],
+  useList: [{ path: '/mig-plan/m1', kind: 'mig-plan', label: 'plan', text: 'source' }],
 };
 
 test('what is chosen of a scan result is remembered as text, and its head and no scope are forgotten', () => {

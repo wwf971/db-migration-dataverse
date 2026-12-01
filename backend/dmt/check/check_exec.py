@@ -44,7 +44,7 @@ import shutil
 import subprocess
 import sys
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from dmt.check.check_action import (ACTION_KIND_BY_ID, COUNT_KEY_LIST, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, count_add, count_empty, receipt_build)
 from dmt.check.check_log import journal_log, process_log_of, row_error_list
@@ -159,21 +159,38 @@ def outcome_file(folder: str, action_id: str, index: Any) -> str:
     return os.path.join(folder, 'outcome', action_id, f'{index}.jsonl')
 
 
-def outcome_list_of(folder: str, action_id: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0) -> dict:
+# the order the rows of several outcomes are listed in: what differs first, then what is missing, ambiguous,
+# not judged, the same
+ROW_ORDER = ['different', 'missing', 'ambiguous', 'failed', 'same']
+
+
+def outcome_list_of(folder: str, action_id: str, outcome: Union[str, List[str], None] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0) -> dict:
     """the outcomes of the rows of an action, from a run folder (an execution's, or the one a report file
-    carries): of one outcome, of one batch"""
+    carries): of one outcome or of several (a list: none, every outcome), of one batch. Answers the rows
+    asked for (outcomeList, total of them, offset) and how many rows of each outcome the action, or the
+    batch, holds (countByOutcome: what the filters of its rows say)"""
+    wanted = set([outcome] if isinstance(outcome, str) else outcome or []) - {''}
     prepared = json_read(prepare_file(folder, action_id), None) or {}
-    out, total = [], 0
+    # the rows of each outcome, in the order of the batches; listed outcome by outcome (ROW_ORDER: what
+    # says most first), so the rows that differ are not lost behind thousands that are missing
+    bucket: Dict[str, List[dict]] = {}
+    count_by: Dict[str, int] = {}
+    total = 0
     for one in prepared.get('batchList') or []:
         if batch is not None and one['index'] != int(batch):
             continue
         for row in jsonl_iter(outcome_file(folder, action_id, one['index'])):
-            if outcome and row.get('outcome') != outcome:
+            said = row.get('outcome') or ''
+            count_by[said] = count_by.get(said, 0) + 1
+            if wanted and said not in wanted:
                 continue
             total += 1
-            if total > offset and len(out) < limit:
-                out.append({**row, 'batch': one['index']})
-    return {'outcomeList': out, 'total': total, 'offset': offset}
+            kept = bucket.setdefault(said, [])
+            if len(kept) < offset + limit:
+                kept.append({**row, 'batch': one['index']})
+    order = ROW_ORDER + sorted(key for key in bucket if key not in ROW_ORDER)
+    out = [row for key in order for row in bucket.get(key, [])][offset:offset + limit]
+    return {'outcomeList': out, 'total': total, 'offset': offset, 'countByOutcome': count_by}
 
 
 class OneTaskHandler(StepHandler):
@@ -574,8 +591,8 @@ class CheckExec:
         return receipt_build(spec, found['prepared'], found['batchList'], lambda index: self.outcome_of(action_id, index), sample,
                              state=('failed' if found['state'] == 'failed' else 'pending') if is_unprepared else None, error=found.get('error'))
 
-    def outcome_list(self, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0) -> dict:
-        """the outcomes of the rows of an action: of one outcome, of one batch"""
+    def outcome_list(self, action: str, outcome: Union[str, List[str], None] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0) -> dict:
+        """the outcomes of the rows of an action: of one outcome or of several, of one batch"""
         return outcome_list_of(self.dir, self._spec(action)['id'], outcome, batch, limit, offset)
 
     def report_build(self) -> dict:
@@ -611,7 +628,7 @@ class CheckExec:
                 'progress': {'actionDone': sum(1 for receipt in receipt_list if receipt.get('state') == 'done'), 'actionTotal': len(receipt_list),
                              'batchDone': sum(1 for batch in batch_list if batch.get('state') == 'done'), 'batchTotal': len(batch_list)},
                 'option': frozen.get('option') or {},
-                'paramList': [{key: one.get(key) for key in ('id', 'type', 'database', 'schema', 'name', 'throughName', 'connection', 'pool', 'reading', 'planTable', 'versionByKey') if one.get(key) is not None}
+                'paramList': [{key: one.get(key) for key in ('id', 'type', 'database', 'plan', 'name', 'throughName', 'connection', 'pool', 'reading', 'planTable', 'versionByKey') if one.get(key) is not None}
                               for one in frozen.get('paramList') or []],
                 'leftOutList': frozen.get('leftOutList') or [],
                 'runList': said['runList'], 'logList': said['logList'], 'errorList': said['errorList'] + row_error_list(receipt_list),

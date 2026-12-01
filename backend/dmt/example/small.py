@@ -6,13 +6,14 @@ build on (tests/fixture.py), at the sizes they ask for.
     seed_rows          rows of Legacy (the source) and what Cloud (the target) has already, with records
                        meant to fail (a town too long, an empty name the target requires), a user Cloud
                        lacks, and records found in the target already, the same or not (a conflict)
-    example_schema_decide   what a person decided in the schema beyond what the names told
-    example_check_create    the check plan, showing each way a rule may be said, and its execution, run
+    example_plan_decide     what a person decided in the migration plan beyond what the names told
+    example_check_create    the migration check plan, showing each way a rule may be said, and its
+                            execution, run
     build              an instance (dmt/example/build.py ExampleBuild): local databases, connections
-                       (local, or the mock Web API), a pool of accounts, the scans, the schema, a plan,
-                       an execution bound to the pool, two diagrams (one held, one imported from the
-                       documents of the instance), a check plan with an execution of it, run. Names of
-                       no real system
+                       (local, or the mock Web API), a pool of accounts, the scans, a migration plan
+                       (version 1 as made, version 2 as decided), an execution of it bound to the pool,
+                       two diagrams (one held, one imported from the documents of the instance), a
+                       migration check plan with an execution of it, run. Names of no real system
 """
 from __future__ import annotations
 
@@ -117,7 +118,7 @@ def local_database_create(folder: str, schema: dict, row_by_table: Dict[str, Lis
     return store
 
 
-# ---------- what a person decided in the schema, beyond what the names told
+# ---------- what a person decided in the migration plan, beyond what the names told
 
 def _entry(source=None, target=None, process='copy', **more) -> dict:
     out = {'process': process, **more}
@@ -128,26 +129,31 @@ def _entry(source=None, target=None, process='copy', **more) -> dict:
     return out
 
 
-def example_schema_decide(project: Project, sid: str) -> None:
-    from dmt.mig.mig_schema import MigSchema, schema_choice_propose, schema_choice_set, schema_table_set
-    schema = MigSchema(project, sid)
+def _target(logical: str) -> dict:
+    """a target table of a map: the table of the plan of that name in the target, else copied from the target as read"""
+    return {'param': 'target', 'table': logical}
+
+
+def example_plan_decide(project: Project, pid: str) -> None:
+    """what a person decides of the example's migration plan (its table maps are keyed by the source tables)"""
+    from dmt.mig.mig_plan import plan_choice_propose, plan_choice_set, plan_map_get, plan_map_set
     choice = {}
     for source, target in (('new_areamailstatus', 'new_areamailstatus'), ('new_listingstatus', 'new_status'), ('new_layout', 'new_layout')):
-        proposed = schema_choice_propose(project, sid, source, target)
-        choice[source] = schema_choice_set(project, sid, proposed, source.replace('_', '-'))['choiceMap']['key']
+        proposed = plan_choice_propose(project, pid, source, target)
+        choice[source] = plan_choice_set(project, pid, proposed, source.replace('_', '-'))['choiceMap']['key']
     system = [_entry(name, process='skip', reason='written by the platform') for name in ('createdby', 'modifiedby', 'modifiedon')]
-    schema_table_set(project, sid, 'systemuser', {
-        'target': 'systemuser', 'match': 'key', 'write': 'none', 'note': 'the users exist in Cloud: found by their sign-in name',
+    plan_map_set(project, pid, 'systemuser', {
+        'target': _target('systemuser'), 'match': 'key', 'write': 'none', 'note': 'the users exist in Cloud: found by their sign-in name',
         'matchColumnList': [{'source': 'domainname', 'target': 'domainname', 'stepList': [{'op': 'upn', 'name': 'UPN', 'domainMap': {'CORP': 'example.com'}}]}],
         'columnList': [_entry(name, process='skip', reason='the users are not migrated, only found') for name in
                        ('systemuserid', 'domainname', 'fullname', 'internalemailaddress', 'createdon', 'modifiedon', 'overriddencreatedon', 'createdby', 'modifiedby')]})
-    schema_table_set(project, sid, 'new_propertymaster', {
-        'target': 'new_propertymaster', 'match': 'key', 'write': 'create', 'note': 'half of the masters are in Cloud with ids of their own: found by code, the rest created',
+    plan_map_set(project, pid, 'new_propertymaster', {
+        'target': _target('new_propertymaster'), 'match': 'key', 'write': 'create', 'note': 'half of the masters are in Cloud with ids of their own: found by code, the rest created',
         'matchColumnList': [{'source': 'new_code', 'target': 'new_code'}],
         'columnList': [_entry('new_propertymasterid', 'new_propertymasterid'), _entry('new_code', 'new_code'), _entry('new_name', 'new_name'),
                        _entry('createdon', 'createdon'), _entry('overriddencreatedon', process='skip', reason='createdon is written into it'), *system]})
-    schema_table_set(project, sid, 'new_memberbasic', {
-        'target': 'new_member', 'match': 'guid',
+    plan_map_set(project, pid, 'new_memberbasic', {
+        'target': _target('new_member'), 'match': 'guid',
         'columnList': [_entry('new_memberbasicid', 'new_memberid'), _entry('createdon', 'createdon'), *system,
                        _entry('new_desiredmasterid', 'new_desiredmasterid'), _entry('new_bonusplan', 'new_bonusplan'),
                        _entry('new_street', 'new_street', stepList=[{'op': 'check-length', 'max': 50, 'name': '桁数の確認'}]),
@@ -159,8 +165,8 @@ def example_schema_decide(project: Project, sid: str) -> None:
                        _entry('importsequencenumber', process='skip', reason='a number of an import of the source'),
                        _entry('new_webjoin', process='skip', reason='移管対象外: the target keeps no web sign-up flag'),
                        _entry('overriddencreatedon', process='skip', reason='createdon is written into it')]})
-    schema_table_set(project, sid, 'new_property', {
-        'target': 'new_estate', 'match': 'guid',
+    plan_map_set(project, pid, 'new_property', {
+        'target': _target('new_estate'), 'match': 'guid',
         'columnList': [_entry('new_propertyid', 'new_estateid'), _entry('new_name', 'new_name'), _entry('createdon', 'createdon'), *system,
                        _entry('new_propertymasterid', 'new_propertymasterid'), _entry('new_thirdareaid', 'new_thirdareaid'),
                        _entry('new_areamailcomment1', 'new_areamailcomment1'),
@@ -170,27 +176,27 @@ def example_schema_decide(project: Project, sid: str) -> None:
                        _entry('importsequencenumber', process='skip', reason='a number of an import of the source'),
                        _entry('overriddencreatedon', process='skip', reason='createdon is written into it'),
                        _entry(target='new_source', process='const', value='Legacy')]})
-    schema_table_set(project, sid, 'new_unit', {
-        'target': 'new_room', 'match': 'guid',
+    plan_map_set(project, pid, 'new_unit', {
+        'target': _target('new_room'), 'match': 'guid',
         'columnList': [_entry('new_unitid', 'new_roomid'), _entry('new_number', 'new_number'), _entry('new_propertyid', 'new_estateid'),
                        _entry('new_layout', 'new_layout', 'choice', choiceMap=choice['new_layout']), _entry('createdon', 'createdon'), *system,
                        _entry('overriddencreatedon', process='skip', reason='createdon is written into it')]})
-    schema_table_set(project, sid, 'new_systemuser_new_area', {
-        'target': 'new_systemuser_new_area', 'match': 'pair', 'write': 'associate', 'note': 'the areas each user is in charge of: associations of the N:N relationship',
+    plan_map_set(project, pid, 'new_systemuser_new_area', {
+        'target': _target('new_systemuser_new_area'), 'match': 'pair', 'write': 'associate', 'note': 'the areas each user is in charge of: associations of the N:N relationship',
         'columnList': [_entry('new_systemuser_new_areaid', 'new_systemuser_new_areaid'), _entry('systemuserid', 'systemuserid'), _entry('new_areaid', 'new_areaid')]})
     # the areas keep the proposal (every column of the same name), but the audit columns
-    one = schema.table_map('new_area') or {}
-    schema_table_set(project, sid, 'new_area', {**one, 'columnList': [entry if entry.get('source') != 'overriddencreatedon' else
+    one = plan_map_get(project, pid, 'new_area')['map']
+    plan_map_set(project, pid, 'new_area', {**one, 'columnList': [entry if entry.get('source') != 'overriddencreatedon' else
                                                                      _entry('overriddencreatedon', process='skip', reason='createdon is written into it')
                                                                      for entry in one.get('columnList') or []]})
 
 
-# ---------- the example check: whether what the schema migrates is in Cloud, and the same
+# ---------- the example check: whether what the migration plan migrates is in Cloud, and the same
 
-def example_check_create(project: Project, schema_id: str, is_run: bool = True, name_of=None, batch_size: int = 100) -> dict:
-    """The check plan of the example (doc/chk_impl.md), showing each way a rule may be said:
+def example_check_create(project: Project, mig_plan_id: str, is_run: bool = True, name_of=None, batch_size: int = 100) -> dict:
+    """The migration check plan of the example (doc/chk_impl.md), showing each way a rule may be said:
 
-        most tables      their rules taken from the table maps of the schema (from: table-map)
+        most tables      their rules taken from the table maps of the migration plan (from: table-map)
         the users        written in the action: found by their sign-in name (a key, through the operator
                          upn), only the on-premises accounts with a name (a filter of and / not), the
                          mail held against the target through a pipeline
@@ -198,14 +204,14 @@ def example_check_create(project: Project, schema_id: str, is_run: bool = True, 
                          an option set map of the plan's own
         the properties   counted as well (row-count)
 
-    saved as its second version (the first: as made from the schema), and one execution of it, run:
+    saved as its second version (the first: as made from the migration plan), and one execution of it, run:
     before the migration, most rows are missing in Cloud; an area is the
     same, another renamed since (different), the masters and the users found by their keys. name_of:
     how an instance names what it makes (ExampleBuild.name)"""
     name_of = name_of or (lambda base: f'Example {base[0].lower()}{base[1:]}' if base != 'Check' else 'Example check')
     from dmt.check.check_exec import CheckExec, exec_create
     from dmt.check.check_plan import plan_action_add, plan_action_inline, plan_action_set, plan_choice_propose, plan_choice_set, plan_create, plan_save, plan_update
-    plan = plan_create(project, name_of('Check'), 'Whether the rows of Legacy are in Cloud, and the same: the tables the example schema migrates, by its own rules', schema=schema_id)
+    plan = plan_create(project, name_of('Check'), 'Whether the rows of Legacy are in Cloud, and the same: the tables the example migration plan migrates, by its own rules', mig_plan=mig_plan_id)
     pid = plan['id']
     # small batches, so the tables of the example are checked in several
     plan_update(project, pid, {'option': {'batchSize': batch_size}})
@@ -228,7 +234,7 @@ def example_check_create(project: Project, schema_id: str, is_run: bool = True, 
             rule['choice'] = {'by': 'map', 'map': {'from': 'plan', 'key': 'contact-method'}}
     plan_action_set(project, pid, action_by['new_memberbasic'], member)
     plan_action_add(project, pid, {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_property'}, 'target': {'param': 'target', 'table': 'new_estate'}}})
-    # version 1 is the plan as made from the schema; what was changed since is version 2, run (and so kept as it was)
+    # version 1 is the plan as made from the migration plan; what was changed since is version 2, run (and so kept as it was)
     plan_save(project, pid, is_new_version=True, note='the users found by their sign-in name, the members through the mapping of the contact method, the properties counted')
     execution = exec_create(project, pid, name_of('Check execution'))
     if is_run:
@@ -315,8 +321,7 @@ def build(b) -> None:
     data folder, its files in example/{instance}/"""
     from dmt.mig.diagram import diagram_create, diagram_import, source_create, source_scan
     from dmt.mig.mig_exec import exec_create
-    from dmt.mig.mig_plan import plan_derive
-    from dmt.mig.mig_schema import schema_create
+    from dmt.mig.mig_plan import plan_create, plan_get, plan_save, plan_update
     project = b.project
     row = seed_rows(SMALL_SIZE['rowCount'], master_count=SMALL_SIZE['masterCount'], member_fail=SMALL_SIZE['memberFail'], property_empty=SMALL_SIZE['propertyEmpty'])
     for side, db in EXAMPLE_DB.items():
@@ -337,7 +342,7 @@ def build(b) -> None:
     b.out.update({'database': database, 'pool': pool['id']})
     if b.is_webapi:
         b.step('next', f'serve the two databases (dmt local serve {b.rel("local-db", "source")[2:]} --port {b.port["source"]}, and the target on {b.port["target"]}), '
-                       'scan them, then make a migration schema of them')
+                       'scan them, then make a migration plan of them')
         return
     for side in EXAMPLE_DB:
         known = DatabaseObject(project, database[side])
@@ -348,28 +353,31 @@ def build(b) -> None:
                                                                          ['new_memberbasic', 'new_property'])
     b.step('canvas', f'{canvas["id"]}: new_memberbasic, new_property')
     source_table = [one['logical'] for one in example_schema_read('legacy')['tableList']]
-    schema = schema_create(project, database['source'], database['target'], b.name('migration'), 'Legacy into Cloud: members, properties, rooms, areas, the users found by name',
-                           table_list=source_table)
-    example_schema_decide(project, schema['id'])
-    b.step('schema', f'{schema["id"]}: {len(source_table)} tables of Legacy frozen with what Cloud has')
-    plan = plan_derive(project, schema['id'], b.name('plan'), option={
-        'rangeCount': 4, 'pageSize': 5, 'maxConcurrency': 6,
-        'manualList': [{'id': 'plugins-off', 'label': 'Switch off the plugins of the target', 'place': 'before',
-                        'text': 'Or bind accounts whose connections bypass them (bypassPlugin). Say it is done to go on.'}]})
-    b.step('plan', f'{plan["id"]}: {len(plan["actionList"])} actions in {len(plan["groupList"])} groups, executable: {plan["isExecutable"]}')
-    if plan.get('isExecutable'):
-        execution = exec_create(project, plan['id'], b.name('execution'), binding={'target': {'pool': pool['id']}})
+    made = plan_create(project, database['source'], database['target'], b.name('migration'), 'Legacy into Cloud: members, properties, rooms, areas, the users found by name',
+                       table_list=source_table)
+    pid = made['id']
+    example_plan_decide(project, pid)
+    plan_update(project, pid, {'option': {'rangeCount': 4, 'pageSize': 5, 'maxConcurrency': 6},
+                               'manualList': [{'id': 'plugins-off', 'label': 'Switch off the plugins of the target', 'place': 'before',
+                                               'text': 'Or bind accounts whose connections bypass them (bypassPlugin). Say it is done to go on.'}]})
+    # version 1 is the plan as made (its maps proposed from the names); what a person decided is version 2
+    plan_save(project, pid, is_new_version=True, note='the users found by their sign-in name, the masters by code, option sets mapped, a step done by hand')
+    plan = plan_get(project, pid)
+    compiled = plan['compiled']
+    b.step('plan', f'{pid}: {len(source_table)} tables of Legacy mapped into Cloud; {len(compiled["actionList"])} actions in {len(compiled["groupList"])} groups, runnable: {plan["isRunnable"]}')
+    if plan.get('isRunnable'):
+        execution = exec_create(project, pid, b.name('execution'), binding={'target': {'pool': pool['id']}})
         b.out['exec'] = execution['id']
-        b.step('execution', f'{execution["id"]}: the target worked through the pool')
-    held = diagram_create(project, b.name('How a record is migrated'), 'card-diagram', DIAGRAM_RECORD, [f'/mig-plan/{plan["id"]}'],
+        b.step('execution', f'{execution["id"]}: version 2 of the plan frozen; the target worked through the pool')
+    held = diagram_create(project, b.name('How a record is migrated'), 'card-diagram', DIAGRAM_RECORD, [f'/mig-plan/{pid}'],
                           'Every record: read, converted, asked for in the target, then created, passed over or logged as a conflict')
     text_write_atomic(b.dir('doc', 'explain.md'), EXPLAIN_DOC)
     source = source_create(project, b.rel('doc'), b.name('documents'))
     offered = source_scan(project, source['id'])['candidateList']
-    imported = diagram_import(project, source['id'], [one['locator'] for one in offered if one['locator'].get('document') == 'explain.md'], [f'/mig-schema/{schema["id"]}'])
+    imported = diagram_import(project, source['id'], [one['locator'] for one in offered if one['locator'].get('document') == 'explain.md'], [f'/mig-plan/{pid}'])
     b.step('diagrams', f'{held["id"]} (held), {len(imported)} imported from {b.rel("doc", "explain.md")}')
-    b.out.update({'schema': schema['id'], 'plan': plan['id']})
-    check = example_check_create(project, schema['id'], name_of=b.name, batch_size=10)
+    b.out.update({'plan': pid})
+    check = example_check_create(project, pid, name_of=b.name, batch_size=10)
     b.out.update({'checkPlan': check['plan'], 'checkExec': check['exec']})
-    b.step('check', f'{check["plan"]}: the tables of the schema looked for in Cloud; its execution {check["exec"]} run (before the migration, most rows are missing)')
+    b.step('check', f'{check["plan"]}: the tables of the migration plan looked for in Cloud; its execution {check["exec"]} run (before the migration, most rows are missing)')
     b.step('next', f'dmt --project {project.root} mig-exec run {b.out.get("exec")}')

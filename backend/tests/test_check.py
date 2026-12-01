@@ -1,5 +1,5 @@
 """The tool Migration check on the example (doc/chk_impl.md, chk_impl_action.md): a plan resolved against
-the active readings of its databases, its rules taken from a migration schema or written in it, its
+the active readings of its databases, its rules taken from a migration plan or written in it, its
 batches cut when a table is about to be checked, rows found by id and by key, every way a column is
 judged the same, an action run alone, an execution run to its report, a run that failed going on."""
 from __future__ import annotations
@@ -63,10 +63,10 @@ class CheckCase(unittest.TestCase):
 
 
 class TestPlan(CheckCase):
-    def test_a_plan_made_from_a_schema_takes_its_rules_from_the_table_maps(self):
-        sid = self.example.schema_make()
-        plan = plan_create(self.project, schema=sid)
-        self.assertEqual([(one['id'], one['type']) for one in plan['paramList']], [('source', 'database'), ('target', 'database'), ('schema', 'mig-schema')])
+    def test_a_plan_made_from_a_migration_plan_takes_its_rules_from_the_table_maps(self):
+        mid = self.example.plan_make()
+        plan = plan_create(self.project, mig_plan=mid)
+        self.assertEqual([(one['id'], one['type']) for one in plan['paramList']], [('source', 'database'), ('target', 'database'), ('migration', 'mig-plan')])
         # what a database parameter is reached through is said, the first connection of the database when none is named
         self.assertEqual(plan['paramList'][0]['connection'], 'legacy-local')
         self.assertEqual(plan['paramList'][0]['reading']['tableCount'], 7)
@@ -76,7 +76,7 @@ class TestPlan(CheckCase):
         # an N:N relationship is not checked yet: the other six table maps each have their action
         self.assertEqual(sorted(by_table), ['new_area', 'new_memberbasic', 'new_property', 'new_propertymaster', 'new_unit', 'systemuser'])
         member = by_table['new_memberbasic']
-        self.assertEqual(member['column'], {'from': 'table-map', 'param': 'schema', 'table': 'new_memberbasic'})
+        self.assertEqual(member['column'], {'from': 'table-map', 'param': 'migration', 'map': 'new_memberbasic'})
         self.assertEqual(member['tableBySide']['target']['logical'], 'new_member')
         rule = {one.get('source') or one.get('target'): one for one in member['resolved']['columnList']}
         # copied: the same value; through steps: a pipeline; skipped: not compared (the operator abandon)
@@ -96,16 +96,16 @@ class TestPlan(CheckCase):
         self.assertEqual(property_rule['new_thirdareaid']['lookup'], {'by': 'id', 'isNameChecked': False})
         self.assertTrue(plan['isRunnable'])
 
-    def test_an_option_set_mapping_of_the_schema_is_imported_under_an_alias(self):
-        sid = self.example.schema_make()
-        plan = plan_create(self.project, schema=sid)
-        key = self.call('check/plan/table-map/list', id=plan['id'], param='schema')['choiceMapList'][0]['key']
-        out = self.call('check/plan/choice/import', id=plan['id'], param='schema', key=key, name='連絡方法の別名')
+    def test_an_option_set_mapping_of_the_migration_plan_is_imported_under_an_alias(self):
+        mid = self.example.plan_make()
+        plan = plan_create(self.project, mig_plan=mid)
+        key = self.call('check/plan/table-map/list', id=plan['id'], param='migration')['choiceMapList'][0]['key']
+        out = self.call('check/plan/choice/import', id=plan['id'], param='migration', key=key, name='連絡方法の別名')
         made = out['choiceMap']
-        # its own name, where it came from, the schema's pairs on the database parameters standing for the schema's databases
+        # its own name, where it came from, the migration plan's pairs on the database parameters standing for its databases
         self.assertEqual(made['name'], '連絡方法の別名')
-        # where it came from is said (the parameter, the mapping, the schema the parameter was bound to), never followed
-        self.assertEqual(made['from'], {'param': 'schema', 'key': key, 'schema': sid})
+        # where it came from is said (the parameter, the mapping, the migration plan the parameter was bound to), never followed
+        self.assertEqual(made['from'], {'param': 'migration', 'key': key, 'plan': mid})
         self.assertEqual((made['source']['param'], made['target']['param']), ('source', 'target'))
         self.assertTrue(made['optionList'])
         again = plan_get(self.project, plan['id'])
@@ -114,10 +114,10 @@ class TestPlan(CheckCase):
         self.assertIn(made['source']['choice'], again['choiceByParam']['source'])
         self.assertTrue(again['choiceByParam']['target'][made['target']['choice']]['optionList'])
         # imported twice: a second mapping, under a key of its own
-        second = self.call('check/plan/choice/import', id=plan['id'], param='schema', key=key)['choiceMap']
+        second = self.call('check/plan/choice/import', id=plan['id'], param='migration', key=key)['choiceMap']
         self.assertNotEqual(second['key'], made['key'])
-        # a plan given no database for a side of the schema cannot take it
-        bare = plan_create(self.project, param_list=[{'type': 'mig-schema', 'schema': sid}])
+        # a plan given no database for a side of the migration plan cannot take it
+        bare = plan_create(self.project, param_list=[{'type': 'mig-plan', 'plan': mid}])
         answer = api_call('check/plan/choice/import', {'id': bare['id'], 'param': bare['paramList'][0]['id'], 'key': key}, self.ctx)
         self.assertNotEqual(answer['code'], 0)
         self.assertIn('no database parameter', answer['message'])
@@ -182,9 +182,9 @@ class TestPlan(CheckCase):
 class TestExecution(CheckCase):
     def test_the_example_before_and_after_its_migration(self):
         from tests.test_pipeline import exec_run_to_end
-        from dmt.mig.mig_plan import plan_derive
-        sid = self.example.schema_make()
-        made = example_check_create(self.project, sid)
+        from dmt.mig.mig_plan import plan_save, plan_update
+        mid = self.example.plan_make()
+        made = example_check_create(self.project, mid)
         before = CheckExec(self.project, made['exec'])
         self.assertEqual(before.describe()['state'], 'complete')
         self.assertEqual(summary_of(before), {
@@ -192,7 +192,9 @@ class TestExecution(CheckCase):
             'new_propertymaster': '20 rows checked: 10 same, 10 missing', 'new_unit': '60 rows checked: 60 missing', 'systemuser': '6 rows checked: 5 same, 1 missing',
             'new_property#count': '30 rows in the source, 0 in the target: 30 fewer in the target'})
         self.assertFalse(before.describe()['isClean'])
-        exec_run_to_end(self.project, plan_derive(self.project, sid, option={'rangeCount': 4, 'pageSize': 20})['id'])
+        plan_update(self.project, mid, {'option': {'rangeCount': 4, 'pageSize': 20}})
+        plan_save(self.project, mid, is_new_version=True)
+        exec_run_to_end(self.project, mid)
         after = run_to_end(self.project, made['plan'], 'after')
         # what the migration left: the area renamed in Cloud (its conflict), the member it refused (a town too long), the user Cloud lacks
         self.assertEqual(summary_of(after), {
@@ -224,6 +226,13 @@ class TestExecution(CheckCase):
         # the outcomes of one batch alone, and of one outcome
         self.assertEqual(one.outcome_list(receipt['action']['id'], batch=2)['total'], 10)
         self.assertEqual(one.outcome_list(receipt['action']['id'], outcome='missing', limit=5)['total'], 60)
+        # of several outcomes at once (the filters of a dialog), with how many rows of each the scope holds
+        several = one.outcome_list(receipt['action']['id'], outcome=['missing', 'different'], batch=2)
+        self.assertEqual((several['total'], several['countByOutcome']), (10, {'missing': 10}))
+        self.assertEqual(one.outcome_list(receipt['action']['id'], outcome=['same', 'different'])['total'], 0)
+        self.assertEqual(one.outcome_list(receipt['action']['id'], outcome=[])['total'], 60, 'no outcome chosen: every row')
+        self.assertEqual([row['batch'] for row in one.outcome_list(receipt['action']['id'], outcome=['missing'], limit=30, offset=20)['outcomeList']][:6], [0] * 5 + [1],
+                         'an offset goes on in the order of the batches')
         # an action may say its own size
         aid = plan_get(self.project, pid)['actionList'][0]['id']
         action = plan_action_get(self.project, pid, aid)['action']
@@ -399,7 +408,7 @@ class TestRule(CheckCase):
         proposed = self.call('check/plan/choice/propose', id=pid_member, source={'param': 'source', 'choice': 'new_contactmethod'}, target={'param': 'target', 'choice': 'new_preferredcontact'})
         self.assertEqual(proposed['optionList'], [{'source': 1, 'target': 10}, {'source': 2, 'target': 20}, {'source': 3, 'target': 30}])  # paired by label: the values differ
         key = self.call('check/plan/choice/set', id=pid_member, map=proposed)['choiceMap']['key']
-        # a part of the plan's document, in the shape a migration schema keeps its maps in
+        # a part of the plan's document, in the shape every plan keeps its option set mappings in
         self.assertIn(key, [one['key'] for one in plan_get(self.project, pid_member)['choiceMapList']])
         self.assertEqual(choice_of([{**contact, 'choice': {'by': 'map', 'map': {'from': 'plan', 'key': key}}}])[0], 'same')
         self.assertNotEqual(api_call('check/plan/choice/remove', {'id': pid_member, 'key': key}, self.ctx)['code'], 0)
@@ -484,7 +493,7 @@ class TestKind(CheckCase):
         the package says it (react-doc reads an item against its kind)"""
         with open(os.path.join(HERE, '..', '..', 'react-doc-package', 'db-migration-tool', 'type.yaml'), 'r', encoding='utf-8') as f:
             kind_by = {one['id']: one for one in yaml.safe_load(f)['typeList'][0]['kindList']}
-        made = example_check_create(self.project, self.example.schema_make())
+        made = example_check_create(self.project, self.example.plan_make())
         workspace = self.project.workspace
         seen = set()
         for record in workspace.records():

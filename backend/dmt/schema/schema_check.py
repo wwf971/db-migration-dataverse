@@ -1,5 +1,5 @@
 """Two readings of the schema of a database compared (doc/dmt_core_database.md#readings): what a
-canvas keeps as its changes, what freezing a side of a migration schema again answers (schema_diff);
+canvas keeps as its changes (schema_diff);
 the hash of a reading; a table as a list shows it.
 """
 from __future__ import annotations
@@ -71,5 +71,3 @@ def schema_diff_count(diff: dict) -> int:
     """how many things a diff names: 0 means nothing changed"""
     return sum(len(diff.get(key) or []) for key in ('tableAdded', 'tableRemoved', 'tableChange', 'columnChange', 'choiceAdded', 'choiceRemoved', 'choiceChange'))
 
-
-# ---------- the migration schema against a database

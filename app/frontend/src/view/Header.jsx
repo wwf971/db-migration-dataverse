@@ -123,11 +123,11 @@ const HeaderPath = observer(function HeaderPath() {
 // something new of a kind: the forms a level below the pages (view/Dialog.jsx)
 const NEW_LIST_BY_TOOL = {
   migration: [['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create'], ['pool', 'Connection pool', 'pool-create'], ['canvas', 'Canvas of a database', 'canvas-create'],
-    ['mig-schema', 'Migration schema, of two databases', 'mig-schema-create'], ['mig-plan', 'Migration plan, derived from a schema', 'mig-plan-derive'], ['mig-exec', 'Migration execution of a plan', 'mig-exec-create'],
+    ['mig-plan', 'Migration plan, of two databases', 'mig-plan-create'], ['mig-exec', 'Migration execution of a plan', 'mig-exec-create'],
     ['diagram', 'Diagram, held or imported', 'diagram-create']],
-  // the migration check: what it stands on, as the migration makes it; a check plan made at once, or from a migration schema
+  // the migration check: what it stands on, as the migration makes it; a migration check plan made at once, or from a migration plan
   check: [['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create'], ['pool', 'Connection pool', 'pool-create'], ['canvas', 'Canvas of a database', 'canvas-create'],
-    ['check-plan', 'Check plan', () => checkPlanNew()], ['check-plan', 'Check plan, from a migration schema', 'check-plan-from-schema']],
+    ['check-plan', 'Migration check plan', () => checkPlanNew()], ['check-plan', 'Migration check plan, from a migration plan', 'check-plan-from-mig-plan']],
   // made at once, with no form: each is shown on its page
   'sql2fetchxml': [['tsql-text', 'T-SQL text', () => sqlStore.tsqlNew()], ['sql-query', 'FetchXML query', () => sqlStore.queryNew('fetchxml')], ['tsql2csharp', 'C# program from T-SQL', () => sqlStore.queryNew('csharp')],
     ['tsql2javascript', 'JavaScript program from T-SQL', () => sqlStore.queryNew('javascript')], ['sql-group', 'Group of queries', () => sqlStore.groupNew()]],
@@ -218,7 +218,7 @@ const HeaderMenus = observer(function HeaderMenus() {
           why={isApp() ? '' : t('A browser gives no path of a file: import it instead, or drop it on the window')} />}
         {workspace && <FileMenuItem icon={<FileUploadOutlined sx={{ fontSize: 18 }} />} label={t('Import a file…')} onClick={fileImportPick} />}
         {workspace && <FileMenuItem icon={<SaveAltOutlined sx={{ fontSize: 18 }} />} label={shownKind ? t('Export {name}…', { name: shownName }) : otherExport ? otherExport.label : t('Export…')}
-          why={shownKind || otherExport ? '' : t('Shown on the page of a resource kept as a file (a database, a connection, a pool, a migration schema or plan, a check plan, a diagram, a check report), or of a check execution: a report of it')}
+          why={shownKind || otherExport ? '' : t('Shown on the page of a resource kept as a file (a database, a connection, a pool, a migration plan, a migration check plan, a diagram, a report), or of an execution: a report of it')}
           onClick={() => (shownKind ? store.dialogOpen('file-export', { key: shownKind.key, name: shownName, container: shownKind.container, path: shownPath }) : otherExport.onClick())} />}
         <Divider />
         <MenuItem dense onClick={() => store.dialogOpen('app-config')}><ListItemIcon><TuneOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Settings…')}</MenuItem>

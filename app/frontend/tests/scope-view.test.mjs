@@ -22,10 +22,10 @@ test('the scope of a view is remembered as a text: its holder, the scope, the gr
   assert.equal(view.scopeViewRefText({ holder: 'db1', scope: 's1', groupList: ['g1', 'g2'] }), 'db1/s1/g1,g2');
   assert.deepEqual(view.scopeViewRefOf('db1/s1/g1,g2'), { holder: 'db1', scope: 's1', groupList: ['g1', 'g2'] });
   assert.equal(view.scopeViewRefOf(''), null);
-  let map = view.scopeViewWrite(null, 'mig-schema:m1:source', { holder: 'db1', scope: 's1', groupList: ['g1'] });
-  assert.deepEqual(map, { 'mig-schema:m1:source': 'db1/s1/g1' });
-  assert.deepEqual(view.scopeViewRead(map, 'mig-schema:m1:source'), { holder: 'db1', scope: 's1', groupList: ['g1'] });
-  map = view.scopeViewWrite(map, 'mig-schema:m1:source', null);
+  let map = view.scopeViewWrite(null, 'mig-plan:m1:source', { holder: 'db1', scope: 's1', groupList: ['g1'] });
+  assert.deepEqual(map, { 'mig-plan:m1:source': 'db1/s1/g1' });
+  assert.deepEqual(view.scopeViewRead(map, 'mig-plan:m1:source'), { holder: 'db1', scope: 's1', groupList: ['g1'] });
+  map = view.scopeViewWrite(map, 'mig-plan:m1:source', null);
   assert.deepEqual(map, {});
   assert.ok(view.scopeViewRefSame({ holder: 'db1', scope: 's1', groupList: ['g2', 'g1'] }, { holder: 'db1', scope: 's1', groupList: ['g1', 'g2'] }));
 });

@@ -2,7 +2,7 @@
 // A canvas is a data item of the object of its database, and one of two sorts:
 //
 //   made by a scan     read-only: a viewport of scenes with a path system of its own (the canvas,
-//                      a table, a lookup, an option set), the scenes the migration schema draws of a
+//                      a table, a lookup, an option set), the scenes the migration plan draws of a
 //                      database (cloud-dev-vis: migrationDbProviderBuild). Run again, it is read again
 //   made by a person   one diagram in the visual editor of the card diagram framework: a double
 //                      click on empty canvas searches the tables of the database and adds one, read
@@ -371,8 +371,8 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
   // what is drawn: the canvas as narrowed by its scope, else the whole of it (the chip of its tables lists it)
   const drawn = chosenScope && scoped?.data ? scoped.data : data;
   const tableShown = drawn.tableList.find((one) => one.logical === logical);
-  const notInSchemaList = drawn.tableList.filter((one) => !one.isInSchema).map((one) => one.logical);
-  const schemaReason = data.isSchemaBound ? '' : 'The workspace has no migration schema yet.';
+  const notInPlanList = drawn.tableList.filter((one) => !one.isInPlan).map((one) => one.logical);
+  const planReason = '';
   const changeLast = data.changeList[0];
   const refresh = () => store.run('canvas-refresh', async () => {
     const next = await store.call('canvas/refresh', { database: databaseId, id });
@@ -402,9 +402,9 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
           selected={scoped?.data ? { missingCount: (scoped.data.problemList ?? []).filter((one) => one.level === 'warning').length } : null} isLoading={Boolean(scoped?.isLoading)}
           disabled={isUser && isEditing} disabledWhy={t('While it is edited, the whole canvas is drawn: save or cancel to look at it through a scope.')} />
         <Box sx={{ flex: 1 }} />
-        {tableShown && (tableShown.isInSchema
-          ? <Chip icon={<CheckOutlined sx={{ fontSize: 15 }} />} color="success" label={t('in the migration schema')} />
-          : <Tooltip title={t(schemaReason)} disableInteractive><span><ActionButton icon={<PlaylistAddOutlined />} disabled={Boolean(schemaReason)} onClick={() => store.dialogOpen('schema-import', { database: databaseId, tableList: [tableShown.logical] })}>{t('Add to the migration schema')}</ActionButton></span></Tooltip>)}
+        {tableShown && (tableShown.isInPlan
+          ? <Chip icon={<CheckOutlined sx={{ fontSize: 15 }} />} color="success" label={t('in a migration plan')} />
+          : <Tooltip title={t(planReason)} disableInteractive><span><ActionButton icon={<PlaylistAddOutlined />} disabled={Boolean(planReason)} onClick={() => store.dialogOpen('mig-plan-create', { source: databaseId, tableList: [tableShown.logical] })}>{t('Into a new migration plan…')}</ActionButton></span></Tooltip>)}
         {/* the bar of the editor of a canvas made by hand stands here: unsaved or not, undo, redo, add, arrange, save */}
         {isUser && <Box ref={setBarElement} className="dmt-diagram dmt-edit-bar" sx={{ flex: 'none', display: isEditing ? 'block' : 'none' }} />}
         {isUser && !isEditing && (
@@ -459,15 +459,15 @@ export const CanvasDetail = observer(function CanvasDetail({ database: databaseI
         {drawn.tableList.slice(0, 200).map((one) => (
           <MenuItem key={one.logical} dense selected={one.logical === logical} onClick={() => { setTableAnchor(null); if (switchStore) switchStore.pathSet(`${ROOT}/${one.logical}`); else store.dialogOpen('table-detail', { database: databaseId, table: one.logical }); }}>
             <ListItemText primary={one.name} secondary={`${one.logical} · ${timeShort(one.timeRead)}`} slotProps={{ primary: { noWrap: true, sx: { fontSize: 13 } }, secondary: { noWrap: true, sx: { fontSize: 11.5 } } }} />
-            {one.isInSchema && <Tooltip title={t('In the migration schema')} disableInteractive><CheckOutlined sx={{ fontSize: 15, color: 'success.main', ml: 2 }} /></Tooltip>}
+            {one.isInPlan && <Tooltip title={t('In a migration plan')} disableInteractive><CheckOutlined sx={{ fontSize: 15, color: 'success.main', ml: 2 }} /></Tooltip>}
           </MenuItem>
         ))}
         {drawn.tableList.length > 200 && <MenuItem dense disabled>{t('{count} more', { count: drawn.tableList.length - 200 })}</MenuItem>}
-        {notInSchemaList.length > 0 && notInSchemaList.length <= 60 && <Divider />}
-        {notInSchemaList.length > 0 && notInSchemaList.length <= 60 && (
-          <MenuItem dense disabled={Boolean(schemaReason)} onClick={() => { setTableAnchor(null); store.dialogOpen('schema-import', { database: databaseId, tableList: notInSchemaList }); }}>
+        {notInPlanList.length > 0 && notInPlanList.length <= 60 && <Divider />}
+        {notInPlanList.length > 0 && notInPlanList.length <= 60 && (
+          <MenuItem dense disabled={Boolean(planReason)} onClick={() => { setTableAnchor(null); store.dialogOpen('mig-plan-create', { source: databaseId, tableList: notInPlanList }); }}>
             <ListItemIcon><PlaylistAddOutlined sx={{ fontSize: 18 }} /></ListItemIcon>
-            <ListItemText primary={t('Add the {count} not in the migration schema…', { count: notInSchemaList.length })} slotProps={{ primary: { sx: { fontSize: 13 } } }} />
+            <ListItemText primary={t('A migration plan of the {count} in none…', { count: notInPlanList.length })} slotProps={{ primary: { sx: { fontSize: 13 } } }} />
           </MenuItem>
         )}
       </Menu>

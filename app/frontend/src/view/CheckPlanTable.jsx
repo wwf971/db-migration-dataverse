@@ -1,13 +1,13 @@
-// The tables of a check plan (doc/chk_impl_ui.md#the-tables-of-a-plan; doc/chk_impl.md#the-tables-of-a-plan):
-// what an action checks is a table of the plan's own, copied into it once (from a database as read, from
+// The tables of a plan (doc/dmt_core_plan.md#the-tables-of-a-plan), of either kind (a migration check plan,
+// a migration plan: view/plan-kind.js): what an action checks, what a table map migrates, is a table of the plan's own, copied into it once (from a database as read, from
 // another table of the plan, from a file, or written new), saying where it came from and following none
 // of it, assumed to be in a database parameter of the plan (where its rows are read when the plan runs,
 // whether that database has it yet or not), kept in versions: only the latest is changed, the others are
 // kept as they were, and an action reads the version it names.
 //
 //   PlanTableSection        the section of the details of a plan: its tables, a row opening one
-//   CheckPlanTableList      /check/plan/{id}/table: that section as a page of its own
-//   CheckPlanTableDetail    /check/plan/{id}/table/{table}: one table: what it is, what it is against its
+//   CheckPlanTableList      /check/plan/{id}/table, /mig-plan/{id}/table: that section as a page of its own
+//   CheckPlanTableDetail    /check/plan/{id}/table/{table}, /mig-plan/{id}/table/{table}: one table: what it is, what it is against its
 //                           database as read, its versions, the columns of the version shown, what reads it
 //   the dialogs             a table added (a questionnaire: where it comes from, which one, where it is
 //                           assumed to be, its names), a column, the actions moved to a version, where it
@@ -33,13 +33,14 @@ import TableChartOutlined from '@mui/icons-material/TableChartOutlined';
 import { ActionButton, ActionMenu, DataTable, Empty, FormDialog, KeyValue, Page, Section, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { ChoiceCards, StepDialog } from '../components/StepDialog.jsx';
 import { CheckList } from '../components/FormFields.jsx';
-import { typeLabelOf } from '../graph/mig-schema-scenes.js';
+import { typeLabelOf } from '../graph/mig-map-scenes.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { TABLE_STATE_LABEL, tableFromText, tableShownOf } from './check-data.js';
 import { ParamScopeChip, paramScopeHolderList, useScopeListByHolder } from './CheckPlan.jsx';
+import { planKindOf, userListOf } from './plan-kind.js';
 
-const tablePathOf = (planId, tableId) => `/check/plan/${planId}/table/${tableId}`;
+const tablePathOf = (planId, tableId, kind) => planKindOf(kind).pathOf(planId, 'table', tableId);
 // the types a column of a table of the plan is written in, as the cards say them
 const COLUMN_TYPE_LIST = ['String', 'Memo', 'Integer', 'BigInt', 'Decimal', 'Double', 'Money', 'Boolean', 'DateTime', 'Uniqueidentifier', 'Picklist', 'MultiSelectPicklist', 'State', 'Status',
   'Lookup', 'Customer', 'Owner', 'EntityName', 'Virtual'];
@@ -65,7 +66,9 @@ const InParam = ({ table }) => <TwoLine main={table.databaseName || table.param}
 
 // ---------- the tables of a plan: a section, and a page of its own
 
-export const PlanTableSection = observer(function PlanTableSection({ plan, isReadOnly = false }) {
+export const PlanTableSection = observer(function PlanTableSection({ plan, isReadOnly = false, kind = 'check-plan' }) {
+  const K = planKindOf(kind);
+  const isMap = K.who === 'map';
   const tableList = plan.tableList ?? [];
   const databaseCount = (plan.paramList ?? []).filter((one) => one.type === 'database').length;
   // narrowed by a table scope per database parameter its tables are assumed to be in (doc/dmt_core_scope.md#narrowing-a-view), remembered per view
@@ -80,23 +83,25 @@ export const PlanTableSection = observer(function PlanTableSection({ plan, isRea
   };
   return (
     <Section title={t('Tables')}
-      lead={t('What the actions check are tables of the plan\'s own: each copied into it once (from a database as read, from another of its tables, or written new), assumed to be in one of its databases, and kept in versions. A table its database does not have yet is checked all the same: its rows are read from there when the plan runs.')}
+      lead={kind === 'mig-plan'
+        ? t('What the table maps migrate from and into are tables of the plan\'s own: each copied into it once (from a database as read, from another of its tables, or written new), assumed to be in its source or its target, and kept in versions. A table the target does not have yet is planned all the same.')
+        : t('What the actions check are tables of the plan\'s own: each copied into it once (from a database as read, from another of its tables, or written new), assumed to be in one of its databases, and kept in versions. A table its database does not have yet is checked all the same: its rows are read from there when the plan runs.')}
       action={<>
-        {scopeParamList.map((param) => <ParamScopeChip key={param.id} viewKey={`check-plan-table:${plan.id}`} param={param} actionList={plan.actionList ?? []} holderList={paramScopeHolderList(param, plan, scopeListByHolder)}
+        {scopeParamList.map((param) => <ParamScopeChip key={param.id} viewKey={`${K.dialog}-table:${plan.id}`} param={param} actionList={plan.actionList ?? []} holderList={paramScopeHolderList(param, plan, scopeListByHolder)}
           onSelected={onSelected} countTextOf={countTextOf(param.id)} />)}
         {!isReadOnly && <ActionButton icon={<AddOutlined />} disabled={databaseCount === 0} disabledWhy={t('Give the plan a database first: Parameters › Add a parameter…')}
-          onClick={() => store.dialogOpen('check-plan-table-add', { id: plan.id })}>Add a table…</ActionButton>}
+          onClick={() => store.dialogOpen(`${K.dialog}-table-add`, { id: plan.id })}>Add a table…</ActionButton>}
       </>}>
       <Box sx={{ maxHeight: 420, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
-        <DataTable tableId="check-plan-table" rowList={shownList} rowKey={(row) => row.id} onRowClick={isReadOnly ? undefined : (row) => store.go(tablePathOf(plan.id, row.id))}
-          empty={tableList.length ? 'No table of the plan is in the scopes chosen.' : 'No table yet: a table is copied into the plan when an action is made of it, or added here.'}
+        <DataTable tableId={`${K.dialog}-table`} rowList={shownList} rowKey={(row) => row.id} onRowClick={isReadOnly ? undefined : (row) => store.go(tablePathOf(plan.id, row.id, kind))}
+          empty={tableList.length ? 'No table of the plan is in the scopes chosen.' : isMap ? 'No table yet: a table is copied into the plan when a table map is made of it, or added here.' : 'No table yet: a table is copied into the plan when an action is made of it, or added here.'}
           columnList={[
             { key: 'name', title: 'Table', render: (row) => <TwoLine main={row.name || row.logical} sub={row.logical} /> },
             { key: 'param', title: 'Assumed to be in', render: (row) => <InParam table={row} /> },
             { key: 'version', title: 'Version', isNoWrap: true, isNum: true, render: (row) => (row.versionList.length > 1 ? t('{number} of {count}', { number: row.version, count: row.versionList.length }) : '1') },
             { key: 'from', title: 'Copied from', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{tableFromText(row.from, t)}</Typography> },
             // how many actions read it (a table read by a lookup alone says so)
-            { key: 'action', title: 'Actions reading it', isNum: true, isNoWrap: true, render: (row) => (row.actionList.length ? String(new Set(row.actionList.map((one) => one.id)).size) : row.isReferred ? t('a lookup') : '0') },
+            { key: 'action', title: isMap ? 'Table maps reading it' : 'Actions reading it', isNum: true, isNoWrap: true, render: (row) => (userListOf(row, kind).length ? String(new Set(userListOf(row, kind).map((one) => one.id)).size) : row.isReferred ? t('a lookup') : '0') },
             { key: 'state', title: 'Against its database', isNoWrap: true, render: (row) => <StateChip state={row.state} /> },
           ]} />
       </Box>
@@ -104,60 +109,67 @@ export const PlanTableSection = observer(function PlanTableSection({ plan, isRea
   );
 });
 
-function usePlanOf(id) {
+function usePlanOf(id, kind) {
+  const K = planKindOf(kind);
   const [plan, setPlan] = useState(null);
-  const load = useCallback(() => store.call('check/plan/get', { id }).then(setPlan).catch((error) => setPlan({ error: error.message })), [id]);
+  const load = useCallback(() => store.call(`${K.api}/get`, { id }).then(setPlan).catch((error) => setPlan({ error: error.message })), [id]);
   useEffect(() => { load(); }, [load, store.refreshCount]);
   return plan;
 }
 
-export const CheckPlanTableList = observer(function CheckPlanTableList({ id }) {
-  const plan = usePlanOf(id);
+export const CheckPlanTableList = observer(function CheckPlanTableList({ id, kind = 'check-plan' }) {
+  const K = planKindOf(kind);
+  const isMap = K.who === 'map';
+  const plan = usePlanOf(id, kind);
   if (!plan) return <Page kind="check-table" title={t('Tables')} lead={t('Reading…')} />;
   if (plan.error) return <Page kind="check-table" title={t('Tables')} lead={plan.error} />;
   return (
-    <Page kind="check-table" path={`/check/plan/${id}/table`} title={t('Tables of {plan}', { plan: plan.name })} isExample={plan.isExample} isWide
-      lead={t('The tables the actions of the plan check: its own copies, each assumed to be in one of its databases.')}>
-      <PlanTableSection plan={plan} />
+    <Page kind="check-table" path={K.pathOf(id, 'table')} title={t('Tables of {plan}', { plan: plan.name })} isExample={plan.isExample} isWide
+      lead={isMap ? t('The tables the table maps of the plan migrate from and into: its own copies, each assumed to be in its source or its target.') : t('The tables the actions of the plan check: its own copies, each assumed to be in one of its databases.')}>
+      <PlanTableSection plan={plan} kind={kind} />
     </Page>
   );
 });
 
 // ---------- one table
 
-export const CheckPlanTableDetail = observer(function CheckPlanTableDetail({ id, table: tableId }) {
+export const CheckPlanTableDetail = observer(function CheckPlanTableDetail({ id, table: tableId, kind = 'check-plan' }) {
+  const K = planKindOf(kind);
+  // what reads a table: a table map of a migration plan, an action of a migration check plan
+  const isMap = K.who === 'map';
   const [data, setData] = useState(null);
   // the version shown: its columns (none: the latest)
   const [versionShown, setVersionShown] = useState(null);
-  const load = useCallback(() => store.call('check/plan/table/get', { id, table: tableId, ...(versionShown ? { version: versionShown } : {}) })
+  const load = useCallback(() => store.call(`${K.api}/table/get`, { id, table: tableId, ...(versionShown ? { version: versionShown } : {}) })
     .then(setData).catch((error) => setData({ error: error.message })), [id, tableId, versionShown]);
   useEffect(() => { setVersionShown(null); }, [id, tableId]);
   useEffect(() => { load(); }, [load, store.refreshCount]);
-  const path = tablePathOf(id, tableId);
+  const path = tablePathOf(id, tableId, kind);
   if (!data) return <Page kind="check-table" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} />;
   if (data.error) return <Page kind="check-table" title={tableId} lead={data.error} />;
   const definition = data.definition ?? {};
   const isLatest = data.isLatest;
   const latestWhy = t('Only the latest version is changed: the others are kept as they were, as the actions reading them read them.');
   const readWhy = data.state?.state === 'unknown' || data.difference?.state === 'unknown' ? t('Nothing of its database is read: scan its tables first.') : data.difference?.state === 'not-read' ? t('Its database as read has no table {logical}.', { logical: definition.logical }) : '';
-  const actionIdSet = new Set((data.actionList ?? []).map((one) => one.id));
-  const columnOpen = (row) => store.dialogOpen('check-plan-table-column', { id, table: tableId, column: row, param: data.param, choiceList: data.choiceList ?? [] });
+  const readerList = userListOf(data, kind);
+  const actionIdSet = new Set(readerList.map((one) => one.id));
+  const columnOpen = (row) => store.dialogOpen(`${K.dialog}-table-column`, { id, table: tableId, column: row, param: data.param, choiceList: data.choiceList ?? [] });
   return (
     <Page kind="check-table" path={path} title={definition.name || definition.logical} isWide
       sub={<Typography variant="body2" color="text.secondary">{[definition.logical, t('in {database}', { database: data.databaseName }), t('version {number} of {count}', { number: data.versionNumber, count: data.versionList.length })].join(' · ')}</Typography>}
       badge={<StateChip state={data.difference?.state ? data.difference : data.state} />}
       lead={t('A table of the plan\'s own: what its actions check. Copied into the plan once, it follows nothing; its rows are read from the database it is assumed to be in when the plan runs.')}
       action={<>
-        <ActionButton icon={<LayersOutlined />} busyKey="check-plan-table-version" onClick={() => tableRun('check-plan-table-version', () => store.call('check/plan/table/version/add', { id, table: tableId }), t('A new version: its actions read the one before until they are moved.'))}>New version</ActionButton>
-        <ActionButton icon={<SyncOutlined />} busyKey="check-plan-table-read" disabled={Boolean(readWhy)} disabledWhy={readWhy}
-          onClick={() => tableRun('check-plan-table-read', () => store.call('check/plan/table/version/add', { id, table: tableId, isRead: true }), t('Copied again as a new version: its actions read the one before until they are moved.'))}>Copy again from its database</ActionButton>
+        <ActionButton icon={<LayersOutlined />} busyKey={`${K.dialog}-table-version`} onClick={() => tableRun(`${K.dialog}-table-version`, () => store.call(`${K.api}/table/version/add`, { id, table: tableId }), t('A new version: its actions read the one before until they are moved.'))}>New version</ActionButton>
+        <ActionButton icon={<SyncOutlined />} busyKey={`${K.dialog}-table-read`} disabled={Boolean(readWhy)} disabledWhy={readWhy}
+          onClick={() => tableRun(`${K.dialog}-table-read`, () => store.call(`${K.api}/table/version/add`, { id, table: tableId, isRead: true }), t('Copied again as a new version: its actions read the one before until they are moved.'))}>Copy again from its database</ActionButton>
         <ActionMenu label="More" icon={<MoreHoriz />} itemList={[
           { id: 'param', label: 'Assumed to be in another database…', icon: <StorageOutlined fontSize="small" /> },
           { id: 'copy', label: 'Copy it as another table…', icon: <ContentCopyOutlined fontSize="small" /> },
-          { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" />, disabled: actionIdSet.size > 0, disabledWhy: t('Actions read it: point them at another table first.') },
-        ]} onChoose={(item) => (item.id === 'param' ? store.dialogOpen('check-plan-table-set', { id, table: data })
-          : item.id === 'copy' ? store.dialogOpen('check-plan-table-add', { id, copyOf: { table: tableId, version: data.versionNumber } })
-            : store.dialogOpen('check-plan-table-remove', { id, table: data }))} />
+          { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" />, disabled: actionIdSet.size > 0, disabledWhy: t(isMap ? 'Table maps read it: point them at another table first.' : 'Actions read it: point them at another table first.') },
+        ]} onChoose={(item) => (item.id === 'param' ? store.dialogOpen(`${K.dialog}-table-set`, { id, table: data })
+          : item.id === 'copy' ? store.dialogOpen(`${K.dialog}-table-add`, { id, copyOf: { table: tableId, version: data.versionNumber } })
+            : store.dialogOpen(`${K.dialog}-table-remove`, { id, table: data }))} />
       </>}>
       <Section title={t('What it is')}>
         <KeyValue item={[
@@ -172,7 +184,7 @@ export const CheckPlanTableDetail = observer(function CheckPlanTableDetail({ id,
           ...(data.note ? [['Note', data.note]] : []),
         ]} />
         <Box sx={{ mt: 1 }}><ActionButton isCompact variant="outlined" icon={<EditNoteOutlined />} disabled={!isLatest} disabledWhy={latestWhy}
-          onClick={() => store.dialogOpen('check-plan-table-set', { id, table: data, isNameShown: true })}>Change its names…</ActionButton></Box>
+          onClick={() => store.dialogOpen(`${K.dialog}-table-set`, { id, table: data, isNameShown: true })}>Change its names…</ActionButton></Box>
       </Section>
       <Section title={t('Against its database as read')}
         lead={t('What the table of the plan is against the table of its name in the database it is assumed to be in, as that was read last. Nothing is left out for a difference: it is said, and copied again when wanted.')}>
@@ -180,7 +192,7 @@ export const CheckPlanTableDetail = observer(function CheckPlanTableDetail({ id,
       </Section>
       <Section title={t('Versions')}
         lead={t('Each version kept as it was, the latest the one changed. An action reads the version it names: moved to another, what it expects of its columns is held against it, and what differs is said.')}>
-        <DataTable tableId="check-plan-table-version" rowList={[...data.versionList].reverse()} rowKey={(row) => String(row.number)} chosenKey={String(data.versionNumber)}
+        <DataTable tableId={`${K.dialog}-table-version`} rowList={[...data.versionList].reverse()} rowKey={(row) => String(row.number)} chosenKey={String(data.versionNumber)}
           onRowClick={(row) => setVersionShown(row.number === data.version ? null : row.number)}
           columnList={[
             { key: 'number', title: 'Version', isNoWrap: true, render: (row) => (row.number === data.version ? t('{number} (latest)', { number: row.number }) : String(row.number)) },
@@ -188,17 +200,17 @@ export const CheckPlanTableDetail = observer(function CheckPlanTableDetail({ id,
             // a note the tool wrote (copied, a new version) is a word of its own: translated; a person's stays as written
             { key: 'note', title: 'Note', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{t(row.note)}</Typography> },
             { key: 'columnCount', title: 'Columns', isNum: true },
-            { key: 'readerCount', title: 'Actions reading it', isNum: true, isNoWrap: true },
+            { key: 'readerCount', title: isMap ? 'Table maps reading it' : 'Actions reading it', isNum: true, isNoWrap: true },
             { key: 'move', title: '', isNoWrap: true, render: (row) => (
-              <ActionButton isCompact variant="outlined" disabled={actionIdSet.size === 0 || row.readerCount === (data.actionList ?? []).length} disabledWhy={actionIdSet.size === 0 ? t('No action reads the table.') : t('Every action reads it already.')}
-                onClick={(event) => { event.stopPropagation(); store.dialogOpen('check-plan-table-use', { id, table: data, version: row.number }); }}>Its actions here…</ActionButton>) },
+              <ActionButton isCompact variant="outlined" disabled={actionIdSet.size === 0 || row.readerCount === readerList.length} disabledWhy={actionIdSet.size === 0 ? t(isMap ? 'No table map reads the table.' : 'No action reads the table.') : t(isMap ? 'Every table map reads it already.' : 'Every action reads it already.')}
+                onClick={(event) => { event.stopPropagation(); store.dialogOpen(`${K.dialog}-table-use`, { id, table: data, version: row.number }); }}>{isMap ? 'Its table maps here…' : 'Its actions here…'}</ActionButton>) },
           ]} />
       </Section>
       <Section title={t('Columns of version {number}', { number: data.versionNumber })}
         lead={isLatest ? t('A row opens its column, changed in the latest version.') : latestWhy}
         action={<ActionButton icon={<AddOutlined />} disabled={!isLatest} disabledWhy={latestWhy} onClick={() => columnOpen(null)}>Add a column…</ActionButton>}>
         <Box sx={{ maxHeight: 520, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
-          <DataTable tableId="check-plan-table-column" rowList={definition.columnList ?? []} rowKey={(row) => row.logical} onRowClick={isLatest ? columnOpen : undefined} empty="No column yet."
+          <DataTable tableId={`${K.dialog}-table-column`} rowList={definition.columnList ?? []} rowKey={(row) => row.logical} onRowClick={isLatest ? columnOpen : undefined} empty="No column yet."
             columnList={[
               { key: 'name', title: 'Column', render: (row) => <TwoLine main={row.name || row.logical} sub={row.logical} /> },
               { key: 'type', title: 'Type', isNoWrap: true, render: (row) => t(typeLabelOf(row.type)) },
@@ -208,11 +220,11 @@ export const CheckPlanTableDetail = observer(function CheckPlanTableDetail({ id,
             ]} />
         </Box>
       </Section>
-      <Section title={t('Read by')} lead={t('The actions reading the table, and the version each reads.')}>
-        <DataTable tableId="check-plan-table-reader" rowList={data.actionList ?? []} rowKey={(row) => `${row.id}:${row.side}`} onRowClick={(row) => store.dialogOpen('check-plan-action', { id, action: row.id })}
-          empty="No action reads it."
+      <Section title={t('Read by')} lead={t(isMap ? 'The table maps reading the table, and the version each reads.' : 'The actions reading the table, and the version each reads.')}>
+        <DataTable tableId={`${K.dialog}-table-reader`} rowList={readerList} rowKey={(row) => `${row.id}:${row.side}`} onRowClick={(row) => store.dialogOpen(...K.userDialog(id, row.id))}
+          empty={isMap ? 'No table map reads it.' : 'No action reads it.'}
           columnList={[
-            { key: 'name', title: 'Action', render: (row) => row.name },
+            { key: 'name', title: isMap ? 'Table map' : 'Action', render: (row) => row.name },
             { key: 'side', title: 'As its', isNoWrap: true, render: (row) => t(row.side === 'source' ? 'source table' : 'target table') },
             { key: 'version', title: 'Version read', isNoWrap: true, isNum: true, render: (row) => (row.version === data.version ? t('{number} (latest)', { number: row.version }) : String(row.version)) },
             { key: 'state', title: '', isNoWrap: true, render: (row) => (row.isLeftOut ? <StatusChip status="warning" label={t('left out')} /> : '') },
@@ -246,8 +258,9 @@ function TableDifference({ data }) {
 
 // A table taken into the plan, as a questionnaire (doc/dmt_core_principle.md#leading-a-person): where it
 // comes from, which one, the database it is assumed to be in, its names; then what will be made
-const CheckPlanTableAdd = observer(function CheckPlanTableAdd({ id, copyOf = null, onClose }) {
-  const plan = usePlanOf(id);
+const CheckPlanTableAdd = observer(function CheckPlanTableAdd({ kind, id, copyOf = null, onClose }) {
+  const K = planKindOf(kind);
+  const plan = usePlanOf(id, kind);
   const databaseParamList = (plan?.paramList ?? []).filter((one) => one.type === 'database');
   const [answer, setAnswer] = useState({ from: copyOf ? 'table' : 'reading', readParam: '', readTable: '', planTable: copyOf ? `${copyOf.table}@${copyOf.version}` : '', param: '', logical: '', name: '' });
   const answerSet = (patch) => setAnswer((old) => ({ ...old, ...patch }));
@@ -256,7 +269,7 @@ const CheckPlanTableAdd = observer(function CheckPlanTableAdd({ id, copyOf = nul
   useEffect(() => {
     if (!answer.readParam) return;
     setOffered(null);
-    store.call('check/plan/table/list', { id, param: answer.readParam }).then(setOffered).catch((error) => setOffered({ error: error.message, tableList: [] }));
+    store.call(`${K.api}/table/list`, { id, param: answer.readParam }).then(setOffered).catch((error) => setOffered({ error: error.message, tableList: [] }));
   }, [id, answer.readParam]);
   const [planTableId, planVersion] = answer.planTable.split('@');
   const planTable = (plan?.tableList ?? []).find((one) => one.id === planTableId);
@@ -333,25 +346,26 @@ const CheckPlanTableAdd = observer(function CheckPlanTableAdd({ id, copyOf = nul
   };
   const stepIdList = answer.from === 'new' ? ['from', 'which', 'param', 'review'] : ['from', 'which', 'param', 'name', 'review'];
   const stepLabel = { from: 'From where', which: 'Which', param: 'Where', name: 'Names', review: 'Review' };
-  const run = () => store.run('check-plan-table-add', async () => {
+  const run = () => store.run(`${K.dialog}-table-add`, async () => {
     const copyFrom = answer.from === 'reading' ? { param: answer.readParam, table: answer.readTable } : answer.from === 'table' ? { table: planTableId, version: Number(planVersion) } : null;
-    const out = await store.call('check/plan/table/add', { id, param, ...(copyFrom ? { copyFrom } : {}), logical, name: answer.name || nameDefault });
+    const out = await store.call(`${K.api}/table/add`, { id, param, ...(copyFrom ? { copyFrom } : {}), logical, name: answer.name || nameDefault });
     store.dialogClose();
     await store.refresh();
     store.go(tablePathOf(id, out.id));
     return out;
   }, t('Taken into the plan.'));
   if (plan?.error) return <FormDialog title={t('Add a table')} onClose={onClose}><Alert severity="error">{plan.error}</Alert></FormDialog>;
-  return <StepDialog title={t('Add a table to the plan')} stepList={stepIdList.map((one) => ({ id: one, label: t(stepLabel[one]), ...stepOf[one] }))} busyKey="check-plan-table-add" onFinish={run} onClose={onClose}
+  return <StepDialog title={t('Add a table to the plan')} stepList={stepIdList.map((one) => ({ id: one, label: t(stepLabel[one]), ...stepOf[one] }))} busyKey={`${K.dialog}-table-add`} onFinish={run} onClose={onClose}
     finishIcon={<AddOutlined />} finishLabel={t('Take it into the plan')} />;
 });
 
 // a column of the latest version of a table of the plan: its names, its type, the option set it uses,
 // the tables it refers to (picked among those of its database, the plan's and as read)
-const CheckPlanTableColumn = observer(function CheckPlanTableColumn({ id, table, column = null, param, choiceList = [], onClose }) {
+const CheckPlanTableColumn = observer(function CheckPlanTableColumn({ kind, id, table, column = null, param, choiceList = [], onClose }) {
+  const K = planKindOf(kind);
   const [form, setForm] = useState(() => ({ logical: column?.logical ?? '', name: column?.name ?? '', type: column?.type ?? 'String', choice: column?.choice ?? '', targetList: column?.targetList ?? [] }));
   const [offered, setOffered] = useState({ tableList: [], choiceList: [] });
-  useEffect(() => { store.call('check/plan/table/list', { id, param }).then(setOffered).catch(() => {}); }, [id, param]);
+  useEffect(() => { store.call(`${K.api}/table/list`, { id, param }).then(setOffered).catch(() => {}); }, [id, param]);
   const isChoice = CHOICE_TYPE_SET.has(form.type);
   const isLookup = LOOKUP_TYPE_SET.has(form.type);
   const choiceOptionList = useMemo(() => {
@@ -359,11 +373,11 @@ const CheckPlanTableColumn = observer(function CheckPlanTableColumn({ id, table,
     return [...name].sort().map((one) => ({ value: one, label: one }));
   }, [choiceList, offered]);
   const why = !/^[A-Za-z_][A-Za-z0-9_]*$/.test(form.logical) ? t('Give it a logical name: letters, digits and "_".') : isChoice && !form.choice ? t('Choose the option set it uses.') : '';
-  const save = () => tableRun('check-plan-table-column', () => store.call('check/plan/table/column/set', { id, table,
+  const save = () => tableRun(`${K.dialog}-table-column`, () => store.call(`${K.api}/table/column/set`, { id, table,
     data: { logical: form.logical, name: form.name, type: form.type, ...(isChoice ? { choice: form.choice } : {}), ...(isLookup ? { targetList: form.targetList } : {}) }, ...(column ? { column: column.logical } : {}) }), t('Written into the latest version.'));
-  const remove = () => tableRun('check-plan-table-column', () => store.call('check/plan/table/column/remove', { id, table, column: column.logical }), t('Taken out of the latest version.'));
+  const remove = () => tableRun(`${K.dialog}-table-column`, () => store.call(`${K.api}/table/column/remove`, { id, table, column: column.logical }), t('Taken out of the latest version.'));
   return (
-    <FormDialog title={column ? t('Column {name}', { name: column.name || column.logical }) : t('A new column')} actionLabel={t('Save')} busyKey="check-plan-table-column" onClose={onClose}
+    <FormDialog title={column ? t('Column {name}', { name: column.name || column.logical }) : t('A new column')} actionLabel={t('Save')} busyKey={`${K.dialog}-table-column`} onClose={onClose}
       isDisabled={Boolean(why)} actionWhy={why} onAction={save}
       lead={t('Written into the latest version of the table; the versions before are kept as they were. An action naming the column holds what it expects of it against what is written here.')}>
       <Stack spacing={1.5}>
@@ -378,7 +392,7 @@ const CheckPlanTableColumn = observer(function CheckPlanTableColumn({ id, table,
             renderInput={(params) => <TextField {...params} label={t('Tables it refers to')} slotProps={{ inputLabel: { shrink: true } }} />} />
         )}
         {column && (
-          <Box><ActionButton isCompact color="error" icon={<DeleteOutline />} busyKey="check-plan-table-column" onClick={remove}>Take it out of the table</ActionButton></Box>
+          <Box><ActionButton isCompact color="error" icon={<DeleteOutline />} busyKey={`${K.dialog}-table-column`} onClick={remove}>Take it out of the table</ActionButton></Box>
         )}
       </Stack>
     </FormDialog>
@@ -386,32 +400,34 @@ const CheckPlanTableColumn = observer(function CheckPlanTableColumn({ id, table,
 });
 
 // the actions reading a table moved to one of its versions: what each expects is held against it
-function CheckPlanTableUse({ id, table, version, onClose }) {
-  const readerList = (table.actionList ?? []).filter((one) => one.version !== version);
+function CheckPlanTableUse({ kind, id, table, version, onClose }) {
+  const K = planKindOf(kind);
+  const readerList = userListOf(table, kind).filter((one) => one.version !== version);
   const [chosen, setChosen] = useState(() => [...new Set(readerList.map((one) => one.id))]);
   const optionList = [...new Map(readerList.map((one) => [one.id, { value: one.id, label: one.name, note: t('reads version {number}', { number: one.version }) }])).values()];
   return (
-    <FormDialog title={t('Its actions on version {number}', { number: version })} actionLabel={t('Move them')} busyKey="check-plan-table-use" onClose={onClose}
+    <FormDialog title={t('Its actions on version {number}', { number: version })} actionLabel={t('Move them')} busyKey={`${K.dialog}-table-use`} onClose={onClose}
       isDisabled={!chosen.length} actionWhy={t('Tick at least one action.')}
       lead={t('The actions ticked read version {number} of {table}. What each expects of its columns is held against it: a column it lacks, or of another kind, is said under What it depends on.', { number: version, table: table.name || table.logical })}
-      onAction={() => tableRun('check-plan-table-use', () => store.call('check/plan/table/use', { id, table: table.id, version, actionList: chosen }), t('Moved.'))}>
+      onAction={() => tableRun(`${K.dialog}-table-use`, () => store.call(`${K.api}/table/use`, { id, table: table.id, version, actionList: chosen }), t('Moved.'))}>
       <CheckList optionList={optionList} valueList={chosen} onChange={setChosen} empty={t('Every action reads it already.')} />
     </FormDialog>
   );
 }
 
 // where a table is assumed to be, and (isNameShown) the names of its latest version
-function CheckPlanTableSet({ id, table, isNameShown = false, onClose }) {
+function CheckPlanTableSet({ kind, id, table, isNameShown = false, onClose }) {
+  const K = planKindOf(kind);
   const plan = usePlanOf(id);
   const [form, setForm] = useState({ param: table.param, logical: table.definition?.logical ?? table.logical, name: table.definition?.name ?? table.name ?? '', entitySet: table.definition?.entitySet ?? '', primaryId: table.definition?.primaryId ?? '', primaryName: table.definition?.primaryName ?? '' });
   const optionList = (plan?.paramList ?? []).filter((one) => one.type === 'database').map((one) => ({ value: one.id, label: `${one.id} · ${one.name}` }));
   const patch = isNameShown ? { logical: form.logical, name: form.name, entitySet: form.entitySet, primaryId: form.primaryId, primaryName: form.primaryName } : { param: form.param };
   return (
-    <FormDialog title={isNameShown ? t('The names of {table}', { table: table.name || table.logical }) : t('Where {table} is assumed to be', { table: table.name || table.logical })} actionLabel={t('Save')} busyKey="check-plan-table-set" onClose={onClose}
+    <FormDialog title={isNameShown ? t('The names of {table}', { table: table.name || table.logical }) : t('Where {table} is assumed to be', { table: table.name || table.logical })} actionLabel={t('Save')} busyKey={`${K.dialog}-table-set`} onClose={onClose}
       isDisabled={isNameShown ? !form.logical : !form.param} actionWhy={t('Fill it in first.')}
       lead={isNameShown ? t('Of its latest version; the versions before keep theirs. An action written for another logical name says so until it is taken as it is.')
         : t('Its rows are read from the database bound to the parameter chosen when the plan runs; the actions reading it read it there.')}
-      onAction={() => tableRun('check-plan-table-set', () => store.call('check/plan/table/set', { id, table: table.id, patch }), t('Saved.'))}>
+      onAction={() => tableRun(`${K.dialog}-table-set`, () => store.call(`${K.api}/table/set`, { id, table: table.id, patch }), t('Saved.'))}>
       {isNameShown ? (
         <Stack spacing={1.5}>
           {['logical', 'name', 'entitySet', 'primaryId', 'primaryName'].map((key) => (
@@ -424,14 +440,21 @@ function CheckPlanTableSet({ id, table, isNameShown = false, onClose }) {
   );
 }
 
-function CheckPlanTableRemove({ id, table, onClose }) {
+function CheckPlanTableRemove({ kind, id, table, onClose }) {
+  const K = planKindOf(kind);
   return (
-    <FormDialog title={t('Remove {table} from the plan?', { table: table.name || table.logical })} actionLabel={t('Remove')} actionColor="error" busyKey="check-plan-table-remove" onClose={onClose}
+    <FormDialog title={t('Remove {table} from the plan?', { table: table.name || table.logical })} actionLabel={t('Remove')} actionColor="error" busyKey={`${K.dialog}-table-remove`} onClose={onClose}
       lead={t('The table of the plan is taken out with its versions. Its database is not touched.')}
-      onAction={() => store.run('check-plan-table-remove', async () => { await store.call('check/plan/table/remove', { id, table: table.id }); store.dialogClose(); store.go(`/check/plan/${id}`); await store.refresh(); }, t('Removed.'))} />
+      onAction={() => store.run(`${K.dialog}-table-remove`, async () => { await store.call(`${K.api}/table/remove`, { id, table: table.id }); store.dialogClose(); store.go(K.pathOf(id)); await store.refresh(); }, t('Removed.'))} />
   );
 }
 
-export const checkPlanTableDialogs = {
-  'check-plan-table-add': CheckPlanTableAdd, 'check-plan-table-column': CheckPlanTableColumn, 'check-plan-table-use': CheckPlanTableUse, 'check-plan-table-set': CheckPlanTableSet, 'check-plan-table-remove': CheckPlanTableRemove,
-};
+// the dialogs of the tables of a plan of a kind: { '{dialog}-table-add': …, … }
+export function planTableDialogsOf(kind) {
+  const prefix = planKindOf(kind).dialog;
+  const of = (Component) => function PlanDialog(props) { return <Component kind={kind} {...props} />; };
+  return { [`${prefix}-table-add`]: of(CheckPlanTableAdd), [`${prefix}-table-column`]: of(CheckPlanTableColumn), [`${prefix}-table-use`]: of(CheckPlanTableUse),
+    [`${prefix}-table-set`]: of(CheckPlanTableSet), [`${prefix}-table-remove`]: of(CheckPlanTableRemove) };
+}
+
+export const checkPlanTableDialogs = planTableDialogsOf('check-plan');

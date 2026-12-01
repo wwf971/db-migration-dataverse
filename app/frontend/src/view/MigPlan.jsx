@@ -1,38 +1,62 @@
-// Migration plans (doc/dmt_core_mig_plan.md): how a migration happens, as operator nodes and actions
-// with dependencies, derived from a migration schema. The page of a plan is the scenes of its actions
-// (graph/mig-plan-scenes.js: the groups by their dependencies, a heatmap per group of batches, an
-// action opening on the chain of its operator nodes); beside them its tables, options, manual
-// actions, problems and versions. Derived again, a plan is a new version; an execution runs the
-// version it was made from.
-import { useEffect, useMemo, useState } from 'react';
+// Migration plans (doc/dmt_core_mig_plan.md#in-the-app): what should happen between a source and a target
+// database, and how, as one document kept in versions. The page of one is shown in one of two modes,
+// switched at its top right and remembered (uiState mig-plan.mode), as the page of a database and of a
+// migration check plan are (PageModeSwitch):
+//   overview   the plan on one canvas filling the page (MigPlanCanvas.jsx: a block board of its source and
+//              target tables, its table maps between them, its option set mappings, how it runs, its steps
+//              by hand, what it depends on, its executions; its table maps and how it runs mounted under
+//              it), edited where it is drawn: a click on a table, a map, a mapping opens its form, a dashed
+//              row and the commands of the bar make something
+//   details    its sections: its two databases, its table maps, its own tables, its option set mappings,
+//              how it runs, its options and steps by hand, its problems, what it depends on and is not
+//              found as expected, its scopes, its executions
+// The line under its title says which version is read and whether it has changes not saved, and saves them
+// (CheckPlanVersion.jsx, of the kind mig-plan). Execute freezes it into an execution of its own (with
+// changes not saved, it asks first whether to save them). The list of plans shows them as documents, as
+// icons or as a list (ItemGallery, uiState mig-plan-list.mode).
+//
+// Also here, for the page of an execution: the scenes of how a plan runs coloured by the states of its
+// actions (PlanScenes, PlanScenesScoped), narrowed by a table scope of each side (useSideTableScope).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
-import IconButton from '@mui/material/IconButton';
+import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
-import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import EastOutlined from '@mui/icons-material/EastOutlined';
 import EditOutlined from '@mui/icons-material/EditOutlined';
+import LinkOutlined from '@mui/icons-material/LinkOutlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
-import { ActionButton, ActionMenu, DataTable, Empty, FormDialog, KeyValue, NameCell, Page, PartCard, ResourceLink, Section, SelectField, StatusChip, timeShort } from '../components/index.jsx';
+import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
+import TuneOutlined from '@mui/icons-material/TuneOutlined';
+import { ActionButton, ActionMenu, DataTable, Empty, KeyValue, NameCell, Page, PartCard, ResourceIcon, ResourceLink, Section, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { CardColumns } from '../components/CardColumns.jsx';
-import { NameField, nameDefault } from '../components/FormFields.jsx';
-import { NumberField } from '../components/NumberField.jsx';
+import { ItemGallery, viewModeListOf } from '../components/ItemGallery.jsx';
+import { PageModeSwitch, pageModeListOf } from '../components/PageModeSwitch.jsx';
 import { DiagramScenes, diagramRegistry } from '../diagram/DiagramHost.jsx';
 import { migPlanScoped, planScenesBuild } from '../graph/mig-plan-scenes.js';
 import { ScopeViewChip, useScopeSelect } from '../scope/ScopeViewChip.jsx';
 import { SCOPE_VIEW_ENTRY, scopeViewRead, scopeViewWrite } from '../scope/scope-view.js';
+import { ScopeSection } from '../scope/ScopeSection.jsx';
 import { uiState } from '../ui-state.js';
-import { DiagramAttachedSection } from './Diagram.jsx';
-import { act } from './dialog-act.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
+import { DiagramAttachedSection } from './Diagram.jsx';
+import { DependSection } from './CheckPlanDepend.jsx';
+import { PlanTableSection } from './CheckPlanTable.jsx';
+import { PlanVersionBar, planRun } from './CheckPlanVersion.jsx';
+import { versionText } from './check-data.js';
+import { MigPlanCanvas } from './MigPlanCanvas.jsx';
+import { ProcessCountRow, migExecNew, migPlanDialogs as dialogs } from './MigPlanDialog.jsx';
+import { MATCH_LABEL } from './mig-plan-data.js';
+
+export const migPlanDialogs = dialogs;
 
 const LEVEL_STATUS = { error: 'failed', warning: 'warning', note: 'created' };
 
@@ -40,32 +64,68 @@ export function problemCountText(count) {
   return ['error', 'warning', 'note'].filter((level) => count?.[level]).map((level) => t(`{count} ${level === 'error' ? 'errors' : level === 'warning' ? 'warnings' : 'notes'}`, { count: count[level] })).join(' · ');
 }
 
+// the databases of a plan, the source and the target: links in a list, names on an icon
+const SourceTarget = ({ plan, isPlain = false }) => (
+  <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.25 }}>
+    {['source', 'target'].map((side, index) => {
+      const database = plan[side]?.database;
+      return (
+        <Box key={side} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+          {index > 0 && <EastOutlined sx={{ fontSize: 15, color: 'text.secondary' }} />}
+          {!database ? <Typography component="span" variant="inherit" color="text.disabled">{t('{side}: nothing', { side: t(side) })}</Typography>
+            : isPlain ? <Typography component="span" variant="inherit">{plan[side]?.name || database}</Typography> : <ResourceLink path={`/database/${database}`} />}
+        </Box>
+      );
+    })}
+  </Stack>
+);
+
+// the version of a plan in a list: Version 2 of 3, and whether it has changes not saved
+const PlanVersionCell = ({ plan }) => (
+  <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+    <span>{versionText(plan.version, t)}</span>
+    {plan.version?.isDirty && <StatusChip status="warning" label="changes not saved" />}
+  </Stack>
+);
+
+const MIG_PLAN_LIST_MODE_LIST = viewModeListOf('Each plan as a document', 'One plan a row, in columns');
+
 export const MigPlanList = observer(function MigPlanList() {
+  const mode = uiState.get('mig-plan-list.mode');
   const planList = store.listShown(store.planList);
   return (
     <Page kind="mig-plan" title={t('Migration plans')}
-      lead={t('How a migration happens: operator nodes, what records go through, and actions, the units of work an execution runs, each depending on others. A plan is derived from a migration schema and decides everything an execution does.')}
-      action={<ActionButton icon={<AutoAwesomeOutlined />} variant="contained" disabled={store.schemaList.length === 0} disabledWhy={t('There is no migration schema yet: make one first.')} onClick={() => store.dialogOpen('mig-plan-derive')}>{t('Derive a plan')}</ActionButton>}>
+      lead={t('What should happen between a source and a target database, and how: tables of its own, copied once from the databases as read; a table map for each table of the source, how a record is found in the target, how every column is processed; the actions it compiles to. One document kept in versions; an execution freezes the version it runs.')}
+      action={<>
+        <PageModeSwitch value={mode} onChange={(next) => uiState.set('mig-plan-list.mode', next)} label="How the migration plans are shown" modeList={MIG_PLAN_LIST_MODE_LIST} />
+        <ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('mig-plan-create')}>{t('New migration plan…')}</ActionButton>
+      </>}>
       <Section>
-        <DataTable tableId="plan" rowList={planList} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/mig-plan/${row.id}`)}
-          empty={store.schemaList.length === 0 ? 'No plan yet: make a migration schema first.' : 'No plan yet.'}
+        <ItemGallery mode={mode} look="document" itemList={planList} itemKey={(row) => row.id} onOpen={(row) => store.go(`/mig-plan/${row.id}`)} tableId="mig-plan"
+          empty="No migration plan yet: make one of two databases read by a scan."
+          tileOf={(row) => ({
+            title: row.name, isExample: row.isExample, mark: <ResourceIcon kind="mig-plan" size={26} />,
+            badge: row.problem ? <StatusChip status="error" label="cannot be read" /> : row.version?.isDirty ? <StatusChip status="warning" label="changes not saved" /> : null,
+            lineList: [<SourceTarget key="db" plan={row} isPlain />,
+              t('{count} table maps, {maps} option set mappings', { count: row.tableMapCount ?? 0, maps: row.choiceMapCount ?? 0 }),
+              row.tableSkippedCount ? t('{count} not migrated', { count: row.tableSkippedCount }) : ''],
+            foot: [versionText(row.version, t), row.version?.time ? t('saved {time}', { time: timeShort(row.version.time) }) : ''].filter(Boolean).join(' · '),
+          })}
           columnList={[
-            { key: 'name', title: 'Plan', render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
-            { key: 'schema', title: 'Derived from', render: (row) => (row.schema?.key ? <ResourceLink path={`/mig-schema/${row.schema.key}`} /> : '') },
-            { key: 'tableCount', title: 'Tables', isNum: true },
-            { key: 'actionCount', title: 'Actions', isNum: true },
-            { key: 'state', title: 'State', render: (row) => (
-              <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-                <StatusChip status={row.isExecutable ? 'done' : 'failed'} label={row.isExecutable ? 'executable' : 'not executable'} />
-                {problemCountText(row.problemCount) && <Typography variant="body2" color="text.secondary">{problemCountText(row.problemCount)}</Typography>}
-              </Stack>
-            ) },
-            { key: 'timeDerived', title: 'Derived', isNoWrap: true, render: (row) => timeShort(row.timeDerived) },
+            { key: 'name', title: 'Migration plan', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
+            { key: 'database', title: 'Source → target', render: (row) => <SourceTarget plan={row} /> },
+            { key: 'tableMapCount', title: 'Table maps', isNum: true, render: (row) => (row.tableSkippedCount ? t('{count} ({skipped} not migrated)', { count: row.tableMapCount, skipped: row.tableSkippedCount }) : row.tableMapCount) },
+            { key: 'choiceMapCount', title: 'Option set mappings', isNum: true },
+            { key: 'column', title: 'Columns', render: (row) => <ProcessCountRow count={row.columnCountByProcess} /> },
+            { key: 'version', title: 'Version', isNoWrap: true, render: (row) => <PlanVersionCell plan={row} /> },
+            { key: 'timeSaved', title: 'Saved', isNoWrap: true, render: (row) => timeShort(row.version?.time) },
           ]} />
       </Section>
     </Page>
   );
 });
+
+// ---------- the scenes of how a plan runs (for the page of an execution)
 
 // The table scope a view of a migration is narrowed by, on each side (doc/dmt_core_scope.md#narrowing-a-view):
 // a scope of the source database, a scope of the target database, or none, remembered per view and
@@ -74,7 +134,7 @@ export const MigPlanList = observer(function MigPlanList() {
 // logical names the pure filters take (setBySide: { source, target }, a Set or null), whether one is
 // still read, a signature of the choice for the caches of the scenes, and chipsOf(countBySide) the
 // two chips saying it (countBySide: { source, target } as '6/36')
-//   view            mig-schema:{id}, mig-plan:{id}, mig-exec:{id}
+//   view            mig-plan:{id}, mig-exec:{id}
 //   databaseBySide  { source, target }: the ids of the two databases
 export function useSideTableScope(view, databaseBySide) {
   const chosen = {
@@ -120,14 +180,14 @@ export function useSideTableScope(view, databaseBySide) {
 // how many are drawn of how many, as a chip says it: 6/36
 export const shownCountText = (count) => (count ? `${count.shown}/${count.total}` : '');
 
-// the scenes of the actions of a plan: of a plan, or of the plan an execution runs, coloured by
-// the states of its actions (actionById of mig-exec/get). scope: when the view is narrowed by table
-// scopes, { chips, signature, isScoped, isLoading }: plan is then the plan as narrowed
-// (migPlanScoped), the chips stand in the bar of the viewport (barTrailing: its window too)
+// the scenes of how a plan runs: what a plan compiles to (compiled, with name and hash), of a plan or of the
+// plan an execution froze, coloured by the states of its actions (actionById of mig-exec/get). scope: when
+// the view is narrowed by table scopes, { chips, signature, isScoped, isLoading }: compiled is then as
+// narrowed (migPlanScoped), the chips stand in the bar of the viewport
 export const PlanScenes = observer(function PlanScenes({ plan, actionById, height = 620, scope = null }) {
   // the hash of a plan leaves out its name: a plan renamed is drawn anew all the same
   const signature = useMemo(() => `${plan.hash}:${plan.name}:${scope?.signature ?? ''}:${Object.entries(actionById || {}).map(([id, info]) => `${id}=${info.status}${(info.count?.failed || 0) + (info.count?.conflict || 0) > 0 ? '!' : ''}`).join(',')}`, [plan, actionById, scope?.signature]);
-  const provider = useMemo(() => planScenesBuild(plan, { actionById, registry: diagramRegistry, signature }), [signature]); // eslint-disable-line react-hooks/exhaustive-deps
+  const provider = useMemo(() => planScenesBuild(plan, { actionById, registry: diagramRegistry, signature, title: t('How it runs') }), [signature]); // eslint-disable-line react-hooks/exhaustive-deps
   // while a scope is read, or when it keeps no table of the plan, the place says so, its chips at hand
   const isEmpty = Boolean(scope?.isScoped) && !(plan.tableList || []).length;
   if (scope?.isLoading || isEmpty) {
@@ -138,12 +198,12 @@ export const PlanScenes = observer(function PlanScenes({ plan, actionById, heigh
       </Box>
     );
   }
-  // the host of the scenes is as high as its place
   return <Box sx={{ height }}><DiagramScenes provider={provider} height={height} barTrailing={scope?.chips ? () => scope.chips : undefined} /></Box>;
 });
 
-// the scenes of a plan narrowed by the table scopes of its two sides, remembered as the view {view}
-// (mig-plan:{id}, mig-exec:{id}); children: (scoped plan, chips) for what else the view draws of it
+// the scenes of how a plan runs narrowed by the table scopes of its two sides, remembered as the view
+// {view} (mig-plan:{id}, mig-exec:{id}); plan: what it compiles to, with its databases (source, target);
+// children: (scoped, chips) for what else the view draws of it
 export const PlanScenesScoped = observer(function PlanScenesScoped({ plan, actionById, view, height = 620, children }) {
   const sideScope = useSideTableScope(view, { source: plan.source?.database, target: plan.target?.database });
   const scoped = useMemo(() => migPlanScoped(plan, sideScope.setBySide), [plan, sideScope.signature]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -158,191 +218,186 @@ export const PlanScenesScoped = observer(function PlanScenesScoped({ plan, actio
   );
 });
 
+// what a plan compiles to, as the scenes of how it runs read it: with its name, a hash and its databases
+export const compiledOf = (plan) => ({ ...(plan?.compiled ?? {}), name: plan?.name ?? '', hash: plan?.revision ?? plan?.version?.id ?? '' });
+
+// ---------- the page of a plan
+
+const MIG_PLAN_MODE_LIST = pageModeListOf('The plan on one canvas: its tables, its table maps between them, how it runs, edited where they are drawn',
+  'The plan as sections: its databases, its table maps, its tables, how it runs, what it depends on');
+
+const MAP_STATE_STATUS = { ready: 'done', skipped: 'pending', undecided: 'warning', 'left-out': 'warning' };
+const MAP_STATE_LABEL = { ready: 'ready', skipped: 'not migrated', undecided: 'no target yet', 'left-out': 'left out' };
+
+// one side of a plan: the database its parameter is bound to, what was read of it, its tables of concern
+const SideCard = observer(function SideCard({ plan, side }) {
+  const param = (plan.paramList ?? []).find((one) => one.id === side) ?? { id: side };
+  const tableCount = (plan.tableList ?? []).filter((one) => one.param === side).length;
+  const concern = param.concern ?? {};
+  return (
+    <Card><CardContent>
+      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.75, minHeight: 32 }}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
+          <Typography variant="subtitle2" sx={{ flex: 'none' }}>{t(side === 'source' ? 'Source' : 'Target')}</Typography>
+          {param.database && !param.isMissing ? <ResourceLink path={`/database/${param.database}`} /> : <Typography variant="body2" color="text.disabled">{param.isMissing ? t('{name}: gone', { name: param.name }) : t('bound to nothing')}</Typography>}
+        </Stack>
+        <ActionButton isCompact icon={<LinkOutlined />} onClick={() => store.dialogOpen('mig-plan-param', { id: plan.id, param })}>{t('Bind…')}</ActionButton>
+      </Stack>
+      <KeyValue item={[
+        ['Read', param.reading?.time ? t('{time}: {tables} tables, {choices} option sets', { time: timeShort(param.reading.time), tables: param.reading.readTableCount ?? 0, choices: param.reading.readChoiceCount ?? 0 }) : t('never')],
+        ['Tables of the plan', t('{count} assumed to be in it', { count: tableCount })],
+        ['Tables of concern', concern.tableScope ? t('{count} of {total}: {scope}', { count: concern.tableCount ?? 0, total: concern.tableTotal ?? 0, scope: concern.tableScope.text ?? concern.tableScope.name ?? '' }) : t('every table read')],
+      ]} />
+    </CardContent></Card>
+  );
+});
+
 export const MigPlanDetail = observer(function MigPlanDetail({ id }) {
-  const [data, setData] = useState(null);
-  useEffect(() => { setData(null); }, [id]);
-  useEffect(() => { store.call('mig-plan/get', { id }).then(setData).catch((error) => setData({ error: error.message })); }, [id, store.refreshCount]);
   const path = `/mig-plan/${id}`;
-  if (!data) return <Page kind="mig-plan" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} />;
+  const mode = uiState.get('mig-plan.mode');
+  const modeSet = useCallback((next) => uiState.set('mig-plan.mode', next), []);
+  const [data, setData] = useState(null);
+  const dataRef = useRef(null);
+  const load = useCallback(() => store.call('mig-plan/get', { id }).then((out) => { dataRef.current = out; setData(out); }).catch((error) => setData({ error: error.message })), [id]);
+  useEffect(() => { setData(null); }, [id]);
+  useEffect(() => { load(); }, [load, store.refreshCount]);
+  const execList = store.execList.filter((one) => one.from?.plan === id);
+  // what the canvas does: its forms one level down, the pages of the app
+  const act = useMemo(() => ({
+    go: (to) => store.go(to),
+    do: (what) => {
+      const [verb, ...rest] = String(what).split(':');
+      const arg = rest.join(':');
+      const plan = dataRef.current;
+      const paramOf = (side) => (plan?.paramList ?? []).find((one) => one.id === side) ?? { id: side };
+      if (verb === 'param') store.dialogOpen('mig-plan-param', { id, param: paramOf(arg || 'source') });
+      else if (verb === 'table') store.go(`${path}/table/${arg}`);
+      else if (verb === 'table-add') store.dialogOpen('mig-plan-table-add', { id });
+      else if (verb === 'tables') store.go(`${path}/table`);
+      else if (verb === 'map') store.dialogOpen('mig-plan-map', { id, map: arg });
+      else if (verb === 'map-add' || verb === 'maps') store.dialogOpen('mig-plan-map-add', { id });
+      else if (verb === 'choice') store.dialogOpen('mig-plan-choice', { id, mapKey: arg });
+      else if (verb === 'choice-new' || verb === 'choices') store.dialogOpen('mig-plan-choice', { id });
+      else if (verb === 'manual' || verb === 'option') store.dialogOpen('mig-plan-option', { id });
+      else if (verb === 'exec-new') { if (plan?.isRunnable) planRun(plan, load, 'mig-plan', migExecNew); else store.noticeSet(plan?.runnableWhy ?? '', 'warning'); }
+      else if (verb === 'depend') modeSet('detail');
+    },
+  }), [id, path, load, modeSet]);
+  // a table scope of each side narrows every scene of the canvas, remembered as the view of the plan (as its details are)
+  const sideScope = useSideTableScope(`mig-plan:${id}`, { source: data?.source?.database, target: data?.target?.database });
+  if (!data) return <Page kind="mig-plan" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} isWide isFill={mode === 'overview'} />;
   if (data.error) return <Page kind="mig-plan" title={id} lead={data.error} />;
   const problemCount = { error: 0, warning: 0, note: 0 };
-  for (const one of data.problemList || []) problemCount[one.level] = (problemCount[one.level] || 0) + 1;
-  const execList = store.execList.filter((one) => one.plan?.key === id);
-  const option = data.option || {};
-  const onMore = (item) => {
-    if (item.id === 'remove') store.dialogOpen('mig-plan-remove', { id, name: data.name, execCount: execList.length });
+  for (const one of data.problemList ?? []) problemCount[one.level] = (problemCount[one.level] ?? 0) + 1;
+  const problemOwnList = (data.problemList ?? []).filter((one) => !one.abnormal);
+  const option = data.option ?? {};
+  const pageProp = {
+    kind: 'mig-plan', path, title: data.name, isExample: data.isExample, isWide: true,
+    // the plan as a document: the version read, whether it has changes not saved, what saves them
+    sub: <PlanVersionBar plan={data} reload={load} kind="mig-plan" />,
+    badge: problemCount.error ? <StatusChip status="error" label={t('{count} errors', { count: problemCount.error })} />
+      : !(data.tableMapList ?? []).length ? <StatusChip status="pending" label={t('no table map yet')} />
+        : !data.isRunnable ? <StatusChip status="warning" label={t('not runnable yet')} />
+          : problemCount.warning ? <StatusChip status="warning" label={t('{count} warnings', { count: problemCount.warning })} /> : <StatusChip status="done" label={t('ready to run')} />,
+    lead: data.description || t('What should happen between its two databases, and how: its tables, a table map each, the actions it compiles to. Nothing is read from a database or written until an execution of it runs.'),
+    action: <>
+      <PageModeSwitch value={mode} onChange={modeSet} label="How the migration plan is shown" modeList={MIG_PLAN_MODE_LIST} />
+      <ActionButton icon={<PlaylistAddOutlined />} onClick={() => store.dialogOpen('mig-plan-map-add', { id })}>{t('Add table maps…')}</ActionButton>
+      <ActionButton icon={<PlayArrowOutlined />} variant="contained" busyKey="mig-exec-create" disabled={!data.isRunnable} disabledWhy={data.runnableWhy}
+        onClick={() => planRun(data, load, 'mig-plan', migExecNew)}>{t('Execute…')}</ActionButton>
+      <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'option', label: 'Options and steps by hand…', icon: <TuneOutlined fontSize="small" /> }, { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
+        onChoose={(item) => (item.id === 'option' ? store.dialogOpen('mig-plan-option', { id }) : store.dialogOpen('mig-plan-remove', { id, name: data.name, execCount: execList.length }))} />
+    </>,
   };
+  // the overview: the plan on one canvas, as large as the page leaves it; edited where it is drawn
+  if (mode === 'overview') {
+    return (
+      <Page {...pageProp} isFill>
+        <MigPlanCanvas plan={data} act={act} execList={execList} scope={sideScope} />
+      </Page>
+    );
+  }
   return (
-    <Page kind="mig-plan" path={path} title={data.name} isExample={data.isExample} status={data.isExecutable ? '' : 'failed'}
-      badge={<StatusChip status={data.isExecutable ? 'done' : 'failed'} label={data.isExecutable ? 'executable' : 'not executable'} />}
-      lead={t('Derived {time} from the schema {schema}: {actions} actions in {groups} groups, over {tables} tables. Derived again, it is a new version; an execution runs the version it was made from.',
-        { time: timeShort(data.timeDerived), schema: data.schema?.name ?? data.schema?.key, actions: (data.actionList || []).length, groups: (data.groupList || []).length, tables: (data.tableList || []).length })}
-      action={<>
-        <ActionButton icon={<PlayArrowOutlined />} variant="contained" disabled={!data.isExecutable} disabledWhy={t('It cannot be executed yet: see its problems.')} onClick={() => store.dialogOpen('mig-exec-create', { plan: id })}>{t('Execute')}</ActionButton>
-        <ActionButton icon={<AutoAwesomeOutlined />} onClick={() => store.dialogOpen('mig-plan-derive', { plan: id, schema: data.schema?.key })}>{t('Derive again')}</ActionButton>
-        <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]} onChoose={onMore} />
-      </>}>
-      {!data.isExecutable && <Alert severity="error" sx={{ mt: 3 }}>{t('Not executable: {count} errors below. Correct the schema, then derive again.', { count: problemCount.error })}</Alert>}
-      <Section title={t('Actions')} lead={t('The groups of actions by what each waits for, top to bottom: what waits for nothing left undone runs, side by side. A cell of a group of batches is an action, one range of ids; a group opens on its actions, an action on the operator nodes its records go through.')}>
-        <PlanScenesScoped plan={data} view={`mig-plan:${id}`} />
+    <Page {...pageProp}>
+      {problemCount.error > 0 && <Alert severity="error" sx={{ mt: 3 }}>{t('Not runnable: {why}', { why: data.runnableWhy })}</Alert>}
+      <CardColumns minWidth={360} sx={{ mt: 3.5 }}>
+        <SideCard plan={data} side="source" />
+        <SideCard plan={data} side="target" />
+      </CardColumns>
+      <Section title={t('Table maps')} lead={t('One per table of the source: the table of the target it is written into, how a record is found there, how each column is processed. A row opens it.')}
+        action={<ActionButton icon={<PlaylistAddOutlined />} onClick={() => store.dialogOpen('mig-plan-map-add', { id })}>{t('Add table maps…')}</ActionButton>}>
+        <Box sx={{ maxHeight: 520, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
+          <DataTable tableId="mig-plan-map" rowList={data.tableMapList ?? []} rowKey={(row) => row.id} onRowClick={(row) => store.dialogOpen('mig-plan-map', { id, map: row.id })} empty="No table map yet: add one for a table of the source."
+            columnList={[
+              { key: 'source', title: 'Table of the source', render: (row) => <TwoLine main={row.tableBySide?.source?.name || row.tableBySide?.source?.logical || row.id} sub={row.tableBySide?.source?.logical} /> },
+              { key: 'target', title: 'Table of the target', render: (row) => (row.isSkipped ? <Chip size="small" variant="outlined" label={t('Not migrated')} sx={{ height: 20 }} />
+                : row.tableBySide?.target ? <TwoLine main={row.tableBySide.target.name || row.tableBySide.target.logical} sub={row.tableBySide.target.logical} /> : <Chip size="small" color="warning" label={t('not decided')} sx={{ height: 20 }} />) },
+              { key: 'match', title: 'Found by', isNoWrap: true, render: (row) => (row.isSkipped ? '' : t(MATCH_LABEL[row.match ?? 'guid'])) },
+              { key: 'count', title: 'Columns', render: (row) => <ProcessCountRow count={row.count} /> },
+              { key: 'state', title: 'State', isNoWrap: true, render: (row) => {
+                const error = (row.problemList ?? []).filter((one) => one.level === 'error').length;
+                return (
+                  <Stack direction="row" spacing={0.5}>
+                    <StatusChip status={MAP_STATE_STATUS[row.state] ?? 'pending'} label={t(MAP_STATE_LABEL[row.state] ?? row.state)} />
+                    {error > 0 && <StatusChip status="error" label={String(error)} />}
+                    {row.dependCount > 0 && <StatusChip status="warning" label={t('{count} not as expected', { count: row.dependCount })} />}
+                  </Stack>
+                );
+              } },
+            ]} />
+        </Box>
       </Section>
-      <Section title={t('Tables')} lead={t('In the order of loading: a table after those it refers to by the same id.')}>
-        <DataTable rowList={data.tableList || []} rowKey={(row) => row.key}
+      <PlanTableSection plan={data} kind="mig-plan" />
+      <Section title={t('Option set mappings')} lead={t('An option set of the source written as one of the target, value to value; a column of an option set names one of these, or has a mapping of its own.')}
+        action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('mig-plan-choice', { id })}>{t('New option set mapping…')}</ActionButton>}>
+        <DataTable tableId="mig-plan-choice" rowList={data.choiceMapList ?? []} rowKey={(row) => row.key} onRowClick={(row) => store.dialogOpen('mig-plan-choice', { id, mapKey: row.key })} empty="No option set mapping yet."
           columnList={[
-            { key: 'rank', title: 'Rank', isNum: true },
-            { key: 'source', title: 'Source', render: (row) => <TableName table={row.source} /> },
-            { key: 'target', title: 'Target', render: (row) => <TableName table={row.target} /> },
-            { key: 'match', title: 'Found by', isNoWrap: true, render: (row) => t({ guid: 'the same id', key: 'key', pair: 'both ids' }[row.match] ?? row.match) },
-            { key: 'write', title: 'Write', isNoWrap: true, render: (row) => t({ create: 'create', none: 'none: only found', associate: 'associate' }[row.write] ?? row.write) },
-            { key: 'columnCount', title: 'Columns', isNum: true },
-            { key: 'fixupCount', title: 'Fixed up', isNum: true },
+            { key: 'name', title: 'Mapping', isNoWrap: true },
+            { key: 'pair', title: 'Source → target', render: (row) => `${row.source?.choice} → ${row.target?.choice}` },
+            { key: 'option', title: 'Options written', isNum: true, render: (row) => t('{mapped} of {count} written', { mapped: (row.optionList ?? []).filter((one) => one.target !== null && one.target !== undefined).length, count: (row.optionList ?? []).length }) },
+            { key: 'used', title: 'Columns using it', isNum: true, render: (row) => (data.tableMapList ?? []).reduce((sum, map) => sum + (map.columnList ?? []).filter((entry) => entry.choiceMap === row.key).length, 0) },
           ]} />
       </Section>
+      <Section title={t('How it runs')} lead={t('What the plan compiles to, whenever it is read: the groups of actions by what each waits for, top to bottom. A cell of a group of batches is an action, one range of ids; a group opens on its actions, an action on the operator nodes its records go through. An execution freezes it as it is.')}>
+        {(data.compiled?.actionList ?? []).length ? <PlanScenesScoped plan={{ ...compiledOf(data), source: data.source, target: data.target }} view={`mig-plan:${id}`} />
+          : <Empty>{t('Nothing to run yet: no table map is ready.')}</Empty>}
+      </Section>
       <CardColumns minWidth={320} sx={{ mt: 4 }}>
-        <PartCard title="Options" action={<ActionButton isCompact icon={<AutoAwesomeOutlined />} onClick={() => store.dialogOpen('mig-plan-derive', { plan: id, schema: data.schema?.key })}>{t('Change…')}</ActionButton>}>
+        <PartCard title="Options" action={<ActionButton isCompact icon={<EditOutlined />} onClick={() => store.dialogOpen('mig-plan-option', { id })}>{t('Change…')}</ActionButton>}>
           <KeyValue item={[['Ranges per table', option.rangeCount], ['Records per page', option.pageSize], ['Actions at once', option.maxConcurrency], ['Attempts of an action', option.retryMax],
             ['Pause at failed records', `${Math.round((option.abnormal?.failRate ?? 0) * 100)} %`], ['Pause at conflicts', `${Math.round((option.abnormal?.conflictRate ?? 0) * 100)} %`],
             ['Counted from', t('{count} records', { count: option.abnormal?.minCount ?? 0 })], ['State after the load', option.stateSeparate ? 'yes' : 'no']]} />
         </PartCard>
-        <PartCard title="Done by hand" action={<ActionButton isCompact icon={<EditOutlined />} onClick={() => store.dialogOpen('mig-plan-manual', { id })}>{t('Edit…')}</ActionButton>}>
-          {(option.manualList || []).length === 0
-            ? <Typography variant="body2" color="text.secondary">{t('No manual action: everything is done by the tool.')}</Typography>
-            : <Stack spacing={0.75}>{option.manualList.map((one) => (
+        <PartCard title="Steps by hand" action={<ActionButton isCompact icon={<EditOutlined />} onClick={() => store.dialogOpen('mig-plan-option', { id })}>{t('Edit…')}</ActionButton>}>
+          {(data.manualList ?? []).length === 0
+            ? <Typography variant="body2" color="text.secondary">{t('No step done by hand: everything is done by the tool.')}</Typography>
+            : <Stack spacing={0.75}>{data.manualList.map((one) => (
               <Box key={one.id}>
-                <Typography variant="body2" sx={{ fontWeight: 500 }}>{one.label}</Typography>
+                <Typography variant="body2">{one.label}</Typography>
                 <Typography variant="caption" color="text.secondary" component="div">{t(one.place === 'after' ? 'after the migration' : 'before the migration')}{one.text ? ` · ${one.text}` : ''}</Typography>
               </Box>))}</Stack>}
         </PartCard>
-        <PartCard title="Executions">
+        <PartCard title="Executions of it">
           {execList.length === 0
-            ? <Typography variant="body2" color="text.secondary">{t('None yet.')}</Typography>
-            : <Stack spacing={0.25} sx={{ mx: -0.5 }}>{execList.map((one) => <Box key={one.id}><ResourceLink path={`/mig-exec/${one.id}`} /></Box>)}</Stack>}
+            ? <Typography variant="body2" color="text.secondary">{t('None yet: Execute freezes the plan into an execution of its own.')}</Typography>
+            : <Stack spacing={0.25} sx={{ mx: -0.5 }}>{execList.map((one) => (
+              <Stack key={one.id} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                <ResourceLink path={`/mig-exec/${one.id}`} />
+                <Typography variant="caption" color="text.secondary">{t('version {number}', { number: one.from?.versionNumber ?? '?' })}</Typography>
+              </Stack>))}</Stack>}
         </PartCard>
       </CardColumns>
-      <Section title={t('Problems')} lead={t('What could not be resolved, or is only noted: an error makes the plan not executable.')}>
-        <Box sx={{ maxHeight: 420, overflowY: 'auto' }}>
-          <DataTable rowList={data.problemList || []} empty="None."
+      <Section title={t('Problems')} lead={t('What the plan says wrongly itself (an error keeps it from running), and what is only noted. What is not found as expected is said under What it depends on.')}>
+        <Box sx={{ maxHeight: 420, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
+          <DataTable tableId="mig-plan-problem" rowList={problemOwnList} empty="None."
             columnList={[{ key: 'level', title: 'Level', isNoWrap: true, render: (row) => <StatusChip status={LEVEL_STATUS[row.level]} label={row.level} /> },
               { key: 'where', title: 'Where' }, { key: 'message', title: 'What', render: (row) => t(row.message) }]} />
         </Box>
       </Section>
-      <Section title={t('Versions')} lead={t('Every derivation is a version; the head is what a new execution runs.')}>
-        <DataTable rowList={data.versionList || []} rowKey={(row) => row.versionId}
-          columnList={[{ key: 'time', title: 'When', isNoWrap: true, render: (row) => timeShort(row.time) }, { key: 'note', title: 'What', render: (row) => t(row.note) },
-            { key: 'isHead', title: '', isNoWrap: true, render: (row) => (row.isHead ? <StatusChip status="done" label="head" /> : '') },
-            { key: 'execution', title: 'Executions of it', render: (row) => execList.filter((one) => one.plan?.versionId === row.versionId).map((one) => one.name).join(', ') }]} />
-      </Section>
+      <DependSection plan={data} reload={load} kind="mig-plan" />
+      <ScopeSection holder={id} title="Scopes of the plan"
+        lead={t('Sets of tables or option sets of the plan\'s own: what its sides take as of concern, imported from a database or made here.')} />
       <DiagramAttachedSection path={path} />
     </Page>
   );
 });
-
-function TableName({ table }) {
-  if (!table) return null;
-  return (
-    <Box>
-      <Typography variant="body2" component="div">{table.name || table.logical}</Typography>
-      {table.name && table.name !== table.logical && <Typography variant="caption" color="text.secondary" component="div">{table.logical}</Typography>}
-    </Box>
-  );
-}
-
-// ---------- forms
-
-const POWER_OF_TWO = [1, 2, 4, 8, 16, 32, 64, 128, 256];
-
-// a plan derived from a schema; with plan, derived again into that plan (a new version)
-const MigPlanDerive = observer(function MigPlanDerive({ schema: schemaGiven = '', plan: planGiven = '', onClose }) {
-  const before = store.planList.find((one) => one.id === planGiven);
-  const [beforeOption, setBeforeOption] = useState(null);
-  const [schema, setSchema] = useState(schemaGiven || before?.schema?.key || store.listShown(store.schemaList)[0]?.id || '');
-  const [name, setName] = useState('');
-  const [form, setForm] = useState(null);
-  useEffect(() => {
-    const defaults = { rangeCount: store.configValue('migPlan.rangeCount') ?? 16, pageSize: store.configValue('migPlan.pageSize') ?? 500, maxConcurrency: store.configValue('migPlan.maxConcurrency') ?? 8,
-      retryMax: 3, failRate: 5, conflictRate: 50, minCount: 50 };
-    if (!planGiven) { setForm(defaults); return; }
-    store.call('mig-plan/get', { id: planGiven }).then((out) => {
-      const option = out.option || {};
-      setBeforeOption(option);
-      setForm({ rangeCount: option.rangeCount, pageSize: option.pageSize, maxConcurrency: option.maxConcurrency, retryMax: option.retryMax,
-        failRate: Math.round((option.abnormal?.failRate ?? 0.05) * 100), conflictRate: Math.round((option.abnormal?.conflictRate ?? 0.5) * 100), minCount: option.abnormal?.minCount ?? 50 });
-    }).catch(() => setForm(defaults));
-  }, [planGiven]);
-  const placeholder = nameDefault('Plan', store.planList);
-  const field = (key, label, helperText) => (
-    <NumberField key={key} label={t(label)} value={form?.[key] ?? ''} min={0} max={key.endsWith('Rate') ? 100 : undefined} onChange={(value) => setForm({ ...form, [key]: value })} helperText={helperText ? t(helperText) : undefined} />
-  );
-  const option = form && {
-    rangeCount: Number(form.rangeCount), pageSize: Number(form.pageSize), maxConcurrency: Number(form.maxConcurrency), retryMax: Number(form.retryMax),
-    abnormal: { failRate: Number(form.failRate) / 100, conflictRate: Number(form.conflictRate) / 100, minCount: Number(form.minCount) },
-  };
-  const schemaItem = store.schemaList.find((one) => one.id === schema);
-  return (
-    <FormDialog title={planGiven ? t('Derive {name} again', { name: before?.name ?? '' }) : t('Derive a migration plan')} busyKey="plan-derive" onClose={onClose}
-      lead={planGiven ? t('The schema read again, item by item at their heads: a new version of the plan. The executions made from it keep the version they run.')
-        : t('Everything an execution does, compiled from the schema: names resolved in its frozen readings, lookups ordered, each table cut into ranges of ids. It lies where its schema lies: {where}.', { where: schemaItem?.isExample ? t('the example {name}', { name: store.exampleLabel(schemaItem) }) : t('your data, kept out of git') })}
-      actionLabel={planGiven ? t('Derive again') : t('Derive')} isDisabled={!schema || !form}
-      onAction={() => act('plan-derive', () => store.call('mig-plan/derive', { schema, ...(planGiven ? { id: planGiven } : { name: name.trim() || placeholder }), option: { ...option, ...(beforeOption ? { manualList: beforeOption.manualList || [] } : {}) } }),
-        { go: (out) => `/mig-plan/${out.id}`, success: planGiven ? 'Derived again: a new version.' : 'Derived.' })}>
-      {!planGiven && <SelectField label={t('Migration schema')} value={schema} onChange={setSchema} optionList={store.listShown(store.schemaList).map((one) => ({ value: one.id, label: `${one.name} (${one.source?.name ?? ''} → ${one.target?.name ?? ''})` }))} />}
-      {!planGiven && <NameField autoFocus={false} value={name} onChange={setName} placeholder={placeholder} />}
-      {form && (<>
-        <Stack direction="row" spacing={1.5}>
-          <SelectField label={t('Ranges per table')} value={POWER_OF_TWO.includes(Number(form.rangeCount)) ? Number(form.rangeCount) : 16} onChange={(value) => setForm({ ...form, rangeCount: value })}
-            optionList={POWER_OF_TWO.map((one) => ({ value: one, label: String(one) }))} helperText={t('a batch action each')} sx={{ flex: 1 }} />
-          {field('pageSize', 'Records per page', 'read and written at once')}
-        </Stack>
-        <Stack direction="row" spacing={1.5}>
-          {field('maxConcurrency', 'Actions at once', 'when no pool is bound')}
-          {field('retryMax', 'Attempts of an action', 'failing as a whole')}
-        </Stack>
-        <Typography variant="body2" color="text.secondary">{t('An action stops and the execution pauses when, among its records, more than these fail or are in conflict:')}</Typography>
-        <Stack direction="row" spacing={1.5}>
-          {field('failRate', 'Failed, in %')}
-          {field('conflictRate', 'In conflict, in %')}
-          {field('minCount', 'Counted from (records)')}
-        </Stack>
-      </>)}
-    </FormDialog>
-  );
-});
-
-// the manual actions of a plan: something a person does and says done; the plan derived again with them
-const MigPlanManual = observer(function MigPlanManual({ id, onClose }) {
-  const [list, setList] = useState(null);
-  useEffect(() => { store.call('mig-plan/get', { id }).then((out) => setList((out.option?.manualList || []).map((one) => ({ ...one })))).catch(() => setList([])); }, [id]);
-  const set = (index, patch) => setList(list.map((one, at) => (at === index ? { ...one, ...patch } : one)));
-  const idOf = (label, index) => (label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || `step-${index + 1}`);
-  return (
-    <FormDialog title={t('Done by hand')} width="md" busyKey="plan-manual" isDisabled={!list || list.some((one) => !one.label?.trim())} onClose={onClose}
-      lead={t('Something a person does during the migration (switching off the plugins of the target, telling the users), placed before or after the migration: the actions after it wait until it is said done. Saved, the plan is derived again with them.')}
-      actionLabel={t('Save and derive again')}
-      onAction={() => act('plan-manual', () => store.call('mig-plan/update', { id, manualList: list.map((one, index) => ({ id: one.id || idOf(one.label, index), label: one.label.trim(), text: one.text || '', place: one.place || 'before' })) }), { success: 'Derived again with them.' })}>
-      {list && list.length === 0 && <Empty>{t('None yet.')}</Empty>}
-      {list && list.map((one, index) => (
-        <Card key={index} variant="outlined"><CardContent sx={{ pb: '16px !important' }}>
-          <Stack spacing={1.25}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-              <TextField label={t('What is done')} value={one.label} onChange={(e) => set(index, { label: e.target.value })} sx={{ flex: 1 }} />
-              <SelectField label={t('When')} value={one.place || 'before'} onChange={(place) => set(index, { place })} optionList={[{ value: 'before', label: t('before the migration') }, { value: 'after', label: t('after the migration') }]} sx={{ width: 220 }} />
-              <IconButton aria-label={t('Remove')} onClick={() => setList(list.filter((_, at) => at !== index))} sx={{ mt: 0.75 }}><DeleteOutline fontSize="small" /></IconButton>
-            </Stack>
-            <TextField label={t('What the person reads')} value={one.text || ''} onChange={(e) => set(index, { text: e.target.value })} multiline minRows={1} />
-          </Stack>
-        </CardContent></Card>
-      ))}
-      {list && <ActionButton icon={<AddOutlined />} sx={{ alignSelf: 'flex-start' }} onClick={() => setList([...list, { label: '', text: '', place: 'before' }])}>{t('Add one')}</ActionButton>}
-    </FormDialog>
-  );
-});
-
-function MigPlanRemove({ id, name, execCount, onClose }) {
-  return (
-    <FormDialog title={t('Remove the plan {name}?', { name: name ?? id })} actionLabel={t('Remove')} actionColor="error" busyKey="plan-remove" onClose={onClose}
-      lead={execCount ? t('The plan leaves the workspace; the {count} executions made from it keep the copy they run.', { count: execCount }) : t('The plan leaves the workspace; its files stay, marked deleted.')}
-      onAction={() => act('plan-remove', () => store.call('mig-plan/remove', { id }), { go: '/mig-plan' })} />
-  );
-}
-
-export const migPlanDialogs = { 'mig-plan-derive': MigPlanDerive, 'mig-plan-manual': MigPlanManual, 'mig-plan-remove': MigPlanRemove };

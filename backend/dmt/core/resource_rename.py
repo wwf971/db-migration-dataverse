@@ -33,17 +33,19 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
     elif len(part) == 5 and kind == 'check' and part[1] == 'plan' and part[3] == 'scope':
         from dmt.scope.scope_store import scope_update
         scope_update(project, part[2], part[4], {'name': name})
-    elif len(part) == 2 and kind == 'mig-schema':
-        from dmt.mig.mig_schema import schema_update
-        schema_update(project, part[1], {'name': name})
+    elif len(part) == 4 and kind == 'mig-plan' and part[2] == 'scope':
+        from dmt.scope.scope_store import scope_update
+        scope_update(project, part[1], part[3], {'name': name})
+    elif len(part) == 4 and kind == 'mig-plan' and part[2] == 'table':
+        # a table of a plan's own: the name its latest version says (the versions before keep theirs)
+        from dmt.mig.mig_plan import plan_table_set
+        plan_table_set(project, part[1], part[3], {'name': name})
     elif len(part) == 2 and kind == 'mig-plan':
         from dmt.mig.mig_plan import plan_update
         plan_update(project, part[1], {'name': name})
     elif len(part) == 2 and kind == 'mig-exec':
-        from dmt.mig.mig_exec import MigExec
-        one = MigExec(project, part[1])
-        one.data['name'] = name
-        one._write('named')
+        from dmt.mig.mig_exec import exec_update
+        exec_update(project, part[1], {'name': name})
     elif len(part) == 2 and kind == 'diagram':
         from dmt.mig.diagram import diagram_update
         diagram_update(project, part[1], {'name': name})

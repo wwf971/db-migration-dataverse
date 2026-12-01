@@ -2,7 +2,7 @@
 
 # Check Actions: Design
 
-**A check action is about one source table and one target table, and is a function**: everything it needs is its parameters, it keeps nothing between two runs of it, and it answers a **receipt**, data of one format saying what it found. A [check plan](chk_impl.md#the-check-plan) is a series of them; one can also be run alone, with its parameters given ([Run as a function](#run-as-a-function)).
+**A check action is about one source table and one target table, and is a function**: everything it needs is its parameters, it keeps nothing between two runs of it, and it answers a **receipt**, data of one format saying what it found. A [migration check plan](chk_impl.md#the-check-plan) is a series of them; one can also be run alone, with its parameters given ([Run as a function](#run-as-a-function)).
 
 | kind (`ACTION_KIND_BY_ID`, `dmt/check/check_action.py`) | what it checks |
 | --- | --- |
@@ -51,11 +51,11 @@ expect:                 # what it expects of its two tables: written by the plan
 
 | | inline | by reference |
 | --- | --- | --- |
-| `identify` | `{ from: inline, by: guid }`, or `{ from: inline, by: key, columnList }` | `{ from: table-map, param, table }`: as the table map of a migration schema parameter matches its rows (`guid`, or `key` with its match columns) |
-| `column` | `{ from: inline, columnList: [rule] }` | `{ from: table-map, param, table }`: the rules the table map means ([Rules from a table map](#rules-from-a-table-map)) |
-| an option set map of a rule | `{ from: inline, optionList, onMissing }` | `{ from: plan, key }` a map of the plan; `{ from: schema, param, key }` a map of a migration schema parameter |
+| `identify` | `{ from: inline, by: guid }`, or `{ from: inline, by: key, columnList }` | `{ from: table-map, param, map }`: as the table map of a migration plan parameter finds its records (`guid`, or `key` with its match columns) |
+| `column` | `{ from: inline, columnList: [rule] }` | `{ from: table-map, param, map }`: the rules the table map means ([Rules from a table map](#rules-from-a-table-map)) |
+| an option set mapping of a rule | `{ from: inline, optionList, onMissing }` | `{ from: plan, key }` a mapping of the plan; `{ from: mig-plan, param, key }` a mapping of a migration plan parameter |
 
-A reference is followed each time the plan is resolved, so the schema changed is the check changed; *write them into the action* (`check/plan/action/inline`) copies what a reference means into the action, which then stands alone.
+A reference is followed each time the plan is resolved, as the head version of the migration plan holds it, so the migration plan changed is the check changed; *write them into the action* (`check/plan/action/inline`) copies what a reference means into the action, which then stands alone.
 
 ## Which rows are checked
 
@@ -88,14 +88,14 @@ A key is compared as a text, trimmed and without case (as the database itself co
 | `same` (the default) | the two values are the same **as the type of the column means it** ([Comparing values](dmt_impl_etl_ops.md#comparing-values)): nothing and an empty text are one, times are moments, ids without case | |
 | `pipeline` | the target holds **what the source value becomes through `stepList`**, a pipeline of the ETL operators ([dmt_impl_etl_ops.md](dmt_impl_etl_ops.md)): 全角→半角, digits only, a length. With `targetStepList` the target value goes through steps too before the two are held together (both trimmed and lowered). With no source column the pipeline starts from nothing: a constant expected in the target | `stepList`, `targetStepList?` |
 | `lookup` | the two refer to **the same record**: by its id (`by: id`, the default), and with `isNameChecked` by its primary name too; or by its **primary name alone** (`by: name`), when the ids differ on purpose; or **by the records they refer to** (`by: record`): the record of each, in the table its lookup refers to, holds the same values in columns paired by a [logic expression](dmt_impl_logic.md) (`match`: a pair of columns, several all the same, any of them, none of them, nested) | `lookup: { by, isNameChecked? }`; `by: record`: `table?: { source?, target? }` (one table of a lookup of several), `match` |
-| `choice` | the two hold **the same option**: the same value (`by: value`, the default), the same label (`by: label`), or the value the source option is written as by an **option set map** (`by: map`) | `choice: { by, map? }` |
+| `choice` | the two hold **the same option**: the same value (`by: value`, the default), the same label (`by: label`), or the value the source option is written as by an **option set mapping** (`by: map`) | `choice: { by, map? }` |
 | `ignore` | never: the column is not compared, with the reason kept. It is the operator **Abandon (廃棄)**: a pipeline ending in `abandon` is the same thing, and both are drawn as that card | `reason?` |
 
 - **Every way of comparing is compiled into a pipeline** (`rule_compile`): `same` an empty one, `choice` by map a step `map` holding the table of the map inlined, `choice` by label a `map` of each side from value to label. So a batch judges every column one way (`column_judge`): the source value through its steps, the target value through its own, the two compared by `value_equal`. Only a lookup by name differs: the names are read with the row.
 - **A lookup compared by the records it refers to** reads those records, a page of rows at a time: the ids each side's lookups hold in the page, asked of the table each refers to in groups, only the columns its expression pairs (`record_by_read`). Both empty is the same; one side empty is a difference; a record that is not in its table is a row that cannot be judged (`failed`). What differs is said with the pairs that are not the same (`part: record`, `expected` and `actual` the values of each record). The table a lookup refers to is read whether or not it is of concern (`PlanResolver.table_read`): it is not checked, its records are only read. Its first expression is the primary names of the two tables; a pair not complete yet is kept with the action and is a problem of the plan.
 - **The primary name of a lookup** is asked of the database with the row: the Web API answers it as the formatted value of the lookup (`Prefer: odata.include-annotations`), the local database joins the table referred to (`dmt/driver/base.py`: a column read as `{ logical, isLookup, isNameWanted }`, the name under `{logical}@name`).
-- **An option set map** is the data item kind a migration schema keeps its maps as (`mig-choice-map`: `{ name, source: { choice }, target: { choice }, optionList: [{ source, target }], onMissing }`). One of the plan lies under the plan (`{plan}.choice.{key}`) and maps an option set of one database parameter to one of another; it is made by taking the two option sets from the database parameters, never from nothing. `onMissing` says what a source value the map has no pair for does: the row cannot be judged (`fail`), it is compared as empty (`null`), or as it is (`keep`). An option set is local (of one column) or global: a rule names the column, the reading says which option set it has.
-- What a rule needs and is not there is **an abnormality, the rule left out** (`RuleContext.missing_add`; the spec's `leftOutList`, each with why), the other rules compared: a column of either table that is not defined, the option set whose labels a rule compares, a mapping of a migration schema parameter, a table a lookup refers to, a column of the records referred to. What a rule says wrongly itself is a **problem of the plan**, said with the action and the column: a step that lacks a parameter, an operator used on a value of another type class (a warning), a lookup rule on columns that are not lookups on both sides (a warning: a name is only known of a lookup), a mapping of the plan's own that is not there, a pair of columns of the records referred to that names no column yet. A column of the key, or of a condition of the rows checked, that is not there leaves the whole action out: which rows are checked, and how they are found, cannot be judged without it.
+- **An option set mapping** has the shape every plan keeps them in, a migration plan as a migration check plan (a line of `choiceMapList`: `{ key, name, source: { param, choice }, target: { param, choice }, optionList: [{ source, target }], onMissing }`, [Option set mappings](dmt_core_plan.md#option-set-mappings)). One of the plan maps an option set of one database parameter to one of another; it is made by taking the two option sets from the database parameters, never from nothing. `onMissing` says what a source value the mapping has no pair for does: the row cannot be judged (`fail`), it is compared as empty (`null`), or as it is (`keep`). An option set is local (of one column) or global: a rule names the column, the reading says which option set it has.
+- What a rule needs and is not there is **an abnormality, the rule left out** (`RuleContext.missing_add`; the spec's `leftOutList`, each with why), the other rules compared: a column of either table that is not defined, the option set whose labels a rule compares, a mapping of a migration plan parameter, a table a lookup refers to, a column of the records referred to. What a rule says wrongly itself is a **problem of the plan**, said with the action and the column: a step that lacks a parameter, an operator used on a value of another type class (a warning), a lookup rule on columns that are not lookups on both sides (a warning: a name is only known of a lookup), a mapping of the plan's own that is not there, a pair of columns of the records referred to that names no column yet. A column of the key, or of a condition of the rows checked, that is not there leaves the whole action out: which rows are checked, and how they are found, cannot be judged without it.
 
 ### Rules from a table map
 
@@ -105,15 +105,15 @@ A key is compared as a text, trimmed and without case (as the database itself co
 | --- | --- |
 | copied as it is | `same`; a lookup: the same record by its id, or **by its name when the table it refers to is found by key in the migration** (its ids differ) |
 | copied through steps | `pipeline` with those steps (a step only described, `text`, is left out and noted) |
-| an option set | `choice` through the map it names, of the schema or its own |
+| an option set | `choice` through the mapping it names, of the migration plan or its own |
 | a constant | `pipeline` from nothing: the constant |
-| skipped, undecided | `ignore`, with the reason of the schema |
+| skipped, undecided | `ignore`, with the reason the migration plan gives |
 
 The primary id is not a rule: it is what a row is found by. A table map of an N:N relationship is not checked yet.
 
 ### Rules proposed
 
-For a pair of tables of no migration schema, the rules are proposed by **matching the columns of the two tables** (`rule_list_propose`, on the suggestion `column_match`: [dmt_impl_suggest.md](dmt_impl_suggest.md#columns)): a column finds its column by the same logical name, the same but for the prefix of its publisher, the same display name, or names alike, with a type that fits. Each pair is then compared the way its types call for:
+For a pair of tables no table map gives the rules of, the rules are proposed by **matching the columns of the two tables** (`rule_list_propose`, on the suggestion `column_match`: [dmt_impl_suggest.md](dmt_impl_suggest.md#columns)): a column finds its column by the same logical name, the same but for the prefix of its publisher, the same display name, or names alike, with a type that fits. Each pair is then compared the way its types call for:
 
 | the source column | rule |
 | --- | --- |
@@ -181,7 +181,7 @@ A `row-count` receipt has `count: { sourceRead, sourceCount, targetRead, targetC
 
 | api | what is given | what is kept |
 | --- | --- | --- |
-| `check/action/run { spec: { paramList, tableList?, choiceList?, choiceMapList?, action, option? }, rowMax? }` | everything: the database parameters (each with what it is reached through), the tables it reads and the option sets their columns use (or sides `{ param, table }`, taken from the databases as read), the action as written, the option set maps it names | nothing: the receipt is the answer |
+| `check/action/run { spec: { paramList, tableList?, choiceList?, choiceMapList?, action, option? }, rowMax? }` | everything: the database parameters (each with what it is reached through), the tables it reads and the option sets their columns use (or sides `{ param, table }`, taken from the databases as read), the action as written, the option set mappings it names | nothing: the receipt is the answer |
 | `check/plan/action/run { id, action, rowMax? }` | an action of a plan, resolved as the plan stands | nothing; `rowMax`: the first rows alone, as one batch: the trial of the page of an action |
 
 `action_run_once(spec, env)` prepares, runs every batch one after the other and builds the receipt. The databases named must exist in the workspace: a table is known by a reading, and a database is reached through a connection.

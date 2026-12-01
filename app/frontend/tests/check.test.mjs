@@ -390,11 +390,11 @@ test('what makes, orders or removes something is a command, scene by scene; a va
   const provider = scenes.checkPlanProviderBuild(plan, { act });
   const idsOf = (answer) => (Array.isArray(answer) ? answer : answer.list).map((one) => one.id);
   const planCommand = provider.commandListGet('/plan', { kind: 'canvas' });
-  assert.deepEqual(idsOf(planCommand), ['action-new', 'action-map', 'action-find', 'param-database', 'param-schema', 'choice-new', 'choice-import', 'option', 'run']);
-  // what cannot be done here is shown greyed out, with why: the plan is given no migration schema
+  assert.deepEqual(idsOf(planCommand), ['action-new', 'action-map', 'action-find', 'param-database', 'param-mig-plan', 'choice-new', 'choice-import', 'option', 'run']);
+  // what cannot be done here is shown greyed out, with why: the plan is given no migration plan
   const disabledOf = (answer) => answer.list.filter((one) => one.isDisabled).map((one) => one.id);
   assert.deepEqual(disabledOf(planCommand), ['action-map', 'choice-import']);
-  assert.match(planCommand.list.find((one) => one.id === 'choice-import').reason, /migration schema/);
+  assert.match(planCommand.list.find((one) => one.id === 'choice-import').reason, /migration plan/);
   // in the actions, what makes actions; in the mappings, what makes a mapping
   assert.deepEqual(idsOf(provider.commandListGet('/plan/actions', { kind: 'canvas' })), ['action-find', 'action-new', 'action-map']);
   assert.deepEqual(idsOf(provider.commandListGet('/plan/mappings', { kind: 'canvas' })), ['choice-new', 'choice-import']);
@@ -808,7 +808,7 @@ test('a path is shown in the tool it is of; a base resource stays in the tool th
   assert.equal(tool.toolOfPath('/check/plan/x'), 'check');
   assert.equal(tool.toolOfPath('/check'), 'check');
   assert.equal(tool.toolOfPath('/checkers'), 'migration');
-  assert.equal(tool.toolOfPath('/mig-schema/x'), 'migration');
+  assert.equal(tool.toolOfPath('/mig-plan/x'), 'migration');
   assert.equal(tool.pathIsBase('/database/x/canvas/y'), true);
   assert.equal(tool.pathIsBase('/check/plan'), false);
   assert.equal(tool.toolShownOf('/database/x', 'check', every), 'check');
@@ -817,10 +817,10 @@ test('a path is shown in the tool it is of; a base resource stays in the tool th
   assert.equal(tool.toolShownOf('/database/x', 'sql2fetchxml', every), 'migration');
   assert.equal(tool.toolShownOf('/database/x', 'sql2fetchxml', ['check', 'sql2fetchxml']), 'check');
   assert.equal(tool.toolShownOf('/check/exec/x', 'migration', every), 'check');
-  // the executable Migration Check holds one tool: the databases are shown, a migration schema is not
+  // the executable Migration Check holds one tool: the databases are shown, a migration plan is not
   assert.equal(tool.pathIsShown('/database/x', ['check']), true);
   assert.equal(tool.pathIsShown('/check/plan', ['check']), true);
-  assert.equal(tool.pathIsShown('/mig-schema/x', ['check']), false);
+  assert.equal(tool.pathIsShown('/mig-plan/x', ['check']), false);
   assert.equal(tool.pathIsShown('/connection/x', ['sql2fetchxml']), false);
 });
 
@@ -918,7 +918,7 @@ test('every word of the check pages and of the operators has its Japanese', () =
   const word = (text, param) => { said.add(text); return param ? text.replace(/\{(\w+)\}/g, (_, key) => param[key] ?? '') : text; };
   const variant = structuredClone(plan);
   variant.actionList[0].resolved.identify = { by: 'key', columnList: [{ source: 'town', target: 'town' }, { source: 'mas', target: 'mas' }] };
-  variant.actionList[0].identify = { from: 'table-map', param: 'schema', table: 'm' };
+  variant.actionList[0].identify = { from: 'table-map', param: 'migration', table: 'm' };
   variant.actionList.push({ ...structuredClone(plan.actionList[0]), id: 'a9', kind: 'row-count' });
   const provider = scenes.checkPlanProviderBuild(variant, { word, act: actBuild() });
   const before = new Set();
@@ -937,7 +937,7 @@ test('adding actions asks one question a step, the steps following the answers',
   assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'one' }), ['kind', 'count', 'database', 'pair', 'column', 'review']);
   // several pairs: where they come from is asked; from the tables of concern, the pairs are ticked
   assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'many', from: 'concern' }), ['kind', 'count', 'from', 'database', 'pair-list', 'column', 'review']);
-  // from the table maps of a schema: no database and no columns are asked, the maps say them
+  // from the table maps of a migration plan: no database and no columns are asked, the maps say them
   assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'many', from: 'table-map' }), ['kind', 'count', 'from', 'table-map', 'review']);
   // a row count compares no column
   assert.deepEqual(data.actionAddPathOf({ kind: 'row-count', count: 'one' }), ['kind', 'count', 'database', 'pair', 'review']);

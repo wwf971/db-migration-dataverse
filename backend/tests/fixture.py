@@ -8,7 +8,7 @@ import tempfile
 
 from dmt.core.project import project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore
-from dmt.example.small import example_schema_decide, example_schema_read, local_database_create, seed_rows
+from dmt.example.small import example_plan_decide, example_schema_read, local_database_create, seed_rows
 from dmt.schema.database_object import DatabaseObject
 
 SOURCE_TABLE_LIST = ['systemuser', 'new_area', 'new_systemuser_new_area', 'new_propertymaster', 'new_memberbasic', 'new_property', 'new_unit']
@@ -33,12 +33,16 @@ class ExampleProject:
             DatabaseObject(self.project, 'legacy').scan_run('scan-all')
             DatabaseObject(self.project, 'cloud').scan_run('scan-all')
 
-    def schema_make(self) -> str:
-        """the migration schema of the example: Legacy into Cloud, with what a person decided"""
-        from dmt.mig.mig_schema import schema_create
-        sid = schema_create(self.project, 'legacy', 'cloud', 'test schema', table_list=SOURCE_TABLE_LIST)['id']
-        example_schema_decide(self.project, sid)
-        return sid
+    def plan_make(self, option: dict = None, source: str = 'legacy', target: str = 'cloud', name: str = 'test plan') -> str:
+        """the migration plan of the example: Legacy into Cloud, with what a person decided (and the
+        options given), saved as its second version (the first: as made, its maps proposed from the names)"""
+        from dmt.mig.mig_plan import plan_create, plan_save, plan_update
+        pid = plan_create(self.project, source, target, name, table_list=SOURCE_TABLE_LIST)['id']
+        example_plan_decide(self.project, pid)
+        if option:
+            plan_update(self.project, pid, {'option': option})
+        plan_save(self.project, pid, is_new_version=True, note='decided')
+        return pid
 
     def close(self) -> None:
         from dmt.driver.local import local_store_forget

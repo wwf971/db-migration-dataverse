@@ -13,35 +13,35 @@ the workspace folder (dmt_impl_project.md)
                             partitions example and real (dmt_core.md#where-it-is-kept)
                               database, connection, pool          (dmt_core_database.md, dmt_core_connection.md)
                               readings: table-list, choice-list, canvas, a version per reading
-                              scope (of a database, of a check plan), table-order        (dmt_core_scope.md, dmt_core_database.md)
-                              mig-schema + frozen readings + table and option set maps   (dmt_core_mig_schema.md)
-                              mig-plan: operator nodes, actions, groups                  (dmt_core_mig_plan.md)
-                              mig-exec: the plan version it runs, the accounts bound     (dmt_core_mig_exec.md)
+                              scope (of a database, of a plan), table-order              (dmt_core_scope.md, dmt_core_database.md)
+                              mig-plan: one document in versions: its tables,            (dmt_core_plan.md, dmt_core_mig_plan.md)
+                                table maps, option set mappings, steps by hand; its changes not saved beside it
+                              mig-exec + the plan it froze + its report                  (dmt_core_mig_exec.md)
                               diagram, diagram-source                                    (dmt_core_diagram.md)
-                              check-plan + its actions and option set maps, check-exec + the plan
-                              it froze + its report                                       (chk_impl.md)
+                              check-plan + its tables and actions, check-exec + the plan
+                              it froze + its report                                      (chk_impl.md)
       {id}--config/         the config object (app-config.config): config layers         (dmt_core_config.md)
   secret/                   the secrets of the connections
   run/{partition}/{exec}/   what the runs of an execution did: journal, record outcomes (dmt_impl_execution.md);
-                            of a check execution: its batches, the outcome of every row (chk_impl.md#the-execution)
+                            of a migration check execution: its batches, the outcome of every row (chk_impl.md#the-execution)
   message/                  what was asked of the tool and what it answered (dmt_impl_message.md)
-  export/                   files made by actions (an ER diagram, an Excel list, a check report)
+  export/                   files made by actions (an ER diagram, an Excel list, a report of an execution)
 ```
 
 ## The layers
 
 | Layer | What it does | Document |
 | --- | --- | --- |
-| core model | the resources and how they relate: databases and their readings, scopes (what is of concern), connections and pools, migration schemas, plans, executions, diagrams, the config | [dmt_core.md](dmt_core.md) and `dmt_core_{resource}.md` |
+| core model | the resources and how they relate: databases and their readings, scopes (what is of concern), connections and pools, plans (migration plans, migration check plans), their executions and reports, diagrams, the config | [dmt_core.md](dmt_core.md) and `dmt_core_{resource}.md` |
 | configuration | machine settings (`config.yaml`) and the remembered shape of the app (`ui-state.json`), in the data folder; the semantic config is a resource of the core | [dmt_impl_config.md](dmt_impl_config.md) |
 | project | the workspace folder, found by `dmt-project.yaml`; the workspace object; its resources as a graph, each with a path, each renamed by it; the layout before, adopted; the data folder of a machine | [dmt_impl_project.md](dmt_impl_project.md) |
 | connection | API systems (built in), databases, connections (method, url, authentication, options), secrets, pools; the drivers; a local database and a mock Web API to rehearse with | [dmt_impl_connection.md](dmt_impl_connection.md) |
 | schema | the readings of a database as items of the workspace object: scans, canvases, versions, what is known | [dmt_impl_schema.md](dmt_impl_schema.md) |
 | doc page | the doc page of a workspace through react-doc: made, served; objects written in its files by the tool itself; the package declaring their types | [dmt_impl_doc_page.md](dmt_impl_doc_page.md) |
-| execution | the engine running a graph of steps with a journal: pause, stop, crash, resume, per-run steps; the actions of a plan as its steps | [dmt_impl_execution.md](dmt_impl_execution.md) |
+| execution | the engine running a graph of steps with a journal: pause, stop, crash, resume, per-run steps; the actions of a migration plan as its steps; what the runs did, a report as a file | [dmt_impl_execution.md](dmt_impl_execution.md) |
 | ETL operators | what is common to carrying values and to comparing them: the operators of a value and pipelines of them, values compared as their type means it, row filters; declared once for the backend and the app; the step editor, the filter editor, a pipeline drawn | [dmt_impl_etl_ops.md](dmt_impl_etl_ops.md) |
 | logic expressions | AND, OR and NOT over leaves of an owner's, nested: judged, said, checked, edited (`LogicEditor`) and drawn (`LogicDiagram`) by one module; the row filters and the lookups held together by their records are its users | [dmt_impl_logic.md](dmt_impl_logic.md) |
-| migration check | whether the rows of a source table are in a target table, and the same: check actions as functions answering a receipt, check plans on the databases they are given, executions in batches on the same engine, reports. A tool of the app beside the migration, and an executable of its own | [chk_impl.md](chk_impl.md), and its parts `chk_impl_{part}.md` |
+| migration check | whether the rows of a source table are in a target table, and the same: check actions as functions answering a receipt, migration check plans on the databases they are given, their executions in batches on the same engine, their reports. A tool of the app beside the migration, and an executable of its own | [chk_impl.md](chk_impl.md), and its parts `chk_impl_{part}.md` |
 | suggestions | what the tool tells from the names and types of tables and columns, proposed and never decided: the table of a target a source table corresponds to, the columns of two tables matched, the option sets some tables use | [dmt_impl_suggest.md](dmt_impl_suggest.md) |
 | message | what was asked of the tool and what it answered, as one log: a request sent to a resource, its reply under it | [dmt_impl_message.md](dmt_impl_message.md) |
 | api | every capability is a named api; transports carry the calls (in-process, http, stdio) | [dmt_impl_api.md](dmt_impl_api.md) |
@@ -87,12 +87,18 @@ main/
       sql2fetchxml/     SQL to FetchXML: the statement read, translated, T-SQL written as a C# program, the queries kept
       etl/              the ETL operators: declared (etl_op.yaml), applied (etl_op.py), values compared
                         (etl_compare.py), row filters (etl_filter.py)
-      mig/              the migration: schemas (mig_schema.py), plans (mig_plan.py), executions (mig_exec.py and
-                        the actions as steps of the engine, mig_exec_handler.py), diagrams (diagram.py)
+      plan/             what every plan shares (dmt_core_plan.md): one document in versions (plan_document.py),
+                        its tables (plan_table.py) and a table taken in (plan_take.py), what it depends on
+                        (plan_depend.py), resolving (plan_resolve.py), option set mappings (plan_choice.py)
+      mig/              the migration: plans (mig_plan.py; a table map, mig_map.py; what a plan compiles to,
+                        mig_compile.py), executions (mig_exec.py and the actions as steps of the engine,
+                        mig_exec_handler.py), reports (mig_report.py), diagrams (diagram.py)
       check/            the migration check: actions (check_action.py), their rules (check_rule.py), plans
-                        (check_plan.py), executions and reports (check_exec.py), its graph (check_graph.py)
-      run/              the instance (journal, lock, control) and the engine; tables cut into ranges of ids
-                        (id_range.py)
+                        (check_plan.py, check_depend.py), executions (check_exec.py), what their runs did
+                        (check_log.py), reports (check_report.py), its graph (check_graph.py)
+      run/              the instance (journal, lock, control) and the engine; the workers (worker.py); tables
+                        cut into ranges of ids (id_range.py); what the runs did (run_log.py); a report as a
+                        file (report_file.py)
       api/              the registry, the apis, the transports (http, stdio)
       example/          the example workspace: the tables of its two databases, its rows, what a person decided
       cli.py

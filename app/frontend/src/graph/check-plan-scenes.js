@@ -51,7 +51,7 @@ import { ArrowDown, ArrowUp, Check, Copy, Database, EyeOff, Filter, Key, ListChe
 import { ETL_FILTER_OP_LIST, filterEditEnd, filterValueOf, stepListText, typeClassOf } from '../etl/etl-op.js';
 import { KIND } from '../resource.js';
 import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, identifyText, sideOf, tableOf } from '../view/check-data.js';
-import { typeLabelOf } from './mig-schema-scenes.js';
+import { typeLabelOf } from './mig-map-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 import {
   ABANDON_HANDLE, ABANDON_ID, abandonIdOf, abandonNodeOf, abandonStackOf, FILTER_ID, FILTER_TARGET_ID, IDENTIFY_AND_ID, IDENTIFY_ID, IDENTIFY_LINE_STYLE, LABEL_ID_LIST, LINE_LABEL_POSITION, PAIR_COLOR,
@@ -130,8 +130,8 @@ function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
   const blockList = [
     { id: 'param', tone: 'blue', rowMax: Infinity, head: head('database', word('Parameters'), word('{count} given to the plan', { count: paramList.length }), 'database', 'blue'),
       rowList: paramList.map((param) => ({ id: `param:${param.id}`,
-        data: { title: param.name || param.id, text: param.type === 'database' ? [param.id, param.throughName ?? '', param.concern?.tableScope ? word('{count} of {total} tables', { count: param.concern.tableCount, total: param.concern.tableTotal }) : ''].filter(Boolean).join(' · ') : `${param.id} · ${word('migration schema')}`,
-          icon: KIND[param.type === 'database' ? 'database' : 'mig-schema']?.icon, tone: KIND[param.type === 'database' ? 'database' : 'mig-schema']?.tone,
+        data: { title: param.name || param.id, text: param.type === 'database' ? [param.id, param.throughName ?? '', param.concern?.tableScope ? word('{count} of {total} tables', { count: param.concern.tableCount, total: param.concern.tableTotal }) : ''].filter(Boolean).join(' · ') : `${param.id} · ${word('migration plan')}`,
+          icon: KIND[param.type === 'database' ? 'database' : 'mig-plan']?.icon, tone: KIND[param.type === 'database' ? 'database' : 'mig-plan']?.tone,
           badge: param.planTable?.tableCount ? word('{count} tables', { count: param.planTable.tableCount }) : undefined, statusTone: param.isMissing || param.binding === 'none' ? 'amber' : undefined } })),
       ghostList: isReadOnly ? [] : [{ id: 'ghost:param', title: word('Add a database parameter'), link: 'command:param-database' }] },
     // the tables of the plan's own (doc/chk_impl.md#the-tables-of-a-plan): where each is assumed to be, the
@@ -151,7 +151,7 @@ function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
           statusTone: levelToneOf(action.problemList) } }))],
       ghostList: isReadOnly ? [] : [{ id: 'ghost:action', title: word('New action'), link: 'command:action-new' }] },
     { id: 'choice', tone: 'violet', rowMax: Infinity,
-      head: head('mig-schema', word('Option set mappings'), shown ? word('{count} of {total}: those the actions drawn go through', { count: choiceMapList.length, total: shown.choiceTotal }) : word('{count} of the plan', { count: choiceMapList.length }), 'list-checks', 'violet', MAPPINGS),
+      head: head('mig-plan', word('Option set mappings'), shown ? word('{count} of {total}: those the actions drawn go through', { count: choiceMapList.length, total: shown.choiceTotal }) : word('{count} of the plan', { count: choiceMapList.length }), 'list-checks', 'violet', MAPPINGS),
       rowList: choiceMapList.map((map) => ({ id: `choice:${map.key}`, link: mappingPathOf(map.key),
         data: { title: map.name || map.key, text: `${map.source?.choice ?? ''} → ${map.target?.choice ?? ''}`, icon: 'split', tone: 'violet' } })),
       ghostList: isReadOnly ? [] : [{ id: 'ghost:choice', title: word('New option set mapping'), link: 'command:choice-new' }] },
@@ -482,7 +482,7 @@ export function mappingSceneBuild(plan, map, { word }) {
   const targetOptionList = mappingOptionListOf(plan, map, 'target');
   const targetValueSet = new Set(targetOptionList.map((option) => String(option.value)));
   const writtenBySource = new Map((map.optionList ?? []).filter((pair) => pair.target !== null && pair.target !== undefined && targetValueSet.has(String(pair.target))).map((pair) => [String(pair.source), String(pair.target)]));
-  const schema = map.from ? (plan.paramList ?? []).find((one) => one.id === map.from.param) : null;
+  const migPlan = map.from ? (plan.paramList ?? []).find((one) => one.id === map.from.param) : null;
   const settings = {
     id: SETTINGS_ID, renderer: { type: 'card-label' }, position: { x: 0, y: 0 }, handles: [],
     data: {
@@ -495,7 +495,7 @@ export function mappingSceneBuild(plan, map, { word }) {
         ...(map.from ? [{ id: 'fromText', label: word('Imported'), kind: 'text', isReadOnly: true, isMultiline: true }] : []),
       ],
       name: map.name || map.key, onMissing: map.onMissing ?? 'fail', sourceText: sideText('source'), targetText: sideText('target'),
-      fromText: map.from ? word('A copy of the mapping {key} of {schema}: the plan\'s own, under a name of its own.', { key: map.from.key, schema: schema?.name ?? map.from.param }) : '',
+      fromText: map.from ? word('A copy of the mapping {key} of {plan}: the plan\'s own, under a name of its own.', { key: map.from.key, plan: migPlan?.name ?? map.from.param }) : '',
     },
   };
   const cardOf = (side, x, width, fields, rowOf, handleSide) => {
@@ -559,9 +559,9 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
   const actionList = plan.actionList ?? [];
   const mappingList = plan.choiceMapList ?? [];
   const databaseParamList = (plan.paramList ?? []).filter((one) => one.type === 'database' && !one.isMissing);
-  const schemaParamList = (plan.paramList ?? []).filter((one) => one.type === 'mig-schema' && !one.isMissing);
+  const migPlanParamList = (plan.paramList ?? []).filter((one) => one.type === 'mig-plan' && !one.isMissing);
   const noDatabase = databaseParamList.length ? null : word('Give the plan a database first: Add a database parameter');
-  const noSchema = schemaParamList.length ? null : word('No migration schema is given to the plan: add one as a parameter');
+  const noMigPlan = migPlanParamList.length ? null : word('No migration plan is given to the plan: add one as a parameter');
   // what cannot be done here is shown, greyed out, with why
   const disabledIf = (reason, command) => (reason ? { ...command, isDisabled: true, reason, start: () => undefined } : command);
   // a command done at once answers nothing (an answer is a state of the panel)
@@ -639,17 +639,17 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
         }),
       }),
     }) });
-  const schemaStep = (next) => (schemaParamList.length === 1 ? next(schemaParamList[0])
-    : { id: 'schema', label: word('Migration schema'), search: () => ({ entryList: schemaParamList.map((one) => ({ id: one.id, label: one.name, description: one.id, icon: Workflow })) }), choose: (entry) => next(schemaParamList.find((one) => one.id === entry.id)) });
-  const fromTableMaps = disabledIf(noSchema, { id: 'action-map', label: word('Actions from table maps…'), description: word('One per table map of a migration schema given to the plan, its rules taken from the map'), icon: Workflow,
-    start: () => schemaStep((param) => ({
+  const migPlanStep = (next) => (migPlanParamList.length === 1 ? next(migPlanParamList[0])
+    : { id: 'mig-plan', label: word('Migration plan'), search: () => ({ entryList: migPlanParamList.map((one) => ({ id: one.id, label: one.name, description: one.id, icon: Workflow })) }), choose: (entry) => next(migPlanParamList.find((one) => one.id === entry.id)) });
+  const fromTableMaps = disabledIf(noMigPlan, { id: 'action-map', label: word('Actions from table maps…'), description: word('One per table map of a migration plan given to the plan, its rules taken from the map'), icon: Workflow,
+    start: () => migPlanStep((param) => ({
       id: 'map', label: word('Table maps of {name}', { name: param.name }), placeholder: word('Tick the table maps to check'), isMulti: true,
       search: async (text) => {
         const out = await act.call('check/plan/table-map/list', { id, param: param.id });
-        return { entryList: (out.tableMapList ?? []).filter((one) => !one.reason).map((one) => ({ id: one.source, label: `${one.source} → ${one.target}`, description: one.isUsed ? word('an action takes its rules from it already') : word('{count} columns', { count: one.columnCount }), icon: Workflow })).filter(matchOf(text)) };
+        return { entryList: (out.tableMapList ?? []).filter((one) => !one.reason).map((one) => ({ id: one.id, label: one.name || `${one.source} → ${one.target}`, description: one.isUsed ? word('an action takes its rules from it already') : word('{count} columns', { count: one.columnCount }), icon: Workflow })).filter(matchOf(text)) };
       },
       commitLabel: (count) => word('Add {count} actions', { count }),
-      commit: async (entryList) => { await act.call('check/plan/action/add', { id, add: { from: 'table-map', param: param.id, tableList: entryList.map((one) => one.id) } }); await act.reload(); },
+      commit: async (entryList) => { await act.call('check/plan/action/add', { id, add: { from: 'table-map', param: param.id, mapList: entryList.map((one) => one.id) } }); await act.reload(); },
     })) });
   const newMapping = disabledIf(noDatabase, { id: 'choice-new', label: word('New option set mapping…'), description: word('Two option sets of the database parameters, their options paired by value, then by label'), icon: ListChecks,
     start: () => ({
@@ -664,9 +664,9 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
         },
       }),
     }) });
-  const importMapping = disabledIf(noSchema, { id: 'choice-import', label: word('Import an option set mapping…'), description: word('A mapping of a migration schema given to the plan, copied into it under a name of its own'), icon: Workflow,
-    start: () => schemaStep((param) => ({
-      id: 'mapping', label: word('Option set mappings of {name}', { name: param.name }), placeholder: word('A mapping of the migration schema'),
+  const importMapping = disabledIf(noMigPlan, { id: 'choice-import', label: word('Import an option set mapping…'), description: word('A mapping of a migration plan given to the plan, copied into it under a name of its own'), icon: Workflow,
+    start: () => migPlanStep((param) => ({
+      id: 'mapping', label: word('Option set mappings of {name}', { name: param.name }), placeholder: word('A mapping of the migration plan'),
       search: async (text) => {
         const out = await act.call('check/plan/table-map/list', { id, param: param.id });
         return { entryList: (out.choiceMapList ?? []).map((one) => ({ id: one.key, label: one.name, description: `${one.source} → ${one.target}`, icon: ListChecks })).filter(matchOf(text)) };
@@ -684,9 +684,9 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
   const addDatabase = { id: 'param-database', label: word('Add a database parameter…'), description: word('A database the actions name tables of, reached through its first connection'), icon: Database,
     start: () => ({ id: 'database', label: word('Database'), placeholder: word('A database of the workspace'), search: listSearch('database'),
       choose: async (entry) => { await act.call('check/plan/param/set', { id, param: { type: 'database', database: entry.id } }); await act.reload(); } }) };
-  const addSchema = { id: 'param-schema', label: word('Add a migration schema parameter…'), description: word('Its table maps and option set mappings become rules the actions may take'), icon: Workflow,
-    start: () => ({ id: 'schema', label: word('Migration schema'), placeholder: word('A migration schema of the workspace'), search: listSearch('mig-schema'),
-      choose: async (entry) => { await act.call('check/plan/param/set', { id, param: { type: 'mig-schema', schema: entry.id } }); await act.reload(); } }) };
+  const addMigPlan = { id: 'param-mig-plan', label: word('Add a migration plan parameter…'), description: word('Its table maps and option set mappings become rules the actions may take'), icon: Workflow,
+    start: () => ({ id: 'mig-plan', label: word('Migration plan'), placeholder: word('A migration plan of the workspace'), search: listSearch('mig-plan'),
+      choose: async (entry) => { await act.call('check/plan/param/set', { id, param: { type: 'mig-plan', plan: entry.id } }); await act.reload(); } }) };
   const OPTION_LIST = [['batchSize', 'Rows per batch'], ['maxConcurrency', 'Batches at once'], ['pageSize', 'Rows per read'], ['sampleMax', 'Rows a receipt lists']];
   const planOption = { id: 'option', label: word('Options of the plan…'), description: word('Rows per batch, batches at once, rows per read'), icon: Settings,
     start: () => ({ id: 'option', label: word('Options of the plan'), search: () => ({ entryList: OPTION_LIST.map(([key, text]) => ({ id: key, label: word(text), description: String(plan.option?.[key] ?? ''), icon: Settings })) }),
@@ -811,7 +811,7 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
     if (target.kind === 'canvas') {
       if (scene === ACTIONS) return { heading: word('In the actions'), list: [findAction, newAction, fromTableMaps] };
       if (scene === MAPPINGS) return { heading: word('In the option set mappings'), list: [newMapping, importMapping] };
-      return { heading: word('In the plan'), list: [newAction, fromTableMaps, findAction, addDatabase, addSchema, newMapping, importMapping, planOption, runPlan] };
+      return { heading: word('In the plan'), list: [newAction, fromTableMaps, findAction, addDatabase, addMigPlan, newMapping, importMapping, planOption, runPlan] };
     }
     const nodeId = target.kind === 'node' ? target.node?.id ?? '' : target.connection?.id ?? '';
     const [kind, ...rest] = nodeId.split(':');
@@ -827,7 +827,7 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
       // reaches the database only while it is the same database
       const paramSet = (patch) => async () => {
         const kept = Object.fromEntries(['tableScope', 'choiceScope', 'workerPerConnection', ...(patch.database === undefined ? ['connection', 'pool'] : [])].filter((key) => param[key] !== undefined).map((key) => [key, param[key]]));
-        await act.call('check/plan/param/set', { id, param: { id: param.id, type: param.type, ...(param.type === 'database' ? { database: param.database } : { schema: param.schema }), ...kept, ...patch } });
+        await act.call('check/plan/param/set', { id, param: { id: param.id, type: param.type, ...(param.type === 'database' ? { database: param.database } : { plan: param.plan }), ...kept, ...patch } });
         await act.reload();
       };
       return {
@@ -835,8 +835,8 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
         list: [
           param.type === 'database'
             ? { id: 'change', label: word('Another database…'), description: param.name, icon: Database, start: () => ({ id: 'database', label: word('Database'), search: listSearch('database'), choose: (entry) => paramSet({ database: entry.id })() }) }
-            : { id: 'change', label: word('Another migration schema…'), description: param.name, icon: Workflow, start: () => ({ id: 'schema', label: word('Migration schema'), search: listSearch('mig-schema'), choose: (entry) => paramSet({ schema: entry.id })() }) },
-          disabledIf(param.type === 'database' ? null : word('A migration schema is reached through nothing'), { id: 'through', label: word('Reached through…'), description: param.throughName ?? '', icon: Settings,
+            : { id: 'change', label: word('Another migration plan…'), description: param.name, icon: Workflow, start: () => ({ id: 'mig-plan', label: word('Migration plan'), search: listSearch('mig-plan'), choose: (entry) => paramSet({ plan: entry.id })() }) },
+          disabledIf(param.type === 'database' ? null : word('A migration plan is reached through nothing'), { id: 'through', label: word('Reached through…'), description: param.throughName ?? '', icon: Settings,
             start: () => ({ id: 'through', label: word('Reached through, when the plan runs'),
               search: () => ({ entryList: [{ id: '', label: word('its first connection'), icon: Database }, ...act.throughListOf(param.database).map((one) => ({ id: one.id, label: one.label, icon: Database }))] }),
               choose: (entry) => paramSet(entry.id.startsWith('pool:') ? { pool: entry.id.slice(5) } : entry.id.startsWith('connection:') ? { connection: entry.id.slice(11) } : {})() }) }),
@@ -845,7 +845,7 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
             { id: 'localize', label: word('Localize what the plan uses…'), description: param.type === 'database' ? word('Its option sets and scopes copied into the plan: its tables are the plan\'s already') : word('Its rules and mappings written into the plan'),
               icon: Copy, start: () => { act.dialogOpen('check-plan-localize', { id, param: param.id }); } }),
           ...(param.type === 'database' && param.database ? [{ id: 'page', label: word('Open the database'), icon: Database, start: pageTo(`/database/${param.database}`) }] : []),
-          ...(param.type === 'mig-schema' && param.schema ? [{ id: 'page', label: word('Open the migration schema'), icon: Workflow, start: pageTo(`/mig-schema/${param.schema}`) }] : []),
+          ...(param.type === 'mig-plan' && param.plan ? [{ id: 'page', label: word('Open the migration plan'), icon: Workflow, start: pageTo(`/mig-plan/${param.plan}`) }] : []),
           { id: 'remove', label: word('Remove it…'), description: word('A parameter something of the plan names is not removed'), icon: Trash2,
             start: () => confirmState(word, word('Remove {name}?', { name: param.id }), done(() => act.call('check/plan/param/remove', { id, param: param.id }))) },
         ],

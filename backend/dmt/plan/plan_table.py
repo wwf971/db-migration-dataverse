@@ -1,10 +1,11 @@
-"""The tables of a check plan (doc/chk_impl.md#the-tables-of-a-plan): **what an action checks is a table of
-the plan's own**, never a table of a database. A table is copied into the plan once, from wherever it
-was (a reading of a database: a scan; another table of the plan; a file; or written new), says where it
-came from and follows none of it. It is **assumed to be in a database parameter of the plan**: the
-database the parameter is bound to is where its rows are read when the plan runs, whether that database
-has it yet or not (a table a migration will make is checked by a plan written before it is made). It is
-changed in the plan, and kept in versions.
+"""The tables of a plan (doc/dmt_core_plan.md#the-tables-of-a-plan), whatever kind of plan it is: **what a
+plan works on is a table of its own**, never a table of a database. A check plan checks its tables, a
+migration plan migrates from its source tables into its target tables. A table is copied into the plan
+once, from wherever it was (a reading of a database: a scan; a table of another plan; another table of
+the plan; a file; or written new), says where it came from and follows none of it. It is **assumed to be
+in a database parameter of the plan**: the database the parameter is bound to is where its rows are read
+(or written) when the plan runs, whether that database has it yet or not (a table a migration will make
+is checked by a plan written before it is made). It is changed in the plan, and kept in versions.
 
     table        { id, param, note?, from, versionList: [version] }
     version      { number, time, note?, definition }          numbered by its place: 1, 2, ...
@@ -13,19 +14,20 @@ changed in the plan, and kept in versions.
                    columnList: [{ logical, name, type, choice?, targetList?, ... }], keyList? }
     from         where it came from, said and never followed:
                  { kind: reading, database, databaseName, param?, table, item?, versionId?, timeRead?, time }
-                 { kind: schema, schema, schemaName, side, table, time }   frozen by a migration schema
+                 { kind: mig-plan, plan, planName, table, tableName, version, time }   a table of a
+                                                          migration plan, as its head version holds it
                  { kind: table, table, tableName, version, time }   another table of the plan
                  { kind: file, file?, time } | { kind: new, time }
 
-**Only the latest version of a table is changed**; the others are kept as they were, so an action
-reading one reads what it was written against. An action names a table and a version of it
-({ table, version }, doc/chk_impl_action.md); moved to another version or another table, what it
-expects of its columns is held against what it reads then (dmt/check/check_depend.py), and what differs
-is an abnormality a person processes. **A table is held against its database as read**, each time the
-plan is resolved, as an expectation by its logical name: not there (not made yet, or not read since),
-or there with other columns, is said (table_difference), and nothing is left out for it.
+**Only the latest version of a table is changed**; the others are kept as they were, so whoever reads
+one (an action of a check, a table map of a migration) reads what it was written against. A user names a
+table and a version of it ({ table, version }); moved to another version or another table, what it
+expects of its columns is held against what it reads then (dmt/plan/plan_depend.py), and what differs is
+an abnormality a person processes. **A table is held against its database as read**, each time the plan
+is resolved, as an expectation by its logical name: not there (not made yet, or not read since), or
+there with other columns, is said (table_difference), and nothing is left out for it.
 
-Start reading at table_new and table_difference; PlanTableSet is what the resolver looks tables up in.
+Start reading at table_new and table_difference; PlanTableSet is what a resolver looks tables up in.
 """
 from __future__ import annotations
 
@@ -33,12 +35,12 @@ import copy
 import re
 from typing import Any, Dict, Iterable, List, Optional
 
-from dmt.check.check_depend import column_change_list, column_expect_of
+from dmt.plan.plan_depend import column_change_list, column_expect_of
 from dmt.core.error import invalid, not_found
 from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, TYPE_LABEL_BY_TYPE
 from dmt.util.ids import id_new, time_now
 
-FROM_KIND_LIST = ['reading', 'schema', 'table', 'file', 'new']
+FROM_KIND_LIST = ['reading', 'mig-plan', 'table', 'file', 'new']
 LOGICAL_REGEX = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,127}$')
 # what a table says of itself besides its columns, and what of it is held against the database as read
 TABLE_KEY_LIST = ('logical', 'name', 'entitySet', 'primaryId', 'primaryName', 'isCustom', 'isIntersect')
@@ -185,7 +187,7 @@ def table_difference(definition: dict, read: Optional[dict]) -> dict:
 
     columnAdded: what the database has that the plan's table lacks; columnRemoved: what the plan's
     table has that the database lacks; columnChanged: [{ logical, changeList }] (its type, option set,
-    tables referred to, as an expectation is held: check_depend.column_change_list); keyChanged: the
+    tables referred to, as an expectation is held: plan_depend.column_change_list); keyChanged: the
     keys of the table that differ (its entity set, its id). A display name is renamed freely: never a
     difference"""
     if read is None:

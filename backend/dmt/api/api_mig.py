@@ -1,5 +1,6 @@
-"""The apis of the migration (doc/dmt_core_mig_schema.md, dmt_core_mig_plan.md, dmt_core_mig_exec.md),
-of the diagrams (dmt_core_diagram.md) and of the config (dmt_core_config.md)."""
+"""The apis of the migration (doc/dmt_core_mig_plan.md, dmt_core_mig_exec.md), of the diagrams
+(dmt_core_diagram.md) and of the config (dmt_core_config.md). A migration plan is one document kept in
+versions: every change goes into what is not saved yet (mig-plan/save keeps it)."""
 from __future__ import annotations
 
 from typing import Any, List, Optional
@@ -8,107 +9,7 @@ from dmt.api.registry import api
 from dmt.core.error import invalid
 
 
-# ---------- migration schemas
-
-@api('mig-schema/list', 'the migration schemas of the workspace')
-def api_schema_list(ctx):
-    from dmt.mig.mig_schema import schema_list
-    return {'schemaList': schema_list(ctx.project)}
-
-
-@api('mig-schema/get', 'a migration schema with its maps, its frozen sides and its problems')
-def api_schema_get(ctx, id: str):
-    from dmt.mig.mig_schema import MigSchema
-    return MigSchema(ctx.project, id).describe(is_detailed=True)
-
-
-@api('mig-schema/create', 'a migration schema made from two databases (the same one may be both), on what was read of them: tables of concern frozen, maps proposed from the names')
-def api_schema_create(ctx, source: str, target: str, name: str = '', description: str = '', reading: Optional[dict] = None, tableList: Optional[List[str]] = None):
-    from dmt.mig.mig_schema import schema_create
-    return schema_create(ctx.project, source, target, name, description, reading, tableList)
-
-
-@api('mig-schema/reading/list', 'what can be frozen of a database: the canvases made by a scan with their versions, the versions of its option-set list, and the tables read')
-def api_schema_reading_list(ctx, database: str):
-    from dmt.mig.mig_schema import Reading, _canvas_reading_list
-    from dmt.schema.database_object import KIND_CHOICE_LIST, DatabaseObject
-    known = DatabaseObject(ctx.project, database)
-    canvas_list = [{**one, 'versionList': known.item_version_list(f'canvas.{one["id"]}')} for one in _canvas_reading_list(known)]
-    choice = known.item_version_list(KIND_CHOICE_LIST) if known._record(KIND_CHOICE_LIST) else []
-    reading = Reading(ctx.project, database)
-    table_list = [{'logical': logical, 'name': table.get('name') or logical, 'isCustom': bool(table.get('isCustom')), 'isIntersect': bool(table.get('isIntersect')),
-                   'columnCount': len(table.get('columnList') or []), 'timeRead': from_.get('timeRead')}
-                  for logical, (table, from_) in sorted(reading.table_by.items())]
-    return {'canvasList': canvas_list, 'choiceVersionList': choice, 'tableList': table_list}
-
-
-@api('mig-schema/update', 'the name, description, note of a migration schema')
-def api_schema_update(ctx, id: str, name: Optional[str] = None, description: Optional[str] = None, note: Optional[str] = None):
-    from dmt.mig.mig_schema import schema_update
-    return schema_update(ctx.project, id, {'name': name, 'description': description, 'note': note})
-
-
-@api('mig-schema/remove', 'a migration schema and its maps taken out (their files stay, as the asset layer deletes)')
-def api_schema_remove(ctx, id: str):
-    from dmt.mig.mig_schema import schema_remove
-    return {'removedList': schema_remove(ctx.project, id)}
-
-
-@api('mig-schema/table/add', 'tables of concern added: frozen on both sides, their maps proposed')
-def api_schema_table_add(ctx, id: str, tableList: List[str]):
-    from dmt.mig.mig_schema import schema_table_add
-    return schema_table_add(ctx.project, id, tableList)
-
-
-@api('mig-schema/table/set', 'the map of one source table, whole: target, isSkipped, match, matchColumnList, write, columnList')
-def api_schema_table_set(ctx, id: str, source: str, map: dict):
-    from dmt.mig.mig_schema import schema_table_set
-    return schema_table_set(ctx.project, id, source, map)
-
-
-@api('mig-schema/table/column/set', 'one entry of the columns of a table map: { source?, target?, process, stepList?, choiceMap?, choiceMapInline?, value?, reason?, note? }')
-def api_schema_column_set(ctx, id: str, source: str, entry: dict, index: Optional[int] = None):
-    from dmt.mig.mig_schema import schema_column_set
-    return schema_column_set(ctx.project, id, source, entry, index)
-
-
-@api('mig-schema/table/remove', 'a source table no longer of concern')
-def api_schema_table_remove(ctx, id: str, source: str):
-    from dmt.mig.mig_schema import schema_table_remove
-    return schema_table_remove(ctx.project, id, source)
-
-
-@api('mig-schema/choice/set', 'an option set map of the schema, made or replaced: { name, source: { choice }, target: { choice }, optionList, onMissing }')
-def api_schema_choice_set(ctx, id: str, map: dict, key: str = ''):
-    from dmt.mig.mig_schema import schema_choice_set
-    return schema_choice_set(ctx.project, id, map, key)
-
-
-@api('mig-schema/choice/propose', 'an option set map proposed for two frozen option sets: options paired by value, then by label')
-def api_schema_choice_propose(ctx, id: str, source: str, target: str):
-    from dmt.mig.mig_schema import schema_choice_propose
-    return schema_choice_propose(ctx.project, id, source, target)
-
-
-@api('mig-schema/choice/remove', 'an option set map no column uses taken out')
-def api_schema_choice_remove(ctx, id: str, key: str):
-    from dmt.mig.mig_schema import schema_choice_remove
-    return schema_choice_remove(ctx.project, id, key)
-
-
-@api('mig-schema/freeze', 'one side frozen again from newer readings (the heads by default): what changed is answered, the maps left as they are')
-def api_schema_freeze(ctx, id: str, side: str, reading: Optional[dict] = None):
-    from dmt.mig.mig_schema import schema_freeze
-    return schema_freeze(ctx.project, id, side, reading)
-
-
-@api('mig-schema/check', 'what is wrong or undecided in a migration schema: [{ level, where, message }]')
-def api_schema_check(ctx, id: str):
-    from dmt.mig.mig_schema import MigSchema, schema_check
-    return {'problemList': schema_check(MigSchema(ctx.project, id))}
-
-
-# ---------- migration plans
+# ---------- migration plans: the document and its versions
 
 @api('mig-plan/list', 'the migration plans of the workspace')
 def api_plan_list(ctx):
@@ -116,32 +17,205 @@ def api_plan_list(ctx):
     return {'planList': plan_list(ctx.project)}
 
 
-@api('mig-plan/get', 'a migration plan: its operator nodes, actions, groups, tables, problems (a version with version)')
-def api_plan_get(ctx, id: str, version: Optional[str] = None):
+@api('mig-plan/get', 'a migration plan as written and resolved: its parameters, tables, table maps, option set mappings, manual steps, options; what it compiles to (operator nodes, actions, groups); its problems and what is not found as expected (dependList). version: that version alone, read only')
+def api_plan_get(ctx, id: str, version: str = ''):
     from dmt.mig.mig_plan import plan_get
     return plan_get(ctx.project, id, version)
 
 
-@api('mig-plan/derive', 'a plan derived from a migration schema; with id, derived again into that plan (a new version). isSaved false: answered, not kept')
-def api_plan_derive(ctx, schema: str, name: str = '', option: Optional[dict] = None, id: Optional[str] = None, isSaved: bool = True):
-    from dmt.mig.mig_plan import plan_derive
-    return plan_derive(ctx.project, schema, name, option, id, isSaved)
+@api('mig-plan/create', 'a migration plan made from two databases (the same one may be both, or none yet): a table map for each table of the source named (none named: its tables of concern, else its custom tables found by name in the target), its tables copied into the plan, its columns proposed from the names')
+def api_plan_create(ctx, source: str = '', target: str = '', name: str = '', description: str = '', tableList: Optional[List[str]] = None, paramList: Optional[List[dict]] = None,
+                    isProposed: bool = True):
+    from dmt.mig.mig_plan import plan_create
+    return plan_create(ctx.project, source, target, name, description, tableList, paramList, isProposed)
 
 
-@api('mig-plan/update', 'the name or the note of a plan; manualList: its manual actions (the plan derived again with them)')
-def api_plan_update(ctx, id: str, name: Optional[str] = None, note: Optional[str] = None, manualList: Optional[List[dict]] = None):
+@api('mig-plan/update', 'what a migration plan says of itself: patch { name?, description?, note?, option?, manualList?, mapIdList? (the order of its table maps) }')
+def api_plan_update(ctx, id: str, patch: dict):
     from dmt.mig.mig_plan import plan_update
-    patch = {'name': name, 'note': note}
-    if manualList is not None:
-        patch['manualList'] = manualList
-    return plan_update(ctx.project, id, patch)
+    return plan_update(ctx.project, id, patch or {})
 
 
-@api('mig-plan/remove', 'a plan taken out; the executions made from it keep their copies')
+@api('mig-plan/remove', 'a migration plan taken out with its scopes; the executions made from it keep the plans they froze')
 def api_plan_remove(ctx, id: str):
     from dmt.mig.mig_plan import plan_remove
-    plan_remove(ctx.project, id)
-    return {'id': id}
+    return {'removedList': plan_remove(ctx.project, id)}
+
+
+@api('mig-plan/save', 'the changes of a migration plan saved: into the version read (refused when it is kept as it was: an execution was made from it), or as a new version (isNewVersion)')
+def api_plan_save(ctx, id: str, isNewVersion: bool = False, note: str = ''):
+    from dmt.mig.mig_plan import plan_save
+    return plan_save(ctx.project, id, isNewVersion, note)
+
+
+@api('mig-plan/discard', 'the changes of a migration plan not saved thrown away')
+def api_plan_discard(ctx, id: str):
+    from dmt.mig.mig_plan import plan_discard
+    return plan_discard(ctx.project, id)
+
+
+@api('mig-plan/version/list', 'the versions of a migration plan, the latest first: each numbered, when saved, its note, whether it is read now, whether it is kept as it was')
+def api_plan_version_list(ctx, id: str):
+    from dmt.mig.mig_plan import plan_version_list
+    return plan_version_list(ctx.project, id)
+
+
+@api('mig-plan/version/checkout', 'another version of a migration plan made the head: read and changed from then on (refused with changes not saved, unless isDiscarded)')
+def api_plan_version_checkout(ctx, id: str, version: str, isDiscarded: bool = False):
+    from dmt.mig.mig_plan import plan_version_checkout
+    return plan_version_checkout(ctx.project, id, version, isDiscarded)
+
+
+@api('mig-plan/param/set', 'a parameter of a migration plan (source, target) bound anew: { id, database?, tableScope?, choiceScope? }; its tables stay the plan\'s, held against the database bound now')
+def api_plan_param_set(ctx, id: str, param: dict):
+    from dmt.mig.mig_plan import plan_param_set
+    return plan_param_set(ctx.project, id, param)
+
+
+# ---------- its tables
+
+@api('mig-plan/table/list', 'the tables of a migration plan (where each is assumed to be, its versions, the table maps reading it, what it is against its database as read); with param, what is offered of that parameter: its tables and option sets of concern')
+def api_plan_table_list(ctx, id: str, param: str = ''):
+    from dmt.mig.mig_plan import plan_table_list
+    return plan_table_list(ctx.project, id, param)
+
+
+@api('mig-plan/table/get', 'a table of a migration plan (a version of it); with param, a table by its logical name among the definitions of that parameter')
+def api_plan_table_get(ctx, id: str, table: str, param: str = '', version: Any = None):
+    from dmt.mig.mig_plan import plan_table_get
+    return plan_table_get(ctx.project, id, table, param, version)
+
+
+@api('mig-plan/table/add', 'a table taken into a migration plan, assumed to be in a parameter (source, target), copied once from wherever it was: copyFrom { param | database, table } (as read), { table, version? } (another of the plan), { definition } (a file); none: written new (logical)')
+def api_plan_table_add(ctx, id: str, param: str, copyFrom: Optional[dict] = None, logical: str = '', name: str = '', note: str = ''):
+    from dmt.mig.mig_plan import plan_table_add
+    return plan_table_add(ctx.project, id, param, copyFrom, logical, name, note)
+
+
+@api('mig-plan/table/set', 'a table of a migration plan changed: patch { param?, note?, logical?, name?, entitySet?, primaryId?, primaryName? } (of its latest version)')
+def api_plan_table_set(ctx, id: str, table: str, patch: dict):
+    from dmt.mig.mig_plan import plan_table_set
+    return plan_table_set(ctx.project, id, table, patch or {})
+
+
+@api('mig-plan/table/column/set', 'a column of the latest version of a table of a migration plan written (column: its logical name before; none: a new column)')
+def api_plan_table_column_set(ctx, id: str, table: str, data: dict, column: str = ''):
+    from dmt.mig.mig_plan import plan_table_column_set
+    return plan_table_column_set(ctx.project, id, table, data, column)
+
+
+@api('mig-plan/table/column/remove', 'a column taken out of the latest version of a table of a migration plan')
+def api_plan_table_column_remove(ctx, id: str, table: str, column: str):
+    from dmt.mig.mig_plan import plan_table_column_remove
+    return plan_table_column_remove(ctx.project, id, table, column)
+
+
+@api('mig-plan/table/version/add', 'a new version of a table of a migration plan: the latest copied, or copied again from its database as read (isRead); isMoved: its table maps read it')
+def api_plan_table_version_add(ctx, id: str, table: str, note: str = '', isRead: bool = False, isMoved: bool = False):
+    from dmt.mig.mig_plan import plan_table_version_add
+    return plan_table_version_add(ctx.project, id, table, note, isRead, isMoved)
+
+
+@api('mig-plan/table/use', 'the table maps reading a table of a migration plan (mapList: those alone; side) moved to one of its versions')
+def api_plan_table_use(ctx, id: str, table: str, version: Any, mapList: Optional[List[str]] = None, side: str = ''):
+    from dmt.mig.mig_plan import plan_table_use
+    return plan_table_use(ctx.project, id, table, version, mapList, side)
+
+
+@api('mig-plan/table/remove', 'a table taken out of a migration plan (refused while a table map reads it)')
+def api_plan_table_remove(ctx, id: str, table: str):
+    from dmt.mig.mig_plan import plan_table_remove
+    return plan_table_remove(ctx.project, id, table)
+
+
+@api('mig-plan/choice/copy', 'option sets copied into a migration plan from the database a parameter is bound to, as read')
+def api_plan_choice_copy(ctx, id: str, param: str, choiceList: List[str]):
+    from dmt.mig.mig_plan import plan_choice_copy
+    return plan_choice_copy(ctx.project, id, param, choiceList)
+
+
+# ---------- its table maps
+
+@api('mig-plan/map/add', 'table maps added to a migration plan: { tableList: [logical] } (tables of the source, their targets found by name), { pairList: [{ source, target? }] }, or { map } written whole; isProposed: the columns proposed from the names')
+def api_plan_map_add(ctx, id: str, add: dict):
+    from dmt.mig.mig_plan import plan_map_add
+    return plan_map_add(ctx.project, id, add or {})
+
+
+@api('mig-plan/map/get', 'one table map as its form reads it: as written, resolved, its problems, what it expects, its two tables with their option sets')
+def api_plan_map_get(ctx, id: str, map: str):
+    from dmt.mig.mig_plan import plan_map_get
+    return plan_map_get(ctx.project, id, map)
+
+
+@api('mig-plan/map/set', 'a table map written whole: { target?, isSkipped?, reason?, match, matchColumnList?, write?, columnList, name?, note? }')
+def api_plan_map_set(ctx, id: str, map: str, data: dict):
+    from dmt.mig.mig_plan import plan_map_set
+    return plan_map_set(ctx.project, id, map, data or {})
+
+
+@api('mig-plan/map/column/set', 'one entry of the columns of a table map: { source?, target?, process, stepList?, choiceMap?, choiceMapInline?, value?, reason?, note? }')
+def api_plan_map_column_set(ctx, id: str, map: str, entry: dict, index: Optional[int] = None):
+    from dmt.mig.mig_plan import plan_map_column_set
+    return plan_map_column_set(ctx.project, id, map, entry, index)
+
+
+@api('mig-plan/map/propose', 'the columns of a table map proposed again from the names of its two tables')
+def api_plan_map_propose(ctx, id: str, map: str):
+    from dmt.mig.mig_plan import plan_map_propose
+    return plan_map_propose(ctx.project, id, map)
+
+
+@api('mig-plan/map/remove', 'a table map taken out of a migration plan (its tables stay the plan\'s)')
+def api_plan_map_remove(ctx, id: str, map: str):
+    from dmt.mig.mig_plan import plan_map_remove
+    return plan_map_remove(ctx.project, id, map)
+
+
+# ---------- its option set mappings
+
+@api('mig-plan/choice/propose', 'an option set mapping proposed for two option sets (source, target: their names): pairs by value, then by label')
+def api_plan_choice_propose(ctx, id: str, source: str, target: str):
+    from dmt.mig.mig_plan import plan_choice_propose
+    return plan_choice_propose(ctx.project, id, source, target)
+
+
+@api('mig-plan/choice/set', 'an option set mapping of a migration plan made or replaced: { name, source: { choice }, target: { choice }, optionList, onMissing }')
+def api_plan_choice_set(ctx, id: str, data: dict, key: str = ''):
+    from dmt.mig.mig_plan import plan_choice_set
+    return plan_choice_set(ctx.project, id, data, key)
+
+
+@api('mig-plan/choice/remove', 'an option set mapping no column uses taken out')
+def api_plan_choice_remove(ctx, id: str, key: str):
+    from dmt.mig.mig_plan import plan_choice_remove
+    return plan_choice_remove(ctx.project, id, key)
+
+
+# ---------- what it depends on
+
+@api('mig-plan/localize', 'what a migration plan still takes from a database parameter copied into it: the option sets its tables use, the scopes it is narrowed by (isScopeTaken)')
+def api_plan_localize(ctx, id: str, param: str, choiceList: Optional[List[str]] = None, isScopeTaken: bool = True):
+    from dmt.mig.mig_plan import plan_localize
+    return plan_localize(ctx.project, id, param, choiceList, isScopeTaken)
+
+
+@api('mig-plan/depend/rebind', 'the table maps reading a table of a migration plan pointed at another table (to) or version, or the column they name pointed at another (column, to)')
+def api_plan_depend_rebind(ctx, id: str, table: str, to: str = '', column: str = '', side: str = '', version: Any = None):
+    from dmt.mig.mig_plan import plan_depend_rebind
+    return plan_depend_rebind(ctx.project, id, table, to, column, side, version)
+
+
+@api('mig-plan/depend/accept', 'what is found taken as expected: of a table map (map), of the maps reading a table, or of all')
+def api_plan_depend_accept(ctx, id: str, map: str = '', table: str = ''):
+    from dmt.mig.mig_plan import plan_depend_accept
+    return plan_depend_accept(ctx.project, id, map, table)
+
+
+@api('mig-plan/depend/drop', 'the column entries naming a column of a table of a migration plan taken out of every map reading it (not of a match key)')
+def api_plan_depend_drop(ctx, id: str, table: str, column: str, side: str = ''):
+    from dmt.mig.mig_plan import plan_depend_drop
+    return plan_depend_drop(ctx.project, id, table, column, side)
 
 
 # ---------- migration executions
@@ -152,22 +226,28 @@ def api_exec_list(ctx):
     return {'execList': exec_list(ctx.project)}
 
 
-@api('mig-exec/get', 'an execution: its state and why, its actions with their states and counts, its runs and the accounts each ran with')
+@api('mig-exec/get', 'a migration execution: its state and why, where its plan came from, its actions with their states and counts, its runs with the accounts each ran with, the log of what they did, every error met')
 def api_exec_get(ctx, id: str):
     from dmt.mig.mig_exec import MigExec
     return MigExec(ctx.project, id).describe(is_detailed=True)
 
 
-@api('mig-exec/plan', 'the plan an execution runs, as frozen')
-def api_exec_plan(ctx, id: str):
+@api('mig-exec/frozen', 'the plan a migration execution froze, a resource of its own: its document, its view (what its page draws), what the engine runs (compiled), where it came from')
+def api_exec_frozen(ctx, id: str):
     from dmt.mig.mig_exec import MigExec
-    return MigExec(ctx.project, id).plan()
+    return MigExec(ctx.project, id).frozen()
 
 
-@api('mig-exec/create', 'an execution of the head of a plan: its copy frozen in the run folder')
+@api('mig-exec/create', 'a migration execution of a plan as it is read now: the plan frozen into a resource of its own, the version it came from kept as it was')
 def api_exec_create(ctx, plan: str, name: str = '', binding: Optional[dict] = None, maxConcurrency: Optional[int] = None):
     from dmt.mig.mig_exec import exec_create
     return exec_create(ctx.project, plan, name, binding, maxConcurrency)
+
+
+@api('mig-exec/update', 'the name or note of a migration execution')
+def api_exec_update(ctx, id: str, patch: dict):
+    from dmt.mig.mig_exec import exec_update
+    return exec_update(ctx.project, id, patch or {})
 
 
 @api('mig-exec/bind', 'what works each side from the next run on: { source?: { pool | connection }, target?: ... }; refused while a run goes')
@@ -176,7 +256,7 @@ def api_exec_bind(ctx, id: str, binding: Optional[dict] = None, maxConcurrency: 
     return MigExec(ctx.project, id).bind(binding, maxConcurrency, abnormal)
 
 
-@api('mig-exec/run', 'a run of an execution: detached by default (a process of its own); goes on from where the last run was')
+@api('mig-exec/run', 'a run of a migration execution: detached by default (a process of its own); goes on from where the last run was')
 def api_exec_run(ctx, id: str, isDetached: bool = True, untilAction: Optional[str] = None, actionLimit: Optional[int] = None):
     from dmt.mig.mig_exec import MigExec
     scope = {}
@@ -196,7 +276,7 @@ def api_exec_pause(ctx, id: str):
     return MigExec(ctx.project, id).pause(ctx.caller)
 
 
-@api('mig-exec/exit', 'an execution ended by a person: no run after it; what was not done stays listed')
+@api('mig-exec/exit', 'a migration execution ended by a person: no run after it; what was not done stays listed, its report kept')
 def api_exec_exit(ctx, id: str, note: str = ''):
     from dmt.mig.mig_exec import MigExec
     return MigExec(ctx.project, id).exit(note)
@@ -208,7 +288,7 @@ def api_exec_manual_done(ctx, id: str, action: str, note: str = ''):
     return MigExec(ctx.project, id).manual_done(action, note, ctx.caller)
 
 
-@api('mig-exec/event/list', 'the journal of an execution, from an index')
+@api('mig-exec/event/list', 'the journal of a migration execution, from an index')
 def api_exec_event_list(ctx, id: str, since: int = 0, limit: int = 500):
     from dmt.mig.mig_exec import MigExec
     return MigExec(ctx.project, id).event_list(since, limit)
@@ -220,17 +300,67 @@ def api_exec_outcome_list(ctx, id: str, action: Optional[str] = None, outcome: O
     return MigExec(ctx.project, id).outcome_list(action, outcome, table, limit)
 
 
-@api('mig-exec/report', 'the counts of an execution by table')
+@api('mig-exec/report', 'the migration execution report: kept once the execution is over, else built now (isLive): counts by table, every action, what the runs did, every error')
 def api_exec_report(ctx, id: str):
     from dmt.mig.mig_exec import MigExec
     return MigExec(ctx.project, id).report()
 
 
-@api('mig-exec/remove', 'an execution taken out, with its run folder')
+@api('mig-exec/export', 'the migration execution report written as a file of its own at any moment: with the plan as frozen (isPlan), with the execution as it was and its run folder (isExec, a zip); to path, else for a browser to download')
+def api_exec_export(ctx, id: str, isPlan: bool = False, isExec: bool = False, container: Optional[str] = None, path: Optional[str] = None, fileName: Optional[str] = None):
+    from dmt.mig.mig_report import report_export
+    return report_export(ctx.project, id, isPlan, isExec, container, path, fileName)
+
+
+@api('mig-exec/export/size', 'what the execution as it was would add to a report file: its run folder, { fileCount, size, rowCount }')
+def api_exec_export_size(ctx, id: str):
+    from dmt.mig.mig_report import export_size
+    return export_size(ctx.project, id)
+
+
+@api('mig-exec/remove', 'a migration execution taken out, with the plan it froze, its report and its run folder')
 def api_exec_remove(ctx, id: str):
     from dmt.mig.mig_exec import exec_remove
     exec_remove(ctx.project, id)
     return {'id': id}
+
+
+# ---------- migration execution reports read from files
+
+@api('mig-report/list', 'the migration execution reports read from files (opened as External, or imported)')
+def api_report_list(ctx):
+    from dmt.mig.mig_report import report_list
+    return {'reportList': report_list(ctx.project)}
+
+
+@api('mig-report/get', 'a migration execution report read from a file, whole, read only')
+def api_report_get(ctx, key: str):
+    from dmt.mig.mig_report import report_get
+    return report_get(ctx.project, key)
+
+
+@api('mig-report/plan', 'the plan the execution of a report froze, as its file holds it')
+def api_report_plan(ctx, key: str):
+    from dmt.mig.mig_report import report_plan
+    return report_plan(ctx.project, key)
+
+
+@api('mig-report/exec', 'the execution of a report as it was when the report was written, as its file holds it')
+def api_report_exec(ctx, key: str):
+    from dmt.mig.mig_report import report_exec
+    return report_exec(ctx.project, key)
+
+
+@api('mig-report/outcome/list', 'the outcomes of the records of an action of a report, from the run folder its file carries')
+def api_report_outcome_list(ctx, key: str, action: str, outcome: Optional[str] = None, limit: int = 500, offset: int = 0):
+    from dmt.mig.mig_report import report_outcome_list
+    return report_outcome_list(ctx.project, key, action, outcome, limit, offset)
+
+
+@api('mig-report/remove', 'a migration execution report imported taken away, with its run folder (one opened from its file is closed instead)')
+def api_report_remove(ctx, key: str):
+    from dmt.mig.mig_report import report_remove
+    return report_remove(ctx.project, key)
 
 
 # ---------- diagrams

@@ -332,20 +332,20 @@ class TestDepend(DependCase):
                          [{'key': 'type', 'expected': 'String', 'found': 'Lookup'}, {'key': 'targetList', 'expected': None, 'found': ['account']}])
         self.assertEqual(column_change_list({}, {'type': 'String'}), [])
 
-    def test_what_a_schema_gives_is_localized_into_the_actions(self):
-        sid = self.example.schema_make()
-        plan = plan_create(self.project, schema=sid)
+    def test_what_a_migration_plan_gives_is_localized_into_the_actions(self):
+        mid = self.example.plan_make()
+        plan = plan_create(self.project, mig_plan=mid)
         pid = plan['id']
         before = {one['tableBySide']['source']['logical']: one['resolved']['columnList'] for one in plan['actionList']}
-        got = plan_localize(self.project, pid, 'schema')
+        got = plan_localize(self.project, pid, 'migration')
         self.assertTrue(got['localized']['actionList'])
         for one in got['actionList']:
             self.assertEqual((one['column']['from'], one['identify']['from']), ('inline', 'inline'))
             # every rule compares as it did, through mappings of the plan's own
             self.assertEqual([(rule['source'], rule['compare']) for rule in one['resolved']['columnList']], [(rule['source'], rule['compare']) for rule in before[one['tableBySide']['source']['logical']]])
         self.assertTrue(got['choiceMapList'])
-        # the schema is used by nothing now: the parameter can go
-        self.assertEqual([one['id'] for one in self.call('check/plan/param/remove', id=pid, param='schema')['paramList']], ['source', 'target'])
+        # the migration plan is used by nothing now: the parameter can go
+        self.assertEqual([one['id'] for one in self.call('check/plan/param/remove', id=pid, param='migration')['paramList']], ['source', 'target'])
 
     def test_a_scope_gone_narrows_nothing(self):
         from dmt.scope.scope_store import scope_create

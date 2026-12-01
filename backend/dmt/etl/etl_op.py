@@ -444,3 +444,17 @@ def step_text(step: dict) -> str:
 
 def step_list_text(step_list: Optional[List[dict]]) -> str:
     return ' → '.join(step_text(step) for step in step_list or [])
+
+
+# ---------- what a pipeline reads besides its value
+
+TEMPLATE_COLUMN_REGEX = re.compile(r'\{([A-Za-z0-9_]+)\}')
+
+
+def step_list_column_list(step_list: Optional[List[dict]]) -> List[str]:
+    """the other columns of the row a pipeline reads: those a format template names (a check names them in its expectations, a table map of a migration in its own)"""
+    out: List[str] = []
+    for step in step_list or []:
+        if step.get('op') == 'format':
+            out.extend(name for name in TEMPLATE_COLUMN_REGEX.findall(str(step.get('template') or '')) if name != 'value')
+    return out

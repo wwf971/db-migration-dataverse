@@ -1,4 +1,4 @@
-<!-- The core semantic model of db-migration-tool: its resources (connections, databases, scopes, migration schemas, plans, executions, diagrams, check plans, the config), how they relate, where they are kept. Kept small: each resource has a document of its own, dmt_core_{resource}.md. Parent document: dmt_impl.md -->
+<!-- The core semantic model of db-migration-tool: its resources (connections, databases, scopes, migration plans, their executions and reports, diagrams, migration check plans, their executions and reports, the config), how they relate, where they are kept. Kept small: each resource has a document of its own, dmt_core_{resource}.md. Parent document: dmt_impl.md -->
 
 # The Core Model
 
@@ -11,17 +11,19 @@ pool ───────┘                                  diagram       exp
 database ───── readings: table list, option sets, canvases (a version per reading)
      │         scopes: sets of its tables, of its option sets (what is of concern)
      │         migration orders of its tables, computed from a reading
-     │  source, target: said by a schema, never by the database
+     │  source, target: said by a plan (its parameters), never by the database
      ▼
-mig-schema ─── frozen readings of both sides + table maps (columns) + option set maps
-     │  derived from
-     ▼
-mig-plan ───── operator nodes + actions (dependencies, groups)
-     │  executed by (a frozen version)
+mig-plan ───── one document in versions (dmt_core_plan.md): its own tables (copied once) + table maps
+     │           (columns) + option set mappings + steps by hand; what it compiles to (operator nodes,
+     │           actions with dependencies, groups) computed whenever it is read
+     │  frozen into a resource of its own by an execution (says which version it came from, follows none of it)
      ▼
 mig-exec ───── runs bound to accounts; per action: a log, per record: an outcome
+     │  at any moment, written as a file
+     ▼
+mig-report ─── counts by table, every action, what the runs did; a file read again, read only
 
-database ×2 (+ mig-schema) ┄┄▶ check-plan ┄┄▶ check-exec ──▶ check-report     the migration check (post-migration), beside the migration
+database ×2 (+ mig-plan) ┄┄▶ check-plan ┄┄▶ check-exec ──▶ check-report     the migration check (post-migration), beside the migration
                  named by its parameters  │  a document in versions,  │  froze the plan into a resource of its own:
                  (bound, rebound); a      │  holding its own tables   │  says which version it came from, follows none
                  table read there copied  │  (each assumed to be in a database parameter, kept in versions)
@@ -34,14 +36,15 @@ Each resource is a kind of data item of the type `db-migration.workspace` (`reac
 | --- | --- | --- | --- |
 | connection, pool | `/connection/{id}`, `/pool/{id}` | how a database is reached and as whom; several accounts worked side by side | [dmt_core_connection.md](dmt_core_connection.md) |
 | database | `/database/{id}` | a database instance, and what was read from it | [dmt_core_database.md](dmt_core_database.md) |
-| scope | `/database/{id}/scope/{id}`, `/check/plan/{id}/scope/{id}` | a set of tables, or of option sets, kept under a database or a check plan: what is of concern, with groups inside it | [dmt_core_scope.md](dmt_core_scope.md) |
+| scope | `/database/{id}/scope/{id}`, `/mig-plan/{id}/scope/{id}`, `/check/plan/{id}/scope/{id}` | a set of tables, or of option sets, kept under a database or a plan: what is of concern, with groups inside it | [dmt_core_scope.md](dmt_core_scope.md) |
 | migration order | `/database/{id}/order/{id}` | the order the tables of a database can be migrated in, told from their lookups: levels, cycles | [dmt_core_database.md](dmt_core_database.md#the-migration-order-of-tables) |
-| migration schema | `/mig-schema/{id}` | what should happen between a source and a target database, on frozen readings of both | [dmt_core_mig_schema.md](dmt_core_mig_schema.md) |
-| migration plan | `/mig-plan/{id}` | how it happens: operator nodes and actions with dependencies | [dmt_core_mig_plan.md](dmt_core_mig_plan.md) |
-| migration execution | `/mig-exec/{id}` | a plan run: state, accounts bound per run, action logs, record outcomes | [dmt_core_mig_exec.md](dmt_core_mig_exec.md) |
+| a plan, of either kind | | one document kept in versions, on tables of its own, depending on what it names by name; frozen by an execution | [dmt_core_plan.md](dmt_core_plan.md) |
+| migration plan (移行計画) | `/mig-plan/{id}` | what should happen between a source and a target database, and how: its tables, a table map each, option set mappings, steps by hand; what it compiles to (operator nodes, actions with dependencies), computed whenever it is read | [dmt_core_mig_plan.md](dmt_core_mig_plan.md) |
+| migration execution (移行実行) | `/mig-exec/{id}` | a migration plan frozen into a resource of its own and run: state, accounts bound per run, action logs, record outcomes | [dmt_core_mig_exec.md](dmt_core_mig_exec.md) |
+| migration execution report (移行実行レポート) | `/mig-exec/{id}/report`, `/mig-report/{key}` | what an execution did, at any moment of it; written as a file, read again read only | [dmt_core_mig_exec.md](dmt_core_mig_exec.md#its-report) |
 | diagram | `/diagram/{id}` | an explanatory card diagram, held or imported, attached to any resource | [dmt_core_diagram.md](dmt_core_diagram.md) |
-| check plan | `/check/plan/{id}` | whether the rows of source tables are in target tables, and the same: a series of check actions on the parameters it depends on, by name (databases, and, optionally, migration schemas to take rules from); **one document kept in versions** | [chk_impl.md](chk_impl.md#the-check-plan) |
-| check execution, report | `/check/exec/{id}`, `…/report` | a check plan frozen into a resource of its own and run in batches; complete, the receipts of its actions as a report | [chk_impl.md](chk_impl.md#the-execution) |
+| migration check plan (移行検証計画) | `/check/plan/{id}` | whether the rows of source tables are in target tables, and the same: a series of check actions on the parameters it depends on, by name (databases, and, optionally, migration plans to take rules from); **one document kept in versions** | [chk_impl.md](chk_impl.md#the-check-plan) |
+| migration check execution (移行検証実行), its report (移行検証実行レポート) | `/check/exec/{id}`, `…/report`, `/check/report/{key}` | a migration check plan frozen into a resource of its own and run in batches; at any moment, the receipts of its actions as a report, written as a file | [chk_impl.md](chk_impl.md#the-execution) |
 | config | (the header's menu) | the semantic settings of the app, as stacked layers | [dmt_core_config.md](dmt_core_config.md) |
 
 ## Where it is kept
@@ -61,18 +64,18 @@ Each resource is a kind of data item of the type `db-migration.workspace` (`reac
 | An example instance | `example/{instance}` in the partition `example` (`small-1`, `medium-2`) | **managed by the tool**: an instance of a type of example, added as many times as wanted, reset and removed whole (`example/add`, `/reset`, `/remove`); what it is made of beside its items (its local databases, its documents) lies in the folder `example/{instance}/` of the workspace ([dmt_impl_example.md](dmt_impl_example.md)). Kept by git |
 | A file opened as External | `external/{id}` in the partition `external` | **the file is the truth**: its items while it is open, worked on where the file is, saved into it, thrown away, closed; out of git ([dmt_impl_file.md](dmt_impl_file.md#external)) |
 
-A resource is an example because it lies in the folder of an instance, which says of which type and which instance, whatever became of the resource since; whatever is made from a resource goes into its data folder, so a plan derived from an example schema is of the same instance and goes with it when the instance is removed. **The examples are shown or hidden together** (the config `example.isHidden`, switched on the landing page of every tool and in the settings): hidden, they are left out of every list and diagram of resources. A workspace is one folder at a time ([dmt_impl_project.md](dmt_impl_project.md#data-folders)), and every tool works in the same one.
+A resource is an example because it lies in the folder of an instance, which says of which type and which instance, whatever became of the resource since; whatever is made from a resource goes into its data folder, so an execution of an example plan is of the same instance and goes with it when the instance is removed. **The examples are shown or hidden together** (the config `example.isHidden`, switched on the landing page of every tool and in the settings): hidden, they are left out of every list and diagram of resources. A workspace is one folder at a time ([dmt_impl_project.md](dmt_impl_project.md#data-folders)), and every tool works in the same one.
 
-**Every major resource can be a file** ([dmt_impl_file.md](dmt_impl_file.md)): a connection, a pool, a database with its active reading, a migration schema with what it froze, a migration plan, a check plan with its scopes, a diagram; written as one YAML file or a zip of YAML files, with what it names outside itself by key and name. A file is exported, imported as a copy (its id kept when free), or **opened as External**: its items are a data folder of their own while it is open (above), its changes kept beside it (`{name}-temp`) until they are saved into it (the file before kept as `{name}-back`). What it names is a need, never a requirement: not found where it is opened, it is an abnormality of the resource, rebound there. What is made from an External resource lies in your data. A tool takes a file of a kind it shows and says which tool takes any other.
+**Every major resource can be a file** ([dmt_impl_file.md](dmt_impl_file.md)): a connection, a pool, a database with its active reading, a migration plan with its tables and scopes, a migration check plan with its scopes, a diagram, a report of an execution (with the plan as frozen and the execution as it was, as chosen); written as one YAML file or a zip of YAML files, with what it names outside itself by key and name. A file is exported, imported as a copy (its id kept when free), or **opened as External**: its items are a data folder of their own while it is open (above), its changes kept beside it (`{name}-temp`) until they are saved into it (the file before kept as `{name}-back`). What it names is a need, never a requirement: not found where it is opened, it is an abnormality of the resource, rebound there. What is made from an External resource lies in your data. A tool takes a file of a kind it shows and says which tool takes any other.
 
 Two things are not items, on purpose:
 
 - **secrets** (`secret/{connection}.yaml`, mode 600, never in git): an item is versioned and read by anyone who reads the doc page;
-- **run data** of an execution (`run/{partition}/{exec}/`: its journal, its record outcomes): appended many times a second, never a version of anything; the item of the execution says what it is, the run folder what happened ([dmt_core_mig_exec.md](dmt_core_mig_exec.md#where-a-run-is-kept)).
+- **run data** of an execution (`run/{partition}/{exec}/`: its journal, its record outcomes): appended many times a second, never a version of anything; the item of the execution says what it is, the run folder what happened ([dmt_core_mig_exec.md](dmt_core_mig_exec.md#where-it-is-kept)).
 
 ## Example data is isolated
 
-**The resources of an example instance relate only to one another.** Never to your data, never to another instance, whether of another type or of the same one: a schema of two databases of one instance, a pool of an example database holding accounts of that instance, a check plan given what one instance has, a diagram explaining resources of one instance. So an instance is removed whole at any time, whatever was changed, made or removed in it since, and nothing outside it is left naming what is gone.
+**The resources of an example instance relate only to one another.** Never to your data, never to another instance, whether of another type or of the same one: a migration plan of two databases of one instance, a pool of an example database holding accounts of that instance, a check plan given what one instance has, a diagram explaining resources of one instance. So an instance is removed whole at any time, whatever was changed, made or removed in it since, and nothing outside it is left naming what is gone.
 
 | between | a relation is |
 | --- | --- |
@@ -83,8 +86,8 @@ Two things are not items, on purpose:
 | a file opened as External and your data, or another file open | allowed: it is your data while it is open ([dmt_impl_file.md](dmt_impl_file.md#the-rule-of-the-data-folders)) |
 | a file opened as External and an instance | refused |
 
-- A relation is whatever an item names in its data (a key, a path, a file of the workspace). **Every write is checked** (`backend/dmt/core/isolation.py`, called by the one place items are written), and a new kind of item declares what it names, or is refused. **Where something came from, said as an annotation, is no relation** (a check execution saying which version of which plan it was made from, a table of a plan saying which reading it was copied from): never followed, never declared, nothing to break.
-- **What is made from or for a resource lies in its data folder**; what names nothing lies in your data. A person may add to an example (a canvas on its database, a pool of it, a plan of its schema): it becomes part of the instance and goes with it.
+- A relation is whatever an item names in its data (a key, a path, a file of the workspace). **Every write is checked** (`backend/dmt/core/isolation.py`, called by the one place items are written), and a new kind of item declares what it names, or is refused. **Where something came from, said as an annotation, is no relation** (an execution saying which version of which plan it was made from, a table of a plan saying which reading it was copied from): never followed, never declared, nothing to break.
+- **What is made from or for a resource lies in its data folder**; what names nothing lies in your data. A person may add to an example (a canvas on its database, a pool of it, an execution of its plan): it becomes part of the instance and goes with it.
 - What a built-in resource is (an API system) lies in no folder: anyone may name it.
 - The app offers only what may be named: a choice of what a resource relates to lists those of its folder.
 
@@ -92,4 +95,4 @@ The rule, its implementation and the types of example: [dmt_impl_example.md](dmt
 
 ## Principles
 
-**The principles of the tool are one document, [dmt_core_principle.md](dmt_core_principle.md)**, those of the model among them ([The model](dmt_core_principle.md#the-model): example data managed and never mixed, work on what is of concern, freeze what is built on into a resource of its own, **depend by name and tolerate what is not found**, roles belong to the relation, reading is an action, a problem never an exception, a document a person works on kept in versions, never overwrite in the target). Every change keeps them.
+**The principles of the tool are one document, [dmt_core_principle.md](dmt_core_principle.md)**, those of the model among them ([The model](dmt_core_principle.md#the-model): example data managed and never mixed, work on what is of concern, freeze what is run into a resource of its own, **depend by name and tolerate what is not found**, roles belong to the relation, reading is an action, a problem never an exception, a document a person works on kept in versions, never overwrite in the target). Every change keeps them.

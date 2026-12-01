@@ -34,7 +34,7 @@ test('an action is drawn when each of its narrowed sides has its table in the sc
   // a receipt of a report names its action under action.id
   assert.deepEqual([...data.actionShownSetOf([{ action: { id: 'r1' }, source: { param: 'source', table: 'lease' }, target: { param: 'target', table: 'x' } }], { source: new Set(['lease']) })], ['r1']);
   // the parameters the actions name, and how many of their tables a scope keeps
-  const paramList = [{ id: 'schema', type: 'mig-schema' }, { id: 'target', type: 'database', database: 'd2' }, { id: 'source', type: 'database', database: 'd1' }, { id: 'spare', type: 'database', database: 'd3' }];
+  const paramList = [{ id: 'migration', type: 'mig-plan' }, { id: 'target', type: 'database', database: 'd2' }, { id: 'source', type: 'database', database: 'd1' }, { id: 'spare', type: 'database', database: 'd3' }];
   assert.deepEqual(data.actionParamListOf(paramList, actionList).map((one) => one.id), ['target', 'source']);
   assert.equal(data.paramTableCountText(actionList, 'source', new Set(['lease', 'site'])), '2/3');
   assert.equal(data.paramTableCountText(actionList, 'source', null), '');

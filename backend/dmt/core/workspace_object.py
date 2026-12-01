@@ -197,7 +197,7 @@ class WorkspaceObject:
         if not self.obj:
             created = object_create(self.project.doc_dir, TYPE_WORKSPACE, self.project.name or 'Workspace',
                                     'The resources of the workspace of db-migration-tool: databases, connections, pools, '
-                                    'migration schemas, plans, executions, diagrams (doc/dmt_core.md)', {'format': 'dmt.workspace/1'})
+                                    'migration plans, executions, migration check plans, diagrams (doc/dmt_core.md)', {'format': 'dmt.workspace/1'})
             for partition in PARTITION_LIST:
                 partition_ensure(created, partition)
             self.project.update({'workspaceObject': created.ref})
@@ -376,7 +376,7 @@ class WorkspaceObject:
         self.reread(writer)
 
     def remove_prefix(self, prefix: str) -> List[str]:
-        """every item under a key (a schema and its maps): the keys removed"""
+        """every item under a key (a plan and its tables, maps and versions): the keys removed"""
         key_list = [one['key'] for one in self.records() if one['key'].startswith(prefix)]
         if key_list:
             writer = self.writer()

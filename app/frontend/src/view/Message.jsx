@@ -117,7 +117,7 @@ function PoolTest({ data }) {
   const failedList = rowList.filter((row) => row.status !== 'ok');
   return (
     <Stack spacing={1.25}>
-      <BlockMap stateList={POOL_STATE_LIST} size={16} onBlockClick={(block) => store.go(`/connection/${block.id}`)}
+      <BlockMap stateList={POOL_STATE_LIST} onBlockClick={(block) => store.go(`/connection/${block.id}`)}
         sectionList={poolBlockMap({ id: 'pool', name: t('{count} connections', { count: rowList.length }) }, rowList.map((row) => ({ id: row.id, name: row.name, auth: { user: row.user } })), rowList)} />
       {data.sharedCount > 0 && <Typography variant="body2" color="warning.main">{t('{count} connections answer as a user another connection also is: they share the limits of that one account.', { count: data.sharedCount })}</Typography>}
       {failedList.length > 0 && <DataTable rowList={failedList} rowKey={(row) => row.id} columnList={[{ key: 'name', title: 'Connection' }, { key: 'error', title: 'Reason' }]} />}

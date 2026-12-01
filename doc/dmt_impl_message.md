@@ -63,7 +63,7 @@ def _connection_test(project, target, param):
 
 **A note is what the tool keeps of something nobody asked for.** A conversion that failed in SQL to FetchXML is one (`kind: sql2fetchxml.convert`, `status: error`, sent to the page of the text: a playground, a query): its content is the first error, a few fields, and **the context of the conversion** as a block of code ([s2f_impl_ui.md](s2f_impl_ui.md#the-context-of-a-conversion)), so it can be looked at again and copied out for whoever maintains the tool.
 
-Other things done on a resource (reading the schema of a database, checking the migration schema against it, deriving a plan) are to become actions the same way ([TODO](dmt_impl_TODO.md#ui)); a run of an execution has its own journal and stays there.
+Other things done on a resource (reading the schema of a database outside a scan: a table read live, `database/table/get { isLive }`) are to become actions the same way ([TODO](dmt_impl_TODO.md#ui)); a run of an execution has its own journal and stays there.
 
 ## In the app
 

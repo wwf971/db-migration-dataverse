@@ -70,7 +70,7 @@ export const JA_SCOPE = {
   'No scope yet: everything read is of concern.': 'スコープはまだありません。読み取ったものすべてが対象です。',
   Of: '種別',
   Items: '項目',
-  Found: '見つかった',
+  Found: '該当',
   '{count} not found': '見つからない {count} 件',
   empty: '空',
   'Derive an option set scope: the option sets its tables use': '選択肢セットスコープを導出：このテーブルが使う選択肢セット',
@@ -87,17 +87,16 @@ export const JA_SCOPE = {
   'Derive an option set scope…': '選択肢セットスコープを導出…',
   'Derive it again': '導出し直す',
   'Take out what is not found': '見つからない項目を外す',
-  'all found': 'すべて見つかった',
+  'all found': 'すべて該当',
   'Kept under': '保持元',
   'A set of': '集合の種類',
   'Imported from': '取り込み元',
   'a table scope that is gone': '削除されたテーブルスコープ',
   'a scope of a resource that is gone': '削除されたリソースのスコープ',
   'Its holder has no database yet: nothing to hold it against.': '保持元にデータベースがまだないため、照合先がありません。',
-  'Not found': '見つからない',
+  'Not found': '該当なし',
   '{count} items': '{count} 項目',
   'Read of the database': '読み取り済み',
-  'Nothing uses it yet. A check plan takes its tables or option sets of concern from a scope; a migration order is computed for one.': 'まだ利用されていません。検証計画は対象のテーブル・選択肢セットをスコープから取り、移行順序はスコープに対して計算できます。',
   'What the scope names, and what each finds in {database} as it was read. A name that finds nothing is kept: it may be there once the database is read again. A group is a subset of the items with a name: an item may be in several, and what names the scope may name its groups ({example}). The items stand in an order of the scope, one for all its groups: drag a row by its handle, or move it with its arrows.':
     'スコープが指定するものと、読み取った {database} で各項目が見つけるもの。見つからない名前も残ります（データベースを読み取り直すと見つかるかもしれません）。グループは名前付きの項目の部分集合です。1 つの項目は複数のグループに属せます。スコープを指定する側はグループも指定できます（{example}）。項目にはスコープ全体で 1 つの順序があり、どのグループでも同じ順序です。行をハンドルでドラッグするか、矢印で移動します。',
   'What the scope names, in an order of its own: drag a row by its handle, or move it with its arrows.': 'スコープが指定するもの（スコープ独自の順序）。行をハンドルでドラッグするか、矢印で移動します。',
@@ -110,7 +109,7 @@ export const JA_SCOPE = {
   'No item yet: add tables from those read, or by their names.': '項目はまだありません。読み取ったテーブルから、または名前で追加してください。',
   'No item yet: add option sets from those read, by their names, or derive them from a table scope.': '項目はまだありません。読み取った選択肢セットから、名前で、またはテーブルスコープからの導出で追加してください。',
   'Find an item': '項目を検索',
-  'Several found': '複数見つかった',
+  'Several found': '複数該当',
   'Take those shown out of {name}': '表示中を {name} から外す',
   'Put those shown into a group': '表示中をグループに入れる',
   'Put every item into a group': 'すべての項目をグループに入れる',
@@ -157,8 +156,6 @@ export const JA_SCOPE = {
   'Nothing typed yet.': 'まだ入力がありません。',
   'Import a scope': 'スコープを取り込む',
   Import: '取り込む',
-  'A scope of another resource copied here: of a database into a check plan given that database, of a check plan into its database. A copy: what becomes of the scope it was taken from changes nothing of it.':
-    '他のリソースのスコープをここにコピーします：データベースのスコープをそのデータベースを与えた検証計画へ、検証計画のスコープをそのデータベースへ。コピーなので、取り込み元がその後どうなっても影響しません。',
   'No scope to import: nothing this one has to do with holds a scope yet.': '取り込めるスコープがありません。関連するリソースがまだスコープを持っていません。',
   'its own name': '元の名前',
   'Derive an option set scope from {name}': '{name} から選択肢セットスコープを導出',
@@ -170,8 +167,6 @@ export const JA_SCOPE = {
   'As read of': '読み取り元',
   'Local: an option set of one column. Global: one that tables share. Only tables read with their columns say which option sets they use.': 'ローカル：1 つの列だけの選択肢セット。グローバル：テーブル間で共有するもの。列まで読み取ったテーブルだけが、使用する選択肢セットを示します。',
   'Remove the scope {name}?': 'スコープ {name} を削除しますか？',
-  'Only the scope goes: the tables and option sets it names are left as they are. A scope a check plan takes its tables or option sets of concern from is not removed: choose another there first.':
-    '削除されるのはスコープだけです。指定していたテーブルや選択肢セットはそのまま残ります。検証計画が対象のテーブル・選択肢セットの取得元にしているスコープは削除できません。先にそちらで別のスコープを選んでください。',
   'Group {name}': 'グループ {name}',
   'A group is a subset of the items of its scope, with a name: a way of sorting what is of concern. What names the scope may name the group alone, or several groups together.':
     'グループはスコープの項目の名前付き部分集合で、対象を分類するためのものです。スコープを指定する側は、グループを単独で、または複数まとめて指定できます。',
@@ -181,8 +176,6 @@ export const JA_SCOPE = {
   '"all" names the whole scope: a group has another name.': '「all」はスコープ全体を指します。グループには別の名前を付けてください。',
   'The scope has a group of this name already.': 'この名前のグループはすでにあります。',
   'Remove the group {name}?': 'グループ {name} を削除しますか？',
-  'Only the group goes: its items stay in the scope, and in their other groups. A group something names (the tables of concern of a check plan) is not removed: choose another there first.':
-    '削除されるのはグループだけです。項目はスコープと他のグループに残ります。何かに指定されているグループ（検証計画の対象のテーブルなど）は削除できません。先にそちらで別のものを選んでください。',
 
   // ---------- a scope chosen by something using it
   'a scope that is gone: choose again': '削除されたスコープ：選び直してください',
@@ -213,13 +206,9 @@ export const JA_SCOPE = {
   'A scope, or those the columns of the tables of concern use.': 'スコープ、または対象のテーブルの列が使うもの。',
   'The tables and option sets the actions name are those of concern: the active reading of the database (each table as it was read last), narrowed by these scopes. Read the database again on its page to check against what it holds now.':
     'アクションが指定するテーブルと選択肢セットは「対象」のものです：データベースの有効な読み取り結果（各テーブルの最新の読み取り）を、これらのスコープで絞り込んだもの。現在の内容で検証するには、データベースのページで読み取り直してください。',
-  'What the plan is given: the database instances its actions name tables of, each with the connection it is reached through when the plan runs; and, when wanted, migration schemas whose table maps and option set mappings the actions take their rules from. A table and an option set are those of concern of their database: its active reading, narrowed by the scopes the parameter names.':
-    '計画に与えるもの：アクションがテーブルを指定するデータベースインスタンス（計画の実行時に使う接続つき）と、必要に応じて、アクションがルールを取り込むテーブル対応・選択肢セットの対応を持つ移行スキーマ。テーブルと選択肢セットは、そのデータベースの「対象」のものです：有効な読み取り結果を、パラメーターが指定するスコープで絞り込んだもの。',
   'Scopes of the plan': '計画のスコープ',
   'Sets of tables and of option sets kept with the plan: a database parameter takes its tables or option sets of concern from one of these, or from a scope of its database (Parameters › Change…). The same scope may serve both sides: each side keeps what it finds of it.':
     '計画とともに保持する、テーブルと選択肢セットの集合。データベースパラメーターは、対象のテーブル・選択肢セットをこれらのいずれか、またはそのデータベースのスコープから取ります（パラメーター › 変更…）。同じスコープを両側で使えます。各側は自分の側で見つかったものを対象にします。',
-  'An action checks one pair of tables. Its rules are taken from a table map of a migration schema given to the plan, or written in it: proposed by matching the columns of the two tables, then yours to change.':
-    '1 つのアクションは 1 組のテーブルを検証します。ルールは、計画に与えた移行スキーマのテーブル対応から取るか、アクションに書き込みます。2 つのテーブルの列を対応付けて提案するので、あとは自由に変更できます。',
   'Where the pairs of tables come from': 'テーブルの組の決め方',
   'The tables of concern, paired': '対象のテーブルを対応付け',
   'One pair of tables': '1 組のテーブル',
@@ -349,6 +338,11 @@ export const JA_SCOPE = {
   'Columns left out when columns are matched': '列の対応付けで除外する列',
   'the columns never proposed for comparison when the columns of a pair of tables are matched, by logical or display name: by default who made and changed a row, and when (作成者, 作成日, 更新者, 更新日). Removing the value of a layer gives the default back':
     'テーブルの組の列を対応付けるときに、比較の提案から常に除外する列（論理名または表示名）。既定では行の作成者・作成日・更新者・更新日。レイヤーの値を取り除くと既定に戻ります',
+  // the scopes a migration check plan takes (scope/ScopeDialog.jsx, ScopeDetail.jsx)
+  'Nothing uses it yet. A migration check plan takes its tables or option sets of concern from a scope; a migration order is computed for one.': 'まだ利用されていません。移行検証計画は対象のテーブル・選択肢セットをスコープから取り、移行順序はスコープに対して計算できます。',
+  'A scope of another resource copied here: of a database into a migration check plan given that database, of a migration check plan into its database. A copy: what becomes of the scope it was taken from changes nothing of it.': '他のリソースのスコープをここにコピーします：データベースのスコープをそのデータベースを与えた移行検証計画へ、移行検証計画のスコープをそのデータベースへ。コピーなので、取り込み元がその後どうなっても影響しません。',
+  'Only the scope goes: the tables and option sets it names are left as they are. A scope a migration check plan takes its tables or option sets of concern from is not removed: choose another there first.': '削除されるのはスコープだけです。指定していたテーブルや選択肢セットはそのまま残ります。移行検証計画が対象のテーブル・選択肢セットの取得元にしているスコープは削除できません。先にそちらで別のスコープを選んでください。',
+  'Only the group goes: its items stay in the scope, and in their other groups. A group something names (the tables of concern of a migration check plan) is not removed: choose another there first.': '削除されるのはグループだけです。項目はスコープと他のグループに残ります。何かに指定されているグループ（移行検証計画の対象のテーブルなど）は削除できません。先にそちらで別のものを選んでください。',
 };
 
 // the texts the backend words with a number or a name in them ($1, $2: what the pattern caught)

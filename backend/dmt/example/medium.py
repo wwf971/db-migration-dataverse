@@ -6,7 +6,7 @@ Names of no real system, no real person, no real company: Legacy is the source, 
                     it with what Cloud does otherwise (TARGET_CHANGE): two tables and some columns renamed,
                     a column it requires, a shorter text, option values of its own, two tables it lacks
     rows            seeded (random.Random(MEDIUM_SEED)), the same every time
-    decide          what a person decided in the schema beyond what the names told
+    decide          what a person decided in the migration plan beyond what the names told
     build           an instance (dmt/example/build.py ExampleBuild)
 
 What it holds, so each pattern of a real database is met once at least:
@@ -517,7 +517,7 @@ def medium_rows() -> Dict[str, Dict[str, List[dict]]]:
     return {'legacy': legacy, 'cloud': cloud}
 
 
-# ---------- what a person decided in the schema, beyond what the names told
+# ---------- what a person decided in the migration plan, beyond what the names told
 
 KEY_TABLE = {
     'systemuser': ([{'source': 'domainname', 'target': 'domainname', 'stepList': [{'op': 'upn', 'name': 'UPN', 'domainMap': {'CORP': 'example.com'}}]}],
@@ -532,11 +532,11 @@ MASTER_TABLE = {'new_facility': 'Cloud has every facility, with ids of its own: 
 LEFT_TABLE = {'new_legacycode': '移管対象外: codes of the old system, kept by no one', 'new_auditlog': '移管対象外: the history of the old system stays with it'}
 
 
-def medium_schema_decide(project: Project, sid: str) -> None:
+def medium_plan_decide(project: Project, pid: str) -> None:
     """the decisions of a person: tables found by key, masters found by code, renamed tables mapped,
-    the columns Cloud names otherwise, the constant Cloud requires, a length checked, tables left behind"""
-    from dmt.mig.mig_schema import MigSchema, schema_table_set, table_map_propose
-    schema = MigSchema(project, sid)
+    the columns Cloud names otherwise, the constant Cloud requires, a length checked, tables left behind
+    (the table maps of the plan are keyed by their source tables)"""
+    from dmt.mig.mig_plan import MigPlan, plan_map_get, plan_map_propose, plan_map_set
     skip_created = {'process': 'skip', 'reason': 'createdon is written into it'}
 
     def entry_list_of(source: str, data: dict) -> List[dict]:
@@ -552,22 +552,15 @@ def medium_schema_decide(project: Project, sid: str) -> None:
         return out
 
     for source, (match_list, note) in KEY_TABLE.items():
-        one = schema.table_map(source) or {}
-        schema_table_set(project, sid, source, {**one, 'target': source, 'match': 'key', 'write': 'none', 'note': note, 'matchColumnList': match_list,
-                                                'columnList': [{'source': entry['source'], 'process': 'skip', 'reason': 'found, not migrated'} for entry in one.get('columnList') or []]})
+        one = plan_map_get(project, pid, source)['map']
+        plan_map_set(project, pid, source, {**one, 'target': {'param': 'target', 'table': source}, 'match': 'key', 'write': 'none', 'note': note, 'matchColumnList': match_list,
+                                            'columnList': [{'source': entry['source'], 'process': 'skip', 'reason': 'found, not migrated'} for entry in one.get('columnList') or []]})
     for source, (target, _) in TARGET_TABLE_RENAME.items():
-        # a table Cloud names otherwise: frozen now, its columns proposed against it
-        schema_table_set(project, sid, source, {'target': target, 'columnList': []})
-        schema = MigSchema(project, sid)
-        source_index, target_index = schema.index('source'), schema.index('target')
-        map_by_source = {(one.get('source') or {}).get('choice'): key for key, one in schema.choice_map_list()}
-        choice_new: Dict[str, dict] = {}
-        proposed = table_map_propose(source_index.table(source), target_index.table(target), source_index, target_index, map_by_source, choice_new)
-        for map_id, data in choice_new.items():
-            schema.write_choice(map_id, data, 'proposed from the names')
-        schema.write_table(source, proposed, 'proposed against the renamed table')
-    schema = MigSchema(project, sid)
-    for source, one in schema.table_map_list():
+        # a table Cloud names otherwise: taken into the plan, the columns proposed against it
+        plan_map_set(project, pid, source, {'target': {'param': 'target', 'table': target}, 'columnList': []})
+        plan_map_propose(project, pid, source)
+    for one in MigPlan(project, pid).map_list():
+        source = one['id']
         if source in KEY_TABLE or (one.get('match') or 'guid') == 'pair':
             continue
         data = {**one, 'columnList': entry_list_of(source, one)}
@@ -589,18 +582,18 @@ def medium_schema_decide(project: Project, sid: str) -> None:
         left = [entry.get('source') for entry in data['columnList'] if entry.get('process') == 'undecided']
         if left and not data.get('isSkipped'):
             raise RuntimeError(f'the medium example left columns of {source} undecided: {left}')
-        schema_table_set(project, sid, source, data)
+        plan_map_set(project, pid, source, {key: value for key, value in data.items() if key not in ('id', 'expect')})
 
 
 # ---------- the check
 
-def medium_check_create(project: Project, schema_id: str, name_of) -> dict:
-    """the check plan of the medium example: an action for every table the schema migrates, its rules taken
+def medium_check_create(project: Project, mig_plan_id: str, name_of) -> dict:
+    """the migration check plan of the medium example: an action for every table the migration plan migrates, its rules taken
     from the table map; the meter readings counted as well; and one execution of it, run before the
     migration (most rows are missing in Cloud)"""
     from dmt.check.check_exec import CheckExec, exec_create
     from dmt.check.check_plan import plan_action_add, plan_create, plan_save, plan_update
-    plan = plan_create(project, name_of('check'), 'Whether the rows of Legacy are in Cloud, and the same: every table the schema migrates, by its rules', schema=schema_id)
+    plan = plan_create(project, name_of('check'), 'Whether the rows of Legacy are in Cloud, and the same: every table the migration plan migrates, by its rules', mig_plan=mig_plan_id)
     plan_update(project, plan['id'], {'option': {'batchSize': 200}})
     plan_action_add(project, plan['id'], {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_meterreading'}, 'target': {'param': 'target', 'table': 'new_reading'}}})
     plan_save(project, plan['id'], note='the meter readings counted as well')
@@ -642,8 +635,7 @@ def medium_scope_create(project: Project, database_id: str, b) -> None:
 def build(b) -> None:
     """an instance of the medium example (b: dmt/example/build.py ExampleBuild)"""
     from dmt.mig.mig_exec import exec_create
-    from dmt.mig.mig_plan import plan_derive
-    from dmt.mig.mig_schema import schema_create
+    from dmt.mig.mig_plan import plan_create, plan_get, plan_save, plan_update
     project = b.project
     row = medium_rows()
     side_db = {'source': 'legacy', 'target': 'cloud'}
@@ -664,7 +656,7 @@ def build(b) -> None:
     b.out.update({'database': database, 'pool': pool['id']})
     if b.is_webapi:
         b.step('next', f'serve the two databases (dmt local serve {b.rel("local-db", "source")[2:]} --port {b.port["source"]}, and the target on {b.port["target"]}), '
-                       'scan them, then make a migration schema of them')
+                       'scan them, then make a migration plan of them')
         return
     for side in side_db:
         known = DatabaseObject(project, database[side])
@@ -675,19 +667,23 @@ def build(b) -> None:
                                                               ['new_lease', 'new_leaseline', 'new_invoice', 'new_payment', 'new_document'])
     medium_scope_create(project, database['source'], b)
     source_table = [one['logical'] for one in TABLE_LIST] + [one[0] for one in INTERSECT_LIST]
-    schema = schema_create(project, database['source'], database['target'], b.name('migration'),
-                           'Legacy into Cloud: places, accounts and contacts, leases and what follows them, maintenance; users, teams and masters found by key',
-                           table_list=source_table)
-    medium_schema_decide(project, schema['id'])
-    b.step('schema', f'{schema["id"]}: {len(source_table)} tables of Legacy, {len(LEFT_TABLE)} of them left behind')
-    plan = plan_derive(project, schema['id'], b.name('plan'), option={'rangeCount': 4, 'pageSize': 100, 'maxConcurrency': 6})
-    b.step('plan', f'{plan["id"]}: {len(plan["actionList"])} actions in {len(plan["groupList"])} groups, executable: {plan["isExecutable"]}')
-    if plan.get('isExecutable'):
-        execution = exec_create(project, plan['id'], b.name('execution'), binding={'target': {'pool': pool['id']}})
+    made = plan_create(project, database['source'], database['target'], b.name('migration'),
+                       'Legacy into Cloud: places, accounts and contacts, leases and what follows them, maintenance; users, teams and masters found by key',
+                       table_list=source_table)
+    pid = made['id']
+    medium_plan_decide(project, pid)
+    plan_update(project, pid, {'option': {'rangeCount': 4, 'pageSize': 100, 'maxConcurrency': 6}})
+    plan_save(project, pid, is_new_version=True, note='users, teams and masters found by key, renamed tables mapped, tables left behind')
+    plan = plan_get(project, pid)
+    compiled = plan['compiled']
+    b.step('plan', f'{pid}: {len(source_table)} tables of Legacy, {len(LEFT_TABLE)} of them left behind; {len(compiled["actionList"])} actions in {len(compiled["groupList"])} groups, '
+                   f'runnable: {plan["isRunnable"]}')
+    if plan.get('isRunnable'):
+        execution = exec_create(project, pid, b.name('execution'), binding={'target': {'pool': pool['id']}})
         b.out['exec'] = execution['id']
         b.step('execution', f'{execution["id"]}: the target worked through the pool')
-    b.out.update({'schema': schema['id'], 'plan': plan['id']})
-    check = medium_check_create(project, schema['id'], b.name)
+    b.out.update({'plan': pid})
+    check = medium_check_create(project, pid, b.name)
     b.out.update({'checkPlan': check['plan'], 'checkExec': check['exec']})
     b.step('check', f'{check["plan"]}: every migrated table looked for in Cloud; its execution {check["exec"]} run (before the migration, most rows are missing)')
     b.step('next', f'dmt --project {project.root} mig-exec run {b.out.get("exec")}')

@@ -1,6 +1,9 @@
-// The scenes of a migration plan (doc/dmt_core_mig_plan.md#in-the-app), and of an execution of it
-// (the same, coloured by the state of each action: doc/dmt_core_mig_exec.md#in-the-app): the data the
-// flexible switch of the card diagram framework draws. Nothing here draws, and nothing reads the store.
+// The scenes of how a migration plan runs (doc/dmt_core_mig_plan.md#how-it-runs): what it compiles to
+// (the compiled of mig-plan/get, of the plan an execution froze), and of an execution of it (the same,
+// coloured by the state of each action: doc/dmt_core_mig_exec.md#in-the-app): the data the flexible switch
+// of the card diagram framework draws. Nothing here draws, and nothing reads the store. Every function
+// takes what the plan compiles to (a compiled: { groupList, actionList, operatorList, table, tableList }),
+// with name and hash when its scenes are titled and cached.
 //
 //   /plan                       the groups of actions, laid out by their dependencies, top to bottom (the
 //                               layer arranger of the framework); a group of batches is a heatmap card, a
@@ -15,7 +18,7 @@
 //
 // A view of a plan may be narrowed by a table scope of each side (migPlanScoped,
 // doc/dmt_core_scope.md#narrowing-a-view): the groups and actions of the tables of the scopes, the
-// actions of no table (the checks of a connection) kept; a group they wait for that is out of the
+// actions of no table (the preflight of a connection) kept; a group they wait for that is out of the
 // scopes stands as a card saying so, so what a kept group waits for is never hidden.
 import { diagramArrangeApply } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrange.js';
 import { diagramArrangerLayers } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/DiagramArrangeLayers.js';
@@ -25,7 +28,7 @@ import { t } from '../i18n.js';
 export const PLAN_ROOT = '/plan';
 // the kinds of groups whose actions are batches of one table: drawn as heatmaps
 export const BATCH_GROUP_KIND_SET = new Set(['migrate', 'associate', 'fixup']);
-const GROUP_TONE = { checks: 'slate', manual: 'violet', idmap: 'teal', migrate: 'blue', associate: 'teal', fixup: 'violet', post: 'green' };
+const GROUP_TONE = { preflight: 'slate', manual: 'violet', idmap: 'teal', migrate: 'blue', associate: 'teal', fixup: 'violet', post: 'green' };
 const DEFAULTS = { connection: { renderer: { type: 'smoothstep' }, markerEnd: 'arrowClosed', style: { stroke: '#94a3b8', strokeWidth: 1.25 } } };
 const CELL_PER_ROW = 16;
 const CARD_PER_ROW = 4;
@@ -45,7 +48,7 @@ export const ACTION_STATE_LIST = [
 ];
 const STATE_BY_ID = Object.fromEntries(ACTION_STATE_LIST.map((one) => [one.id, one]));
 
-// a batch is partial by its records; a count check, when the records do not all have an outcome
+// a batch is partial by its records; a count of records, when the records do not all have an outcome
 export function actionStateOf(info, action) {
   if (!info) return null;
   if (info.status === 'done') {
@@ -73,13 +76,13 @@ const tableNameOf = (plan, key, side = 'source') => plan.table?.[key]?.[side]?.n
 export function groupLabelOf(plan, group) {
   const target = tableNameOf(plan, group.table, 'target');
   switch (group.kind) {
-    case 'checks': return t('Checks before');
+    case 'preflight': return t('Preflight');
     case 'manual': return group.id === 'manual-after' ? t('After the migration') : t('Before the migration');
     case 'idmap': return t('Rows found by key');
     case 'migrate': return t('Migrate {table}', { table: target });
     case 'associate': return t('Associate {table}', { table: target });
     case 'fixup': return t('Fix up {table}', { table: target });
-    case 'post': return t('Checks after');
+    case 'post': return t('Counts after');
     default: return group.label;
   }
 }
@@ -88,10 +91,10 @@ export function actionLabelOf(plan, action) {
   const param = action.param || {};
   const isSource = param.side === 'source';
   switch (action.kind) {
-    case 'check-connection': return isSource ? t('The source answers') : t('The target answers');
-    case 'check-account': return isSource ? t('The accounts of the source answer') : t('The accounts of the target answer');
-    case 'check-schema': return isSource ? t('The source is still as frozen') : t('The target is still as frozen');
-    case 'check-target': return t('What {table} holds already', { table: tableNameOf(plan, param.table, 'target') });
+    case 'preflight-connection': return isSource ? t('The source answers') : t('The target answers');
+    case 'preflight-account': return isSource ? t('The accounts of the source answer') : t('The accounts of the target answer');
+    case 'preflight-table': return isSource ? t('The tables of the source are as the plan says') : t('The tables of the target are as the plan says');
+    case 'preflight-target': return t('What {table} holds already', { table: tableNameOf(plan, param.table, 'target') });
     case 'idmap-build': return t('Find the rows of {table} by key', { table: tableNameOf(plan, param.table, 'target') });
     case 'batch-migrate': case 'batch-associate': case 'batch-fixup':
       return t('{table}, range {index} of {count}', { table: tableNameOf(plan, param.table), index: (param.range?.index ?? 0) + 1, count: param.range?.count ?? 1 });
@@ -114,8 +117,8 @@ export function operatorLabelOf(plan, operator) {
 
 // the kind of an action in a word
 export const ACTION_KIND_LABEL = {
-  'check-connection': 'connection check', 'check-account': 'account check', 'check-schema': 'schema check', 'check-target': 'target count',
-  manual: 'done by hand', 'idmap-build': 'id map', 'batch-migrate': 'batch', 'batch-associate': 'associations', 'batch-fixup': 'fix-up batch', 'count-compare': 'count check',
+  'preflight-connection': 'connection preflight', 'preflight-account': 'account preflight', 'preflight-table': 'table preflight', 'preflight-target': 'target count',
+  manual: 'done by hand', 'idmap-build': 'id map', 'batch-migrate': 'batch', 'batch-associate': 'associations', 'batch-fixup': 'fix-up batch', 'count-compare': 'record count',
 };
 export const groupPathOf = (groupId, root = PLAN_ROOT) => `${root}/${groupId}`;
 export const actionPathOf = (action, root = PLAN_ROOT) => `${root}/${action.group}/${action.id}`;
@@ -233,7 +236,7 @@ function groupNoteBuild(plan, group, actionById, stateById) {
 //     actions kept, and goes when none is left
 //   - a group that a kept group of one table, or a kept action of one table, waits for and that is not
 //     kept stands as an outside group (isOutside: no actions, waiting for nothing), and the kept group
-//     waits for it, so its line is drawn. What a group of no table waits for in general (the checks
+//     waits for it, so its line is drawn. What a group of no table waits for in general (the counts
 //     after the migration wait for every table) makes no outside group: it goes with the tables
 export function migPlanScoped(plan, selected = {}) {
   const tableKeyList = Object.keys(plan.table || {});

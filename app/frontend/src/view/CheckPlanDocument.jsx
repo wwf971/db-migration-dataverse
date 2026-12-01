@@ -40,9 +40,9 @@ function ColumnName({ table, logical }) {
 // one parameter: what it is, what it is bound to, what its definitions are
 function ParamPart({ param }) {
   const isDatabase = param.type === 'database';
-  const bound = param.binding === 'none' ? t('nothing') : param.isMissing ? t('{name} (gone)', { name: param.name || param.database || param.schema }) : param.name;
+  const bound = param.binding === 'none' ? t('nothing') : param.isMissing ? t('{name} (gone)', { name: param.name || param.database || param.plan }) : param.name;
   return (
-    <DocumentPart title={`${param.id}`} sub={t(isDatabase ? 'A database' : 'A migration schema')} tone={param.binding === 'bound' ? undefined : 'warning'}>
+    <DocumentPart title={`${param.id}`} sub={t(isDatabase ? 'A database' : 'A migration plan')} tone={param.binding === 'bound' ? undefined : 'warning'}>
       <KeyValue item={[
         ['Bound to', bound],
         ...(isDatabase ? [
@@ -77,7 +77,7 @@ function ActionPart({ plan, action, number }) {
         ...(action.kind === 'row-count' ? [] : [['Rows found by', resolved ? identifyText(resolved.identify, t) : '']]),
         [action.kind === 'row-count' ? 'Rows of the source counted' : 'Rows of the source checked', filterShown(resolved?.filter ?? action.filter, resolved?.filterText)],
         [action.kind === 'row-count' ? 'Rows of the target counted' : 'Rows of the target checked', filterShown(resolved?.targetFilter ?? action.targetFilter, resolved?.targetFilterText)],
-        ...(action.kind === 'row-count' ? [] : [['Rules from', action.column?.from === 'table-map' ? t('the table map {table} of {schema}', { table: action.column.table, schema: action.column.param }) : t(RULE_FROM_LABEL.inline)]]),
+        ...(action.kind === 'row-count' ? [] : [['Rules from', action.column?.from === 'table-map' ? t('the table map {table} of {plan}', { table: action.column.map ?? action.column.table, plan: action.column.param }) : t(RULE_FROM_LABEL.inline)]]),
         ...(action.batchSize ? [['Rows per batch', String(action.batchSize)]] : []),
         ...(action.note ? [['Note', action.note]] : []),
       ]} />
@@ -124,7 +124,7 @@ export function DependTable({ dependList }) {
   return (
     <DataTable rowList={dependList ?? []} rowKey={(row) => row.id} empty="Everything it names is found as expected."
       columnList={[
-        { key: 'kind', title: 'What', isNoWrap: true, render: (row) => <StatusChip status={DEPEND_EFFECT_STATUS[row.effect]} label={DEPEND_KIND_LABEL[row.kind] ?? row.kind} /> },
+        { key: 'kind', title: 'Kind', isNoWrap: true, render: (row) => <StatusChip status={DEPEND_EFFECT_STATUS[row.effect]} label={DEPEND_KIND_LABEL[row.kind] ?? row.kind} /> },
         { key: 'name', title: 'Named', render: (row) => (
           <Box>
             <Box sx={{ fontSize: 13 }}>{dependWhatOf(row)}</Box>

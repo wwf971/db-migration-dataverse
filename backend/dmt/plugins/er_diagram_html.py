@@ -119,7 +119,7 @@ def items_build(doc: dict, db: str, choice_doc: Optional[dict] = None, is_scoped
     """the items the views of cloud-dev-vis draw, as canvas_view makes them of a canvas, from one version
     of it (and one of the option-set list): { itemList, choiceAsideList, tableCount, choiceCount }.
     Nothing else is read: a table looked up from the canvas and not on it is named by what the canvas holds"""
-    # the functions drawing a table and an option set as the migration schema draws them
+    # the functions drawing a table and an option set as the scenes of a migration plan draw them
     from dmt.schema.schema_item import SYSTEM_COLUMN_SKIP, choice_item_build, table_item_build
     schema, aside = _choice_merge(doc.get('schema') or {}, choice_doc)
     # narrowed by a table scope: the option sets its tables use, none beside them (as the app draws it)

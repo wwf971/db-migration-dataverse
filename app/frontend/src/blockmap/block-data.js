@@ -26,7 +26,7 @@ function taskBlock(task) {
   return {
     id: task.id, state, title: task.id,
     fieldList: [
-      { label: 'Rows', value: task.rowCount ?? task.checked }, { label: 'Written', value: task.success }, { label: 'Matched', value: task.matched },
+      { label: 'Rows', value: task.rowCount ?? task.checked }, { label: 'Rows written', value: task.success }, { label: 'Matched', value: task.matched },
       { label: 'Refused', value: refused || undefined }, { label: 'Attempts', value: task.attempt > 1 ? task.attempt : undefined }, { label: 'Error', value: task.error },
     ],
   };

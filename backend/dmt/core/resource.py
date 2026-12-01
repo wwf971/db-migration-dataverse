@@ -116,14 +116,14 @@ def _clean(data: dict, key_list: List[str]) -> dict:
 
 # ---------- databases
 
-# a database is neither source nor target: a migration schema says which it is (doc/dmt_core_database.md)
+# a database is neither source nor target: a migration plan says which it is (doc/dmt_core_database.md)
 # connectionList: the connections reaching it, the first the one it is reached through when nothing
 # says otherwise (connection names that one too). partition: the data folder a new one is made in
 # (the example builds its own; else that of its connections), never written into it. api: the API system the tool speaks to it, chosen when the database is made and kept
 DATABASE_KEY_LIST = ['id', 'name', 'description', 'kind', 'api', 'connection', 'connectionList', 'note', 'partition', 'timeCreated', 'timeUpdated']
-# what a database said of itself before (side, its id in the migration schema, its own object): dropped
-DATABASE_KEY_GONE = {'side': 'a database is neither source nor target: a migration schema says which it is',
-                     'schemaDb': 'a migration schema names its databases by their ids', 'object': 'what is read from a database lies in the workspace object'}
+# what a database said of itself before (side, its id in a migration schema of before, its own object): dropped
+DATABASE_KEY_GONE = {'side': 'a database is neither source nor target: a migration plan says which it is',
+                     'schemaDb': 'a migration plan names its databases by their parameters', 'object': 'what is read from a database lies in the workspace object'}
 
 
 class DatabaseStore:

@@ -11,7 +11,6 @@ from tests.fixture import ExampleProject
 
 from dmt.api.registry import ApiContext, api_call
 from dmt.mig.mig_exec import exec_create
-from dmt.mig.mig_plan import plan_derive
 
 
 def call(project, api_name, **param):
@@ -26,7 +25,7 @@ class TestCanvas(unittest.TestCase):
     def setUpClass(cls):
         cls.example = ExampleProject(row_count=10)
         cls.project = cls.example.project
-        cls.sid = cls.example.schema_make()
+        cls.pid = cls.example.plan_make()
 
     @classmethod
     def tearDownClass(cls):
@@ -40,7 +39,7 @@ class TestCanvas(unittest.TestCase):
         data = call(self.project, 'canvas/get', database='legacy', id=cid)
         self.assertEqual(data['canvas']['origin'], 'user')
         self.assertEqual([one['logical'] for one in data['tableList']], ['new_memberbasic'])
-        self.assertTrue(data['tableList'][0]['isInSchema'])
+        self.assertTrue(data['tableList'][0]['isInPlan'])
         self.assertTrue(data['tableList'][0]['timeRead'])
         table = next(item for item in data['itemList'] if item['kind'] == 'schema-table')['data']
         external = {column['lookupTable']: column.get('lookupTableName') for column in table['columnList'] if column.get('lookupTable')}
@@ -118,7 +117,7 @@ class TestCanvas(unittest.TestCase):
 
     def test_scans_make_name_lists_and_canvases_with_versions(self):
         action_by = {one['id']: one for one in call(self.project, 'database/action/list', id='cloud')['actionList']}
-        self.assertEqual(sorted(action_by), ['scan-all', 'scan-choice-list', 'scan-custom', 'scan-intersect', 'scan-schema', 'scan-system', 'scan-table-list'])
+        self.assertEqual(sorted(action_by), ['scan-all', 'scan-choice-list', 'scan-custom', 'scan-intersect', 'scan-plan', 'scan-system', 'scan-table-list'])
         self.assertTrue(all(one['label'].startswith('Scan: ') for one in action_by.values()))
         # the fixture ran scan-all: its canvas, and the names every scan of tables lists on its way
         self.assertEqual(action_by['scan-all']['product']['kind'], 'canvas')
@@ -211,10 +210,10 @@ class TestCanvas(unittest.TestCase):
         self.assertNotEqual(api_call('database/update', {'id': 'legacy', 'patch': {'side': 'source'}}, ApiContext(self.project.root))['code'], 0)
 
     def test_every_resource_is_renamed_by_its_path(self):
-        sid = self.sid
-        plan = plan_derive(self.project, sid, name='p')
+        plan = {'id': self.pid}
         cid = call(self.project, 'canvas/create', database='legacy', name='c')['id']
-        for path, kind in ((f'/mig-plan/{plan["id"]}', 'plan'), (f'/mig-schema/{sid}', 'schema'), ('/connection/legacy-local', 'connection'),
+        execution = exec_create(self.project, plan['id'], 'e')
+        for path, kind in ((f'/mig-plan/{plan["id"]}', 'plan'), (f'/mig-exec/{execution["id"]}', 'execution'), ('/connection/legacy-local', 'connection'),
                            (f'/database/legacy/canvas/{cid}', 'canvas'), ('/database/legacy', 'database')):
             call(self.project, 'resource/rename', path=path, name=f'renamed {kind}')
             node = next(one for one in call(self.project, 'project/graph')['nodeList'] if one['path'] == path)
@@ -241,14 +240,13 @@ class TestCanvas(unittest.TestCase):
         call(self.project, 'connection/remove', id='other')
 
     def test_graph_names_every_resource_by_its_path(self):
-        sid = self.sid
-        plan = plan_derive(self.project, sid, name='p')
+        plan = {'id': self.pid}
         execution = exec_create(self.project, plan['id'])
         side = call(self.project, 'canvas/create', database='cloud', name='target side')['id']
-        diagram = call(self.project, 'diagram/create', name='d', format='card-diagram', data={'nodes': [], 'connections': []}, attachList=[f'/mig-schema/{sid}'])
+        diagram = call(self.project, 'diagram/create', name='d', format='card-diagram', data={'nodes': [], 'connections': []}, attachList=[f'/mig-plan/{plan["id"]}'])
         graph = call(self.project, 'project/graph')
         by_path = {node['path']: node for node in graph['nodeList']}
-        for path in ('/', '/database/legacy', '/connection/legacy-local', f'/mig-schema/{sid}', f'/mig-plan/{plan["id"]}', f'/mig-exec/{execution["id"]}',
+        for path in ('/', '/database/legacy', '/connection/legacy-local', f'/mig-plan/{plan["id"]}', f'/mig-exec/{execution["id"]}', '/mig-report',
                      f'/database/cloud/canvas/{side}', f'/diagram/{diagram["id"]}', '/api', '/api/local'):
             self.assertIn(path, by_path)
         self.assertEqual(by_path['/database/legacy']['parent'], '/database')
@@ -259,12 +257,12 @@ class TestCanvas(unittest.TestCase):
         edge_set = {(edge['source'], edge['target'], edge['label']) for edge in graph['edgeList']}
         self.assertIn(('/database/legacy', '/connection/legacy-local', 'reached through'), edge_set)
         self.assertIn(('/database/legacy', '/api/local', 'speaks'), edge_set)
-        # source and target are what a schema says of its databases
-        self.assertIn((f'/mig-schema/{sid}', '/database/legacy', 'source'), edge_set)
-        self.assertIn((f'/mig-schema/{sid}', '/database/cloud', 'target'), edge_set)
-        self.assertIn((f'/mig-plan/{plan["id"]}', f'/mig-schema/{sid}', 'derived from'), edge_set)
-        self.assertIn((f'/mig-exec/{execution["id"]}', f'/mig-plan/{plan["id"]}', 'executes'), edge_set)
-        self.assertIn((f'/diagram/{diagram["id"]}', f'/mig-schema/{sid}', 'explains'), edge_set)
+        # source and target are what a plan says of its databases: its parameters
+        self.assertIn((f'/mig-plan/{plan["id"]}', '/database/legacy', 'source'), edge_set)
+        self.assertIn((f'/mig-plan/{plan["id"]}', '/database/cloud', 'target'), edge_set)
+        # an execution froze its plan: no edge to it
+        self.assertFalse([edge for edge in edge_set if edge[0] == f'/mig-exec/{execution["id"]}' and edge[1].startswith('/mig-plan/')])
+        self.assertIn((f'/diagram/{diagram["id"]}', f'/mig-plan/{plan["id"]}', 'explains'), edge_set)
 
 
 class TestConfig(unittest.TestCase):

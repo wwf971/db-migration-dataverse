@@ -208,6 +208,35 @@ export function StatusChip({ status, label, color }) {
   return <Chip label={t(label ?? status)} color={color ?? COLOR_BY_STATUS[status] ?? 'default'} sx={{ height: 22 }} />;
 }
 
+// Filters among a few kinds of a thing, several chosen at once (the outcomes of the rows of a check): a
+// chip each, its word and how many there are, the number in the color of the kind when it is not zero;
+// a click takes a kind in or out. None chosen is every kind: the first chip, All, chosen then (a click
+// on it chooses none again). Small, in one line that wraps: a filter, never a figure.
+//   itemList     [{ id, label, count?, color?, hint? }]   color: a color of the theme (warning.main)
+//   chosenList   the ids chosen ([]: every kind)     onChange(chosenList)
+//   allLabel, allCount, allHint   the chip of every kind
+export function FilterChipSet({ itemList, chosenList, onChange, allLabel = 'All', allCount, allHint, label }) {
+  const chosen = new Set(chosenList ?? []);
+  const chipOf = (key, word, count, color, hint, isChosen, onClick) => (
+    <Chip key={key} size="small" clickable onClick={onClick} aria-pressed={isChosen} title={hint || undefined} variant={isChosen ? 'filled' : 'outlined'}
+      sx={{ height: 24, borderColor: isChosen ? 'text.primary' : 'divider', bgcolor: isChosen ? 'action.selected' : 'transparent', '& .MuiChip-label': { px: 1 } }}
+      label={(
+        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'baseline', gap: 0.75 }}>
+          <span>{t(word)}</span>
+          {count !== undefined && <Box component="span" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: count ? color ?? 'text.primary' : 'text.disabled' }}>{count}</Box>}
+        </Box>
+      )} />
+  );
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
+      {label && <Typography variant="caption" color="text.secondary" sx={{ mr: 0.25 }}>{t(label)}</Typography>}
+      {chipOf('*', allLabel, allCount, 'text.primary', allHint, chosen.size === 0, () => onChange([]))}
+      {itemList.map((item) => chipOf(item.id, item.label, item.count, item.color, item.hint, chosen.has(item.id),
+        () => onChange(itemList.map((one) => one.id).filter((id) => (id === item.id ? !chosen.has(id) : chosen.has(id))))))}
+    </Box>
+  );
+}
+
 // whether a head kept at the top of what scrolls (position sticky) has something under it now: true once
 // the mark put just before it has left the view (scrolled out of the box that scrolls, or of the window).
 // [isStuck, markRef]: the mark is an empty box of one pixel standing right before the head
@@ -244,6 +273,32 @@ export function StickyHead({ children, gutter = 0, top = 0, sx }) {
   );
 }
 
+// The title of a page or a pane with its icon: the icon a column of its own, as high as the first line of
+// the title and centred on it; the title, its marks (example, rename) and its badge after it, wrapping
+// as the width runs out, a wrapped line starting where the title starts, never under the icon. Spaced by
+// gaps, so nothing of a wrapped line keeps the margin it had beside another. variant: the title's
+export function TitleLine({ icon, variant = 'h4', children }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'flex-start', columnGap: 1.5, minWidth: 0 }}>
+      {icon && <Box sx={{ typography: variant, height: '1lh', display: 'flex', alignItems: 'center', flex: 'none' }}>{icon}</Box>}
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5, rowGap: 0.75, minWidth: 0 }}>{children}</Box>
+    </Box>
+  );
+}
+
+// The head of a page or a pane: what it is (its title line and what stands under it) and its actions.
+// The actions stand at the right while the title keeps a room of its own beside them (titleRoom, px);
+// when the width runs short they go to a line of their own under it, still at the right, rather than
+// squeeze the title into a narrow column. actionPt: what lowers the actions to the middle of the first line
+export function HeadLine({ action, titleRoom = 360, actionPt = 0, children }) {
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', columnGap: 2, rowGap: 1 }}>
+      <Box sx={{ flex: `1 1 ${titleRoom}px`, minWidth: 0 }}>{children}</Box>
+      {action && <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 1, ml: 'auto', pt: actionPt }}>{action}</Box>}
+    </Box>
+  );
+}
+
 // a page: what it is in a title and a sentence, then what it holds. kind: the icon of its resource
 // before the title. Where it stands among the others is the path bar's to say, not the page's
 // path: the path of the resource the page is about; one a person names gets a button renaming it
@@ -256,19 +311,15 @@ export const Page = observer(function Page({ kind, status, title, badge, sub, le
   return (
     <Box sx={{ maxWidth: isWide ? 1480 : 1120, mx: 'auto', px: 4.5, pt: 2, pb: isFill ? 3 : 8, ...(isFill ? { height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' } : {}) }}>
       <StickyHead gutter={4.5} sx={{ pt: 1.5, pb: 1 }}>
-        <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <Box sx={{ minWidth: 0 }}>
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              {kind && <ResourceIcon kind={kind} status={status} size={34} />}
-              <Typography variant="h4" component="h1">{title}</Typography>
-              {isExample && <ExampleMark sx={{ fontSize: 10.5, lineHeight: '17px' }} />}
-              {path && pathIsRenamable(path) && <RenameButton path={path} name={title} />}
-              {badge}
-            </Stack>
-            {sub}
-          </Box>
-          {action && <Stack direction="row" spacing={1} sx={{ flexShrink: 0, pt: 0.5 }}>{action}</Stack>}
-        </Stack>
+        <HeadLine action={action} actionPt={0.5}>
+          <TitleLine icon={kind && <ResourceIcon kind={kind} status={status} size={34} />}>
+            <Typography variant="h4" component="h1">{title}</Typography>
+            {isExample && <ExampleMark sx={{ fontSize: 10.5, lineHeight: '17px' }} />}
+            {path && pathIsRenamable(path) && <RenameButton path={path} name={title} />}
+            {badge}
+          </TitleLine>
+          {sub}
+        </HeadLine>
       </StickyHead>
       {lead && <Typography color="text.secondary" sx={{ maxWidth: 760, fontSize: 15, flex: 'none' }}>{lead}</Typography>}
       {isFill ? <Box sx={{ flex: 1, minHeight: 420, display: 'flex', flexDirection: 'column', mt: 3 }}>{children}</Box> : children}

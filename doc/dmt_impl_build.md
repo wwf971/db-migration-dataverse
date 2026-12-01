@@ -23,7 +23,7 @@ app/build/mac/                 one app per target
 
 ## Build targets
 
-**Every target runs the same code**: the same renderer, the same backend, the same data folder and configuration. A target only says what the executable is called, how it looks, and which tools it shows. So a query kept in `Sql2FetchXml` or a check plan made in `MigrationCheck` is there in `DbMigrationTool` too, and a tool behaves the same in every executable holding it.
+**Every target runs the same code**: the same renderer, the same backend, the same data folder and configuration. A target only says what the executable is called, how it looks, and which tools it shows. So a query kept in `Sql2FetchXml` or a migration check plan made in `MigrationCheck` is there in `DbMigrationTool` too, and a tool behaves the same in every executable holding it.
 
 | target (`id`) | executable | tools ([The tools](dmt_impl_ui.md#the-tools)) |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ The alternative is a small launcher that starts the first executable with `--tar
 
 ### What a build holds
 
-The python is the machine's, not shipped ([Which python](dmt_impl_ui.md#the-start)); react-doc neither (`DMT_REACT_DOC`): without it, everything works but what goes through the doc page (serving it, writing the migration schema, `project/init`, `example/create`), each saying so. Drawing the migration schema needs neither, and neither does anything read from a database or the SQL to FetchXML tool ([Objects the tool writes itself](dmt_impl_doc_page.md#objects-the-tool-writes-itself)).
+The python is the machine's, not shipped ([Which python](dmt_impl_ui.md#the-start)); react-doc neither (`DMT_REACT_DOC`): without it, everything works but what goes through the doc page (serving it, `project/init`, `example/create`), each saying so. Drawing a migration plan needs neither, and neither does anything read from a database or the SQL to FetchXML tool ([Objects the tool writes itself](dmt_impl_doc_page.md#objects-the-tool-writes-itself)).
 
 The renderer is built from react-doc's source (its diagrams), so the build machine needs react-doc's checkout ([Where react-doc is](dmt_impl_config.md#where-react-doc-is)).
 

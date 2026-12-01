@@ -2,7 +2,7 @@
 // page shown. A module of its own, so the header line and the overview need nothing of the pages.
 import { store } from '../store.js';
 
-// a check plan: empty, or from a migration schema ({ schema }: its two databases and itself as
+// a migration check plan: empty, or from a migration plan ({ migPlan }: its two databases and itself as
 // parameters, an action per table map)
 export const checkPlanNew = (param = {}) => store.run('check-plan-create', async () => {
   const out = await store.call('check/plan/create', param);

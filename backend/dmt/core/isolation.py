@@ -70,19 +70,12 @@ def _connection(data: dict) -> List[Ref]:
     return [('file', url)] if data.get('method') == 'local' and url else []
 
 
-def _schema_frozen(data: dict) -> List[Ref]:
-    # every table and option set frozen says the reading it came from: an item of its database
-    out: List[Ref] = []
-    for name in ('tableList', 'choiceList'):
-        for one in data.get(name) or []:
-            out.extend(_key(_of(one, 'from', 'item')))
-    return out
-
-
-def _check_plan(data: dict) -> List[Ref]:
+def _plan(data: dict) -> List[Ref]:
+    """a plan (of a check, of a migration) names what its parameters are bound to; what its own tables
+    say they were copied from is said, never followed: no relation"""
     out: List[Ref] = []
     for param in data.get('paramList') or []:
-        out.extend(_key(param.get('database'), param.get('connection'), param.get('pool'), param.get('schema')))
+        out.extend(_key(param.get('database'), param.get('connection'), param.get('pool'), param.get('plan') if param.get('type') == 'mig-plan' else None))
         # the scopes its tables and option sets of concern come from: of the plan itself, or of the database
         out.extend(_key(_of(param, 'tableScope', 'holder'), _of(param, 'choiceScope', 'holder')))
     return out
@@ -93,7 +86,7 @@ def _none(_data: Any) -> List[Ref]:
 
 
 # what the data of an item of each kind names (doc/dmt_core.md#example-data-is-isolated). An item held
-# under another (a canvas under its database, a table map under its schema, an action under its plan) is
+# under another (a canvas under its database, an action or a table map under its plan) is
 # written into its holder's folder and names nothing outside it beyond what is declared
 REFERENCE_BY_KIND: Dict[str, Callable[[Any], List[Ref]]] = {
     'connection': _connection,
@@ -102,29 +95,34 @@ REFERENCE_BY_KIND: Dict[str, Callable[[Any], List[Ref]]] = {
     'table-list': _none,
     'choice-list': _none,
     'canvas': _none,
-    'mig-schema': lambda data: _key(_of(data, 'source', 'database'), _of(data, 'target', 'database')),
-    'mig-schema-frozen': _schema_frozen,
-    'mig-table-map': _none,
-    'mig-choice-map': _none,
-    'mig-plan': lambda data: _key(_of(data, 'schema', 'key')),
-    'mig-exec': lambda data: _key(_of(data, 'plan', 'key')) + _binding(data.get('binding')),
+    # a plan is one document (its tables, its table maps or actions, its mappings in it); its draft names
+    # what it names
+    'mig-plan': _plan,
+    'mig-plan-draft': lambda data: _plan(data.get('document') or {}),
+    # an execution says where its plan came from and follows none of it; it names what its runs are
+    # bound to (pools, connections), and what it froze names the databases a run reaches
+    'mig-exec': lambda data: _binding(data.get('binding')),
+    'mig-plan-frozen': lambda data: _key(_of(data, 'compiled', 'source', 'database'), _of(data, 'compiled', 'target', 'database')),
+    'mig-report': _none,
+    'mig-report-plan': _none,
+    'mig-report-exec': _none,
     'diagram': lambda data: [('path', one) for one in data.get('attachList') or [] if isinstance(one, str)] + _key(_of(data, 'import', 'source')),
     'diagram-source': lambda data: [('file', str(data.get('path') or ''))] if data.get('path') else [],
     # a plan is one document (its actions, mappings and local definitions in it); its draft names what
     # it names. What a local definition says it was copied from is said, never followed: no relation
-    'check-plan': _check_plan,
-    'check-plan-draft': lambda data: _check_plan(data.get('document') or {}),
+    'check-plan': _plan,
+    'check-plan-draft': lambda data: _plan(data.get('document') or {}),
     # an execution says where its plan came from, and follows none of it; what it froze names what a
     # run reaches (the databases, connections, pools of its parameters)
     'check-exec': _none,
-    'check-plan-frozen': lambda data: _check_plan({'paramList': [{key: one.get(key) for key in ('database', 'connection', 'pool') if one.get(key)} for one in data.get('paramList') or []
+    'check-plan-frozen': lambda data: _plan({'paramList': [{key: one.get(key) for key in ('database', 'connection', 'pool') if one.get(key)} for one in data.get('paramList') or []
                                                                  if isinstance(one, dict) and one.get('type') == 'database']}),
     'check-report': _none,
     # what a report file holds with its report: the plan as the execution froze it, the execution as it
     # was. A report says where it came from and on what it ran, and names nothing (doc/chk_impl.md#a-report-as-a-file)
     'check-report-plan': _none,
     'check-report-exec': _none,
-    # a scope is held by a database or a check plan and lies in its folder; imported, it says where from
+    # a scope is held by a database or a plan and lies in its folder; imported, it says where from
     'scope': lambda data: _key(_of(data, 'from', 'holder')),
     # a migration order of tables is of its database: it says the reading and the scope it was computed from
     'table-order': lambda data: _key(_of(data, 'from', 'item'), _of(data, 'scope', 'holder')),

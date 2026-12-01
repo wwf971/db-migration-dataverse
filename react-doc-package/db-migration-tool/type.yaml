@@ -6,12 +6,12 @@ typeList:
   # The workspace of the tool (doc/dmt_core.md#where-it-is-kept): every resource of a workspace as data
   # items of one object, written by the tool itself in the files of the asset layer, so it needs no
   # react-doc to work. A resource is one item, or a few under its key ({db}.canvas.{id},
-  # {schema}.table.{t}); relations are written by key. The partition example holds what the example
+  # {plan}.scope.{s}); relations are written by key. The partition example holds what the example
   # made (kept by git), real what a person made (kept out of git, the default). It has no mode of its
   # own yet (the built-in overview lists its items); the app of the tool is where it is drawn.
   - id: db-migration.workspace
     label: データベース移行ワークスペース
-    description: 移行ツールのリソース。データベース・接続・プール・読み取り結果・スコープ・移行順序・移行スキーマ・移行計画・移行実行・図・検証計画・検証実行
+    description: 移行ツールのリソース。データベース・接続・プール・読み取り結果・スコープ・移行順序・移行計画・移行実行・移行実行レポート・図・移行検証計画・移行検証実行・移行検証実行レポート
     icon: database
     partitionList:
       - { id: example, label: 例, description: 例が作ったリソース。git に含める }
@@ -90,43 +90,136 @@ typeList:
               result: { type: object, required: [tableList, groupList, levelList, edgeList] }
         pathPrefix: /database/
         isIncomingRefused: true
-      - { id: mig-schema, label: 移行スキーマ, content: { form: data, langList: [yaml] }, pathPrefix: /mig-schema/, isIncomingRefused: true }
-      - { id: mig-schema-frozen, label: 固定した読み取り結果, content: { form: data, langList: [json] }, pathPrefix: /mig-schema/, isIncomingRefused: true, isInternal: true }
-      - { id: mig-table-map, label: テーブル対応, content: { form: data, langList: [yaml] }, pathPrefix: /mig-schema/, isIncomingRefused: true }
-      # an option set of a source written as one of a target, value to value. Held by a migration schema
-      # ({schema}.choice.{map}: the option sets are those of its frozen sides) and by a check plan
-      # ({plan}.choice.{map}: each side names the database parameter of the plan its option set is of),
-      # so its paths start with either
-      - id: mig-choice-map
-        label: 選択肢対応
+      # The migration plan (doc/dmt_core_mig_plan.md): one document kept in versions, what should happen
+      # between a source and a target database and how: its two database parameters, its own tables (each
+      # copied in once, kept in versions, assumed to be in a parameter), its table maps (a table of the
+      # source written into one of the target, by tables of the plan and the versions they read, each
+      # saying what it expects of them), its option set mappings, its manual steps, its options. What it
+      # compiles to (operator nodes, actions, groups) is computed when it is read, never kept
+      - id: mig-plan
+        label: 移行計画
         content:
           form: data
-          langList: [yaml]
+          langList: [json]
           schema:
             type: object
-            required: [source, target]
+            required: [format, name, paramList, tableMapList]
             properties:
+              format: { const: dmt.mig-plan/2 }
               name: { type: string }
-              source: { $ref: "#/$defs/side" }
-              target: { $ref: "#/$defs/side" }
-              optionList: { type: array, items: { type: object } }
-              onMissing: { enum: [fail, "null", keep] }
+              description: { type: string }
+              note: { type: string }
+              paramList:
+                type: array
+                items:
+                  type: object
+                  required: [id, type]
+                  properties:
+                    id: { enum: [source, target] }
+                    type: { const: database }
+                    database: { type: [string, "null"] }
+                    tableScope: { $ref: "#/$defs/scopeRef" }
+                    choiceScope: { $ref: "#/$defs/scopeRef" }
+              tableList: { type: array, items: { $ref: "#/$defs/table" } }
+              choiceList:
+                type: array
+                items: { type: object, required: [param, name], properties: { param: { type: string }, name: { type: string }, optionList: { type: array }, from: { type: [object, "null"] } } }
+              tableMapList: { type: array, items: { $ref: "#/$defs/map" } }
+              choiceMapList:
+                type: array
+                items:
+                  type: object
+                  required: [key, source, target]
+                  properties:
+                    key: { type: string }
+                    name: { type: string }
+                    source: { type: object, required: [choice], properties: { param: { type: string }, choice: { type: string } } }
+                    target: { type: object, required: [choice], properties: { param: { type: string }, choice: { type: string } } }
+                    optionList: { type: array, items: { type: object } }
+                    onMissing: { enum: [fail, "null", keep] }
+              manualList: { type: array, items: { type: object, required: [id, label, place], properties: { id: { type: string }, label: { type: string }, text: { type: string }, place: { enum: [before, after] } } } }
+              option: { type: object }
             $defs:
-              side: { type: object, required: [choice], properties: { choice: { type: string }, param: { type: string } } }
+              scopeRef: { type: object, properties: { holder: { type: string }, scope: { type: string }, groupList: { type: array, items: { type: string } }, from: { enum: [tables] }, kind: { enum: [both, local, global] } } }
+              tableRef: { type: object, required: [table, version], properties: { table: { type: string }, version: { type: integer, minimum: 1 } } }
+              map:
+                type: object
+                required: [id, source, match, columnList]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  source: { $ref: "#/$defs/tableRef" }
+                  target: { $ref: "#/$defs/tableRef" }
+                  isSkipped: { type: boolean }
+                  reason: { type: string }
+                  match: { enum: [guid, key, pair] }
+                  matchColumnList: { type: array, items: { type: object, required: [source, target] } }
+                  write: { enum: [create, none, associate] }
+                  columnList:
+                    type: array
+                    items:
+                      type: object
+                      required: [process]
+                      properties:
+                        source: { type: string }
+                        target: { type: string }
+                        process: { enum: [copy, choice, const, skip, undecided] }
+                        stepList: { type: array, items: { type: object, required: [op] } }
+                        choiceMap: { type: string }
+                        choiceMapInline: { type: object }
+                        reason: { type: string }
+                  note: { type: string }
+                  expect: { type: object }
+              table:
+                type: object
+                required: [id, param, from, versionList]
+                properties:
+                  id: { type: string }
+                  param: { type: string }
+                  from: { type: object, required: [kind], properties: { kind: { enum: [reading, mig-plan, table, file, new] } } }
+                  versionList: { type: array, items: { type: object, required: [number, definition] } }
+        pathPrefix: /mig-plan/
         isIncomingRefused: true
-      - { id: mig-plan, label: 移行計画, content: { form: data, langList: [json] }, pathPrefix: /mig-plan/, isIncomingRefused: true }
+      # what is changed of a migration plan and not saved yet: written in place, never in versions
+      - { id: mig-plan-draft, label: 移行計画の未保存の変更, content: { form: data, langList: [json] }, isIncomingRefused: true, isInternal: true }
+      # a migration execution: it froze its plan into a resource of its own ({exec}.frozen), says which
+      # version of which plan it came from (from) and follows none of it; its report once it is over
       - { id: mig-exec, label: 移行実行, content: { form: data, langList: [yaml] }, pathPrefix: /mig-exec/, isIncomingRefused: true }
+      - { id: mig-plan-frozen, label: 固定した移行計画, content: { form: data, langList: [json] }, pathPrefix: /mig-exec/, isIncomingRefused: true, isInternal: true }
+      # what a migration execution did: its report ({exec}.report), or a report read from a file, a
+      # resource of its own ({key}, /mig-report/{key}), with what the file holds with it
+      - id: mig-report
+        label: 移行実行レポート
+        content:
+          form: data
+          langList: [json]
+          schema:
+            type: object
+            required: [format, exec, state, tableList]
+            properties:
+              format: { const: dmt.mig-report/1 }
+              state: { enum: [before, ongoing, paused, exited] }
+              isComplete: { type: boolean }
+              count: { type: object }
+              tableList: { type: array, items: { type: object, required: [key] } }
+              runList: { type: array, items: { type: object, required: [index, timeStart] } }
+              logList: { type: array, items: { type: object, required: [level, kind, text] } }
+              errorList: { type: array, items: { type: object, required: [level, kind, where, message] } }
+        pathPrefix: /mig-
+        isIncomingRefused: true
+      - { id: mig-report-plan, label: レポートの移行計画（固定）, content: { form: data, langList: [json] }, pathPrefix: /mig-report/, isIncomingRefused: true, isInternal: true }
+      - { id: mig-report-exec, label: レポートの移行実行（その時点）, content: { form: data, langList: [json] }, pathPrefix: /mig-report/, isIncomingRefused: true }
       - { id: diagram, label: 図, content: { form: data, langList: [yaml] }, pathPrefix: /diagram/, isIncomingRefused: true }
       - { id: diagram-source, label: 図の取り込み元, content: { form: data, langList: [yaml] }, pathPrefix: /diagram-source/, isIncomingRefused: true }
-      # The tool Migration check (doc/chk_impl.md): a check plan, one document kept in versions (its actions,
+      # The tool Migration check (doc/chk_impl.md): a migration check plan, one document kept in versions (its actions,
       # its own tables, each kept in versions and assumed to be in a database parameter, the option sets
       # their columns use, its own option set mappings), the changes not saved yet beside it, its
       # executions, their reports. An action is the parameters of a function (doc/chk_impl_action.md):
-      # what a schema says of it here is what the backend refuses to write otherwise
+      # what the schema here says of it is what the backend refuses to write otherwise
       # (backend/dmt/check/check_plan.py action_check). What a plan depends on is named, never followed
       # by identity alone (doc/chk_impl.md#dependencies)
       - id: check-plan
-        label: 検証計画
+        label: 移行検証計画
         content:
           form: data
           langList: [json]
@@ -145,12 +238,13 @@ typeList:
                   required: [id, type]
                   properties:
                     id: { type: string, pattern: "^[a-z][a-z0-9-]*$" }
-                    type: { enum: [database, mig-schema] }
+                    type: { enum: [database, mig-plan] }
                     # what it is bound to: an instance of its type, or none (null)
                     database: { type: [string, "null"] }
                     connection: { type: string }
                     pool: { type: string }
-                    schema: { type: [string, "null"] }
+                    # a migration plan parameter: the plan it is bound to
+                    plan: { type: [string, "null"] }
                     # the scopes saying which of its tables and option sets are of concern (kind scope)
                     tableScope: { $ref: "#/$defs/scopeRef" }
                     choiceScope: { $ref: "#/$defs/scopeRef" }
@@ -237,7 +331,7 @@ typeList:
                   from:
                     type: object
                     required: [kind]
-                    properties: { kind: { enum: [reading, schema, table, file, new] } }
+                    properties: { kind: { enum: [reading, mig-plan, table, file, new] } }
                   versionList:
                     type: array
                     items:
@@ -272,14 +366,14 @@ typeList:
         pathPrefix: /check/plan/
         isIncomingRefused: true
       # what is changed of a plan and not saved yet: written in place, never in versions; document null when nothing is
-      - { id: check-plan-draft, label: 検証計画の未保存の変更, content: { form: data, langList: [json] }, isIncomingRefused: true, isInternal: true }
-      - { id: check-exec, label: 検証実行, content: { form: data, langList: [yaml] }, pathPrefix: /check/exec/, isIncomingRefused: true }
+      - { id: check-plan-draft, label: 移行検証計画の未保存の変更, content: { form: data, langList: [json] }, isIncomingRefused: true, isInternal: true }
+      - { id: check-exec, label: 移行検証実行, content: { form: data, langList: [yaml] }, pathPrefix: /check/exec/, isIncomingRefused: true }
       # the plan an execution froze: a resource of its own, depending on nothing (where it came from is said)
-      - { id: check-plan-frozen, label: 固定した検証計画, content: { form: data, langList: [json] }, pathPrefix: /check/exec/, isIncomingRefused: true, isInternal: true }
+      - { id: check-plan-frozen, label: 固定した移行検証計画, content: { form: data, langList: [json] }, pathPrefix: /check/exec/, isIncomingRefused: true, isInternal: true }
       # what an execution found: the report of an execution here ({exec}.report, /check/exec/{id}/report), or
       # a report read from a file, a resource of its own ({key}, /check/report/{key}; doc/chk_impl.md#a-report-as-a-file)
       - id: check-report
-        label: 検証レポート
+        label: 移行検証実行レポート
         content:
           form: data
           langList: [json]
@@ -302,8 +396,8 @@ typeList:
         isIncomingRefused: true
       # what the file of a report holds with it, each as the person chose: the plan as the execution froze
       # it, and the execution as it was ({ item, view, time }; its run folder beside it). Read only, naming nothing
-      - { id: check-report-plan, label: レポートの検証計画（固定）, content: { form: data, langList: [json] }, pathPrefix: /check/report/, isIncomingRefused: true, isInternal: true }
-      - { id: check-report-exec, label: レポートの検証実行（その時点）, content: { form: data, langList: [json] }, pathPrefix: /check/report/, isIncomingRefused: true }
+      - { id: check-report-plan, label: レポートの移行検証計画（固定）, content: { form: data, langList: [json] }, pathPrefix: /check/report/, isIncomingRefused: true, isInternal: true }
+      - { id: check-report-exec, label: レポートの移行検証実行（その時点）, content: { form: data, langList: [json] }, pathPrefix: /check/report/, isIncomingRefused: true }
 
   # The SQL queries kept by the SQL to FetchXML tool (doc/s2f_impl_query.md),
   # written by the tool itself in the files of the asset layer, like the object of a database. A query

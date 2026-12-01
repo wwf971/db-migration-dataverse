@@ -211,7 +211,7 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
           )}
         </PartCard>
         <PartCard title="What uses it">
-          {(data.useList ?? []).length === 0 ? <Typography variant="body2" color="text.secondary">{t('Nothing uses it yet. A check plan takes its tables or option sets of concern from a scope; a migration order is computed for one.')}</Typography> : (
+          {(data.useList ?? []).length === 0 ? <Typography variant="body2" color="text.secondary">{t('Nothing uses it yet. A migration check plan takes its tables or option sets of concern from a scope; a migration order is computed for one.')}</Typography> : (
             <Stack spacing={0.5} sx={{ maxHeight: 160, overflowY: 'auto' }}>
               {data.useList.map((one) => (
                 <Box key={`${one.path}:${one.how}`} sx={{ minWidth: 0 }}>

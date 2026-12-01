@@ -194,7 +194,7 @@ export const CheckReportList = observer(function CheckReportList() {
   useEffect(() => { store.call('check/report/list').then((out) => setList(out.reportList)).catch(() => setList([])); }, [store.refreshCount]);
   const open = () => (isApp() ? fileOpenPick() : fileImportPick());
   return (
-    <Page kind="check-report" title={t('Check reports')}
+    <Page kind="check-report" title={t('Migration check execution reports')}
       lead={t('Reports read from files: what an execution found when its report was written, complete or not, opened where the file is or imported. Each says which execution it is of and follows none of it. The report of an execution here is under that execution.')}
       action={<ActionButton icon={<FileOpenOutlined />} variant="contained" onClick={open}>{isApp() ? 'Open a report file…' : 'Import a report file…'}</ActionButton>}>
       <Section>
@@ -218,31 +218,45 @@ export const CheckReportList = observer(function CheckReportList() {
 
 // A report of an execution written as a file, at any moment of it: one question a step (the plan, the
 // execution, the file, then what will be written), then where (the system's dialog), or a download
-function CheckReportExport({ id, name, onClose }) {
+// A report of an execution written as a file (doc/dmt_impl_execution.md#a-report-as-a-file), of either
+// tool: kind check (a migration check execution: check/exec/export) or mig (a migration execution:
+// mig-exec/export). A questionnaire: the plan with it, the execution with it, one YAML file or a zip
+const EXPORT_KIND = {
+  check: { api: 'check/exec', busy: 'check-report-export', stateOf: (exec) => <CheckExecStateChip key="state" exec={exec} />, isComplete: (exec) => exec.state === 'complete',
+    noExecText: 'Each receipt carries the first rows of each outcome; the rest stays with the execution here.', what: 'the report: its receipts, its runs, its log, its errors',
+    planText: 'Its parameters, its tables and its actions as the execution ran them: read with the report as a document or as its scenes, whatever becomes of the plan.' },
+  mig: { api: 'mig-exec', busy: 'mig-report-export', stateOf: (exec) => <StatusChip key="state" status={exec.state === 'exited' ? 'done' : exec.state === 'ongoing' ? 'running' : 'pending'} label={t(exec.state ?? '')} />,
+    isComplete: (exec) => exec.state === 'exited', noExecText: 'The report carries the counts of every table and action, and the first record of each failure; every record stays with the execution here.',
+    what: 'the report: its counts by table, its actions, its runs, its log, its errors',
+    planText: 'Its databases, its tables, its table maps and the actions it compiled to as the execution froze them: read with the report, whatever becomes of the plan.' },
+};
+
+export function ReportExportDialog({ id, name, onClose, kind = 'check' }) {
+  const K = EXPORT_KIND[kind];
   const [isPlan, setPlan] = useState('with');
   const [isExec, setExec] = useState('without');
   const [container, setContainer] = useState('yaml');
   const [exec, setExecData] = useState(null);
   const [size, setSize] = useState(null);
   useEffect(() => {
-    store.call('check/exec/get', { id }).then(setExecData).catch(() => setExecData(null));
-    store.call('check/exec/export/size', { id }).then(setSize).catch(() => setSize(null));
-  }, [id]);
+    store.call(`${K.api}/get`, { id }).then(setExecData).catch(() => setExecData(null));
+    store.call(`${K.api}/export/size`, { id }).then(setSize).catch(() => setSize(null));
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const isExecHeld = isExec === 'with';
   const chosen = isExecHeld ? 'zip' : container;
   const zipWhy = t('The execution as it was carries its run folder (the outcome of every row): only a zip holds files.');
-  const write = () => store.run('check-report-export', async () => {
+  const write = () => store.run(K.busy, async () => {
     const param = { id, isPlan: isPlan === 'with', isExec: isExecHeld };
     const fileName = fileNameOfResource(t('{name} report', { name }), chosen);
     if (isApp()) {
       const picked = (await window.dmtApp.fileSavePick({ title: t('Write the report of {name}', { name }), defaultPath: fileName, filterList: filterListOf(chosen) })).data?.path;
       if (!picked) return null;
       const lower = picked.toLowerCase();
-      const out = await store.call('check/exec/export', { ...param, path: picked, container: lower.endsWith('.zip') ? 'zip' : lower.match(/\.ya?ml$/) ? 'yaml' : chosen });
+      const out = await store.call(`${K.api}/export`, { ...param, path: picked, container: lower.endsWith('.zip') ? 'zip' : lower.match(/\.ya?ml$/) ? 'yaml' : chosen });
       store.dialogClose();
       return out;
     }
-    const out = await store.call('check/exec/export', { ...param, container: chosen, fileName });
+    const out = await store.call(`${K.api}/export`, { ...param, container: chosen, fileName });
     await exportFileDownload('file/download', out.exportId);
     store.dialogClose();
     return out;
@@ -252,14 +266,14 @@ function CheckReportExport({ id, name, onClose }) {
     { id: 'plan', label: t('The plan'), title: t('Should the file hold the plan the execution ran?'), isReady: true,
       lead: t('The report says which version of which plan it ran either way.'),
       body: <ChoiceCards value={isPlan} onChange={setPlan} label={t('The plan')} optionList={[
-        { value: 'with', label: t('With the plan, as frozen'), description: t('Its parameters, its tables and its actions as the execution ran them: read with the report as a document or as its scenes, whatever becomes of the plan.') },
+        { value: 'with', label: t('With the plan, as frozen'), description: t(K.planText) },
         { value: 'without', label: t('Without it'), description: t('The report says where its plan came from, and nothing more of it.') },
       ]} /> },
     { id: 'exec', label: t('The execution'), title: t('Should the file hold the execution as it was?'), isReady: true,
       lead: t('The execution as it is now: its state, its workers, its batches, its runs, and its run folder with the outcome of every row.'),
       body: <ChoiceCards value={isExec} onChange={setExec} label={t('The execution')} optionList={[
         { value: 'with', label: t('With the execution, as it was'), description: size ? t('Every row can be read from the file: {rows} rows, {count} files, {size} before they are packed.', { rows: rowCount, count: size.fileCount, size: sizeText(size.size) }) : t('Every row can be read from the file.') },
-        { value: 'without', label: t('Without it'), description: t('Each receipt carries the first rows of each outcome; the rest stays with the execution here.') },
+        { value: 'without', label: t('Without it'), description: t(K.noExecText) },
       ]} /> },
     { id: 'file', label: t('The file'), title: t('One YAML file, or a zip?'), isReady: true,
       body: <ChoiceCards value={chosen} onChange={setContainer} label={t('The file')} optionList={[
@@ -267,19 +281,21 @@ function CheckReportExport({ id, name, onClose }) {
         { value: 'zip', label: t('A zip of YAML files'), description: t('A folder of files, packed: the report, what goes with it, and the run folder when the execution does.') },
       ]} /> },
     { id: 'review', label: t('Review'), title: t('Write this report?'), isReady: true,
-      lead: exec && exec.state !== 'complete' ? t('It is not complete: the report says what it found so far, the runs and why they stopped, and the errors met.') : undefined,
+      lead: exec && !K.isComplete(exec) ? t('It is not complete: the report says what it found so far, the runs and why they stopped, and the errors met.') : undefined,
       body: (
         <KeyValue item={[
           ['Execution', name],
-          ['State now', exec ? <CheckExecStateChip key="state" exec={exec} /> : ''],
-          ['What goes in', [t('the report: its receipts, its runs, its log, its errors'), isPlan === 'with' ? t('the plan, as frozen') : '', isExecHeld ? t('the execution, as it was, with every row') : ''].filter(Boolean).join(' · ')],
+          ['State now', exec ? K.stateOf(exec) : ''],
+          ['What goes in', [t(K.what), isPlan === 'with' ? t('the plan, as frozen') : '', isExecHeld ? t('the execution, as it was, with every row') : ''].filter(Boolean).join(' · ')],
           ['The file', chosen === 'zip' ? t('A zip of YAML files') : t('One YAML file')],
           ['Where', isApp() ? t('Chosen next, in the dialog of the system') : t('Downloaded by the browser')],
         ]} />
       ) },
   ];
-  return <StepDialog title={t('Write a report of {name}', { name })} stepList={stepList} finishLabel={isApp() ? t('Choose where…') : t('Download')} finishIcon={<SaveAltOutlined />} busyKey="check-report-export" onFinish={write} onClose={onClose} />;
+  return <StepDialog title={t('Write a report of {name}', { name })} stepList={stepList} finishLabel={isApp() ? t('Choose where…') : t('Download')} finishIcon={<SaveAltOutlined />} busyKey={K.busy} onFinish={write} onClose={onClose} />;
 }
+
+const CheckReportExport = (props) => <ReportExportDialog kind="check" {...props} />;
 
 function CheckReportRemove({ reportKey, name, onClose }) {
   return (

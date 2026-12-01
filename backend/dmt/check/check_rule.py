@@ -16,11 +16,11 @@ row in the target (identify), and how each column of the pair is judged the same
                  hold the same values: match is a logic expression (dmt/logic) whose leaves are pairs
                  of columns of the two records, { source, target }, each the same as its type means
       choice     choice { by: value } the same option value; { by: label } the same label; { by: map,
-                 map } through an option set map: { from: schema, param, key } one of a migration schema
+                 map } through an option set map: { from: mig-plan, param, key } one of a migration plan
                  given to the plan, { from: plan, key } one of the plan, { from: inline, optionList, onMissing }
       ignore     not compared: the same as a pipeline ending in the operator abandon (廃棄)
 
-Rules are written in an action (inline), or taken from the table map of a migration schema
+Rules are written in an action (inline), or taken from the table map of a migration plan
 (rule_list_of_table_map: what the migration wrote is what the check expects), or proposed from the
 names of the columns (rule_list_propose). rule_compile turns one into what a batch runs: every name
 resolved against the tables as read, every way of comparing a pipeline.
@@ -32,7 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from dmt.core.error import invalid
 from dmt.logic import logic_check, logic_is_empty, logic_leaf_list, logic_map, logic_text
 from dmt.etl import OP_DESCRIPTIVE, step_check, step_list_is_abandoned, step_list_text, step_type_class_after, step_type_problem, type_class_of
-from dmt.mig.mig_schema import ON_MISSING_LIST
+from dmt.plan.plan_choice import ON_MISSING_LIST
 from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SYSTEM_COLUMN_REASON, type_compatible
 from dmt.suggest import EXCLUDE_DEFAULT, column_match
 
@@ -40,7 +40,7 @@ COMPARE_LIST = ['same', 'pipeline', 'lookup', 'choice', 'ignore']
 IDENTIFY_BY_LIST = ['guid', 'key']
 LOOKUP_BY_LIST = ['id', 'name', 'record']
 CHOICE_BY_LIST = ['value', 'label', 'map']
-CHOICE_MAP_FROM_LIST = ['schema', 'plan', 'inline']
+CHOICE_MAP_FROM_LIST = ['mig-plan', 'plan', 'inline']
 
 
 # ---------- rules as they are written
@@ -108,11 +108,11 @@ def lookup_record_check(lookup: dict) -> dict:
 
 def choice_map_ref_check(ref: Any) -> dict:
     if not isinstance(ref, dict) or ref.get('from') not in CHOICE_MAP_FROM_LIST:
-        raise invalid(f'an option set map is named { {"from": " | ".join(CHOICE_MAP_FROM_LIST)} }: one of a migration schema given to the plan (param, key), one of the plan (key), or its own (optionList)')
-    if ref['from'] == 'schema':
+        raise invalid(f'an option set map is named { {"from": " | ".join(CHOICE_MAP_FROM_LIST)} }: one of a migration plan given to the plan (param, key), one of the plan (key), or its own (optionList)')
+    if ref['from'] == 'mig-plan':
         if not ref.get('param') or not ref.get('key'):
-            raise invalid('an option set map of a migration schema names the parameter of the schema and the key of the map')
-        return {'from': 'schema', 'param': str(ref['param']), 'key': str(ref['key'])}
+            raise invalid('an option set mapping of a migration plan names the parameter of the migration plan and the key of the mapping')
+        return {'from': 'mig-plan', 'param': str(ref['param']), 'key': str(ref['key'])}
     if ref['from'] == 'plan':
         if not ref.get('key'):
             raise invalid('an option set map of the plan names its key')
@@ -196,12 +196,14 @@ def rule_list_propose(source_table: dict, target_table: dict, exclude_list: Opti
 
 
 def rule_list_of_table_map(table_map: dict, source_table: dict, target_table: dict, table_map_by_target: Dict[str, dict], schema_param: str) -> Tuple[List[dict], List[str]]:
-    """The rules a table map of a migration schema means: what the migration writes into a column is
-    what the check expects to find there. Answers the rules and what was left out, in words.
+    """The rules a table map of a migration plan means (its view by the logical names of its tables:
+    dmt/mig/mig_plan.py map_view_of): what the migration writes into a column is what the check expects
+    to find there. Answers the rules and what was left out, in words. schema_param: the parameter of the
+    migration plan its option set mappings are of.
 
         copy        the same value; through its steps, a pipeline; a lookup, the same record: by its id,
                     or by its name when the table it refers to is found by key (its ids differ)
-        choice      through the option set map it names (of the schema, or its own)
+        choice      through the option set mapping it names (of the migration plan, or its own)
         const       the constant
         skip, undecided   not compared
     """
@@ -213,7 +215,7 @@ def rule_list_of_table_map(table_map: dict, source_table: dict, target_table: di
         source, target = entry.get('source'), entry.get('target')
         if process in ('skip', 'undecided'):
             if source:
-                rule_list.append({'source': source, 'compare': 'ignore', 'reason': entry.get('reason') or ('not migrated' if process == 'skip' else 'undecided in the migration schema')})
+                rule_list.append({'source': source, 'compare': 'ignore', 'reason': entry.get('reason') or ('not migrated' if process == 'skip' else 'undecided in the migration plan')})
             continue
         if (source and source == source_table.get('primaryId')) or (target and target == target_table.get('primaryId')):
             continue  # the id: what a row is found by, not a column compared
@@ -222,7 +224,7 @@ def rule_list_of_table_map(table_map: dict, source_table: dict, target_table: di
             continue
         if process == 'choice':
             if entry.get('choiceMap'):
-                ref: Optional[dict] = {'from': 'schema', 'param': schema_param, 'key': entry['choiceMap']}
+                ref: Optional[dict] = {'from': 'mig-plan', 'param': schema_param, 'key': entry['choiceMap']}
             elif entry.get('choiceMapInline') is not None:
                 ref = {'from': 'inline', 'optionList': list(entry['choiceMapInline'].get('optionList') or []), 'onMissing': entry.get('onMissing') or entry['choiceMapInline'].get('onMissing') or 'fail'}
             else:
@@ -232,7 +234,7 @@ def rule_list_of_table_map(table_map: dict, source_table: dict, target_table: di
         step_list = [dict(step) for step in entry.get('stepList') or [] if step.get('op') not in OP_DESCRIPTIVE]
         described = [step for step in entry.get('stepList') or [] if step.get('op') in OP_DESCRIPTIVE]
         if described:
-            note_list.append(f'{source or target}: {len(described)} steps only described in the schema are not checked')
+            note_list.append(f'{source or target}: {len(described)} steps only described in the migration plan are not checked')
         tcol = target_by.get(target or '')
         if step_list:
             rule_list.append({'source': source, 'target': target, 'compare': 'pipeline', 'stepList': step_list})
@@ -274,7 +276,7 @@ class RuleContext:
         self.choice_map_get = choice_map_get
         self.problem_add = problem_add
         # a dependency not as expected (doc/chk_impl.md#dependencies): a column, an option set, a table a
-        # lookup refers to, a mapping of a schema that is not there. missing_add(kind, where, message,
+        # lookup refers to, a mapping of a migration plan that is not there. missing_add(kind, where, message,
         # **detail): an abnormality, and what needs it is left out; not given, it is an error
         self.missing_add = missing_add or (lambda kind, where, message, **detail: problem_add('error', where, message))
 
@@ -385,9 +387,9 @@ def rule_compile(rule: dict, index: int, ctx: RuleContext) -> Optional[dict]:
     map_ref = choice.get('map') or {}
     found, problem = ctx.choice_map_get(map_ref)
     if not found:
-        if map_ref.get('from') == 'schema' and map_ref.get('key'):
-            # a mapping of a migration schema parameter: a dependency, gone or of a schema not bound
-            ctx.missing_add('choice-map-missing', where, problem, param=map_ref.get('param'), map=map_ref.get('key'))
+        if map_ref.get('from') == 'mig-plan' and map_ref.get('key'):
+            # a mapping of a migration plan parameter: a dependency, gone or of a migration plan not bound
+            ctx.missing_add('choice-map-missing', where, problem, param=map_ref.get('param'), choiceMap=map_ref.get('key'))
         else:
             ctx.problem_add('error', where, problem or 'an option set column compared through a map names the map')
         return None

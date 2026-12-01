@@ -48,7 +48,7 @@ class ExampleDataCase(unittest.TestCase):
         for name in ('small-1', 'small-2', 'medium-1'):
             one = self.instance(name)
             self.assertTrue(one['isComplete'], name)
-            for kind in ('database', 'connection', 'pool', 'mig-schema', 'mig-plan', 'mig-exec', 'check-plan', 'check-exec'):
+            for kind in ('database', 'connection', 'pool', 'mig-plan', 'mig-exec', 'check-plan', 'check-exec'):
                 self.assertGreaterEqual(one['countByKind'].get(kind, 0), 1, (name, kind))
             self.assertTrue(one['itemDir'].endswith(os.path.join('item', 'example', name)))
             self.assertTrue(os.path.isdir(self.project.path('example', name, 'local-db', 'source')))
@@ -95,13 +95,13 @@ class ExampleDataCase(unittest.TestCase):
 
     def test_4_remove_takes_an_instance_whole_whatever_was_changed_in_it(self):
         from dmt.mig.mig_exec import MigExec
-        from dmt.mig.mig_plan import plan_derive
+        from dmt.mig.mig_plan import plan_create
         call = lambda name, **arg: api_call(name, arg, ApiContext(self.root))  # noqa: E731
         made = self.made['small-1']
         # changed, made in, removed from, run: what a person does to an example after it is made
         DatabaseStore(self.project).update(made['database']['source'], {'description': 'changed by a person'})
-        derived = plan_derive(self.project, made['schema'], 'derived later')
-        self.assertEqual(derived['partition'], 'example/small-1')
+        later = plan_create(self.project, made['database']['source'], made['database']['target'], 'made later', table_list=['new_area'])
+        self.assertEqual(later['partition'], 'example/small-1')
         self.assertEqual(call('diagram/remove', id=next(one['id'] for one in call('diagram/list')['data']['diagramList'] if one['partition'] == 'example/small-1'))['code'], 0)
         one = MigExec(self.project, made['exec'])
         for step in one.step_list():

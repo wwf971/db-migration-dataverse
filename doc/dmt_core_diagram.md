@@ -2,10 +2,10 @@
 
 # Diagram
 
-A **diagram** (`/diagram/{id}`) is an explanation drawn with react-doc's card diagram framework: one diagram, scenes of the flexible switch, an animation, or the scenes a migration object of cloud-dev-vis generates. It is a resource of its own, and **any resource may have diagrams attached** to it, as an explanation: a schema, a plan, a database, an execution. A diagram is never needed: nothing reads it but a person.
+A **diagram** (`/diagram/{id}`) is an explanation drawn with react-doc's card diagram framework: one diagram, scenes of the flexible switch, an animation, or the scenes a migration object of cloud-dev-vis generates. It is a resource of its own, and **any resource may have diagrams attached** to it, as an explanation: a database, a migration plan, an execution. A diagram is never needed: nothing reads it but a person.
 
 ```text
-/mig-schema/abc  ◀── explains ── diagram "how a row is found"      held: the diagram is its data
+/mig-plan/abc    ◀── explains ── diagram "how a row is found"      held: the diagram is its data
 /mig-plan/def    ◀── explains ── diagram "verification flow"  ◀── imported: source "doc page of the project"
                                  diagram "post-processing"    ◀──           (one source, several diagrams)
 ```

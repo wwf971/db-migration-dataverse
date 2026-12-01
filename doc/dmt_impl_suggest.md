@@ -12,7 +12,7 @@ target tables ┘                                                    │
                               a form: the likeliest taken as its first value, the others one click away
 ```
 
-Each suggestion is a function of tables in the neutral form ([dmt_core_database.md](dmt_core_database.md#readings)), with nothing of a migration or of a check in it (`backend/dmt/suggest/`), declared once in `SUGGEST_LIST` so a tool lists what it can ask for (`suggest/list`):
+Each suggestion is a function of tables in the neutral form ([dmt_core_database.md](dmt_core_database.md#readings)), with nothing of a migration or of a migration check in it (`backend/dmt/suggest/`), declared once in `SUGGEST_LIST` so a tool lists what it can ask for (`suggest/list`):
 
 | suggestion | given | answers | module |
 | --- | --- | --- | --- |
@@ -55,11 +55,11 @@ Everything starts from two names of each thing, its logical name and its display
 
 ## Option sets of tables
 
-`choice_list_of_tables(tables, option sets, kind)`: **the option sets the columns of some tables use**, the local ones (of one column), the global ones (shared), or both. An option set a column names that was not read cannot be told local from global: it is said, never guessed. It is what an option set scope is derived from a table scope by, and what a check plan takes as the option sets of concern of its tables of concern ([dmt_core_scope.md](dmt_core_scope.md#of-concern)).
+`choice_list_of_tables(tables, option sets, kind)`: **the option sets the columns of some tables use**, the local ones (of one column), the global ones (shared), or both. An option set a column names that was not read cannot be told local from global: it is said, never guessed. It is what an option set scope is derived from a table scope by, and what a plan (a migration plan, a migration check plan) takes as the option sets of concern of its tables of concern ([dmt_core_scope.md](dmt_core_scope.md#of-concern)).
 
 ## The apis
 
-A suggestion is given the tables it works on as **a set of tables**: `{ plan, param }` (the tables of concern of a database parameter of a check plan) or `{ database, tableScope?, choiceScope? }` (what was read of a database, narrowed by scopes).
+A suggestion is given the tables it works on as **a set of tables**: `{ plan, param }` (the tables of concern of a database parameter of a plan, a migration plan or a migration check plan: the plan's own tables over its database as read) or `{ database, tableScope?, choiceScope? }` (what was read of a database, narrowed by scopes).
 
 | | |
 | --- | --- |
@@ -74,10 +74,10 @@ A suggestion is given the tables it works on as **a set of tables**: `{ plan, pa
 
 | where | what is suggested |
 | --- | --- |
-| *Add actions* of a check plan, **the tables of concern, paired** | every source table of concern with its likeliest target table (`suggest/table/pair`): a list of pairs, each ticked or not, its target changed where it stands (the candidates first), how likely it is beside it with why under the pointer |
+| *Add actions* of a migration check plan, **the tables of concern, paired** | every source table of concern with its likeliest target table (`suggest/table/pair`): a list of pairs, each ticked or not, its target changed where it stands (the candidates first), how likely it is beside it with why under the pointer |
 | *Add actions*, one pair of tables | the source table chosen, its likeliest target tables are proposed and the likeliest taken |
 | *Add actions*, both | **the columns of each pair are matched** (ticked by default), each pair compared the way its types call for ([chk_impl_action.md](chk_impl_action.md#rules-proposed)); the columns left out are edited there, and kept for the next time |
-| *New action…* of the scenes of a plan | the table looked into: the likeliest tables of the table read from stand first, each saying how likely |
+| *New action…* of the scenes of a migration check plan | the table looked into: the likeliest tables of the table read from stand first, each saying how likely |
 | a column rule (its form, the card of its line) | the columns of the target offered the likeliest first, each saying how likely; a way of comparing chosen takes the likeliest column when none of the same name is there |
 | a table scope | *Derive an option set scope…* ([dmt_core_scope.md](dmt_core_scope.md#in-the-app)) |
 | *Settings › Migration check* | the columns left out when columns are matched |

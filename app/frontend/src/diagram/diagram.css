@@ -94,3 +94,8 @@
   --xy-controls-button-color-hover: var(--color-fd-foreground);
   --xy-controls-button-border-color: var(--color-fd-border);
 }
+/* the lines of a code block held by a card (DynamicCodeBlock of diagram-ui-common.jsx: the component Code
+   of react-doc drawn without a page's highlighter): a fence's frame, its title above, code in a code face */
+.dmt-diagram .dmt-code-block { margin: 0; border: 1px solid var(--color-fd-border, rgba(127, 127, 127, 0.3)); border-radius: 8px; background: var(--color-fd-secondary, rgba(127, 127, 127, 0.06)); overflow: hidden; }
+.dmt-diagram .dmt-code-block-title { padding: 5px 10px; font-size: 12px; color: var(--color-fd-muted-foreground, #737373); border-bottom: 1px solid var(--color-fd-border, rgba(127, 127, 127, 0.3)); }
+.dmt-diagram .dmt-code-block-lines { margin: 0; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; white-space: pre; overflow-x: auto; tab-size: 4; }

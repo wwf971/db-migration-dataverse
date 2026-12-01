@@ -12,17 +12,17 @@ from dmt.schema.schema_check import table_view
 
 
 def _schema_table_set(project, database: dict) -> set:
-    """the logical names of the tables of this database a migration schema of the workspace freezes"""
-    from dmt.mig.mig_schema import schema_table_list_of_database
+    """the logical names of the tables of this database a migration plan of the workspace holds"""
+    from dmt.mig.mig_plan import tables_of_database
     try:
-        return set(schema_table_list_of_database(project, database['id']))
+        return set(tables_of_database(project, database['id']))
     except Exception:
         return set()
 
 
 def _full(ctx, known: DatabaseObject, canvas_id: str, version: Optional[str] = None, table_scope: Optional[dict] = None, choice_scope: Optional[dict] = None) -> dict:
     table_set = _schema_table_set(ctx.project, known.database)
-    return {**known.canvas_view(canvas_id, table_set, version, table_scope, choice_scope), 'isSchemaBound': bool(table_set)}
+    return {**known.canvas_view(canvas_id, table_set, version, table_scope, choice_scope), 'isPlanBound': bool(table_set)}
 
 
 # ---------- the names of the tables and the option sets

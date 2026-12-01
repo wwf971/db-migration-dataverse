@@ -2,7 +2,7 @@
 
 # Config
 
-**What the app is set to, about what it does**: whether the example is shown, how a new plan cuts a table into ranges. It is a **config object**: a frontend object of the type `app-config.config` of react-doc's package `app-config`, in the doc page of the workspace, beside the workspace object. Its items are **config layers**; the layers are **stacked**, and the stack gives the final config.
+**What the app is set to, about what it does**: whether the example is shown, how a migration plan cuts a table into ranges. It is a **config object**: a frontend object of the type `app-config.config` of react-doc's package `app-config`, in the doc page of the workspace, beside the workspace object. Its items are **config layers**; the layers are **stacked**, and the stack gives the final config.
 
 Three kinds of configuration, kept apart because they answer to different things:
 
@@ -41,11 +41,11 @@ Declared once, in `backend/dmt/core/app_config_declare.yaml` (key, type, default
 | --- | --- | --- | --- |
 | `language.default` | enum (`en`, `ja`) | `ja` | the language the app is shown in until a person chooses one in the header line, which is then remembered ([dmt_impl_ui.md](dmt_impl_ui.md#languages)) |
 | `example.isHidden` | boolean | `false` | every resource of every example instance (the partition `example`) is left out of the side panel, the landing pages and the lists of every tool; a path to one still opens it. Switched by *Example data* on a landing page and in *Settings › Example data* |
-| `migPlan.rangeCount` | number (1–256) | `16` | the ranges of ids a new plan cuts each table into: one batch action each ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#batches)) |
+| `migPlan.rangeCount` | number (1–256) | `16` | the ranges of ids a migration plan cuts each table into, unless it says another: one batch action each ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#batches)) |
 | `migPlan.pageSize` | number (1–5000) | `500` | the records a batch action reads and writes at once |
 | `migPlan.maxConcurrency` | number (1–64) | `8` | the actions run at once when nothing binds accounts |
-| `check.batchSize` | number (1–100000) | `1000` | the rows of a batch when a check cuts a table into batches, as it is about to check it; a plan and an action may say another ([chk_impl.md](chk_impl.md#batches)) |
-| `check.maxConcurrency` | number (1–64) | `4` | the batches of a check execution going at once; a plan may say another |
+| `check.batchSize` | number (1–100000) | `1000` | the rows of a batch when a migration check cuts a table into batches, as it is about to check it; a migration check plan and an action may say another ([chk_impl.md](chk_impl.md#batches)) |
+| `check.maxConcurrency` | number (1–64) | `4` | the batches of a migration check execution going at once; a migration check plan may say another |
 | `check.columnMatchExcludeList` | string-list | `[createdby, createdon, modifiedby, modifiedon]` | the columns never proposed for comparison when the columns of a pair of tables are matched, by logical or display name ([dmt_impl_suggest.md](dmt_impl_suggest.md#columns)); the value taken out of a layer gives the default back |
 
 ## The apis

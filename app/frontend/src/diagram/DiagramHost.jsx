@@ -123,8 +123,8 @@ const HOST_SLASH_STORE = new DocSlashStore({ slashActionById: {} });
 // standalone panel, drawn over the window; the menu of the host (above). What the boundary of a registered component asks of a
 // page (a component held by a card of a diagram: @react-doc/package/cloud-dev-vis/doc/card-diagram-impl.md#a-component-in-a-card)
 // is answered: its events go to the place that drew it (an event router of react-doc), its cells are
-// typed (a cell store of react-doc, with the slash mode), and the config (a component's keys, a package's preferences:
-// each component takes its defaults), the environment and the files it asks for are none. There is
+// typed (a cell store of react-doc, with the slash mode), and the config (a component's keys, a package's preferences,
+// a value of a document's config such as the view of a code block: each component takes its defaults), the environment and the files it asks for are none. There is
 // no document (docStore null: the framework reads it as no page; a card gives the component its
 // sourcePath). services: what an app answers itself among them:
 //   assetStore     refLoad(ref), refQuery(ref) as a doc page's asset store answers them, for the items
@@ -135,7 +135,7 @@ const HOST_SOURCE_STORE = { configDoc: {}, fileUrlGet: () => null, sourceService
 const HOST_STORES = {
   compById: {}, sourceStore: HOST_SOURCE_STORE, docStore: null,
   componentConfig: HOST_COMPONENT_CONFIG, compStateStore: null, findStore: null, compConfigHost: { panelComponent: DocPanelStandalone }, blockPopupStore: null, assetStore: null,
-  eventRouter: new DocEventRouter(), cellStore: new DocCellStore({ stores: { slashStore: HOST_SLASH_STORE, sourceStore: HOST_SOURCE_STORE } }), configStore: { compConfigGet: () => ({}), packageConfigGet: () => ({}) },
+  eventRouter: new DocEventRouter(), cellStore: new DocCellStore({ stores: { slashStore: HOST_SLASH_STORE, sourceStore: HOST_SOURCE_STORE } }), configStore: { compConfigGet: () => ({}), packageConfigGet: () => ({}), valueDocGet: () => undefined },
   envStore: { envService: Object.freeze({ kindGet: () => 'app', isCapable: () => false, reasonGet: () => 'outside a doc page' }) },
 };
 const resolveNone = () => undefined;
@@ -396,10 +396,12 @@ export function DiagramScenesDoc({ source, viewKey, registry = powerPlatformNode
 //   onAt     ({ path, camera }): where the reader is in the session, for the viewport drawn after it
 //   featureList   as for DiagramEdit: offered for every scene edited, beside those the document names
 //            (its own `featureList`); the tab Scenes of the panel is there in any case
-export function DiagramScenesEdit({ source, viewKey, barElement, registry = powerPlatformNodeRegistry, services, featureList, status = 'editing', message = '', height = FILL_HEIGHT, onDraft, onSave, onCancel, at, onAt, assetHome }) {
+//   createSourceList, createActionList   as for DiagramEdit: what the panel of a double click offers in
+//            every scene edited, beside the kinds of the registry (lists kept the same across renders)
+export function DiagramScenesEdit({ source, viewKey, barElement, registry = powerPlatformNodeRegistry, services, featureList, createSourceList, createActionList, status = 'editing', message = '', height = FILL_HEIGHT, onDraft, onSave, onCancel, at, onAt, assetHome }) {
   const Comp = switchCompOf(registry);
-  const config = useMemo(() => ({ isEdit: true, edit: { modeId: 'visual', session: { status, message }, at, onAt }, featureList, sourcePath: viewKey, blockIndex: 0, instanceId: viewKey, height, ...(assetHome ? { assetHome } : {}) }),
-    [status, message, viewKey, height, at, onAt, featureList, assetHome]);
+  const config = useMemo(() => ({ isEdit: true, edit: { modeId: 'visual', session: { status, message }, at, onAt }, featureList, createSourceList, createActionList, sourcePath: viewKey, blockIndex: 0, instanceId: viewKey, height, ...(assetHome ? { assetHome } : {}) }),
+    [status, message, viewKey, height, at, onAt, featureList, createSourceList, createActionList, assetHome]);
   const onEvent = useCallback(async (name, payload) => {
     if (name === 'editDraftChange') onDraft?.(payload);
     else if (name === 'editSubmitRequest') await onSave?.(payload);

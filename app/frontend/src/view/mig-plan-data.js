@@ -1,7 +1,8 @@
-// What the pages of a migration schema compute from it (doc/dmt_core_mig_schema.md): the processes of
-// a column and their words, the rows of a table map (every column of the source table, decided or
-// not), the option pairs proposed from names. Pure:
-// the views (MigSchema.jsx, MigSchemaDialog.jsx) and the tests use it alike.
+// What the pages of a migration plan compute from it (doc/dmt_core_mig_plan.md): the processes of a column
+// and their words, the rows of a table map (every column of the source table, decided or not), the option
+// pairs proposed from names. Pure: the views (MigPlan.jsx, MigPlanDialog.jsx) and the tests use it alike.
+// What they read of a plan is its view by the logical names of its tables (graph/mig-map-scenes.js
+// migPlanMapView): its sides (frozen: the tables of the plan, the version each map reads), its maps.
 
 // how a column is processed, in the order a reader decides it
 export const PROCESS_LIST = ['copy', 'choice', 'const', 'skip', 'undecided'];
@@ -17,16 +18,16 @@ export const ON_MISSING_LIST = ['fail', 'null', 'keep'];
 export const ON_MISSING_LABEL = { fail: 'The record fails', null: 'Written empty', keep: 'Kept as it is' };
 
 // The operators of a step, their parameters and a step in words are the ETL module's (etl/etl-op.js,
-// doc/dmt_impl_etl_ops.md): one declaration for the migration schema and for the check actions
+// doc/dmt_impl_etl_ops.md): one declaration for the migration plan and for the check actions
 
-// ---------- the frozen sides
+// ---------- the sides: the tables of the plan
 
-export function frozenTableOf(schema, side, logical) {
-  return (schema?.frozen?.[side]?.tableList ?? []).find((table) => table.logical === logical) ?? null;
+export function frozenTableOf(view, side, logical) {
+  return (view?.frozen?.[side]?.tableList ?? []).find((table) => table.logical === logical) ?? null;
 }
 
-export function frozenChoiceOf(schema, side, name) {
-  return (schema?.frozen?.[side]?.choiceList ?? []).find((choice) => choice.name === name) ?? null;
+export function frozenChoiceOf(view, side, name) {
+  return (view?.frozen?.[side]?.choiceList ?? []).find((choice) => choice.name === name) ?? null;
 }
 
 export const NUMBER_TYPE_SET = new Set(['Integer', 'BigInt', 'Decimal', 'Double', 'Money']);
@@ -40,9 +41,9 @@ export function constValueOf(text, type) {
 
 // ---------- the rows of a table map: every entry, and every column of the source no entry names
 //   [{ index (of the entry, null: none yet), entry, sourceColumn, targetColumn }]
-export function tableMapRowList(schema, map) {
-  const source = frozenTableOf(schema, 'source', map.source ?? map.key);
-  const target = map.target ? frozenTableOf(schema, 'target', map.target) : null;
+export function tableMapRowList(view, map) {
+  const source = frozenTableOf(view, 'source', map.source ?? map.key);
+  const target = map.target ? frozenTableOf(view, 'target', map.target) : null;
   const columnOf = (table, logical) => (table?.columnList ?? []).find((column) => column.logical === logical) ?? null;
   const rowList = (map.columnList ?? []).map((entry, index) => ({ index, entry, sourceColumn: entry.source ? columnOf(source, entry.source) : null, targetColumn: entry.target ? columnOf(target, entry.target) : null }));
   const named = new Set((map.columnList ?? []).map((entry) => entry.source).filter(Boolean));
@@ -69,11 +70,10 @@ export function optionPairPropose(sourceChoice, targetChoice) {
   });
 }
 
-// the problems of one table map, or of one option set mapping (mig-schema/check words them "table {source} · …")
-export const problemListOfTable = (problemList, source) => (problemList ?? []).filter((one) => one.where === `table ${source}` || one.where.startsWith(`table ${source} · `));
-export const problemListOfChoice = (problemList, key) => (problemList ?? []).filter((one) => one.where === `option set mapping ${key}`);
+// the problems of one option set mapping (mig-plan/get words them "option set mapping {name} · …")
+export const problemListOfChoice = (problemList, name) => (problemList ?? []).filter((one) => one.where === `option set mapping ${name}` || one.where.startsWith(`option set mapping ${name} · `));
 
-// the default tables of concern of a new schema: the custom tables of the source the target has by name
+// the default tables of a new plan: the custom tables of the source the target has by name
 export function tableConcernDefault(sourceTableList, targetTableList) {
   const target = new Set((targetTableList ?? []).map((one) => one.logical));
   const custom = (sourceTableList ?? []).filter((one) => one.isCustom && !one.isIntersect).map((one) => one.logical);

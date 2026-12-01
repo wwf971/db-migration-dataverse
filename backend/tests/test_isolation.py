@@ -72,10 +72,12 @@ class IsolationCase(unittest.TestCase):
 
     def test_relating_across_an_instance_is_refused(self):
         s1, s2, m1 = (self.made[name] for name in ('small-1', 'small-2', 'medium-1'))
-        # a schema of two instances (another instance of the same type, another type), of your data and an example
-        self.refused('mig-schema/create', source=s1['database']['source'], target=s2['database']['target'])
-        self.refused('mig-schema/create', source=s1['database']['source'], target=m1['database']['target'])
-        self.refused('mig-schema/create', source='mine-db', target=s1['database']['target'])
+        # a migration plan of two instances (another instance of the same type, another type), of your data and an example
+        self.refused('mig-plan/create', source=s1['database']['source'], target=s2['database']['target'], tableList=[])
+        self.refused('mig-plan/create', source=s1['database']['source'], target=m1['database']['target'], tableList=[])
+        self.refused('mig-plan/create', source='mine-db', target=s1['database']['target'], tableList=[])
+        # a parameter of an example plan bound to a database of another instance
+        self.refused('mig-plan/param/set', id=s1['plan'], param={'id': 'target', 'database': s2['database']['target']})
         # a database reached by a connection of your data, of another instance; yours by an example's
         self.refused('database/bind', id=s1['database']['source'], connection='mine-local')
         other = DatabaseStore(self.project).get(s2['database']['source'])['connectionList'][0]
@@ -91,7 +93,7 @@ class IsolationCase(unittest.TestCase):
         # a check plan of two instances, or one given a parameter of another
         self.refused('check/plan/create', name='x', paramList=[{'id': 'a', 'type': 'database', 'database': s1['database']['source']},
                                                                 {'id': 'b', 'type': 'database', 'database': m1['database']['target']}])
-        self.refused('check/plan/param/set', id=s1['checkPlan'], param={'id': 'other', 'type': 'mig-schema', 'schema': s2['schema']})
+        self.refused('check/plan/param/set', id=s1['checkPlan'], param={'id': 'other', 'type': 'mig-plan', 'plan': s2['plan']})
         self.refused('check/plan/param/set', id=s1['checkPlan'], param={'id': 'mine', 'type': 'database', 'database': 'mine-db'})
         # a scope of an example database imported into a plan of yours (it would say where it came from), a parameter
         # of a plan of one instance taking its tables of concern from a scope of another
@@ -112,9 +114,11 @@ class IsolationCase(unittest.TestCase):
         self.assertTrue(canvas['isExample'])
         pool = self.call('pool/create', database=s1['database']['target'], name='later')
         self.assertEqual(pool['partition'], 'example/small-1')
-        diagram = self.call('diagram/create', name='explains S1', attachList=[f'/mig-schema/{s1["schema"]}'])
+        diagram = self.call('diagram/create', name='explains S1', attachList=[f'/mig-plan/{s1["plan"]}'])
         self.assertEqual((diagram['partition'], diagram['example']['instance']), ('example/small-1', 'small-1'))
-        plan = self.call('check/plan/create', name='later', schema=s1['schema'])
+        plan = self.call('check/plan/create', name='later', migPlan=s1['plan'])
+        # a migration plan of the databases of an instance lies in it too
+        self.assertEqual(self.call('mig-plan/create', source=s1['database']['source'], target=s1['database']['target'], tableList=['new_area'])['partition'], 'example/small-1')
         self.assertEqual(plan['partition'], 'example/small-1')
         # a scope of an example database, of an example plan, and a migration order of the database: of the instance
         for holder in (s1['database']['source'], plan['id']):

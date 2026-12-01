@@ -45,7 +45,7 @@ EXAMPLE_FOLDER = PARTITION_EXAMPLE
 EXAMPLE_FILE = 'example.yaml'
 EXAMPLE_FORMAT = 'dmt.example/2'
 # the kinds of the resources an instance counts, as a person sees them (items under a key are parts)
-RESOURCE_KIND_LIST = ['connection', 'pool', 'database', 'canvas', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram', 'diagram-source', 'check-plan', 'check-exec']
+RESOURCE_KIND_LIST = ['connection', 'pool', 'database', 'canvas', 'mig-plan', 'mig-exec', 'diagram', 'diagram-source', 'check-plan', 'check-exec']
 # the ports the mock Web API of an instance is served on: a pair per instance, the first pair free
 WEBAPI_PORT_FIRST = 45201
 
@@ -54,11 +54,11 @@ WEBAPI_PORT_FIRST = 45201
 EXAMPLE_TYPE_LIST = [
     {'id': 'small', 'label': 'Small', 'letter': 'S', 'module': 'dmt.example.small',
      'what': 'Seven tables and about a hundred rows: users found by their sign-in name, an N:N relationship, records meant to fail or to meet '
-             'what the target has. A schema, a plan, an execution, a check plan run, diagrams.'},
+             'what the target has. A migration plan in two versions, an execution of it, a migration check plan run, diagrams.'},
     {'id': 'medium', 'label': 'Medium', 'letter': 'M', 'module': 'dmt.example.medium',
      'what': 'Thirty-six tables and several thousand rows of a facility and lease business: hierarchies, a cycle between two tables, '
              'chains of lookups, four N:N relationships, tables renamed, option sets mapped, masters found by code, tables left behind. '
-             'A schema, a plan, an execution, a check plan run; a scope of the lease business with its groups, the migration order of the tables.'},
+             'A migration plan in two versions, an execution of it, a migration check plan run; a scope of the lease business with its groups, the migration order of the tables.'},
 ]
 EXAMPLE_TYPE_BY_ID = {one['id']: one for one in EXAMPLE_TYPE_LIST}
 
@@ -83,7 +83,7 @@ def example_dir(project: Project, instance: str, *part: str) -> str:
 class ExampleBuild:
     """what a type makes an instance with: where its resources and its files go, how they are named.
     Every resource is made into the data folder of the instance (partition), or follows from what it is
-    made from (a schema of its databases, a plan of its schema), which lies there"""
+    made from (a migration plan of its databases, a check plan of its migration plan), which lies there"""
 
     def __init__(self, project: Project, instance: str, type_id: str, is_webapi: bool = False):
         self.project = project
@@ -294,7 +294,7 @@ def example_reset(project: Project, instance: str) -> dict:
 def example_create(folder: str, type_id: str = 'small', is_webapi: bool = False) -> dict:
     """a new workspace in a folder, holding an instance of an example (the command line: dmt example create DIR)"""
     example_type_get(type_id)
-    project = project_init(folder, 'Example', 'A workspace holding example data: local databases of example rows, a migration schema, a plan, an execution, a check plan')
+    project = project_init(folder, 'Example', 'A workspace holding example data: local databases of example rows, a migration plan, an execution, a migration check plan')
     step = [f'workspace     {project.root}']
     try:
         from dmt.docpage.bridge import doc_page_init

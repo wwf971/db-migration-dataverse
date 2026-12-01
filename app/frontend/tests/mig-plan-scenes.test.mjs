@@ -13,22 +13,22 @@ before(async () => {
 });
 after(async () => { await server?.close(); delete globalThis.document; });
 
-// a plan of the shape mig-plan/get answers: checks, two tables of four ranges (b looks a up), the counts after
+// what a plan compiles to (compiled of mig-plan/get): the preflight, two tables of four ranges (b looks a up), the counts after
 function planMake() {
   const range = (index) => ({ index, count: 4, lo: null, hi: null });
   const batch = (table, after) => [0, 1, 2, 3].map((index) => ({ id: `migrate.${table}.${index}`, kind: 'batch-migrate', label: `${table} · range ${index + 1} of 4`, group: `migrate.${table}`,
     dependsOn: after, operatorList: [`read.${table}`, `convert.${table}`, `write.${table}`], param: { table, range: range(index) } }));
   const actionList = [
-    { id: 'check-connection.source', kind: 'check-connection', label: 'The source answers', group: 'checks', dependsOn: [], operatorList: ['check.connection.source'], param: { side: 'source' } },
-    { id: 'check-account.target', kind: 'check-account', label: 'The accounts of the target answer', group: 'checks', dependsOn: [], operatorList: ['check.account.target'], param: { side: 'target' }, isPerRun: true },
-    ...batch('a', ['checks']), ...batch('b', ['checks', 'migrate.a']),
+    { id: 'preflight-connection.source', kind: 'preflight-connection', label: 'The source answers', group: 'preflight', dependsOn: [], operatorList: ['preflight.connection.source'], param: { side: 'source' } },
+    { id: 'preflight-account.target', kind: 'preflight-account', label: 'The accounts of the target answer', group: 'preflight', dependsOn: [], operatorList: ['preflight.account.target'], param: { side: 'target' }, isPerRun: true },
+    ...batch('a', ['preflight']), ...batch('b', ['preflight', 'migrate.a']),
     { id: 'count-compare.b', kind: 'count-compare', label: 'Every record of b accounted for', group: 'post', dependsOn: ['migrate.b'], operatorList: ['read.b'], param: { table: 'b' } },
   ];
   const groupList = [
-    { id: 'checks', kind: 'checks', label: 'Checks before', actionIdList: actionList.filter((one) => one.group === 'checks').map((one) => one.id), dependsOn: [] },
-    { id: 'migrate.a', kind: 'migrate', label: 'Migrate a', table: 'a', actionIdList: actionList.filter((one) => one.group === 'migrate.a').map((one) => one.id), dependsOn: ['checks'] },
-    { id: 'migrate.b', kind: 'migrate', label: 'Migrate b', table: 'b', actionIdList: actionList.filter((one) => one.group === 'migrate.b').map((one) => one.id), dependsOn: ['checks', 'migrate.a'] },
-    { id: 'post', kind: 'post', label: 'Checks after', actionIdList: ['count-compare.b'], dependsOn: ['migrate.b'] },
+    { id: 'preflight', kind: 'preflight', label: 'Preflight', actionIdList: actionList.filter((one) => one.group === 'preflight').map((one) => one.id), dependsOn: [] },
+    { id: 'migrate.a', kind: 'migrate', label: 'Migrate a', table: 'a', actionIdList: actionList.filter((one) => one.group === 'migrate.a').map((one) => one.id), dependsOn: ['preflight'] },
+    { id: 'migrate.b', kind: 'migrate', label: 'Migrate b', table: 'b', actionIdList: actionList.filter((one) => one.group === 'migrate.b').map((one) => one.id), dependsOn: ['preflight', 'migrate.a'] },
+    { id: 'post', kind: 'post', label: 'Counts after', actionIdList: ['count-compare.b'], dependsOn: ['migrate.b'] },
   ];
   const tableOf = (key, name) => ({ key, source: { logical: key, name, entitySet: `${key}s`, primaryId: `${key}id` }, target: { logical: `${key}2`, name: `${name} 2`, entitySet: `${key}2s`, primaryId: `${key}2id` } });
   const operatorList = ['a', 'b'].flatMap((key) => [
@@ -43,7 +43,7 @@ function planMake() {
 
 test('the groups depend on one another as the actions do, and what is reached through another is left out', () => {
   const pair = scene.groupDependencyList(planMake()).map((one) => `${one.from}>${one.to}`).sort();
-  assert.deepEqual(pair, ['checks>migrate.a', 'migrate.a>migrate.b', 'migrate.b>post']);
+  assert.deepEqual(pair, ['migrate.a>migrate.b', 'migrate.b>post', 'preflight>migrate.a']);
 });
 
 test('the root scene: a heatmap per group of batches, coloured by the states of an execution, laid out top to bottom without lines on each other', () => {
@@ -57,11 +57,11 @@ test('the root scene: a heatmap per group of batches, coloured by the states of 
   assert.deepEqual(matrix.data.cellList.map((cell) => cell.tone), ['green', 'amber', 'red', 'blue']);
   assert.equal(matrix.data.cellList[1].mark, '1');
   assert.equal(matrix.data.cellList[0].link, '/plan/migrate.a/migrate.a.0');
-  assert.equal(node['group:checks'].renderer.type, 'card-note');
-  assert.equal(node['group:checks'].link, '/plan/checks');
-  assert.equal(node['group:checks'].data.text, 'connection check ×1 · account check ×1 — waiting 2');
+  assert.equal(node['group:preflight'].renderer.type, 'card-note');
+  assert.equal(node['group:preflight'].link, '/plan/preflight');
+  assert.equal(node['group:preflight'].data.text, 'connection preflight ×1 · account preflight ×1 — waiting 2');
   assert.equal(scene.groupStateOf(plan.groupList[1], actionById), 'failed');
-  assert.ok(node['group:checks'].position.y < matrix.position.y);
+  assert.ok(node['group:preflight'].position.y < matrix.position.y);
   assert.ok(matrix.position.y < node['group:migrate.b'].position.y);
   assert.ok(node['group:migrate.b'].position.y < node['group:post'].position.y);
   // without an execution, no cell says a state
@@ -78,7 +78,7 @@ test('the root scene: a heatmap per group of batches, coloured by the states of 
 test('a group opens on its actions, an action on the chain of its operator nodes', () => {
   const plan = planMake();
   const provider = scene.planScenesBuild(plan, { registry });
-  assert.deepEqual(provider.childListGet('/plan').map((one) => one.path), ['/plan/checks', '/plan/migrate.a', '/plan/migrate.b', '/plan/post']);
+  assert.deepEqual(provider.childListGet('/plan').map((one) => one.path), ['/plan/preflight', '/plan/migrate.a', '/plan/migrate.b', '/plan/post']);
   assert.equal(provider.sceneGet('/plan/migrate.b').diagram.nodes.length, 4);
   const action = provider.sceneGet('/plan/migrate.b/migrate.b.2');
   assert.equal(action.label, 'B, range 3 of 4');

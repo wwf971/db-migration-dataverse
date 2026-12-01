@@ -19,7 +19,7 @@ project (dmt/core/graph.py; doc/chk_impl.md#as-resources):
 
     plan      -> a database           {param}        the id of the parameter the database is (source, target)
     plan      -> a connection, pool   through        what the database of a parameter is reached through
-    plan      -> a migration schema   rules from     a schema given to the plan (drawn where the schema is)
+    plan      -> a migration plan     rules from     a migration plan given to the plan (drawn where it is)
 
 An execution has no edge to the plan it was made from: it froze it into a resource of its own and says
 where it came from (its text), following none of it (doc/chk_impl.md#the-execution).
@@ -54,7 +54,7 @@ def check_graph(project: Project) -> dict:
     base_node_list, edge_list = base_graph(project, ROOT_PATH)
     node_list.extend(base_node_list)
     plans = plan_list(project)
-    node_list.append({'path': PLAN_PATH, 'parent': ROOT_PATH, 'kind': 'check-plan', 'label': 'Check plans', 'text': _count(len(plans), 'plan'), 'isCollection': True})
+    node_list.append({'path': PLAN_PATH, 'parent': ROOT_PATH, 'kind': 'check-plan', 'label': 'Migration check plans', 'text': _count(len(plans), 'plan'), 'isCollection': True})
     for one in plans:
         path = f'{PLAN_PATH}/{one["id"]}'
         version = one.get('version') or {}
@@ -68,8 +68,8 @@ def check_graph(project: Project) -> dict:
                     edge_list.append({'source': path, 'target': f'/pool/{param["pool"]}', 'label': 'through'})
                 elif param.get('connection'):
                     edge_list.append({'source': path, 'target': f'/connection/{param["connection"]}', 'label': 'through'})
-            elif param.get('type') == 'mig-schema' and param.get('schema'):
-                edge_list.append({'source': path, 'target': f'/mig-schema/{param.get("schema")}', 'label': 'rules from'})
+            elif param.get('type') == 'mig-plan' and param.get('plan'):
+                edge_list.append({'source': path, 'target': f'/mig-plan/{param.get("plan")}', 'label': 'rules from'})
         # the tables of the plan's own, under one node of them: a plan holds many
         table_list = one.get('tableSummaryList') or []
         if table_list:
@@ -84,7 +84,7 @@ def check_graph(project: Project) -> dict:
             for scope in scope_node_list(project, one['id']):
                 node_list.append({'path': scope['path'], 'parent': path, 'kind': 'scope', 'label': scope['label'], 'text': scope['text'], 'scopeType': scope['scopeType'], **example_mark(one)})
     executions = exec_list(project)
-    node_list.append({'path': EXEC_PATH, 'parent': ROOT_PATH, 'kind': 'check-exec', 'label': 'Check executions', 'text': _count(len(executions), 'execution'), 'isCollection': True})
+    node_list.append({'path': EXEC_PATH, 'parent': ROOT_PATH, 'kind': 'check-exec', 'label': 'Migration check executions', 'text': _count(len(executions), 'execution'), 'isCollection': True})
     for one in executions:
         path = f'{EXEC_PATH}/{one["id"]}'
         progress = one.get('progress') or {}
@@ -96,5 +96,5 @@ def check_graph(project: Project) -> dict:
                               'status': 'completed' if one.get('isClean') else 'warning', **example_mark(one)})
     # the reports read from files: each says which execution it is of, and relates to nothing (no edge)
     node_list.extend(report_node_list(project))
-    # an edge to a resource of another tool (a migration schema) is kept: whoever holds both graphs draws it
+    # an edge to a resource of another tool (a migration plan) is kept: whoever holds both graphs draws it
     return {'nodeList': node_list, 'edgeList': edge_list}

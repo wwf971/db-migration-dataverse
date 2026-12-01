@@ -1,12 +1,13 @@
-<!-- The engine of an execution: the journal, surviving an abrupt end, runs, pauses, per-run steps, the admission of a task and the workers it hires, a task given back; the actions of a plan as its steps; making it fast. What an execution is: dmt_core_mig_exec.md. Parent document: dmt_impl.md -->
+<!-- The engine of an execution: the journal, surviving an abrupt end, runs, pauses, per-run steps, the admission of a task and the workers it hires, a task given back; the actions of a migration plan as its steps; making it fast; what the runs did told from the journal, and a report written as a file and read again (shared by the migration execution and the migration check execution). What an execution is: dmt_core_mig_exec.md, chk_impl.md#the-execution. Parent document: dmt_impl.md -->
 
 # Executions: Implementation
 
-What an execution is to a person (its states, the accounts bound run by run, the rule of a record, the log): [dmt_core_mig_exec.md](dmt_core_mig_exec.md). This document is the machine under it: `dmt/run/` (the engine, which knows no kind of step), `dmt/mig/mig_exec.py` (an execution) and `dmt/mig/mig_exec_handler.py` (the actions as steps).
+What an execution is to a person (its plan frozen, its states, the accounts bound run by run, the rule of a record, its report): [dmt_core_mig_exec.md](dmt_core_mig_exec.md). This document is the machine under it: `dmt/run/` (the engine, which knows no kind of step; what the runs did and a report as a file, which know no kind of execution), `dmt/mig/mig_exec.py` (a migration execution) and `dmt/mig/mig_exec_handler.py` (its actions as steps). A migration check execution runs on the same engine with steps of its own ([chk_impl.md](chk_impl.md#the-execution)).
+
+The items of an execution (`{exec}`, `{exec}.frozen`: the plan as frozen, with what it compiled to, its hash checked at every run; `{exec}.report`) lie in the workspace object; what happened lies in its run folder, beside it:
 
 ```text
 run/{partition}/{exec}/
-  plan.json            the plan as it was when the execution was made: read-only, its hash checked at every run
   journal.jsonl        every event: the truth of what was done
   run.lock             who runs it now: { pid, host, runId, heartbeat }; absent while nothing runs
   control.json         a request to the run: { request: pause | stop, by }
@@ -14,7 +15,7 @@ run/{partition}/{exec}/
   outcome/{action}.jsonl   the outcome of every record an action handled
   idmap/{table}.json       source id → target id of a table found by key, with what was not found
   manual/{action}.json     a manual action said done
-  exit.json, report.json   ended by a person; the report when it is over
+  exit.json            ended by a person
 ```
 
 ## The journal
@@ -78,11 +79,11 @@ loop  take a pause or stop request (control.json, or a signal)
 
 ## The actions as steps
 
-Each action of the plan (`action_expand`: its dependencies on groups written out as the actions of those groups) is a step of one task, so `maxConcurrency` is the actions at once. A run opens per side the driver of what is bound (a pool: `DriverPool`, each worker thread one account; a connection; else the first connection of the database) and the first connection of each database for the checks.
+Each action of the plan (`action_expand`: its dependencies on groups written out as the actions of those groups) is a step of one task, so `maxConcurrency` is the actions at once. A run opens per side the driver of what is bound (a pool: `DriverPool`, each worker thread one account; a connection; else the first connection of the database) and the first connection of each database for the preflight.
 
 | kind | handler does |
 | --- | --- |
-| `check-connection`, `check-account`, `check-schema`, `check-target` | WhoAmI of the first connection; of every account bound (`TaskFatal` when one does not answer); the tables and columns the plan names read now and compared with what it resolved (a difference fails at once, no retry); a count of the target table |
+| `preflight-connection`, `preflight-account`, `preflight-table`, `preflight-target` | WhoAmI of the first connection; of every account bound (`TaskFatal` when one does not answer); the tables and columns the plan names read now and compared with what it froze (a difference fails at once, no retry); a count of the target table |
 | `manual` | waits, checking every half second (and whether it is cancelled), for `manual/{action}.json` |
 | `idmap-build` | reads the match columns of every row of the target and of the source (5000 a page): `idmap/{table}.json` |
 | `batch-migrate` | a keyset scan of its range of ids, a page at a time: each record converted (`values_of`: steps, maps, lookups through the same id or the id map), the target asked for the same ids at once (`row_get_many`; a table found by key: `row_find` per record), then `same` / `conflict` (`diff_of`: every compared column, `createdon` read for `overriddencreatedon`, times as times, numbers as numbers, ids without case) / a `create` with the id of the source; the outcomes appended, the checkpoint `{ lastId, count, pageCount, outcomeSize }`, the abnormality checked (`TaskFatal`: the execution pauses) |
@@ -102,6 +103,31 @@ Each action of the plan (`action_expand`: its dependencies on groups written out
 
 Raising throughput further (`CreateMultiple`; reading the next page while the last is written) is in [TODO](dmt_impl_TODO.md#execution).
 
+## What the runs did
+
+**What the runs of an execution did is told from its journal, never kept** (`journal_log(event_list, teller)` of `dmt/run/run_log.py`), as its state is (`state_replay` of `dmt/run/instance.py`): whatever runs on the engine, a migration execution (`dmt/mig/mig_report.py`) and a migration check execution (`dmt/check/check_log.py`) each give a **teller** saying what a step is about (`step_of`) and how a step done reads; the rest is the engine's. Its `get` answers it, so a page shows it while a run goes, and the report carries it.
+
+| | what | from the journal |
+| --- | --- | --- |
+| `runList` | every run: `{ index, runId, timeStart, timeEnd, reason, host, pid, error, ... }`; `reason` how it ended (`completed`, `paused`, `failed`, `interrupted`: ended without saying so, found by the next run), none while it goes | `run-start`, `run-end`, `run-interrupted` |
+| `logList` | **the log**: a line per thing the runs did, in their order, `{ index, time, run, level: info \| warning \| error, kind, text, …what it is about }`. `text` is the English of it for whoever reads the file; the app words a line by its `kind` and values | made (from which plan, which version), a run started (where, which process), its workers, a worker not answering and answering again, a step done (as the teller says it), a task failed (tried again, or given up), a step failed whole, a task given back by a worker that stopped answering, a pause asked, the execution ended by a person, a run ended (how, its error) |
+| `errorList` | **every error met**, `{ index, time, run, level, kind, where, message, trace?, … }`, its message whole and the trace of where it was raised (where a line of the log says its first line) | `task-fail`, `step-fail`, `task-requeue`, `worker-health`, `run-interrupted`, `run-end` |
+
+A step failing is said once, by its task; a run ending because a step failed says no error of its own. A worker asked again and again while it does not answer is said when it stops answering and when it answers again, not at every try. What a detached run printed (`run.log`: a crash says there what happened) is not in the journal: the report carries its end (`process_log_of`: the last 64 KB from a whole line, `isCut`).
+
+## A report as a file
+
+**A report is written as a file of its own at any moment of its execution, complete or not** (`dmt/run/report_file.py`): a migration check execution report (`dmt/check/check_report.py`) and a migration execution report (`dmt/mig/mig_report.py`) are each a `ReportSpec` (its kinds, its paths, how it builds the report and reads the plan and the execution) and share how a report is written and read again.
+
+| part | kind (migration / migration check) | holds |
+| --- | --- | --- |
+| (the report) | `mig-report` / `check-report` | the report as it is then (`bundle` says what goes with it) |
+| `.plan` (`isPlan`) | `mig-report-plan` / `check-report-plan` | **the plan as the execution froze it**: read as a document or as its scenes, whatever became of the plan |
+| `.exec` (`isExec`) | `mig-report-exec` / `check-report-exec` | **the execution as it was**: `{ item, view, time }`, `view` what its page drew then; and **its run folder** as files of the zip (the journal, `run.log`, the outcomes; not the lock) |
+
+- `report_pack_build(spec, project, exec, isPlan, isExec)` makes the pack ([dmt_impl_file.md](dmt_impl_file.md#the-pack)) under a new key; `report_export` writes it to a path, or for a browser to download (`file/download`). A report holding the execution is a zip (a YAML file carries no files: refused, said); without it, one YAML file or a zip. `{kind}/export/size` says what the execution would add (its files, their size, its rows) before it is chosen.
+- **A report read from a file is a resource of its own, read only** (opened as External, or imported): `{key}` the report, `{key}.plan`, `{key}.exec`, `run/{folder}/{key}/` its run folder placed from the file. **It says, and follows none of it**: which execution it is of, where its plan came from, on which databases it ran; it names nothing (`needList` empty), so the graph has no edge from it and a report of an example opens as any other. Save is refused (Save As writes a copy, its run folder with it); an imported one is removed, one opened is closed. Its records are read from the run folder it carries, refused when it was written without the execution.
+
 ## The apis
 
-[dmt_core_mig_exec.md](dmt_core_mig_exec.md#the-apis).
+[dmt_core_mig_exec.md](dmt_core_mig_exec.md#the-apis); of the migration check: [chk_impl.md](chk_impl.md#the-apis).

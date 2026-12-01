@@ -131,7 +131,7 @@ export function compareShortOf(column, word = (text) => text) {
 
 export const WAY_NONE = '';
 export const WAY_IGNORE = 'ignore';
-// a rule kept as it is written (the steps of a pipeline, a mapping of a migration schema): what
+// a rule kept as it is written (the steps of a pipeline, a mapping of a migration plan): what
 // it says is the words of its row; it is changed in the form of the action
 export const WAY_KEPT = 'kept';
 export const WAY_LIST = [['same', 'same value'], ['lookup-id', 'same record'], ['lookup-id-name', 'same id and name'], ['lookup-name', 'same name'], ['choice-value', 'same option value'], ['choice-label', 'same label']];

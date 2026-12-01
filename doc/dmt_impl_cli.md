@@ -29,7 +29,6 @@ dmt [--project DIR] [--json] …
              test ID | remove ID
   scan list DB | run DB ACTION | tables DB [--text] | table DB TABLE [--live]
   rename PATH NAME
-  mig-schema list | show ID | create SOURCE TARGET [--name --table T …] | add ID TABLE … | freeze ID SIDE | check ID | remove ID
   canvas list [--database DB] | show DB ID | create DB [--name --table T …] | add DB ID TABLE … | take DB ID TABLE … | refresh DB ID | main DB ID | duplicate DB ID [--name] | remove DB ID
   graph                               the resources of the project: their paths, what holds them, what they use
   sql translate [FILE | -] [--database DB]   a SELECT statement written as FetchXML (the problems on the error output)
@@ -38,17 +37,24 @@ dmt [--project DIR] [--json] …
                                              steps; with --out, the program written as a folder in DIR
       list | show ID                  the queries kept; one with the FetchXML it becomes
   doc init | serve [--port] | status | stop
-  mig-plan derive SCHEMA [--name --into PLAN --option k=v … --dry-run] | list | show ID | remove ID
+  mig-plan list | create SOURCE TARGET [--name --table T …] | show ID [--version V] | add ID TABLE … | tables ID
+           save ID [--new --note] | discard ID | versions ID | checkout ID VERSION [--discard]
+           option ID k=v … | remove ID          migration plans: one document in versions (dmt_core_mig_plan.md)
   mig-exec create PLAN [--name --source-pool --target-pool --max-concurrency]
            list | show ID | bind ID [--source-pool --target-pool --max-concurrency]
            run ID [--until-action --action-limit --detach] | pause ID | exit ID [--note] | done ID ACTION
            outcome ID [--action --outcome] | log ID [--since N --follow] | report ID
-  check-plan list | create [--name --schema SCHEMA] | show ID | remove ID
-             param ID [--param P] (--database DB [--connection C | --pool P] | --schema SCHEMA)
+           export ID --out FILE [--plan --exec]     its report as a file, at any moment (dmt_core_mig_exec.md#its-report)
+  mig-report list | show KEY [--log]   migration execution reports read from files (file open | import)
+  check-plan list | create [--name --mig-plan PLAN] | show ID | remove ID
+             param ID [--param P] (--database DB [--connection C | --pool P] | --mig-plan PLAN)
              add ID SOURCE TARGET [--kind row-compare|row-count]     an action for a pair of tables (param.table), its rules proposed
              try ID ACTION [--rows N]                                 an action run now, nothing kept: its receipt
+             save ID [--new --note] | discard ID | versions ID | checkout ID VERSION [--discard] | localize ID PARAM
+             tables ID | table-copy ID PARAM.TABLE [--into --logical] | table-version ID TABLE [--read --move --note]
   check-exec create PLAN [--name] | list | show ID | run ID [--detach] | pause ID | report ID
-             outcome ID ACTION [--outcome --batch] | export ID [--format json|yaml] | remove ID
+             outcome ID ACTION [--outcome --batch] | export ID [--out FILE --container yaml|zip --plan --exec] | remove ID
+  check-report list | show KEY [--log]   migration check execution reports read from files
   file kinds | inspect PATH [--tool T] | export KEY PATH [--container yaml|zip] | import PATH
        open PATH [--tool T] | list | save KEY [--as PATH --container --overwrite] | discard KEY | close KEY [--discard]
                                       resource files: written, read as a copy, or opened as External (dmt_impl_file.md)
@@ -58,7 +64,7 @@ dmt [--project DIR] [--json] …
   call NAME [JSON]                    any api                   apis       the list of the apis
 ```
 
-`mig-exec run` in the foreground prints the actions as they start and end; the first ctrl-c pauses (the actions going finish), the second stops them at their next page. Its exit code is 0 when the run completed, paused or reached its scope, 2 otherwise. `check-exec run` does the same with the batches of a check execution, and prints its receipts when it ends; `check-plan try` and `check-exec report` print a receipt as counts, the columns that differ and the first rows of each outcome (`--json`: the receipt itself).
+`mig-exec run` in the foreground prints the actions as they start and end; the first ctrl-c pauses (the actions going finish), the second stops them at their next page. Its exit code is 0 when the run completed, paused or reached its scope, 2 otherwise. `check-exec run` does the same with the batches of a migration check execution, and prints its receipts when it ends; `check-plan try` and `check-exec report` print a receipt as counts, the columns that differ and the first rows of each outcome (`--json`: the receipt itself).
 
 ## A migration from the command line
 
@@ -73,13 +79,14 @@ dmt connection secret cloud-prod --client-secret -
 dmt database add legacy --connection legacy-prod
 dmt database add cloud --connection cloud-prod
 dmt scan run legacy scan-custom && dmt scan run cloud scan-custom
-dmt mig-schema create legacy cloud --name "Legacy → Cloud"     # source, target: the schema's words
-dmt mig-schema check <schema>                   # decide what the names could not (the app), check again
-dmt mig-plan derive <schema> --name "rehearsal 1"
+dmt mig-plan create legacy cloud --name "Legacy → Cloud"       # source, target: the plan's words; maps proposed from the names
+dmt mig-plan show <plan>                        # decide what the names could not (the app), read it again
+dmt mig-plan save <plan> --new --note "rehearsal 1"
 dmt mig-exec create <plan> --target-pool <pool> && dmt mig-exec run <execution> --action-limit 20
 dmt mig-exec run <execution>                    # goes on
 dmt mig-exec outcome <execution> --outcome conflict
-dmt check-plan create --schema <schema> --name "after rehearsal 1"   # is every row there, and the same? (chk_impl.md)
-dmt check-exec create <check plan> && dmt check-exec run <check execution>
-dmt check-exec report <check execution> && dmt check-exec export <check execution> --format yaml
+dmt mig-exec export <execution> --plan --out rehearsal-1.yaml   # its report as a file, with the plan as frozen
+dmt check-plan create --mig-plan <plan> --name "after rehearsal 1"   # is every row there, and the same? (chk_impl.md)
+dmt check-exec create <migration check plan> && dmt check-exec run <migration check execution>
+dmt check-exec report <migration check execution> && dmt check-exec export <migration check execution> --out after-rehearsal-1.yaml
 ```

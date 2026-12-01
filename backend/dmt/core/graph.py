@@ -8,15 +8,16 @@ system of the ui and of the command line is this one.
     /pool, /pool/{id}                   the connection pools (their kind stands under the connections)
     /database, /database/{id}           the databases
     /database/{id}/canvas/{id}          the canvases of a database: what a scan made, what a person made
-    /mig-schema, /mig-schema/{id}       the migration schemas
-    /mig-plan, /mig-plan/{id}           the migration plans
-    /mig-exec, /mig-exec/{id}           the migration executions
+    /mig-plan, /mig-plan/{id}           the migration plans (with their scopes: /mig-plan/{id}/scope/{id})
+    /mig-exec, /mig-exec/{id}           the migration executions (a report under each: /mig-exec/{id}/report)
+    /mig-report, /mig-report/{key}      the migration execution reports read from files
     /diagram, /diagram/{id}             the diagrams
 
     node   { path, parent, kind, label, text, status?, isCollection?, isExample?, exampleInstance?, isExternal?, externalId? }
     edge   { source, target, label }: source uses target (a database its API system and its connections,
-           a schema its source and target databases, a plan its schema, an execution its plan and the
-           accounts bound to it, a diagram what it explains)
+           a plan the databases of its parameters, an execution the accounts bound to it, a diagram what
+           it explains). An execution has no edge to its plan: it froze it into a resource of its own,
+           and says where it came from without following it
 """
 from __future__ import annotations
 
@@ -27,12 +28,12 @@ from dmt.driver.registry import api_system_available_list
 from dmt.mig.diagram import diagram_list
 from dmt.mig.mig_exec import exec_list
 from dmt.mig.mig_plan import plan_list
-from dmt.mig.mig_schema import schema_list
+from dmt.mig.mig_report import report_node_list as mig_report_node_list
 from dmt.schema.database_object import KIND_TABLE_LIST, DatabaseObject
 from dmt.schema.mig_table_order import TableOrderStore
 
 COLLECTION_LIST = [('api', 'API systems'), ('connection', 'Connections'), ('pool', 'Connection pools'), ('database', 'Databases'),
-                   ('mig-schema', 'Migration schemas'), ('mig-plan', 'Migration plans'), ('mig-exec', 'Migration executions'), ('diagram', 'Diagrams')]
+                   ('mig-plan', 'Migration plans'), ('mig-exec', 'Migration executions'), ('mig-report', 'Migration execution reports'), ('diagram', 'Diagrams')]
 # what a resource holds one level down: /database/{id}/canvas/{id}, /database/{id}/scope/{id}, /database/{id}/order/{id}
 HELD_KIND_LIST = ['canvas', 'scope', 'table-order']
 # what a held diagram is, in words (the format of its data: dmt_core_diagram.md)
@@ -145,23 +146,17 @@ def project_graph(project) -> dict:
     def node(path: str, kind: str, label: str, text: str = '', **more) -> None:
         node_list.append({'path': path, 'parent': path.rsplit('/', 1)[0] or '/', 'kind': kind, 'label': label or path.rsplit('/', 1)[1], 'text': text, **more})
 
-    schemas = schema_list(project)
-    node('/mig-schema', 'mig-schema', 'Migration schemas', _count(len(schemas), 'schema'), isCollection=True)
-    for one in schemas:
-        node(f'/mig-schema/{one["id"]}', 'mig-schema', one.get('name') or one['id'], _count(one.get('tableMapCount') or 0, 'table'), **example_mark(one))
-        for side in ('source', 'target'):
-            database = (one.get(side) or {}).get('database')
-            if database:
-                edge_list.append({'source': f'/mig-schema/{one["id"]}', 'target': f'/database/{database}', 'label': side})
     plans = plan_list(project)
     node('/mig-plan', 'mig-plan', 'Migration plans', _count(len(plans), 'plan'), isCollection=True)
     for one in plans:
-        problem = one.get('problemCount') or {}
-        status = 'failed' if problem.get('error') or one.get('problem') else 'warning' if problem.get('warning') else 'done'
-        node(f'/mig-plan/{one["id"]}', 'mig-plan', one.get('name') or one['id'], _count(one.get('actionCount') or 0, 'action'), status=status, **example_mark(one))
-        schema = (one.get('schema') or {}).get('key')
-        if schema:
-            edge_list.append({'source': f'/mig-plan/{one["id"]}', 'target': f'/mig-schema/{schema}', 'label': 'derived from'})
+        version = one.get('version') or {}
+        text = one.get('problem') or _count(one.get('tableMapCount') or 0, 'table map') + (f' · v{version["number"]}' if version.get('number') else '') + (' · not saved' if version.get('isDirty') else '')
+        node(f'/mig-plan/{one["id"]}', 'mig-plan', one.get('name') or one['id'], text, **example_mark(one), **({'status': 'failed'} if one.get('problem') else {}))
+        for param in one.get('paramList') or []:
+            if param.get('type') == 'database' and param.get('database'):
+                edge_list.append({'source': f'/mig-plan/{one["id"]}', 'target': f'/database/{param["database"]}', 'label': str(param.get('id'))})
+        for scope in scope_node_list(project, one['id']) if not one.get('problem') else []:
+            node(scope['path'], 'scope', scope['label'], scope['text'], scopeType=scope.get('scopeType'), **example_mark(one))
     executions = exec_list(project)
     node('/mig-exec', 'mig-exec', 'Migration executions', _count(len(executions), 'execution'), isCollection=True)
     for one in executions:
@@ -171,14 +166,16 @@ def project_graph(project) -> dict:
         if one.get('state') == 'paused' and one.get('reason') in ('failed', 'abnormal', 'crash'):
             status = 'interrupted' if one['reason'] == 'crash' else 'failed'
         node(f'/mig-exec/{one["id"]}', 'mig-exec', one.get('name') or one['id'], text, status=status, state=one.get('state'), **example_mark(one))
-        plan = (one.get('plan') or {}).get('key')
-        if plan:
-            edge_list.append({'source': f'/mig-exec/{one["id"]}', 'target': f'/mig-plan/{plan}', 'label': 'executes'})
+        if one.get('hasReport'):
+            node(f'/mig-exec/{one["id"]}/report', 'mig-report', 'Report', 'kept', status=status, **example_mark(one))
+        # no edge to the plan: the execution froze it, and says where it came from without following it
         for side, bound in (one.get('binding') or {}).items():
             if (bound or {}).get('pool'):
                 edge_list.append({'source': f'/mig-exec/{one["id"]}', 'target': f'/pool/{bound["pool"]}', 'label': f'{side} through'})
             elif (bound or {}).get('connection'):
                 edge_list.append({'source': f'/mig-exec/{one["id"]}', 'target': f'/connection/{bound["connection"]}', 'label': f'{side} through'})
+    for one in mig_report_node_list(project):
+        node_list.append(one)
     diagrams = diagram_list(project)
     node('/diagram', 'diagram', 'Diagrams', _count(len(diagrams), 'diagram'), isCollection=True)
     for one in diagrams:

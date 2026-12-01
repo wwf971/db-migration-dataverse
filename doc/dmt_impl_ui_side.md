@@ -19,9 +19,9 @@ The side panel is **the tree of every resource, with the one shown marked in it*
 │   └─● bb EXAMPLE 2 tables ┄┄┄┘  the one shown, and dashed lines to what it uses and what uses it,
 │       ├─· Scan: every table      along a lane at the right no row reaches into
 │       └─· my canvas
-•──◯ Migration schema              a dot: it holds nothing, so there is nothing to fold
-⊞──◯ Plans
-⊟──◯ Executions
+⊞──◯ Migration plans
+⊟──◯ Migration executions
+•──◯ Migration execution reports   a dot: it holds nothing, so there is nothing to fold
 ```
 
 ## Principles
@@ -37,7 +37,7 @@ A resource, a kind, the overview: each is the same tree with another node marked
 
 **2. No line depends on who is shown.** Every place is computed from the level and the row of a node. The mark of the one shown is larger; its node is moved left by half the difference, so its center stays fixed. A branch ends at that center, beneath the circle, with a point endpoint, so it is the same whatever the size of the mark. **The drawing has a frame of its own, from the layout** (`iconTreeFrameOf`: its top left corner is the farthest left a node of the one shown can reach, `-focusShift`, whichever is shown), given to the still diagram (`frame` of `DiagramStatic`), so the larger mark of the root shown moves nothing: drawn from what lies farthest left, the whole tree moved right by a few pixels whenever the overview was shown. The folds and the slots are placed from the origin `DiagramStatic.onSize` gives, never from the corner of the block. The same holds in every tool, since every side panel is this IconTree; the landing pages are canvases with a camera, which a mark does not move.
 
-**3. It is a tree, read downward.** The overview; under it the kinds, in the order a migration goes through them (API systems, connections, databases, migration schemas, plans, executions, diagrams); under a kind its resources, in the order they were made, without the example when the config hides it (`store.graphToolShown`, the graph of the tool shown); under a resource what it holds (a database its canvases). A child stands one step to the right of its parent, on a line going down from the mark of the parent and into its own horizontally; the lines of one parent share the way down. The step is wider for children of which one has a fold or a dot, so the branch is seen past it.
+**3. It is a tree, read downward.** The overview; under it the kinds, in the order a migration goes through them (API systems, connections, databases, migration plans, migration executions, migration execution reports, diagrams); under a kind its resources, in the order they were made, without the example when the config hides it (`store.graphToolShown`, the graph of the tool shown); under a resource what it holds (a database its canvases). A child stands one step to the right of its parent, on a line going down from the mark of the parent and into its own horizontally; the lines of one parent share the way down. The step is wider for children of which one has a fold or a dot, so the branch is seen past it.
 
 **3b. What stands under a kind is a file tree, or icon nodes: the reader's choice** ([What stands under a kind](#what-stands-under-a-kind)). The kinds and the overview are icon nodes either way; the tree is the same tree in both, only drawn otherwise.
 
@@ -53,7 +53,7 @@ A resource, a kind, the overview: each is the same tree with another node marked
 
 **9. An example is marked by its name**: under the name of an icon node (a kind; `isBadgeUnder`), right after the name of a compact row and of a row of a tree, before what the row says, which gives way to it; the mark itself is the one of everywhere else ([Example resources](dmt_impl_ui.md#example-resources)).
 
-**10. What cannot be folded does not look as if it could.** A control is drawn only where it does something: an item with nothing under it (a kind with no resource, the migration schema, a page of a tool) has no fold, and nothing shaped like one, neither a box nor a `+` greyed out, which reads as *folded* and invites a click that does nothing. Its fork is marked by a small dot, smaller than a fold and round, in the color of the lines, so the trunk still shows where the item hangs. An item gains its fold when something comes under it, and loses it when the last thing goes. This holds for every fold of the panel, of either tool, and for any fold a panel of the app adds later.
+**10. What cannot be folded does not look as if it could.** A control is drawn only where it does something: an item with nothing under it (a kind with no resource, a page of a tool) has no fold, and nothing shaped like one, neither a box nor a `+` greyed out, which reads as *folded* and invites a click that does nothing. Its fork is marked by a small dot, smaller than a fold and round, in the color of the lines, so the trunk still shows where the item hangs. An item gains its fold when something comes under it, and loses it when the last thing goes. This holds for every fold of the panel, of either tool, and for any fold a panel of the app adds later.
 
 ## What stands under a kind
 
@@ -114,7 +114,7 @@ file (the default, the compact style)        icon
 | node | id | says |
 | --- | --- | --- |
 | the overview | `/` | its name |
-| a kind | `/{kind}` | its name and how many it has; the migration schema, which is one resource, stands at the first level itself |
+| a kind | `/{kind}` | its name and how many it has |
 | the instances of a kind made of two sorts | `instance:/{kind}` | *Instances*; it opens the list of the kind |
 | the tree of a kind | `tree:/{kind}` | a slot: the TreeView of the kind, its head *Queries* |
 | a resource, what it holds | `{path}` | its name; under it what the graph says of it (`text`), or how it is joined to the one shown |

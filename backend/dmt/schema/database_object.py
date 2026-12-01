@@ -20,8 +20,8 @@ name list still holds may be gone when it is read.
 
 What the tool takes a database to be while nothing names a version is its active reading
 (reading_active): every canvas joined at its head, each table as it was read last, the option sets
-with those of the head of the option-set list. A check plan works on it; a migration schema freezes
-versions it names.
+with those of the head of the option-set list. A plan copies its tables from it
+(dmt/plan/plan_table.py): a migration plan and a migration check plan alike.
 """
 from __future__ import annotations
 
@@ -72,8 +72,8 @@ SCAN_ACTION_LIST = [
      'description': 'The tables the platform brings (systemuser, team, businessunit ...).'},
     {'id': 'scan-intersect', 'label': 'Scan: N:N relationship tables', 'product': KIND_CANVAS,
      'description': 'The intersect tables of the many-to-many relationships.'},
-    {'id': 'scan-schema', 'label': 'Scan: tables of the migration schemas', 'product': KIND_CANVAS,
-     'description': 'The tables the migration schemas of the workspace name on this database, and those they look up.'},
+    {'id': 'scan-plan', 'label': 'Scan: tables of the migration plans', 'product': KIND_CANVAS,
+     'description': 'The tables the migration plans of the workspace hold of this database, and those their lookups refer to.'},
 ]
 SCAN_ACTION_BY_ID = {one['id']: one for one in SCAN_ACTION_LIST}
 NAME_LIST_LABEL_BY_KIND = {KIND_TABLE_LIST: 'Table names', KIND_CHOICE_LIST: 'Option sets'}
@@ -568,12 +568,12 @@ class DatabaseObject:
         return out
 
     def _schema_table_list(self) -> List[str]:
-        """the tables the migration schemas of the workspace name on this database (as source or as
-        target), and those they look up as frozen"""
-        from dmt.mig.mig_schema import schema_table_list_of_database
-        out = schema_table_list_of_database(self.project, self.id)
+        """the tables the migration plans of the workspace hold of this database (as source or as target),
+        and those their lookups refer to"""
+        from dmt.mig.mig_plan import tables_of_database
+        out = tables_of_database(self.project, self.id)
         if not out:
-            raise invalid('no migration schema of the workspace names a table of this database')
+            raise invalid('no migration plan of the workspace holds a table of this database')
         return sorted(out)
 
     def scan_run(self, action_id: str, progress: Optional[Callable] = None, param: Optional[dict] = None) -> dict:
@@ -629,7 +629,7 @@ class DatabaseObject:
             name_doc = self.name_list_write(KIND_TABLE_LIST, name_list, source)
             if action['product'] == KIND_TABLE_LIST:
                 return {'action': action_id, 'kind': KIND_TABLE_LIST, 'count': len(name_list), 'nameList': {'time': name_doc['time'], 'change': name_doc['change']}}
-            if action_id == 'scan-schema':
+            if action_id == 'scan-plan':
                 existing = {one['logical'] for one in name_list}
                 wanted = [logical for logical in self._schema_table_list() if logical in existing]
             else:
@@ -761,8 +761,8 @@ class DatabaseObject:
         """a canvas with what it draws: { canvas, database, itemList, tableList, externalList, diagram,
         changeList, versionList, reading, concern?, problemList }. itemList: its tables and the option
         sets their columns use (every one: local and global, state and status too) as items { key, kind,
-        path, data } of the shape of the migration schema, so the views of cloud-dev-vis draw a canvas
-        with the code drawing the schema; externalList: the tables looked up from the canvas and not on it.
+        path, data } of the shape of the migration model of cloud-dev-vis, so its views draw a canvas
+        with the code drawing the tables of a migration plan; externalList: the tables looked up from the canvas and not on it.
 
         version: one of its versions (its head without one); reading says which was read. table_scope,
         choice_scope: scopes of the database ({ scope, groupList? }, held by the database unless a
@@ -798,7 +798,7 @@ class DatabaseObject:
                                     column_skip=skip, is_external_named=True, choice_type_set=CHOICE_TYPE_SET, table_name_of=name_by.get)
             item_list.append({'key': key_by_logical[logical], 'kind': 'schema-table', 'name': data['name'], 'path': f'/canvas/schema/{db}/table/{logical}', 'data': data})
             table_list.append({'logical': logical, 'name': data['name'], 'columnCount': len(data['columnList']), 'timeRead': table_time.get(logical),
-                               'isInSchema': bool(schema_table_set and logical in schema_table_set)})
+                               'isInPlan': bool(schema_table_set and logical in schema_table_set)})
             for column in data['columnList']:
                 if column.get('lookupTable'):
                     external.setdefault(column['lookupTable'], {'logical': column['lookupTable'], 'name': column.get('lookupTableName') or column['lookupTable'],

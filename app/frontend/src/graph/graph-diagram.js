@@ -88,12 +88,12 @@ export { ROW_COMPACT };
 //   kindOrder     the order of the kinds where resources of several stand together
 //   themeList     the kinds a group of the other view is named after, the first found
 export const OVERVIEW_BY_TOOL = {
-  migration: { root: '/', kindList: ['api', 'connection', 'pool', 'database', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram'],
-    actionByKind: { connection: 'New connection', pool: 'New pool', database: 'New database', 'mig-schema': 'New migration schema', 'mig-plan': 'Derive a plan', 'mig-exec': 'New execution', diagram: 'New diagram' },
-    kindOrder: ['api', 'connection', 'pool', 'database', 'mig-schema', 'mig-plan', 'mig-exec', 'diagram'], themeList: ['mig-schema', 'check-plan', 'mig-plan', 'database', 'pool', 'connection'] },
+  migration: { root: '/', kindList: ['api', 'connection', 'pool', 'database', 'mig-plan', 'mig-exec', 'mig-report', 'diagram'],
+    actionByKind: { connection: 'New connection', pool: 'New pool', database: 'New database', 'mig-plan': 'New migration plan', 'mig-exec': 'New execution', diagram: 'New diagram' },
+    kindOrder: ['api', 'connection', 'pool', 'database', 'mig-plan', 'mig-exec', 'mig-report', 'diagram'], themeList: ['mig-plan', 'check-plan', 'database', 'pool', 'connection'] },
   check: { root: '/check', kindList: ['api', 'connection', 'pool', 'database', 'check-plan', 'check-exec', 'check-report'],
-    actionByKind: { connection: 'New connection', pool: 'New pool', database: 'New database', 'check-plan': 'New check plan' },
-    kindOrder: ['api', 'connection', 'pool', 'database', 'check-plan', 'check-exec', 'check-report'], themeList: ['check-plan', 'mig-schema', 'database', 'pool', 'connection'] },
+    actionByKind: { connection: 'New connection', pool: 'New pool', database: 'New database', 'check-plan': 'New migration check plan' },
+    kindOrder: ['api', 'connection', 'pool', 'database', 'check-plan', 'check-exec', 'check-report'], themeList: ['check-plan', 'mig-plan', 'database', 'pool', 'connection'] },
 };
 
 // a row of a block: what a file manager shows of a file
@@ -148,8 +148,17 @@ export function overviewDiagramBuild(graph, option = OVERVIEW_BY_TOOL.migration,
 //   useList        [{ user, used, isMany }] between them; isMany: one of many of a kind
 //   memberByRoot   the groups: a Map of lists of topList
 //   groupOf(path)  the group a path belongs to ([] for the overview and for a kind)
+// A resource stands on its own when nothing but collections stands between it and the root (the
+// connections, the pools under them); a collection under a resource is a folder of that resource, and
+// what is in it is held by it (the tables of a migration check plan, under its node Tables)
 export function resourceGroupBuild(graph, root = '/') {
-  const topList = graph.nodeList.filter((node) => node.path !== root && !node.isCollection && (node.parent === root || graph.get(node.parent)?.isCollection));
+  const isUnderCollectionsOnly = (node) => {
+    for (let parent = graph.get(node.parent); parent && parent.path !== root; parent = graph.get(parent.parent)) {
+      if (!parent.isCollection) return false;
+    }
+    return true;
+  };
+  const topList = graph.nodeList.filter((node) => node.path !== root && !node.isCollection && (node.parent === root || graph.get(node.parent)?.isCollection) && isUnderCollectionsOnly(node));
   const topSet = new Set(topList);
   const topOf = (path) => { let node = graph.get(path); while (node && !topSet.has(node)) node = graph.get(node.parent); return node ?? null; };
   // source uses target: the target stands at the left
@@ -204,7 +213,7 @@ const CAPTION = 22;
 const LINKED_ASPECT = 1.9;
 
 // What a group is about, in a few words over it: the names of its resources of the first kind of the
-// theme list it has (its migration schemas, its check plans), each with its kind; else of its first
+// theme list it has (its migration plans, its migration check plans), each with its kind; else of its first
 // resource. themeList: OVERVIEW_BY_TOOL[tool].themeList
 export function groupThemeOf(memberList, themeList = []) {
   for (const kind of themeList) {

@@ -26,7 +26,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from dmt.driver.base import lookup_name_key
-from dmt.etl import RowError, filter_eval, filter_is_empty, is_empty, step_list_apply, value_equal
+from dmt.etl import RowError, filter_eval, filter_is_empty, is_empty, step_list_apply, step_list_column_list, value_equal  # noqa: F401 (step_list_column_list: what others import of here)
 from dmt.logic import logic_leaf_list, logic_trace
 from dmt.run.id_range import SCAN_PAGE_SIZE, range_list_scan
 from dmt.util.ids import time_now
@@ -440,15 +440,3 @@ def action_run_once(spec: dict, env: dict, sample_max: int = 100) -> dict:
         outcome_by[batch['index']] = outcome_list
         state_list.append({'index': batch['index'], 'state': 'done', 'result': result})
     return receipt_build(spec, prepared, state_list, lambda index: outcome_by.get(index) or [], sample_max)
-
-
-TEMPLATE_COLUMN_REGEX = re.compile(r'\{([A-Za-z0-9_]+)\}')
-
-
-def step_list_column_list(step_list: Optional[List[dict]]) -> List[str]:
-    """the other columns of the row a pipeline reads: those a format template names"""
-    out: List[str] = []
-    for step in step_list or []:
-        if step.get('op') == 'format':
-            out.extend(name for name in TEMPLATE_COLUMN_REGEX.findall(str(step.get('template') or '')) if name != 'value')
-    return out

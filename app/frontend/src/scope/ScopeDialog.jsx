@@ -115,7 +115,7 @@ function ScopeImport({ holder, onClose }) {
   const one = rowList.find((row) => `${row.holder}:${row.id}` === chosen);
   return (
     <FormDialog title={t('Import a scope')} width="md" busyKey="scope-import" isDisabled={!one} actionWhy={t('Choose a scope first.')} actionLabel={t('Import')} onClose={onClose}
-      lead={t('A scope of another resource copied here: of a database into a check plan given that database, of a check plan into its database. A copy: what becomes of the scope it was taken from changes nothing of it.')}
+      lead={t('A scope of another resource copied here: of a database into a migration check plan given that database, of a migration check plan into its database. A copy: what becomes of the scope it was taken from changes nothing of it.')}
       onAction={() => act('scope-import', () => store.call('scope/import', { holder, source: { holder: one.holder, scope: one.id }, name: name.trim() }), { go: (out) => out.scope.path })}>
       {data?.error && <Alert severity="error">{data.error}</Alert>}
       {!data ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : (
@@ -169,7 +169,7 @@ function ScopeDerive({ holder, id, name, groupList: groupGiven = [], onClose }) 
 const ScopeRemove = observer(function ScopeRemove({ holder, id, name, back = '', onClose }) {
   return (
     <FormDialog title={t('Remove the scope {name}?', { name: name ?? id })} actionLabel={t('Remove')} actionColor="error" busyKey="scope-remove" onClose={onClose}
-      lead={t('Only the scope goes: the tables and option sets it names are left as they are. A scope a check plan takes its tables or option sets of concern from is not removed: choose another there first.')}
+      lead={t('Only the scope goes: the tables and option sets it names are left as they are. A scope a migration check plan takes its tables or option sets of concern from is not removed: choose another there first.')}
       onAction={() => act('scope-remove', () => store.call('scope/remove', { holder, id }), { go: back && store.path.includes(`/scope/${id}`) ? back : undefined })} />
   );
 });
@@ -196,7 +196,7 @@ function ScopeGroup({ holder, id, group, onClose }) {
 function ScopeGroupRemove({ holder, id, group, name, onClose }) {
   return (
     <FormDialog title={t('Remove the group {name}?', { name: name ?? group })} actionLabel={t('Remove')} actionColor="error" busyKey="scope-group-remove" onClose={onClose}
-      lead={t('Only the group goes: its items stay in the scope, and in their other groups. A group something names (the tables of concern of a check plan) is not removed: choose another there first.')}
+      lead={t('Only the group goes: its items stay in the scope, and in their other groups. A group something names (the tables of concern of a migration check plan) is not removed: choose another there first.')}
       onAction={() => act('scope-group-remove', () => store.call('scope/group/remove', { holder, id, group }))} />
   );
 }

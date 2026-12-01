@@ -13,7 +13,7 @@ it (an execution, a frozen plan, a report: resources of their own).
                  kind it shows, and says which tool takes any other
     partList     the parts under its key that go into its file
     draft        the part holding what a person changed and did not save yet ({ base, document }: a
-                 check plan's {id}.draft). Not a part of what is saved: what is saved is the document
+                 plan's {id}.draft, of a check or of a migration). Not a part of what is saved: what is saved is the document
                  the draft holds, else the head; a file opened as External keeps it in its temp file
     container    the container a new file is written in: yaml (one file, every item inline: small
                  resources) or zip (a folder of YAML files: a resource holding readings)
@@ -24,9 +24,9 @@ it (an execution, a frozen plan, a report: resources of their own).
                  this machine (auth.password: env:NAME, file:/path) is cut too (SECRET_KEY_LIST)
     isExternal   whether a file of it can be opened as External (else exported and imported only)
     isReadOnly   what a file of it holds is never changed here: opened, it is read, closed, written as
-                 another file (Save As), never saved (a check report: what an execution found)
+                 another file (Save As), never saved (a report: what an execution did)
     isRunFile    the files of its run folder (run/{folder}/{key}/) go into its file with it, as files of
-                 the zip (run/...): a check report holding the execution as it was (every row's outcome).
+                 the zip (run/...): a report holding the execution as it was (every row's outcome).
                  A pack carrying files is a zip: a YAML file carries none
     bareFormat   a file whose format starts so is read as a resource of the kind, its main item alone
                  (a report a version before wrote as JSON or YAML: dmt.check-report/1)
@@ -60,18 +60,21 @@ FILE_KIND: Dict[str, dict] = {
     # last), its scopes and the migration orders computed for it
     'database': {'label': 'Database', 'pathPrefix': '/database/', 'toolList': TOOL_BASE_LIST,
                  'partList': ['.table-list', '.choice-list', '.canvas.*', '.scope.*', '.table-order.*'], 'container': 'zip', 'lang': 'yaml', 'isExternal': True},
-    # a schema with the readings it froze, its table maps and option set maps
-    'mig-schema': {'label': 'Migration schema', 'pathPrefix': '/mig-schema/', 'toolList': [TOOL_MIGRATION], 'partList': ['.frozen.*', '.table.*', '.choice.*'],
-                   'container': 'zip', 'lang': 'yaml', 'isExternal': True},
-    'mig-plan': {'label': 'Migration plan', 'pathPrefix': '/mig-plan/', 'toolList': [TOOL_MIGRATION], 'partList': [], 'container': 'yaml', 'lang': 'json', 'isExternal': True},
-    # a check plan as a person works on it (its changes not saved folded in), with its own scopes
-    'check-plan': {'label': 'Check plan', 'pathPrefix': '/check/plan/', 'toolList': [TOOL_CHECK], 'partList': ['.scope.*'], 'draft': '.draft',
+    # a migration plan as a person works on it (its changes not saved folded in): its tables, its table
+    # maps, its option set mappings in it; with its own scopes. What it compiles to is never written:
+    # it is computed when the plan is read
+    'mig-plan': {'label': 'Migration plan', 'pathPrefix': '/mig-plan/', 'toolList': [TOOL_MIGRATION], 'partList': ['.scope.*'], 'draft': '.draft',
+                 'container': 'yaml', 'lang': 'json', 'isExternal': True},
+    # a migration check plan as a person works on it (its changes not saved folded in), with its own scopes
+    'check-plan': {'label': 'Migration check plan', 'pathPrefix': '/check/plan/', 'toolList': [TOOL_CHECK], 'partList': ['.scope.*'], 'draft': '.draft',
                    'container': 'yaml', 'lang': 'json', 'isExternal': True},
     'diagram': {'label': 'Diagram', 'pathPrefix': '/diagram/', 'toolList': [TOOL_MIGRATION], 'partList': [], 'container': 'yaml', 'lang': 'yaml', 'isExternal': True},
-    # what a check execution found, written as a file of its own (doc/chk_impl.md#a-report-as-a-file): the
-    # report, and as the person chose, the plan as the execution froze it and the execution as it was
+    # what an execution did, written as a file of its own (doc/dmt_impl_execution.md#a-report-as-a-file):
+    # the report, and as the person chose, the plan as the execution froze it and the execution as it was
     # (with its run folder). Read only: it says which execution it is of, and relates to nothing
-    'check-report': {'label': 'Check report', 'pathPrefix': '/check/report/', 'toolList': [TOOL_CHECK], 'partList': ['.plan', '.exec'], 'container': 'zip', 'lang': 'json',
+    'mig-report': {'label': 'Migration execution report', 'pathPrefix': '/mig-report/', 'toolList': [TOOL_MIGRATION], 'partList': ['.plan', '.exec'], 'container': 'zip',
+                   'lang': 'json', 'isExternal': True, 'isReadOnly': True, 'isRunFile': True, 'bareFormat': 'dmt.mig-report/'},
+    'check-report': {'label': 'Migration check execution report', 'pathPrefix': '/check/report/', 'toolList': [TOOL_CHECK], 'partList': ['.plan', '.exec'], 'container': 'zip', 'lang': 'json',
                      'isExternal': True, 'isReadOnly': True, 'isRunFile': True, 'bareFormat': 'dmt.check-report/'},
 }
 

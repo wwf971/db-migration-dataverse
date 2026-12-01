@@ -82,7 +82,6 @@ export const JA_FILE = {
   'Export {name}…': '{name} をエクスポート…',
   'Export…': 'エクスポート…',
   'A browser gives no path of a file: import it instead, or drop it on the window': 'ブラウザーではファイルの場所が分かりません。代わりに取り込むか、ウィンドウにドロップしてください',
-  'Shown on the page of a resource kept as a file: a database, a connection, a pool, a migration schema or plan, a check plan, a diagram': 'ファイルとして扱えるリソース（データベース、接続、プール、移行スキーマ・移行計画、検証計画、図）のページで使えます',
   // the dialogs of the system, and what an action said
   'Open a file as External': 'ファイルを外部ファイルとして開く',
   'Import a file': 'ファイルを取り込む',
@@ -99,18 +98,17 @@ export const JA_FILE = {
   '{file} saved': '{file} を保存しました',
   '{file} read again: what was not saved is gone': '{file} を読み込み直しました。未保存の変更は破棄されました',
   '{file} closed': '{file} を閉じました',
-  'A check report a version before wrote (JSON)': '以前のバージョンで書き出した検証レポート（JSON）',
   // a file of a kind read only (a check report), and one carrying the files of its run
   'What is shown is what the file holds, and nothing of it is changed here: save it as another file to write a copy.': '表示しているのはファイルの内容で、ここでは何も変更しません。コピーを書き出すには、別のファイルとして保存してください。',
   'It carries the files of its run (the outcome of every row): only a zip holds files.': '実行のファイル（全行の結果）を含みます。ファイルを含められるのは zip だけです。',
-  'Shown on the page of a resource kept as a file (a database, a connection, a pool, a migration schema or plan, a check plan, a diagram, a check report), or of a check execution: a report of it':
-    'ファイルとして保存できるリソース（データベース、接続、プール、移行スキーマ・移行計画、検証計画、ダイアグラム、検証レポート）のページ、または検証実行のページ（そのレポート）で使えます',
   // what the backend says of a report file (dmt/check/check_report.py)
   'the file of this report holds no plan: it was written without it': 'このレポートファイルには計画が含まれていません：計画なしで書き出されました',
   'the file of this report holds no execution: it was written without it': 'このレポートファイルには検証実行が含まれていません：検証実行なしで書き出されました',
   'the file of this report holds no execution, so no row but the first of each outcome its receipts carry': 'このレポートファイルには検証実行が含まれていないため、実行結果にある各結果の最初の数行しか読めません',
   'this report is opened from its file: close the file instead (the file stays where it is)': 'このレポートはファイルから開いています。代わりにファイルを閉じてください（ファイルはそのまま残ります）',
   "a report holding the execution as it was carries its run folder (every row's outcome): it is written as a zip, not as one YAML file": '当時の検証実行を含むレポートは実行フォルダー（全行の結果）を含むため、1 つの YAML ファイルではなく zip として書き出します',
+  // a report of an earlier version (file/file-act.js)
+  'A migration check execution report a version before wrote (JSON)': '以前のバージョンで書き出した移行検証実行レポート（JSON）',
 };
 
 // what the backend says of resource files (dmt/file/), with a name or a file in it

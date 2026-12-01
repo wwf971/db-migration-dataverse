@@ -207,7 +207,7 @@ class TestReportFile(ReportCase):
     def test_an_execution_of_an_example_written_and_opened(self):
         """a report says where it came from and names nothing: of an example, it opens as External still"""
         from dmt.example.small import example_check_create
-        made = example_check_create(self.project, self.example.schema_make())
+        made = example_check_create(self.project, self.example.plan_make())
         path = os.path.join(self.out, 'example.zip')
         self.call('check/exec/export', id=made['exec'], isPlan=True, isExec=True, path=path)
         opened = self.call('file/open', path=path, tool='check')

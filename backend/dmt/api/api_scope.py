@@ -1,7 +1,7 @@
 """The apis of the scopes (doc/dmt_core_scope.md), of the suggestions (doc/dmt_impl_suggest.md) and
 of the migration order of tables (doc/dmt_core_database.md#the-migration-order-of-tables).
 
-A scope is named by its holder (the id of the database or of the check plan it is kept under) and its
+A scope is named by its holder (the id of the database or of the plan (of a check, of a migration) it is kept under) and its
 id. A suggestion is given the tables it works on as **a set of tables**:
 
     { plan, param }                        the tables and option sets of concern of a database parameter
@@ -24,7 +24,7 @@ from dmt.suggest import MATCH_SCORE_MIN, PAIR_SCORE_MIN, SUGGEST_LIST, column_ma
 
 # ---------- scopes
 
-@api('scope/list', 'the scopes of a holder (a database, a check plan), each with what it matches of the database they are held against (database: one of the holder, by its id or its parameter; else its first)')
+@api('scope/list', 'the scopes of a holder (a database, a plan of a check or of a migration), each with what it matches of the database they are held against (database: one of the holder, by its id or its parameter; else its first)')
 def api_scope_list(ctx, holder: str, database: str = ''):
     return scope_store.scope_list(ctx.project, holder, database)
 
@@ -75,12 +75,12 @@ def api_scope_duplicate(ctx, holder: str, id: str, name: str = ''):
     return {'scope': scope_store.scope_duplicate(ctx.project, holder, id, name)}
 
 
-@api('scope/import', 'a scope of another holder copied into this one (source: { holder, scope }): a database\'s into a check plan given it, a plan\'s into a database; it says where it came from')
+@api('scope/import', 'a scope of another holder copied into this one (source: { holder, scope }): a database\'s into a plan given it, a plan\'s into a database; it says where it came from')
 def api_scope_import(ctx, holder: str, source: dict, name: str = ''):
     return {'scope': scope_store.scope_import(ctx.project, holder, str((source or {}).get('holder') or ''), str((source or {}).get('scope') or ''), name)}
 
 
-@api('scope/import/candidate/list', 'the scopes a holder may import: those of the databases of a check plan, those of the check plans given a database')
+@api('scope/import/candidate/list', 'the scopes a holder may import: those of the databases of a plan, those of the plans given a database')
 def api_scope_import_candidate_list(ctx, holder: str):
     return scope_store.scope_import_candidate_list(ctx.project, holder)
 
@@ -107,7 +107,7 @@ def api_scope_group_item_set(ctx, holder: str, id: str, group: str, itemList: Li
     return {'scope': scope_store.scope_group_item_set(ctx.project, holder, id, group, itemList, isIn)}
 
 
-@api('scope/group/remove', 'a group of a scope removed: its items stay in the scope; a group something names (the tables of concern of a check plan) is not removed')
+@api('scope/group/remove', 'a group of a scope removed: its items stay in the scope; a group something names (the tables of concern of a plan) is not removed')
 def api_scope_group_remove(ctx, holder: str, id: str, group: str):
     return {'scope': scope_store.scope_group_remove(ctx.project, holder, id, group)}
 
@@ -122,7 +122,7 @@ def api_scope_select(ctx, ref: dict, database: str = ''):
     return scope_store.scope_ref_select(ctx.project, ref, database)
 
 
-@api('scope/remove', 'a scope removed; one a check plan takes its tables or option sets of concern from is not')
+@api('scope/remove', 'a scope removed; one a plan (of a check, of a migration) takes its tables or option sets of concern from is not')
 def api_scope_remove(ctx, holder: str, id: str):
     return scope_store.scope_remove(ctx.project, holder, id)
 
@@ -134,13 +134,18 @@ def _table_set(project, said: Any) -> dict:
     if not isinstance(said, dict):
         raise invalid('a set of tables is { plan, param } or { database, tableScope?, choiceScope? }')
     if said.get('plan'):
-        from dmt.check.check_plan import CheckPlan
-        found = CheckPlan(project, str(said['plan'])).resolver().reading(str(said.get('param') or ''))
+        # a plan of a check or of a migration: its parameter's tables of concern (the plan's own over its database as read)
+        record = project.workspace.record(str(said['plan'])) or {}
+        if record.get('kind') == 'mig-plan':
+            from dmt.mig.mig_plan import MigPlan as Plan
+        else:
+            from dmt.check.check_plan import CheckPlan as Plan
+        found = Plan(project, str(said['plan'])).resolver().reading(str(said.get('param') or ''))
         if not found:
             raise invalid(f'the plan has no database parameter {said.get("param")}, or nothing was read of its database')
         return found
     if not said.get('database'):
-        raise invalid('a set of tables names a check plan and its parameter, or a database')
+        raise invalid('a set of tables names a plan (of a check, of a migration) and its parameter, or a database')
     from dmt.schema.database_object import DatabaseObject
     from dmt.scope.scope_set import reading_scoped, scope_ref_check
     known = DatabaseObject(project, str(said['database']))

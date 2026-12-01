@@ -55,33 +55,46 @@ sceneList:
       - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
       - {id: right, direction: in, anchor: {side: right}, isMarkerHidden: true}
       - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
-    - id: schema
-      renderer: {type: card-brief}
-      position: {x: 720, y: 150}
-      size: {width: 230, height: auto}
-      link: /overview/schema
-      data:
-        title: Migration schemas
-        icon: book
-        tone: violet
-        statList: ['what should happen, on frozen readings']
-      handles:
-      - {id: left, direction: out, anchor: {side: left}, isMarkerHidden: true}
-      - {id: right, direction: in, anchor: {side: right}, isMarkerHidden: true}
-      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
     - id: plan
       renderer: {type: card-brief}
-      position: {x: 1080, y: 150}
+      position: {x: 720, y: 150}
       size: {width: 230, height: auto}
       link: /overview/plan
       data:
         title: Migration plans
-        icon: list-checks
-        tone: slate
-        statList: ['operator nodes and actions']
+        icon: book
+        tone: violet
+        statList: ['what should happen, and how; in versions']
       handles:
       - {id: left, direction: out, anchor: {side: left}, isMarkerHidden: true}
+      - {id: right, direction: in, anchor: {side: right}, isMarkerHidden: true}
       - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: execution
+      renderer: {type: card-brief}
+      position: {x: 1080, y: 150}
+      size: {width: 230, height: auto}
+      link: /overview/execution
+      data:
+        title: Migration executions
+        icon: play
+        tone: green
+        statList: ['a plan frozen, run, paused, resumed']
+      handles:
+      - {id: left, direction: out, anchor: {side: left}, isMarkerHidden: true}
+      - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
+      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: report
+      renderer: {type: card-brief}
+      position: {x: 1080, y: 0}
+      size: {width: 230, height: auto}
+      link: /overview/execution
+      data:
+        title: Migration execution reports
+        icon: file-check
+        tone: green
+        statList: ['what an execution did; a file, read again']
+      handles:
+      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
     - id: pool
       renderer: {type: card-brief}
       position: {x: 0, y: 330}
@@ -132,19 +145,6 @@ sceneList:
         statList: ['explain any resource']
       handles:
       - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
-    - id: execution
-      renderer: {type: card-brief}
-      position: {x: 1080, y: 330}
-      size: {width: 230, height: auto}
-      link: /overview/execution
-      data:
-        title: Migration executions
-        icon: play
-        tone: green
-        statList: ['a plan run, paused, resumed']
-      handles:
-      - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
-      - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
     - id: settings
       renderer: {type: card-brief}
       position: {x: 720, y: 470}
@@ -176,25 +176,25 @@ sceneList:
       source: {nodeId: scope, handleId: top}
       target: {nodeId: reading, handleId: bottom}
       label: {text: narrows}
-    - id: schema-database
-      source: {nodeId: schema, handleId: left}
+    - id: plan-database
+      source: {nodeId: plan, handleId: left}
       target: {nodeId: database, handleId: right}
       label: {text: 'source, target'}
-    - id: plan-schema
-      source: {nodeId: plan, handleId: left}
-      target: {nodeId: schema, handleId: right}
-      label: {text: derived from}
     - id: execution-plan
-      source: {nodeId: execution, handleId: top}
-      target: {nodeId: plan, handleId: bottom}
-      label: {text: executes}
+      source: {nodeId: execution, handleId: left}
+      target: {nodeId: plan, handleId: right}
+      label: {text: 'freezes, runs'}
     - id: execution-pool
       source: {nodeId: execution, handleId: bottom}
       target: {nodeId: pool, handleId: bottom}
       label: {text: bound run by run}
-    - id: diagram-schema
+    - id: report-execution
+      source: {nodeId: report, handleId: bottom}
+      target: {nodeId: execution, handleId: top}
+      label: {text: what it did}
+    - id: diagram-plan
       source: {nodeId: diagram, handleId: top}
-      target: {nodeId: schema, handleId: bottom}
+      target: {nodeId: plan, handleId: bottom}
       label: {text: explains}
 - path: /overview/connection
   label: A connection
@@ -336,7 +336,7 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 320, y: 60}
       size: {width: 230, height: auto}
-      data: {title: Database, text: 'A database instance, speaking one API system for good. It is neither source nor target: a migration schema says which, and one database may be the source of one schema and the target of another.', tone: blue}
+      data: {title: Database, text: 'A database instance, speaking one API system for good. It is neither source nor target: a migration plan says which, and one database may be the source of one plan and the target of another.', tone: blue}
       handles:
       - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
       - {id: right1, direction: out, anchor: {side: right, offset: 0.2}, isMarkerHidden: true}
@@ -381,12 +381,12 @@ sceneList:
       data: {title: Migration order, text: 'In which order its tables can be migrated, told from their lookups as they were read: level after level, the tables looking each other up as cycles with the lookups to write in a second pass. For every table, or for those of a scope.', tone: violet}
       handles:
       - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
-    - id: schema
+    - id: plan
       renderer: {type: card-note}
       position: {x: 320, y: 290}
       size: {width: 230, height: auto}
-      link: /overview/schema
-      data: {title: Migration schemas, text: 'They make it their source, or their target, and freeze what was read of it.', tone: violet}
+      link: /overview/plan
+      data: {title: Migration plans, text: 'They make it their source, or their target, and copy in once the tables they work on, as it was read.', tone: violet}
       handles:
       - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
     - id: back
@@ -419,8 +419,8 @@ sceneList:
       source: {nodeId: scope, handleId: right}
       target: {nodeId: order, handleId: left}
       label: {text: ordered for}
-    - id: schema-database
-      source: {nodeId: schema, handleId: top}
+    - id: plan-database
+      source: {nodeId: plan, handleId: top}
       target: {nodeId: database, handleId: bottom}
       label: {text: 'source, target'}
 - path: /overview/canvas
@@ -442,12 +442,12 @@ sceneList:
       handles:
       - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
-    - id: schema
+    - id: plan
       renderer: {type: card-note}
       position: {x: 650, y: 40}
       size: {width: 230, height: auto}
-      link: /overview/schema
-      data: {title: Migration schema, text: 'A canvas made by a scan is what a migration schema freezes: the tables it holds, at a version.', tone: violet}
+      link: /overview/plan
+      data: {title: Migration plan, text: 'A table of the database as it was read is what a migration plan copies in once, as a table of its own: a newer reading changes nothing of it until a person takes it.', tone: violet}
       handles:
       - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
     - id: back
@@ -460,39 +460,39 @@ sceneList:
       source: {nodeId: database, handleId: right}
       target: {nodeId: canvas, handleId: left}
       label: {text: tables of}
-    - id: canvas-schema
+    - id: canvas-plan
       source: {nodeId: canvas, handleId: right}
-      target: {nodeId: schema, handleId: left}
-      label: {text: frozen into}
-- path: /overview/schema
-  label: A migration schema
+      target: {nodeId: plan, handleId: left}
+      label: {text: copied into}
+- path: /overview/plan
+  label: A migration plan
   diagram:
     nodes:
     - id: source
       renderer: {type: card-note}
       position: {x: 0, y: 0}
       size: {width: 230, height: auto}
-      data: {title: Source database, text: 'Legacy, as it was read: a scan of its tables and its option sets, each at a version.', tone: blue}
+      data: {title: Source database, text: 'The parameter source: bound to a database, Legacy, and bound to another at any time.', tone: blue}
       handles:
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: target
       renderer: {type: card-note}
       position: {x: 0, y: 230}
       size: {width: 230, height: auto}
-      data: {title: Target database, text: 'Cloud, as it was read. It may be the same database as the source.', tone: blue}
+      data: {title: Target database, text: 'The parameter target: Cloud. It may be the same database as the source.', tone: blue}
       handles:
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
-    - id: frozen
+    - id: tables
       renderer: {type: card-note}
       position: {x: 320, y: 90}
       size: {width: 240, height: auto}
-      data: {title: Frozen readings, text: 'The tables of concern, those they look up, their option sets: copied, each saying the reading and version it came from. A newer reading changes nothing until the schema is frozen again.', tone: slate}
+      data: {title: Tables of its own, text: 'Copied in once from a database as it was read, each assumed to be in the source or the target, kept in versions. A newer reading changes nothing until a person takes it; a table the target does not have yet is planned all the same.', tone: slate}
       handles:
       - {id: in1, direction: in, anchor: {side: left, offset: 0.25}, isMarkerHidden: true}
       - {id: in2, direction: in, anchor: {side: left, offset: 0.75}, isMarkerHidden: true}
       - {id: out1, direction: out, anchor: {side: right, offset: 0.25}, isMarkerHidden: true}
       - {id: out2, direction: out, anchor: {side: right, offset: 0.75}, isMarkerHidden: true}
-    - id: table
+    - id: map
       renderer: {type: table}
       position: {x: 660, y: 0}
       size: {width: 330, height: auto}
@@ -502,7 +502,7 @@ sceneList:
         rows:
         - {id: town, name: new_town, process: 'copy · check-length 50'}
         - {id: phone, name: new_phone, process: 'copy · digits'}
-        - {id: contact, name: new_contactmethod, process: 'choice · a map of its own'}
+        - {id: contact, name: new_contactmethod, process: 'choice · a mapping of its own'}
         - {id: master, name: new_desiredmasterid, process: 'copy · through the id map'}
         - {id: webjoin, name: new_webjoin, process: 'skip · 移管対象外'}
         - {id: createdby, name: createdby, process: 'skip · the platform writes it'}
@@ -514,62 +514,67 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 660, y: 360}
       size: {width: 330, height: auto}
-      data: {title: Option set maps, text: 'An option set of the source to one of the target, value to value (1 → 10, a value to nothing). A column names a map of the schema, or has one of its own: a local option set usually does.', tone: violet}
+      data: {title: Option set mappings, text: 'An option set of the source written as one of the target, value to value (1 → 10, a value to nothing). A column names a mapping of the plan, or has one of its own: a local option set usually does.', tone: violet}
       handles:
       - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
       - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
-    - id: plan
+    - id: run
       renderer: {type: card-note}
       position: {x: 1100, y: 150}
       size: {width: 230, height: auto}
-      link: /overview/plan
-      data: {title: Migration plan, text: 'Derived from it, each item read at its version. What the schema leaves undecided or wrong is a problem of the plan.', tone: slate}
+      link: /overview/plan/run
+      data: {title: How it runs, text: 'Computed from it whenever it is read, never kept. What it leaves undecided or says wrongly is a problem; what it names and does not find is said, and left out.', tone: slate}
       handles:
       - {id: in1, direction: in, anchor: {side: left, offset: 0.3}, isMarkerHidden: true}
       - {id: in2, direction: in, anchor: {side: left, offset: 0.7}, isMarkerHidden: true}
+    - id: version
+      renderer: {type: card-note}
+      position: {x: 1100, y: 400}
+      size: {width: 230, height: auto}
+      data: {title: 'One document, in versions', text: 'All of it saved together: Save, Save as a new version…, Discard…, Check out. The version an execution was made from is kept as it was.', tone: violet}
     - id: back
       renderer: {type: scene-link}
       position: {x: 0, y: 480}
       link: /overview
       data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
     connections:
-    - id: source-frozen
+    - id: source-tables
       source: {nodeId: source, handleId: right}
-      target: {nodeId: frozen, handleId: in1}
-      label: {text: frozen}
-    - id: target-frozen
+      target: {nodeId: tables, handleId: in1}
+      label: {text: copied once}
+    - id: target-tables
       source: {nodeId: target, handleId: right}
-      target: {nodeId: frozen, handleId: in2}
-      label: {text: frozen}
-    - id: frozen-table
-      source: {nodeId: frozen, handleId: out1}
-      target: {nodeId: table, handleId: left}
-      label: {text: a table each}
-    - id: frozen-choice
-      source: {nodeId: frozen, handleId: out2}
+      target: {nodeId: tables, handleId: in2}
+      label: {text: copied once}
+    - id: tables-map
+      source: {nodeId: tables, handleId: out1}
+      target: {nodeId: map, handleId: left}
+      label: {text: a map each}
+    - id: tables-choice
+      source: {nodeId: tables, handleId: out2}
       target: {nodeId: choice, handleId: left}
       label: {text: option sets}
-    - id: choice-table
+    - id: choice-map
       source: {nodeId: choice, handleId: top}
-      target: {nodeId: table, handleId: bottom}
+      target: {nodeId: map, handleId: bottom}
       label: {text: named by a column}
-    - id: table-plan
-      source: {nodeId: table, handleId: right}
-      target: {nodeId: plan, handleId: in1}
-    - id: choice-plan
+    - id: map-run
+      source: {nodeId: map, handleId: right}
+      target: {nodeId: run, handleId: in1}
+    - id: choice-run
       source: {nodeId: choice, handleId: right}
-      target: {nodeId: plan, handleId: in2}
-- path: /overview/plan
-  label: A migration plan
+      target: {nodeId: run, handleId: in2}
+- path: /overview/plan/run
+  label: How it runs
   diagram:
     nodes:
-    - id: schema
+    - id: plan
       renderer: {type: card-note}
       position: {x: 0, y: 20}
       size: {width: 230, height: auto}
-      link: /overview/schema
-      data: {title: Migration schema, text: 'What should happen, on frozen readings.', tone: violet}
+      link: /overview/plan
+      data: {title: The migration plan, text: 'Its table maps and option set mappings, as the version read says them.', tone: violet}
       handles:
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: read
@@ -585,7 +590,7 @@ sceneList:
       renderer: {type: operator}
       position: {x: 600, y: 0}
       size: {width: 200, height: auto}
-      data: {label: Convert, description: 'each column by its map: steps, option set maps, lookups'}
+      data: {label: Convert, description: 'each column by its map: steps, option set mappings, lookups'}
       handles:
       - {id: in, direction: in, anchor: {side: left}, isMarkerHidden: true}
       - {id: out, direction: out, anchor: {side: right}, isMarkerHidden: true}
@@ -596,18 +601,18 @@ sceneList:
       data: {label: Write, description: 'into 会員情報: the same id asked for first, never overwritten'}
       handles:
       - {id: in, direction: in, anchor: {side: left}, isMarkerHidden: true}
-    - id: check
+    - id: preflight
       renderer: {type: card-note}
       position: {x: 340, y: 170}
       size: {width: 302, height: auto}
-      data: {title: Checks, text: 'The connections answer, every account bound answers (again at every run), the tables are still as frozen, what the target holds already.', tone: amber}
+      data: {title: Preflight, text: 'The connections answer, every account bound answers (again at every run), the tables of the plan are what the databases have, what the target holds already.', tone: amber}
       handles:
       - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
     - id: manual
       renderer: {type: card-note}
       position: {x: 340, y: 300}
       size: {width: 302, height: auto}
-      data: {title: A manual action, text: 'Something a person does, such as switching off the plugins of the target, and says done. What follows waits.', tone: slate}
+      data: {title: A step by hand, text: 'Something a person does, such as switching off the plugins of the target, and says done. What follows waits.', tone: slate}
       handles:
       - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
       - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
@@ -656,7 +661,7 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 340, y: 620}
       size: {width: 302, height: auto}
-      data: {title: Checks after, text: 'Every record read accounted for: created, the same, a conflict or failed.', tone: green}
+      data: {title: Counts after, text: 'Every record read accounted for: created, the same, a conflict or failed.', tone: green}
       handles:
       - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
     - id: back
@@ -665,8 +670,8 @@ sceneList:
       link: /overview
       data: {title: Back to all the resources, icon: arrow-right-left, tone: slate}
     connections:
-    - id: schema-read
-      source: {nodeId: schema, handleId: right}
+    - id: plan-read
+      source: {nodeId: plan, handleId: right}
       target: {nodeId: read, handleId: in}
       label: {text: compiled into}
     - id: read-convert
@@ -675,8 +680,8 @@ sceneList:
     - id: convert-write
       source: {nodeId: convert, handleId: out}
       target: {nodeId: write, handleId: in}
-    - id: check-manual
-      source: {nodeId: check, handleId: bottom}
+    - id: preflight-manual
+      source: {nodeId: preflight, handleId: bottom}
       target: {nodeId: manual, handleId: top}
       label: {text: then}
     - id: manual-migrate
@@ -707,7 +712,7 @@ sceneList:
       position: {x: 0, y: 0}
       size: {width: 230, height: auto}
       link: /overview/plan
-      data: {title: A version of a plan, text: 'Copied when the execution is made, its hash checked at every run: an execution never runs another plan.', tone: slate}
+      data: {title: 'The plan, frozen', text: 'Frozen into a resource of its own when the execution is made: it says which version of which plan it came from and follows none of it; its hash is checked at every run.', tone: slate}
       handles:
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: account
@@ -715,7 +720,7 @@ sceneList:
       position: {x: 0, y: 230}
       size: {width: 230, height: auto}
       link: /overview/pool
-      data: {title: Accounts, text: 'A pool or a connection per side, bound run by run: changed while no run goes. Every run checks them first, and says which it ran with.', tone: amber}
+      data: {title: Accounts, text: 'A pool or a connection per side, bound run by run: changed while no run goes. Every run checks them first (the preflight), and says which it ran with.', tone: amber}
       handles:
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: execution
@@ -728,6 +733,14 @@ sceneList:
       - {id: in2, direction: in, anchor: {side: left, offset: 0.75}, isMarkerHidden: true}
       - {id: out1, direction: out, anchor: {side: right, offset: 0.25}, isMarkerHidden: true}
       - {id: out2, direction: out, anchor: {side: right, offset: 0.75}, isMarkerHidden: true}
+      - {id: bottom, direction: in, anchor: {side: bottom}, isMarkerHidden: true}
+    - id: report
+      renderer: {type: card-note}
+      position: {x: 320, y: 330}
+      size: {width: 250, height: auto}
+      data: {title: Its report, text: 'What it did, at any moment: counts by table, every action, the runs, the log, the errors met. Kept under it once it is over; written as a file at any time, with the plan as frozen and the execution as it was if wanted, and read again, read only.', tone: green}
+      handles:
+      - {id: top, direction: out, anchor: {side: top}, isMarkerHidden: true}
     - id: record
       renderer: {type: card-note}
       position: {x: 680, y: 0}
@@ -800,6 +813,10 @@ sceneList:
       source: {nodeId: log, handleId: bottom}
       target: {nodeId: heatmap, handleId: top}
       label: {text: drawn as}
+    - id: report-execution
+      source: {nodeId: report, handleId: top}
+      target: {nodeId: execution, handleId: bottom}
+      label: {text: what it did}
 - path: /overview/diagram
   label: A diagram
   diagram:
@@ -830,7 +847,7 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 740, y: 90}
       size: {width: 240, height: auto}
-      data: {title: Any resource, text: 'A schema, a plan, a database, an execution: shown under Diagrams on its page. A diagram is never needed: nothing reads it but a person.', tone: violet}
+      data: {title: Any resource, text: 'A plan, a database, an execution: shown under Diagrams on its page. A diagram is never needed: nothing reads it but a person.', tone: violet}
       handles:
       - {id: in1, direction: in, anchor: {side: left, offset: 0.3}, isMarkerHidden: true}
       - {id: in2, direction: in, anchor: {side: left, offset: 0.7}, isMarkerHidden: true}
@@ -911,16 +928,16 @@ sceneList:
 | | Resource | What you do with it |
 | --- | --- | --- |
 | 1 | **Connection** | Say how a database is reached and as whom. For Dataverse online: a Microsoft account, by user and password or by signing in on Microsoft's page. |
-| 2 | **Database** | Register a database instance, choosing the API system the tool speaks to it (kept for good), and read from it what is needed: the names of its tables, its option sets, its tables with their columns (a scan). It is neither source nor target: that is said by a migration schema. |
+| 2 | **Database** | Register a database instance, choosing the API system the tool speaks to it (kept for good), and read from it what is needed: the names of its tables, its option sets, its tables with their columns (a scan). It is neither source nor target: that is said by a migration plan. |
 | 3 | **Canvas** | Look at tables of a database together; download its ER diagram as one HTML file. |
-| 4 | **Scope** | Say which tables and option sets of a database are of concern, sorted into groups when wanted; plan the order its tables are migrated in, from their lookups. **Every view of tables can be narrowed to a scope**: the filter chip in the bar of the view (a scan, a canvas, a migration schema or plan, a check plan, a migration order, the ER diagram exported) chooses a scope or some of its groups, and only their tables are drawn; it is filled while it narrows, and says how many of how many are drawn. |
-| 5 | **Migration schema** | Make it from two databases (the same one may be both): it freezes what was read of them. Then decide what the names could not tell: the target table of each source table, how each column is processed (copied, through an option set map, a constant, or left out: 移管対象外), how each option set maps. |
-| 6 | **Migration plan** | Derive it from a schema: checks, batches of records by ranges of ids, checks after; add manual actions; read its problems before anything runs. |
-| 7 | **Connection pool** | When one account is too slow: many accounts, worked side by side. |
-| 8 | **Migration execution** | Run a plan, bound to accounts; pause it, bind other accounts, run it again; read its conflicts and what failed, record by record. |
+| 4 | **Scope** | Say which tables and option sets of a database are of concern, sorted into groups when wanted; plan the order its tables are migrated in, from their lookups. **Every view of tables can be narrowed to a scope**: the filter chip in the bar of the view (a scan, a canvas, a migration plan or execution, a migration check plan, a migration order, the ER diagram exported) chooses a scope or some of its groups, and only their tables are drawn; it is filled while it narrows, and says how many of how many are drawn. |
+| 5 | **Migration plan** | Make it from two databases (the same one may be both), one question at a time: which databases, which tables of the source; its table maps are proposed from the names. Its tables are its own, copied in once from what was read. Then decide what the names could not tell: the target table of each source table, how each column is processed (copied, through an option set mapping, a constant, or left out: 移管対象外), how each option set maps; add steps by hand. How it runs is computed from it as you go (the preflight, batches of records by ranges of ids, the counts after), and its problems are read before anything runs. It is one document kept in versions: **Save**, **Save as a new version…**, **Discard…**, **Check out**. |
+| 6 | **Connection pool** | When one account is too slow: many accounts, worked side by side. |
+| 7 | **Migration execution** | *Execute…* a plan: the plan frozen as it is, run bound to accounts; pause it, bind other accounts, run it again; read its conflicts and what failed, record by record. |
+| 8 | **Migration execution report** | What an execution did, at any moment: kept under it once it is over, written as a file whenever wanted (*Export a report…*), with the plan as frozen and the execution as it was if wanted; dropped on the window, it is read again, read only. |
 | 9 | **Diagram** | Attach an explanation to any resource, drawn in the app or imported from a doc page. |
 
-To try all of it without a Dataverse: the menu **⋯** of the app, *Example data…*, and *Add* beside a type of example. **Small** adds a few dozen rows of made-up data: two databases read, a migration schema of them, a plan with a manual action, an execution of it bound to a pool of four accounts, a check plan with an execution already run and its report, diagrams held and imported. **Medium** adds thirty-six tables and some seven thousand rows, with what a real database has: hierarchies, a cycle between two tables, N:N relationships, tables renamed, masters found by code; and, on its source database, a scope of the lease business sorted into two groups, with the order its tables are migrated in. A type can be added as many times as wanted; each time is an example of its own (*Small 1*, *Small 2*), its resources named after it (*S1 Legacy*). Everything of an example is marked as an example and kept apart, in a data folder the app manages: **an example relates only to itself**, so nothing of your data, nor of another example, can use its resources (the app offers only what may be chosen), and *Example data…* makes one again as it was (*Reset…*) or takes it away (*Remove…*) whatever was changed in it, leaving your data and the other examples as they are. The button *Example data* at the top right of a landing page hides every example (or shows them again) in every tool, side panel included.
+To try all of it without a Dataverse: the menu **⋯** of the app, *Example data…*, and *Add* beside a type of example. **Small** adds a few dozen rows of made-up data: two databases read, a migration plan of them with a step by hand, an execution of it bound to a pool of four accounts, a migration check plan with an execution already run and its report, diagrams held and imported. **Medium** adds thirty-six tables and some seven thousand rows, with what a real database has: hierarchies, a cycle between two tables, N:N relationships, tables renamed, masters found by code; and, on its source database, a scope of the lease business sorted into two groups, with the order its tables are migrated in. A type can be added as many times as wanted; each time is an example of its own (*Small 1*, *Small 2*), its resources named after it (*S1 Legacy*). Everything of an example is marked as an example and kept apart, in a data folder the app manages: **an example relates only to itself**, so nothing of your data, nor of another example, can use its resources (the app offers only what may be chosen), and *Example data…* makes one again as it was (*Reset…*) or takes it away (*Remove…*) whatever was changed in it, leaving your data and the other examples as they are. The button *Example data* at the top right of a landing page hides every example (or shows them again) in every tool, side panel included.
 
 ## Another tool: Migration check
 
@@ -948,11 +965,11 @@ sceneList:
       data: {title: 'Database: the target', text: 'Another parameter: where the rows are looked for. The same database may be both.', tone: blue}
       handles:
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
-    - id: schema
+    - id: migplan
       renderer: {type: card-note}
       position: {x: 0, y: 340}
       size: {width: 240, height: auto}
-      data: {title: Migration schema (optional), text: 'Given to a plan, its table maps say how rows were matched and how every column was written: an action takes them as its rules, by reference.', tone: violet}
+      data: {title: Migration plan (optional), text: 'Given to a migration check plan, its table maps say how records were found and how every column was written: an action takes them as its rules, by reference.', tone: violet}
       handles:
       - {id: right, direction: out, anchor: {side: right}, isMarkerHidden: true}
     - id: scope
@@ -966,7 +983,7 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 400, y: 190}
       size: {width: 270, height: auto}
-      data: {title: Check plan, text: 'A document kept in versions: a series of check actions, each about one source table and one target table (which rows are checked, how a row finds its row, how each column is judged the same), each naming its tables and columns and saying what it expects of them.', tone: teal}
+      data: {title: Migration check plan, text: 'A document kept in versions: a series of check actions, each about one source table and one target table (which rows are checked, how a row finds its row, how each column is judged the same), each naming its tables and columns and saying what it expects of them.', tone: teal}
       handles:
       - {id: in1, direction: in, anchor: {side: left, offset: 0.14}, isMarkerHidden: true}
       - {id: in2, direction: in, anchor: {side: left, offset: 0.38}, isMarkerHidden: true}
@@ -977,7 +994,7 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 830, y: 40}
       size: {width: 260, height: auto}
-      data: {title: Check execution, text: 'The plan as it was when the execution was made, frozen into a resource of its own: it says which version of which plan it came from, and follows none of it. Run table by table in batches of rows; paused and resumed; a batch is done whole or done again.', tone: green}
+      data: {title: Migration check execution, text: 'The plan as it was when the execution was made, frozen into a resource of its own: it says which version of which plan it came from, and follows none of it. Run table by table in batches of rows; paused and resumed; a batch is done whole or done again.', tone: green}
       handles:
       - {id: left, direction: in, anchor: {side: left}, isMarkerHidden: true}
       - {id: bottom, direction: out, anchor: {side: bottom}, isMarkerHidden: true}
@@ -985,7 +1002,7 @@ sceneList:
       renderer: {type: card-note}
       position: {x: 830, y: 300}
       size: {width: 260, height: auto}
-      data: {title: Check report, text: 'For every action: how many rows are the same, different, missing, found several times; the columns that differ; the first rows of each; the runs, their log, the errors met. Written as a file at any moment, with the plan and the execution if wanted, and read again.', tone: green}
+      data: {title: Migration check execution report, text: 'For every action: how many rows are the same, different, missing, found several times; the columns that differ; the first rows of each; the runs, their log, the errors met. Written as a file at any moment, with the plan and the execution if wanted, and read again.', tone: green}
       handles:
       - {id: top, direction: in, anchor: {side: top}, isMarkerHidden: true}
     connections:
@@ -997,8 +1014,8 @@ sceneList:
       source: {nodeId: target, handleId: right}
       target: {nodeId: plan, handleId: in2}
       label: {text: target}
-    - id: schema-plan
-      source: {nodeId: schema, handleId: right}
+    - id: migplan-plan
+      source: {nodeId: migplan, handleId: right}
       target: {nodeId: plan, handleId: in3}
       label: {text: rules from}
     - id: scope-plan
@@ -1017,9 +1034,9 @@ sceneList:
 
 | | What you do there |
 | --- | --- |
-| **Make a plan** | *New check plan* makes one at once; *From a migration schema…* makes one with the two databases of the schema, the schema itself, and an action for every table it migrates. On its page, **Parameters** says which databases it works on and through what each is reached. The tables an action checks are **the plan's own**: copied into the plan when the action is made (from a database as it was read), they follow the database no more. **Tables** lists them: where each is assumed to be, its versions, and whether its database as read has it as the plan does. |
+| **Make a plan** | *New migration check plan* makes one at once; *From a migration plan…* makes one with the two databases of the migration plan, the migration plan itself, and an action for every table map that can be checked. On its page, **Parameters** says which databases it works on and through what each is reached. The tables an action checks are **the plan's own**: copied into the plan when the action is made (from a database as it was read), they follow the database no more. **Tables** lists them: where each is assumed to be, its versions, and whether its database as read has it as the plan does. |
 | **Say what is of concern** | A database of thousands of tables is narrowed first: on the page of the database (or of the plan), **Scopes** makes a set of tables or of option sets (*Add tables…* ticks them under a search, or names are pasted), sorted into **groups** when wanted. *Change…* of a parameter then chooses its tables and option sets of concern: a scope, the whole of it or some of its groups (*Facility:{Masters,Ledgers}*). From then on the plan offers, names and suggests those alone. |
-| **Add actions** | *Add actions…* asks one question at a time, the steps shown at its top: what the action checks (rows compared, or rows counted), one pair of tables or several at once, and then for several where they come from: **the tables of concern, paired** (every source table with the target table it most likely corresponds to, by their names, also without the prefix of their publisher, and their columns, each pair ticked or changed, with how likely it is) or the table maps of a migration schema given to the plan; the databases, the tables, how the columns are compared at first, and a last look at what will be added. The columns of each pair are matched and compared the way their types call for, but the columns left out (作成者, 作成日, 更新者, 更新日 unless you say otherwise). The diagram **Check mapping** draws every action as a line from its source table to its target table; a line opens its columns. |
+| **Add actions** | *Add actions…* asks one question at a time, the steps shown at its top: what the action checks (rows compared, or rows counted), one pair of tables or several at once, and then for several where they come from: **the tables of concern, paired** (every source table with the target table it most likely corresponds to, by their names, also without the prefix of their publisher, and their columns, each pair ticked or changed, with how likely it is) or the table maps of a migration plan given to the plan; the databases, the tables, how the columns are compared at first, and a last look at what will be added. The columns of each pair are matched and compared the way their types call for, but the columns left out (作成者, 作成日, 更新者, 更新日 unless you say otherwise). The diagram **Check mapping** draws every action as a line from its source table to its target table; a line opens its columns. |
 | **Say which rows** | In an action, **Rows of the source checked** and **Rows of the target checked** (their tiles at the top of the form of the action, or their labels in the scene of the action): a condition on a column (`state is 0`), or conditions joined by *All of*, *Any of*, *None of*, nested as deep as needed, drawn under them as you write them. *Common conditions* adds the usual ones at once: changed after a time, not changed since a time, made after a time, active rows only. A row of the source whose row in the target the target's conditions leave out is not checked; a row with no row in the target is still missing. |
 | **Say how a row is found** | **Rows found by**, beside it: *The same id* (the default), or *Found by key*: the columns whose values name the row. A row with no row of that key is **missing**; several rows of one key are **ambiguous**, an abnormality of the target. The scene of the action draws it in amber: a line from the id of the source table to the id of the target table, or from the columns of the key, through **AND** when there are several. |
 | **Keep versions** | Under the title of a plan, the line of its version: a change is kept as *not saved* until **Save into version N** or **Save as a new version…**; **Discard…** throws it away; **Versions** lists them, each read whole or checked out. A version an execution was made from is kept as it was (a lock): the changes after it are saved as a new version. *Run* with changes not saved asks first whether to save them. The list of the plans shows them as documents, as icons or as a list. |
@@ -1027,14 +1044,14 @@ sceneList:
 | **When a table or a column is gone** | A plan names what it takes: an action names a table of the plan and the version it reads, a column by its name with what it expects of it (its type, its option set). Moved to another table or version, or when a column is changed in its table, what is not found is listed under **What it depends on** (the details of the plan): the action or the rule that needs it is left out, the rest runs. **Another table…**, **Another column…** point the actions at another table of the plan (or version) or another column; **Take it as it is** accepts a change; **The table…** opens the table to put a column back; **Copy it again** takes a table again from its database as read; **Bind…** binds the parameter to another database. A table its database does not have (yet), or has otherwise, is said too, and nothing is left out for it. |
 | **Read what an execution ran** | On the page of an execution, the badge *Plan: …, version N* opens the plan as it was frozen, read only, as a document or as its scenes: never the plan itself, which may have changed since. |
 | **Find an action, a table, a column** | The list **Actions** is searched by a name or a table; in the scenes, *Find an action…* (the **+** of the bar) goes to the scene of the one chosen. A dropdown of many tables, columns or options has a search at its top. |
-| **Say when a column is the same** | A row of the table of rules opens it. *The same value*; *Through steps* (the source value is first trimmed, made half-width, cut to digits …: the same operators a migration schema writes a column through, with a value to try and the steps drawn); *Lookup* (the same record by its id, or by its name when the ids differ on purpose, or **the same values in the records referred to**: the columns of the two records said the same, one, several, any of them, as deep as needed, with the conditions drawn); *Option set* (the same value, the same label, or through an option set map); *Not compared* (廃棄). |
+| **Say when a column is the same** | A row of the table of rules opens it. *The same value*; *Through steps* (the source value is first trimmed, made half-width, cut to digits …: the same operators a migration plan writes a column through, with a value to try and the steps drawn); *Lookup* (the same record by its id, or by its name when the ids differ on purpose, or **the same values in the records referred to**: the columns of the two records said the same, one, several, any of them, as deep as needed, with the conditions drawn); *Option set* (the same value, the same label, or through an option set mapping); *Not compared* (廃棄). |
 | **Change it where it is drawn** | **The plan in scenes** draws the plan; an action opens as its two tables, each column of the source saying how it is compared. Click the cell *Compared as* of a column to choose its way; drag from a row to a row of the other table to say which column it is held against (pull a line off to drop the rule); click **Settings** for its name, its batch and whether it runs; click its title to rename it; then *Save*. An option set mapping the same way, by the cell *Paired with* of an option or its line. What makes, orders or removes something is under the **+** of the bar and a right-click. |
 | **Try it** | *Try it* in an action runs it on its first rows and shows what it would report, keeping nothing. |
 | **Run it** | *Run* makes an **execution**: the plan frozen as it is, then checked table by table, each cut into batches of rows (the size is an option of the plan). Its page shows every batch as a block in its state; *Pause* and *Resume* at any time. |
 | **Read the result** | The figures of the execution (the same, different, missing, ambiguous, not judged), each action with its counts, and in an action the columns that differ and the rows themselves, with both values. Below them, what its runs did: the **errors** met (a row opens one whole), the **runs** (when each started and stopped, how it ended) and the **log**. Once complete the execution holds its **report**. |
-| **Keep a report** | *Export a report…* writes the report as a file at any moment, complete or not (a failed or paused execution says why it stopped), asked step by step: with the plan as the execution froze it or not, with the execution as it was (every row) or not, as one YAML file or a zip. Drop the file on the window to read it again: it is listed under **Check reports**, read only, and opens the plan and the execution it holds. |
+| **Keep a report** | *Export a report…* writes the report as a file at any moment, complete or not (a failed or paused execution says why it stopped), asked step by step: with the plan as the execution froze it or not, with the execution as it was (every row) or not, as one YAML file or a zip. Drop the file on the window to read it again: it is listed under **Migration check execution reports**, read only, and opens the plan and the execution it holds. |
 
-It writes nothing into either database, and it is not the comparison a migration execution makes of the records it writes: that one says what a run did; this one reads both sides afterwards, whoever wrote them.
+It writes nothing into either database, and it is neither the preflight nor the counts after of a migration plan, nor the comparison a migration execution makes of the records it writes: those say what a run is about to do and did; this one reads both sides afterwards, whoever wrote them.
 
 ## Another tool: SQL to FetchXML
 

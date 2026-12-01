@@ -36,7 +36,7 @@ const VIEW_LIST = [['linked', 'By what hangs together', HubOutlined], ['kind', '
 const viewIdOf = (view, isLineShown) => (isLineShown ? `${view}-lines` : view);
 const BUILD_BY_VIEW = { linked: overviewLinkedBuild, kind: overviewDiagramBuild };
 // what a dashed node of the overview does: a form opened (view/Dialog.jsx), or something made at once
-const ACTION_DIALOG = { connection: 'connection-create', database: 'database-create', pool: 'pool-create', 'mig-schema': 'mig-schema-create', 'mig-plan': 'mig-plan-derive',
+const ACTION_DIALOG = { connection: 'connection-create', database: 'database-create', pool: 'pool-create', 'mig-plan': 'mig-plan-create',
   'mig-exec': 'mig-exec-create', diagram: 'diagram-create', 'check-plan': () => checkPlanNew() };
 
 export function overviewNodeClick(node) {

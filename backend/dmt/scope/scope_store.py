@@ -47,7 +47,8 @@ HOLDER_BY_KIND: Dict[str, dict] = {}
 
 
 def holder_register(kind: str, path_of: Callable[[str], str], database_list: Callable, label: str) -> None:
-    """a kind of resource that may hold scopes; another one (a migration schema) is one more call"""
+    """a kind of resource that may hold scopes (a database, a check plan, a migration plan); another one is
+    one more call"""
     HOLDER_BY_KIND[kind] = {'kind': kind, 'pathOf': path_of, 'databaseList': database_list, 'label': label}
 
 
@@ -57,11 +58,10 @@ def _database_holder_list(project, holder_id: str) -> List[dict]:
     return [{'id': one['id'], 'name': one.get('name') or one['id']}]
 
 
-def _check_plan_holder_list(project, holder_id: str) -> List[dict]:
-    """the databases of a check plan: those its database parameters stand for"""
-    from dmt.check.check_plan import plan_document_of
+def _plan_holder_list(project, holder_id: str, document_of) -> List[dict]:
+    """the databases of a plan (of a check, of a migration): those its database parameters stand for"""
     from dmt.core.resource import DatabaseStore
-    data = plan_document_of(project, holder_id)
+    data = document_of(project, holder_id)
     databases = DatabaseStore(project)
     out = []
     for param in data.get('paramList') or []:
@@ -73,8 +73,28 @@ def _check_plan_holder_list(project, holder_id: str) -> List[dict]:
     return out
 
 
+def _check_plan_holder_list(project, holder_id: str) -> List[dict]:
+    from dmt.check.check_plan import plan_document_of
+    return _plan_holder_list(project, holder_id, plan_document_of)
+
+
+def _mig_plan_holder_list(project, holder_id: str) -> List[dict]:
+    from dmt.mig.mig_plan import plan_document_of
+    return _plan_holder_list(project, holder_id, plan_document_of)
+
+
 holder_register('database', lambda rid: f'/database/{rid}', _database_holder_list, 'database')
-holder_register('check-plan', lambda rid: f'/check/plan/{rid}', _check_plan_holder_list, 'check plan')
+holder_register('check-plan', lambda rid: f'/check/plan/{rid}', _check_plan_holder_list, 'migration check plan')
+holder_register('mig-plan', lambda rid: f'/mig-plan/{rid}', _mig_plan_holder_list, 'migration plan')
+
+
+def _plan_record_list(project):
+    """every plan of the workspace, of a check and of a migration: (kind, record, its document now)"""
+    from dmt.check.check_plan import plan_document_of as check_document_of
+    from dmt.mig.mig_plan import plan_document_of as mig_document_of
+    for kind, document_of in (('check-plan', check_document_of), ('mig-plan', mig_document_of)):
+        for record in project.workspace.records(kind):
+            yield kind, record, document_of(project, record['key'])
 
 
 def key_scope(holder_id: str, scope_id: str) -> str:
@@ -369,13 +389,11 @@ def scope_import(project, holder_id: str, from_holder: str, from_scope: str, nam
 
 def scope_import_candidate_list(project, holder_id: str) -> dict:
     """the scopes a holder may import: those of the other holders of its data folder it has to do with
-    (a check plan: of the databases of its parameters; a database: of the check plans given it)"""
+    (a plan: of the databases of its parameters; a database: of the plans given it)"""
     store = ScopeStore(project, holder_id)
     related: List[str] = []
     if store.holder['kind'] == 'database':
-        from dmt.check.check_plan import plan_document_of
-        for record in project.workspace.records('check-plan'):
-            data = plan_document_of(project, record['key'])
+        for kind, record, data in _plan_record_list(project):
             if any(param.get('type') == 'database' and param.get('database') == store.holder['id'] for param in data.get('paramList') or []):
                 related.append(record['key'])
     else:
@@ -425,20 +443,18 @@ def scope_derive(project, holder_id: str, scope_id: str, kind: str = '', databas
 
 
 def scope_use_list(project, store: ScopeStore, scope_id: str) -> List[dict]:
-    """what names a scope: [{ kind, path, name, how }]: the parameters of check plans it gives their
-    tables or option sets of concern, the option set scopes derived from it, the table orders made with it"""
+    """what names a scope: [{ kind, path, name, how }]: the parameters of plans (of a check, of a migration)
+    it gives their tables or option sets of concern, the option set scopes derived from it"""
     out = []
     holder = store.holder
-    from dmt.check.check_plan import plan_document_of
-    for record in project.workspace.records('check-plan'):
-        data = plan_document_of(project, record['key'])
+    for kind, record, data in _plan_record_list(project):
         for param in data.get('paramList') or []:
             for key, word in (('tableScope', 'tables of concern'), ('choiceScope', 'option sets of concern')):
                 said = param.get(key) or {}
                 if said.get('scope') != scope_id:
                     continue
                 if said.get('holder') == holder['id']:
-                    out.append({'kind': 'check-plan', 'path': f'/check/plan/{record["key"]}', 'name': data.get('name') or record['key'], 'how': f'{word} of {param.get("id")}',
+                    out.append({'kind': kind, 'path': HOLDER_BY_KIND[kind]['pathOf'](record['key']), 'name': data.get('name') or record['key'], 'how': f'{word} of {param.get("id")}',
                                 'groupList': list(said.get('groupList') or [])})
     for other in store.list('choice'):
         if (other.get('derive') or {}).get('scope') == scope_id:
@@ -570,10 +586,10 @@ def scope_ref_select(project, ref: dict, database: str = '') -> dict:
 
 
 def scope_remove(project, holder_id: str, scope_id: str) -> dict:
-    """a scope removed; one a check plan takes its tables or option sets of concern from is not"""
+    """a scope removed; one a plan takes its tables or option sets of concern from is not"""
     store = ScopeStore(project, holder_id)
     scope = store.get(scope_id)
-    used = [one for one in scope_use_list(project, store, scope_id) if one['kind'] == 'check-plan']
+    used = [one for one in scope_use_list(project, store, scope_id) if one['kind'] in ('check-plan', 'mig-plan')]
     if used:
         said = ', '.join('{} its {}'.format(one['name'], one['how']) for one in used[:4])
         raise conflict(f'{scope.get("name") or scope_id} gives {said}: choose another scope there first')

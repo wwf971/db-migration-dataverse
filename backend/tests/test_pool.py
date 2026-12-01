@@ -10,7 +10,7 @@ from dmt.api.registry import ApiContext, api_call
 from dmt.core.resource import DatabaseStore
 from dmt.driver.pool import DriverPool
 from dmt.mig.mig_exec import MigExec
-from dmt.mig.mig_plan import plan_derive
+from dmt.mig.mig_plan import plan_get
 
 
 class Member:
@@ -83,8 +83,8 @@ class TestPool(unittest.TestCase):
         self.assertNotEqual(api_call('database/connection/remove', {'id': 'cloud', 'connection': added['createdList'][0]}, ApiContext(self.project.root))['code'], 0)
         tested = self.call('message/send', kind='pool.test', target=f'/pool/{pool["id"]}')['reply']
         self.assertEqual((tested['status'], len(tested['content'][0]['data']['rowList'])), ('ok', 4))
-        plan = plan_derive(self.project, self.example.schema_make(), name='p', option={'rangeCount': 4, 'pageSize': 10})
-        self.assertTrue(plan['isExecutable'], plan['problemList'])
+        plan = plan_get(self.project, self.example.plan_make({'rangeCount': 4, 'pageSize': 10}))
+        self.assertTrue(plan['isRunnable'], plan['problemList'])
         execution = self.call('mig-exec/create', plan=plan['id'])
         # a pool of the other database is refused
         self.assertNotEqual(api_call('mig-exec/bind', {'id': execution['id'], 'binding': {'source': {'pool': pool['id']}}}, ApiContext(self.project.root))['code'], 0)
@@ -102,7 +102,7 @@ class TestPool(unittest.TestCase):
         # every connection of the pool did some of the work
         self.assertTrue(all(run_end['stat'][connection]['request'] > 0 for connection in added['createdList']), run_end['stat'])
         # every account answered the account check, as itself
-        account = next(event for event in one.instance.event_list() if event['type'] == 'task-done' and event['stepId'] == 'check-account.target')
+        account = next(event for event in one.instance.event_list() if event['type'] == 'task-done' and event['stepId'] == 'preflight-account.target')
         self.assertEqual(len(account['result']['accountList']), 4)
         # the actions are listed one by one, for what draws them
         detail = self.call('mig-exec/get', id=execution['id'])

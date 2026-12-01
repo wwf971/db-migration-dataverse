@@ -82,14 +82,15 @@ export class AppStore {
   connectionList = [];
   poolList = [];
   apiList = [];
-  // the migration (doc/dmt_core.md): its schemas, plans, executions, and the diagrams explaining anything
-  schemaList = [];
+  // the migration (doc/dmt_core.md): its plans, executions, the reports of executions read from files, and
+  // the diagrams explaining anything
   planList = [];
   execList = [];
+  migReportList = [];
   diagramList = [];
   // the config of the workspace (doc/dmt_core_config.md): { value, sourceByKey, layerList, declareList, problemList }
   appConfig = null;
-  // the tool Migration check (doc/chk_impl.md): its plans and their executions
+  // the tool Migration check (doc/chk_impl.md): its plans and their executions (the migration check plans and executions)
   checkPlanList = [];
   checkExecList = [];
   // the files opened as External, as file/list answers them (file/file-act.js)
@@ -174,7 +175,7 @@ export class AppStore {
   // The data folder a resource lies in (doc/dmt_core.md#example-data-is-isolated): your data (real), or an
   // example instance (example/small-1); a resource of a list says it as its partition, a node of the
   // graph as its exampleInstance. **An example relates only to its own instance**: a choice of what a
-  // resource names (its connections, the databases of a schema, a parameter, what a diagram explains)
+  // resource names (its connections, the databases of a plan, a parameter, what a diagram explains)
   // offers those of its folder alone, so the backend's refusal is never what a person meets first
   folderOf(resource) {
     if (!resource) return 'real';
@@ -223,7 +224,7 @@ export class AppStore {
 
   // The graph of one tool as it is drawn: its resources and the uses between them, without the example
   // when it is hidden, and without the uses of what another tool holds (a check plan taking its rules
-  // from a migration schema): the side panel, the overview of a tool
+  // from a migration plan): the side panel, the overview of a tool
   graphOf(tool) {
     const graph = this.graphByTool[tool] ?? new ResourceGraph();
     const shown = this.graphExampleLess(graph);
@@ -513,7 +514,7 @@ export class AppStore {
     const has = (tool) => this.toolList.includes(tool);
     const isBase = this.toolList.some((tool) => TOOL[tool].isBaseShown);
     const listOf = (isAsked, name, empty) => (isAsked ? this.call(name).catch(() => empty) : Promise.resolve(empty));
-    const [graphList, database, appConfig, message, connection, pool, api, schema, plan, exec, diagram, sqlQuery, checkPlan, checkExec, file] = await Promise.all([
+    const [graphList, database, appConfig, message, connection, pool, api, plan, exec, migReport, diagram, sqlQuery, checkPlan, checkExec, file] = await Promise.all([
       Promise.all(this.toolList.map((tool) => this.call(GRAPH_API_BY_TOOL[tool]).catch(() => GRAPH_EMPTY))),
       this.call('database/list').catch(() => ({ databaseList: [] })),
       this.call('app-config/get').catch(() => null),
@@ -521,10 +522,10 @@ export class AppStore {
       listOf(isBase, 'connection/list', { connectionList: [] }),
       listOf(isBase, 'pool/list', { poolList: [] }),
       isBase ? apiCall('api/system/list').catch(() => ({ apiList: [] })) : { apiList: [] },
-      // the migration schemas are read for the check tool too: a check plan may take its rules from one
-      listOf(has('migration') || has('check'), 'mig-schema/list', { schemaList: [] }),
-      listOf(has('migration'), 'mig-plan/list', { planList: [] }),
+      // the migration plans are read for the check tool too: a migration check plan may take its rules from one
+      listOf(has('migration') || has('check'), 'mig-plan/list', { planList: [] }),
       listOf(has('migration'), 'mig-exec/list', { execList: [] }),
+      listOf(has('migration'), 'mig-report/list', { reportList: [] }),
       listOf(has('migration'), 'diagram/list', { diagramList: [] }),
       listOf(has('sql2fetchxml'), 'sql2fetchxml/query/list', { queryList: [], groupList: [], tsqlList: [] }),
       listOf(has('check'), 'check/plan/list', { planList: [] }),
@@ -545,9 +546,9 @@ export class AppStore {
       this.connectionList = connection.connectionList;
       this.apiList = api.apiList;
       this.poolList = pool.poolList;
-      this.schemaList = schema.schemaList;
       this.planList = plan.planList;
       this.execList = exec.execList;
+      this.migReportList = migReport.reportList ?? [];
       this.diagramList = diagram.diagramList;
       this.sqlQueryList = sqlQuery.queryList;
       this.sqlGroupList = sqlQuery.groupList;

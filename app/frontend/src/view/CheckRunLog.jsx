@@ -66,7 +66,7 @@ export function ErrorSection({ errorList }) {
     <Section title={t('Errors')} lead={list.length ? t('Every error the runs met, in the order they met them: a row opens it whole, with where it was raised.') : undefined}
       action={list.length ? <Typography variant="body2" color="text.secondary">{levelCountText(list, t)}</Typography> : null}>
       {list.length === 0 ? <Empty>{t('No error met.')}</Empty> : (
-        <DataTable rowList={list} rowKey={(row, index) => `${row.index ?? index}:${row.kind}:${row.time ?? ''}`} tableId="check-error" onRowClick={(row) => store.dialogOpen('check-error', { error: row })}
+        <DataTable rowList={list} rowKey={(row) => `${row.index ?? ''}:${row.kind}:${row.time ?? ''}:${row.action ?? row.table ?? ''}:${row.outcome ?? ''}`} tableId="check-error" onRowClick={(row) => store.dialogOpen('check-error', { error: row })}
           columnList={[
             { key: 'level', title: '', width: 28, render: (row) => <Box sx={{ display: 'flex' }} aria-label={t(LOG_LEVEL_LABEL[row.level] ?? row.level)}>{LEVEL_ICON[row.level] ?? LEVEL_ICON.info}</Box> },
             { key: 'time', title: 'When', isNoWrap: true, render: (row) => (row.time ? timeShort(row.time) : '') },

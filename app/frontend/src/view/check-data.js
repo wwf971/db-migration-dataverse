@@ -24,7 +24,7 @@ export const LOOKUP_BY_LIST = ['id', 'name', 'record'];
 export const LOOKUP_BY_LABEL = { id: 'The same record: the same id', name: 'The same name, whatever the ids', record: 'The same values in the records referred to' };
 export const CHOICE_BY_LIST = ['value', 'label', 'map'];
 export const CHOICE_BY_LABEL = { value: 'The same option value', label: 'The same label', map: 'Through an option set mapping' };
-export const CHOICE_MAP_FROM_LABEL = { plan: 'A mapping of the plan', schema: 'A mapping of a migration schema', inline: 'Its own mapping' };
+export const CHOICE_MAP_FROM_LABEL = { plan: 'A mapping of the plan', 'mig-plan': 'A mapping of a migration plan', inline: 'Its own mapping' };
 // a value of the source the option set mapping has no pair for: what the comparison does with it
 export const CHOICE_ON_MISSING_LABEL = { fail: 'The row cannot be judged', null: 'Compared as empty', keep: 'Compared as it is' };
 // where the rules of an action are from, when they are its own (those of a table map are said with the name of the map)
@@ -120,7 +120,7 @@ export function tableFromText(from, word) {
   const say = wordOf(word);
   if (!from?.kind) return '';
   if (from.kind === 'reading') return say('{database} as read', { database: from.databaseName || from.database || '?' });
-  if (from.kind === 'schema') return say('{schema}, as it froze its {side}', { schema: from.schemaName || from.schema || '?', side: say(from.side ?? '') });
+  if (from.kind === 'mig-plan') return say('{table} of {plan}', { plan: from.planName || from.plan || '?', table: from.tableName || from.table || '?' });
   if (from.kind === 'table') return say('{table} v{version} of the plan', { table: from.tableName || from.table || '?', version: from.version ?? '?' });
   if (from.kind === 'file') return from.file ? say('the file {file}', { file: from.file }) : say('a file');
   return say('written in the plan');
@@ -182,13 +182,13 @@ export const filterShownOf = (filter, text, word = (one) => one) => filterWords(
 //   kind       what an action checks: rows compared, or rows counted
 //   count      one pair of tables, or several at once
 //   from       (several) where the pairs come from: the tables of concern paired, or the table maps of
-//              a migration schema (a row comparison only: they give the rules)
+//              a migration plan (a row comparison only: they give the rules)
 //   database   (but from table maps) the database read from and the one looked into
 //   pair       (one) the two tables          pair-list   (several of concern) the pairs kept
-//   table-map  (several from a schema) the table maps kept
+//   table-map  (several from a migration plan) the table maps kept
 //   column     (a row comparison, but from table maps) how the columns are matched at first
 //   review     what will be made
-export const ACTION_ADD_STEP_LABEL = { kind: 'What', count: 'How many', from: 'From where', database: 'Databases', pair: 'Tables', 'pair-list': 'Pairs', 'table-map': 'Table maps', column: 'Columns compared', review: 'Review' };
+export const ACTION_ADD_STEP_LABEL = { kind: 'Kind', count: 'How many', from: 'From where', database: 'Databases', pair: 'Tables', 'pair-list': 'Pairs', 'table-map': 'Table maps', column: 'Columns compared', review: 'Review' };
 export function actionAddPathOf(answer) {
   const isMany = answer.count === 'many';
   const isFromMap = isMany && answer.from === 'table-map';
@@ -389,16 +389,20 @@ export const DEPEND_KIND_LIST = ['binding-none', 'binding-missing', 'through-mis
 export const DEPEND_KIND_LABEL = {
   'binding-none': 'Bound to nothing', 'binding-missing': 'Bound to what is gone', 'through-missing': 'Reached through nothing',
   'table-missing': 'Table not found', 'version-missing': 'Version not found', 'table-map-missing': 'Table map not found', 'column-missing': 'Column not found',
-  'table-changed': 'Another table read', 'column-changed': 'Column changed', 'choice-missing': 'Option set not found', 'choice-map-missing': 'Mapping of the schema not found',
+  'table-changed': 'Another table read', 'column-changed': 'Column changed', 'choice-missing': 'Option set not found', 'choice-map-missing': 'Mapping of the migration plan not found',
   'scope-missing': 'Scope narrowing nothing', 'table-not-read': 'Not in its database yet', 'table-differs': 'Differs from its database',
 };
 // what is left out because of it
 export const DEPEND_EFFECT_LABEL = { run: 'Its actions do not run', action: 'The action is left out', rule: 'The rule is left out', none: 'Nothing is left out' };
+// what is left out of a migration plan: a table map, a column entry
+const DEPEND_EFFECT_LABEL_MAP = { run: 'Nothing is migrated through it', action: 'The table map is left out', rule: 'The column is not migrated', none: 'Nothing is left out' };
+export const dependEffectLabel = (effect, kind = 'check-plan') => (kind === 'mig-plan' ? DEPEND_EFFECT_LABEL_MAP : DEPEND_EFFECT_LABEL)[effect] ?? effect;
 export const DEPEND_EFFECT_STATUS = { run: 'error', action: 'warning', rule: 'warning', none: 'pending' };
 
 // what it names, as the plan names it: source.new_unit.new_name (v2), a mapping, a parameter
 export function dependWhatOf(one) {
-  if (one.map) return [one.param, one.map].filter(Boolean).join(' · ');
+  if (one.tableMap) return [one.param, one.tableMap].filter(Boolean).join(' · ');
+  if (one.choiceMap && !one.choice) return [one.param, one.choiceMap].filter(Boolean).join(' · ');
   if (one.choice) return [one.param, one.choice].filter(Boolean).join('.');
   return [one.param, one.table || one.tableId, one.column].filter(Boolean).join('.') + (one.kind === 'version-missing' && one.version ? ` v${one.version}` : '');
 }
@@ -422,12 +426,13 @@ export function dependExpectedText(one, word) {
 //   column-drop     the rules naming the column taken out (not of a key, not of a condition)
 //   accept          what is found taken as what is expected
 //   choice-copy     the option set copied into the plan from its database as read
-//   localize        what the plan takes from a migration schema written into it
-//   action          the form of the action (one action meets it)
-export function dependFixListOf(one) {
-  const isOfOneAction = (one.actionList ?? []).length === 1;
-  const isKeyOrFilter = (one.actionList ?? []).some((action) => action.effect === 'action');
-  const ofAction = isOfOneAction ? ['action'] : [];
+//   localize        what the plan takes from a migration plan written into it
+//   action, map     the form of the action, of the table map (one meets it)
+export function dependFixListOf(one, kind = 'check-plan') {
+  const userList = one.actionList ?? one.mapList ?? [];
+  const isOfOneAction = userList.length === 1;
+  const isKeyOrFilter = userList.some((action) => action.effect === 'action');
+  const ofAction = isOfOneAction ? [kind === 'mig-plan' ? 'map' : 'action'] : [];
   switch (one.kind) {
     case 'binding-none': case 'binding-missing': case 'through-missing': return ['bind'];
     case 'table-missing': return one.isReferred ? ['table-copy', 'action'] : ['table-rebind', ...ofAction];
@@ -457,7 +462,8 @@ export const LOG_LEVEL_COLOR = { info: 'text.secondary', warning: 'warning.main'
 const RUN_END_LABEL = { completed: 'every action done', paused: 'paused', stopped: 'paused', scope: 'paused', breakpoint: 'paused', failed: 'failed', interrupted: 'ended without saying so' };
 export const runEndLabel = (reason) => RUN_END_LABEL[reason] ?? (reason || 'going');
 // what an error is about, in a word or two
-export const ERROR_KIND_LABEL = { batch: 'A batch', prepare: 'Cutting the batches', connect: 'Asking the workers', worker: 'A worker', requeue: 'A batch given back', crash: 'A crash', run: 'The run', row: 'Rows not judged', step: 'A step' };
+export const ERROR_KIND_LABEL = { batch: 'A batch', prepare: 'Cutting the batches', connect: 'Asking the workers', worker: 'A worker', requeue: 'A batch given back', crash: 'A crash', run: 'The run', row: 'Rows not judged', step: 'A step',
+  action: 'An action', record: 'Records' };
 
 // where a line of the log or an error is: an action and its batch, the workers of a parameter, a worker
 export function logWhereText(one, word) {
@@ -467,6 +473,7 @@ export function logWhereText(one, word) {
   if (one.batch !== undefined && one.batch !== null) return say('{action}, batch {index}', { action: one.actionName ?? '', index: Number(one.batch) + 1 });
   if (one.kind === 'worker') return say('the worker {worker}', { worker: one.workerLabel ?? '' });
   if (one.kind === 'row') return say('{action}, its rows', { action: one.actionName ?? '' });
+  if (one.kind === 'record') return one.where ?? '';
   if (one.actionName) return one.actionName;
   if (one.kind === 'crash' || one.kind === 'run') return say('the run');
   return one.where ?? '';
@@ -498,11 +505,21 @@ export function logLineText(line, word) {
     case 'task-requeue': return say('{where}: given back by {worker}, which stopped answering; done again by another worker', { where, worker: line.workerLabel ?? '' });
     case 'pause-request': return line.by ? say('A pause was asked by {by}', { by: line.by }) : say('A pause was asked');
     case 'stop-request': return line.by ? say('A stop was asked by {by}', { by: line.by }) : say('A stop was asked');
+    // of a migration execution (dmt/mig/mig_report.py): an action done, with the counts of its records; the execution ended by a person
+    case 'action-done': return line.count ? say('{action}: done; {count}', { action: line.actionName ?? '', count: migCountText(line.count, say) }) : say('{action}: done', { action: line.actionName ?? '' });
+    case 'exit': return line.note ? say('Ended by a person: {note}', { note: line.note }) : say('Ended by a person');
     case 'run-end':
       return line.error ? say('Run {run} ended: {how}: {error}', { run, how: say(runEndLabel(line.reason)), error: line.error })
         : say('Run {run} ended: {how}', { run, how: say(runEndLabel(line.reason)) });
     default: return line.text ?? '';
   }
+}
+
+// the counts of the records of a migration in words: 40 created, 2 the same
+export function migCountText(count, word) {
+  const say = wordOf(word);
+  const text = { created: '{count} created', same: '{count} the same', conflict: '{count} in conflict', failed: '{count} failed' };
+  return Object.keys(text).filter((key) => Number(count?.[key] || 0) > 0).map((key) => say(text[key], { count: count[key] })).join(', ') || say('no record');
 }
 
 // how a level is counted in a few words: "2 errors · 3 warnings"

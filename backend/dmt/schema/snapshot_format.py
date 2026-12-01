@@ -18,7 +18,7 @@ from typing import Dict, List, Optional
 
 SCHEMA_FORMAT = 'dmt.schema/1'
 
-# the attribute types of Dataverse, and the words the migration schema writes for them (the
+# the attribute types of Dataverse, and the words the migration model of cloud-dev-vis writes for them (the
 # labels of the maker portal, as the views of cloud-dev-vis draw them)
 TYPE_LABEL_BY_TYPE = {
     'Uniqueidentifier': 'Unique identifier',
@@ -74,7 +74,7 @@ def type_compatible(source_type: Optional[str], target_type: Optional[str]) -> b
 
 
 def type_of_label(label: str) -> str:
-    """the attribute type a label of the migration schema stands for; an unknown one is kept"""
+    """the attribute type a label of the migration model stands for; an unknown one is kept"""
     text = str(label or '').strip()
     return TYPE_BY_LABEL.get(text.lower(), text)
 

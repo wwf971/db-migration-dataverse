@@ -38,8 +38,8 @@ export function filterListOf(container) {
   return container === 'zip' ? [zip, yaml] : [yaml, zip];
 }
 
-// what a file opened or imported may be: a resource file, or a check report a version before wrote as JSON
-const filterOpenList = () => [...filterListOf('yaml'), { name: t('A check report a version before wrote (JSON)'), extensions: ['json'] }];
+// what a file opened or imported may be: a resource file, or a migration check execution report a version before wrote as JSON
+const filterOpenList = () => [...filterListOf('yaml'), { name: t('A migration check execution report a version before wrote (JSON)'), extensions: ['json'] }];
 
 // { kind, key, label, container, isExternal } of the resource a path of the app names, the path of its
 // page or of what it holds; null when it names none written as a file
