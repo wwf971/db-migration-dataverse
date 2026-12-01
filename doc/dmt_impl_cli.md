@@ -55,7 +55,7 @@ dmt [--project DIR] [--json] …
   check-exec create PLAN [--name] | list | show ID | run ID [--detach] | pause ID | report ID
              outcome ID ACTION [--outcome --batch] | export ID [--out FILE --container yaml|zip --plan --exec] | remove ID
   check-report list | show KEY [--log]   migration check execution reports read from files
-  file kinds | inspect PATH [--tool T] | export KEY PATH [--container yaml|zip] | import PATH
+  file kinds | inspect PATH [--tool T] | export KEY PATH [--container yaml|zip] | import PATH [--holder ID] [--name N] (a scope: into the holder named)
        open PATH [--tool T] | list | save KEY [--as PATH --container --overwrite] | discard KEY | close KEY [--discard]
                                       resource files: written, read as a copy, or opened as External (dmt_impl_file.md)
   local create DIR --from-database DB                     a local database of the tables read of a database

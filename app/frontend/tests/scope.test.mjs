@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 // (suggest/suggest-data.js), the names a tick list shows (components/name-match.js), the block
 // board standing its blocks in given columns and in a grid (graph/block-board.js), and the scenes of
 // a migration order of tables (graph/mig-table-order-scenes.js)
-let server, scope, suggest, tick, board, order, resource, ja;
+let server, scope, suggest, tick, board, order, resource, ja, file;
 before(async () => {
   globalThis.document = { documentElement: { lang: 'en' } };
   server = await createServer({ configFile: 'frontend/vite.config.mjs', server: { middlewareMode: true, ws: false }, appType: 'custom' });
@@ -17,6 +17,7 @@ before(async () => {
   order = await server.ssrLoadModule('/src/graph/mig-table-order-scenes.js');
   resource = await server.ssrLoadModule('/src/resource.js');
   ja = await server.ssrLoadModule('/src/i18n-ja.js');
+  file = await server.ssrLoadModule('/src/file/file-kind.js');
 });
 after(async () => { await server?.close(); delete globalThis.document; });
 
@@ -360,4 +361,41 @@ test('every word of the scopes, the suggestions and the migration order has its 
     'the scope Members:Core is empty: nothing is of concern', 'none of the option sets of the scope Status sets was read: nothing is of concern', 'its tables of concern: Members has no scope s9 (any more)']) {
     assert.ok(patternList.some((pattern) => pattern.test(text)), text);
   }
+});
+
+test('a scope is a file of its own: its page exports it, never its holder; where a file it came from is said', () => {
+  // the kinds as file/kind/list answers them: a scope held under a database or a plan, by a part of its path
+  const kindList = [
+    { kind: 'database', label: 'Database', pathPrefix: '/database/', container: 'zip' },
+    { kind: 'check-plan', label: 'Migration check plan', pathPrefix: '/check/plan/', container: 'yaml' },
+    { kind: 'scope', label: 'Scope', pathPrefix: null, container: 'yaml', heldUnder: '.scope.', pathPart: '/scope/', holderKindList: ['database', 'check-plan', 'mig-plan'] },
+  ];
+  assert.deepEqual(['kind', 'key', 'path', 'holder'].map((key) => file.kindOfPathIn('/database/d1/scope/s9', kindList)[key]), ['scope', 'd1.scope.s9', '/database/d1/scope/s9', 'd1']);
+  assert.equal(file.kindOfPathIn('/check/plan/p1/scope/s2/item', kindList).key, 'p1.scope.s2');
+  assert.deepEqual(['kind', 'key', 'path'].map((key) => file.kindOfPathIn('/database/d1/canvas/c', kindList)[key]), ['database', 'd1', '/database/d1']);
+  assert.equal(file.kindOfPathIn('/database/d1/scope', kindList).kind, 'database');
+  assert.equal(file.kindOfPathIn('/connection/c1', kindList), null);
+  // where it came from: a file, said with what held it where it was written; another holder, imported
+  assert.equal(scope.scopeOriginText({ from: { file: 'members.yaml' } }), 'imported from members.yaml');
+  assert.equal(scope.scopeOriginText({ from: { holder: 'd2', scope: 's1' } }), 'imported');
+  assert.equal(scope.scopeFileOriginText({ file: 'members.yaml', holderName: 'Legacy', holderKind: 'database' }, undefined, (kind) => ({ database: 'Database' })[kind]), 'the file members.yaml, written from Legacy (Database)');
+  assert.equal(scope.scopeFileOriginText({ file: 'members.yaml' }), 'the file members.yaml');
+  // every word of a scope as a file, of importing one and of where it came from, in Japanese
+  const said = new Set();
+  const word = (text, param) => { said.add(text); return param ? text.replace(/\{(\w+)\}/g, (_, key) => param[key] ?? '') : text; };
+  scope.scopeOriginText({ from: { file: 'a.yaml' } }, word);
+  scope.scopeFileOriginText({ file: 'a.yaml', holderName: 'X', holderKind: 'database' }, word, (kind) => ({ database: 'Database' })[kind]);
+  scope.scopeFileOriginText({ file: 'a.yaml' }, word);
+  const wordList = [...said, 'Export…', 'Choose a scope file', 'From where', 'Where does the scope come from?', 'A scope of a resource here',
+    'Of a database into a migration check plan given that database, of a migration check plan into its database: copied, following nothing of it afterwards.', 'A scope file',
+    'A scope written as a file (Export… of a scope), wherever it was written: copied, saying the file it came from.', 'The scope', 'Which scope?', 'Which scope file?',
+    'It holds no scope: choose a scope file.', 'Choose a file first.', 'A scope written as a file, by Export… of a scope here or elsewhere. Whatever held it there, it is copied into this one.',
+    'Choose another file…', 'Choose a file…', '{file} holds a {kind}, not a scope.', 'Held where it was written', 'Import this scope?',
+    'A copy, saying where it came from: what becomes of what it was taken from changes nothing of it.', 'Scope', 'Of', 'Items', 'Groups', 'Tables', 'Option sets', 'Review', 'Name', 'File',
+    'A scope is held by a database or a plan: a copy of it is made in the one you choose, saying the file it came from. The file is left as it is.',
+    'Nothing here may hold it yet: make a database or a plan first.', 'Choose where it goes first.', 'Held by', 'Imported from',
+    // what the backend says of a scope file
+    'a scope is imported into what holds it: name it (holder: a database, a migration check plan, a migration plan)', 'a scope is not opened as External: import it',
+    'members.yaml holds a connection, not a scope'];
+  assert.deepEqual(wordList.filter((text) => !(text in ja.JA) && !ja.JA_PATTERN_LIST.some(([pattern]) => pattern.test(text))), []);
 });

@@ -20,7 +20,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { DataTable, Empty, FilterChipSet, KeyValue, StatusChip, timeShort } from '../components/index.jsx';
 import { t } from '../i18n.js';
-import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, OUTCOME_SHORT, OUTCOME_WHAT, diffLineList, filterShownOf, identifyText, outcomeDetailText } from './check-data.js';
+import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, OUTCOME_SHORT, OUTCOME_WHAT, diffLineList, filterShownOf, identifyText, sourceRowsShownOf, outcomeDetailText } from './check-data.js';
 
 const filterShown = (filter, text) => filterShownOf(filter, text, t);
 // how many rows are listed at once
@@ -133,7 +133,7 @@ export function ReceiptView({ receipt, rowLoad, batch = null }) {
         ['Tables', <TablePair key="tables" source={receipt.source} target={receipt.target} />],
         ['Check', t(ACTION_KIND_LABEL[receipt.kind] ?? receipt.kind)],
         !isCount && ['Rows found by', identifyText(receipt.identify, t)],
-        [isCount ? 'Rows of the source counted' : 'Rows of the source checked', filterShown(receipt.filter, receipt.filterText)],
+        [isCount ? 'Rows of the source counted' : 'Rows of the source checked', sourceRowsShownOf(receipt.rowSet, receipt.filter, receipt.filterText, t)],
         [isCount ? 'Rows of the target counted' : 'Rows of the target checked', filterShown(receipt.targetFilter, receipt.targetFilterText)],
         batchOne
           ? ['Batch', <Box key="batch" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>

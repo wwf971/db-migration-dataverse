@@ -44,7 +44,7 @@ Each resource is a kind of data item of the type `db-migration.workspace` (`reac
 | migration execution report (移行実行レポート) | `/mig-exec/{id}/report`, `/mig-report/{key}` | what an execution did, at any moment of it; written as a file, read again read only | [dmt_core_mig_exec.md](dmt_core_mig_exec.md#its-report) |
 | diagram | `/diagram/{id}` | an explanatory card diagram, held or imported, attached to any resource | [dmt_core_diagram.md](dmt_core_diagram.md) |
 | migration check plan (移行検証計画) | `/check/plan/{id}` | whether the rows of source tables are in target tables, and the same: a series of check actions on the parameters it depends on, by name (databases, and, optionally, migration plans to take rules from); **one document kept in versions** | [chk_impl.md](chk_impl.md#the-check-plan) |
-| migration check execution (移行検証実行), its report (移行検証実行レポート) | `/check/exec/{id}`, `…/report`, `/check/report/{key}` | a migration check plan frozen into a resource of its own and run in batches; at any moment, the receipts of its actions as a report, written as a file | [chk_impl.md](chk_impl.md#the-execution) |
+| migration check execution (移行検証実行), its report (移行検証実行レポート) | `/check/exec/{id}`, `…/report`, `/check/report/{key}` | a migration check plan frozen into a resource of its own and run in batches; at any moment, the receipts of its actions as a report, written as a file. **One may be derived from another**: the rows of some outcomes it found checked again, in the plan it froze narrowed to them ([A derived execution](chk_impl.md#a-derived-execution)) | [chk_impl.md](chk_impl.md#the-execution) |
 | config | (the header's menu) | the semantic settings of the app, as stacked layers | [dmt_core_config.md](dmt_core_config.md) |
 
 ## Where it is kept

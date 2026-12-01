@@ -11,6 +11,8 @@
     base       of a temp file only: { hash } of the file its changes were made on
     itemList   its items, the main one first: [{ part, kind, name, lang, pathList, data }]; part ''
                is the main item, else the suffix of its key under the main key ('.scope.ab')
+    heldBy     of a held kind (a scope: heldUnder of file_kind.py): { kind, key, name } of what held it
+               where it was written (said, never followed: it is imported into a holder a person chooses)
     fileList   of a kind whose run folder goes with it (isRunFile: a check report holding the execution
                as it was): [{ path, size }], the files of run/{folder}/{key}/ by their path there. Only a
                zip carries them (run/{path}); placed, they are its run folder again
@@ -32,6 +34,8 @@ Start reading at pack_build; pack_read and pack_write are the file, pack_hash wh
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import io
 import json
 import os
@@ -42,7 +46,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from dmt.core.error import invalid, not_found
-from dmt.file.file_kind import CONTAINER_LIST, EXTENSION_BY_CONTAINER, FILE_KIND, RUN_FILE_FOLDER, draft_of, kind_declared, kind_of_bare, part_of, path_of, secret_cut
+from dmt.file.file_kind import CONTAINER_LIST, EXTENSION_BY_CONTAINER, FILE_KIND, RUN_FILE_FOLDER, draft_of, held_key_split, kind_declared, kind_of_bare, part_of, path_of, secret_cut
 from dmt.util.fileio import hash_data, yaml_read
 from dmt.util.ids import id_new, time_now
 from dmt.util.yaml_text import yaml_text_read, yaml_text_write
@@ -54,6 +58,9 @@ ITEM_FOLDER = 'item'
 READING_KIND_SET = {'table-list', 'choice-list', 'canvas'}
 HEADER = ('# A resource of db-migration-tool (doc/dmt_impl_file.md): open it in the app (drop it on the window), or\n'
           '# import it: dmt file open | import <file>. What it names outside itself is listed under needList.\n')
+# of a held kind (a scope): imported into what will hold it, never opened where it is
+HEADER_HELD = ('# A {label} of db-migration-tool (doc/dmt_impl_file.md): import it into a database or a plan (drop it on the\n'
+               '# window, or Import a scope…), or: dmt file import <file> --holder <id>. What held it is said under heldBy.\n')
 ZIP_MAGIC = b'PK\x03\x04'
 # what of a run folder never goes into a file: who runs it now, a request to it, and the keys of the
 # target a run reads again (what a run needs, not what it found)
@@ -135,15 +142,24 @@ def run_file_list(folder: str) -> List[dict]:
 
 
 def pack_envelope(kind: str, name: str, key: str, item_list: List[dict], folder: str = 'real', need_list: Optional[List[dict]] = None,
-                  file_list: Optional[List[dict]] = None) -> dict:
+                  file_list: Optional[List[dict]] = None, held_by: Optional[dict] = None) -> dict:
     """a pack of items made here: what it is, when and from what it was written"""
     from dmt import __version__ as version
     out = {'format': PACK_FORMAT, 'kind': kind, 'name': name or key, 'key': key, 'toolList': list(kind_declared(kind)['toolList']),
            'written': {'time': time_now(), 'by': 'db-migration-tool', 'version': version, 'folder': folder or 'real'},
-           'needList': list(need_list or []), 'itemList': item_list}
+           **({'heldBy': held_by} if held_by else {}), 'needList': list(need_list or []), 'itemList': item_list}
     if file_list:
         out['fileList'] = file_list
     return out
+
+
+def held_by_of(project, kind: str, key: str) -> Optional[dict]:
+    """{ kind, key, name } of what holds a resource of a held kind (a scope: its database or plan); None for another kind"""
+    if not kind_declared(kind).get('heldUnder'):
+        return None
+    holder_key, _own = held_key_split(kind, key)
+    record = project.workspace.record(holder_key) or {}
+    return {'kind': record.get('kind') or '', 'key': holder_key, 'name': record.get('name') or (project.workspace.data(holder_key) or {}).get('name') or holder_key}
 
 
 def pack_build(project, key: str, is_temp: bool = False) -> dict:
@@ -177,7 +193,7 @@ def pack_build(project, key: str, is_temp: bool = False) -> dict:
                           'pathList': list(one.get('pathList') or []), 'data': secret_cut(one.get('kind') or '', data)})
     folder = record.get('partition') or 'real'
     file_list = run_file_list(project.run_dir(folder, key)) if declared.get('isRunFile') else None
-    return pack_envelope(kind, record.get('name') or (main or {}).get('name') or key, key, item_list, folder, _need_list(project, key, item_list), file_list)
+    return pack_envelope(kind, record.get('name') or (main or {}).get('name') or key, key, item_list, folder, _need_list(project, key, item_list), file_list, held_by_of(project, kind, key))
 
 
 def pack_hash(pack: dict) -> str:
@@ -223,6 +239,8 @@ def pack_check(value: Any, what: str = 'the file') -> dict:
     if not str(value.get('key') or '').strip():
         raise invalid(f'{what} says no key of its resource')
     value['needList'] = [one for one in value.get('needList') or [] if isinstance(one, dict) and one.get('key')]
+    if not isinstance(value.get('heldBy'), dict):
+        value.pop('heldBy', None)
     file_list = value.get('fileList') or []
     if file_list and not (FILE_KIND.get(kind) or {}).get('isRunFile'):
         raise invalid(f'{what}: a {kind_declared(kind)["label"].lower()} carries no files')
@@ -285,7 +303,9 @@ def pack_text_build(pack: dict, text_before: Optional[str] = None) -> dict:
     """the text of the yaml container: { text, isKept, why }"""
     if text_before is None:
         written = yaml_text_write(pack, None)
-        return {**written, 'text': HEADER + written['text']}
+        declared = FILE_KIND.get(str(pack.get('kind') or '')) or {}
+        header = HEADER_HELD.format(label=declared['label'].lower()) if declared.get('heldUnder') else HEADER
+        return {**written, 'text': header + written['text']}
     return yaml_text_write(pack, text_before)
 
 
@@ -404,6 +424,23 @@ def pack_read(path: str) -> Tuple[dict, str, bytes]:
         data = stream.read()
     pack, container = pack_from_bytes(data, f'the file {os.path.basename(path)}')
     return pack, container, data
+
+
+def pack_of_source(path: Optional[str], content: Optional[str], name: Optional[str]) -> Tuple[dict, str, str, str]:
+    """(pack, container, file name, real path) of a file named by its path, or given as its bytes
+    (base64: a browser has no path); real path '' for bytes"""
+    if path:
+        real = os.path.realpath(os.path.expanduser(str(path)))
+        pack, container, _data = pack_read(real)
+        return pack, container, os.path.basename(real), real
+    if content is None:
+        raise invalid('a file is named by its path, or given as its content (base64)')
+    try:
+        data = base64.b64decode(str(content), validate=True)
+    except (binascii.Error, ValueError):
+        raise invalid('the content of a file is given as base64')
+    pack, container = pack_from_bytes(data, f'the file {name or ""}'.strip())
+    return pack, container, str(name or ''), ''
 
 
 def file_write_whole(path: str, data: bytes) -> None:

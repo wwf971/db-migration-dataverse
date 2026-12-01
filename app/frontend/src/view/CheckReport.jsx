@@ -38,7 +38,7 @@ import { pathSegmentList } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { BATCH_STATE_LIST, checkBlockMap, checkExecStatusOf, countText, planFromText, reportHeldWhy } from './check-data.js';
-import { ActionTable, CheckExecStateChip, ExecBody, FigureRow, FrozenPlanChip, ReportExportButton, ScopeShownNote, stateSentence, useExecShown } from './CheckExec.jsx';
+import { ActionTable, CheckExecStateChip, DerivedFromChip, ExecBody, FigureRow, FrozenPlanChip, ReportExportButton, ScopeShownNote, stateSentence, useExecShown } from './CheckExec.jsx';
 import { ErrorSection, LogSection, PrintedSection, RunSection, SaidLink } from './CheckRunLog.jsx';
 import { act } from './dialog-act.js';
 
@@ -68,6 +68,7 @@ function ReportBody({ report, execId, reportKey }) {
           ['State', <Stack key="state" direction="row" spacing={1} sx={{ alignItems: 'center' }}><CheckExecStateChip exec={report} />
             <Typography component="span" variant="body2" color="text.secondary">{reportKey ? t('when the report was written') : ''}</Typography></Stack>],
           ['Plan', <FrozenPlanChip key="plan" id={execId} from={report.from} reportKey={reportKey} why={reportKey ? reportHeldWhy(report, 'plan', t) : ''} />],
+          ...(report.exec?.derivedFrom ? [['Derived from', <DerivedFromChip key="derived" derivedFrom={report.exec.derivedFrom} />]] : []),
           ['Run time', report.timeStart ? `${timeShort(report.timeStart)} – ${report.timeEnd ? timeShort(report.timeEnd) : t('going')}` : t('not run yet')],
           ['Report written', timeShort(report.time)],
           ...(report.paramList ?? []).filter((one) => one.type === 'database').map((one) => [`${one.id}`, <Box key={one.id} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>

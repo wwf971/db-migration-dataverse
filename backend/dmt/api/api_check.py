@@ -322,6 +322,14 @@ def api_check_exec_create(ctx, plan: str, name: str = ''):
     return exec_create(ctx.project, plan, name)
 
 
+@api('check/exec/derive', 'an execution derived from another: the rows of some outcomes it found (outcomeList; none: those that are a problem) gathered across its batches into a set of rows per action, checked again by the actions chosen (actionList; none: every one holding such rows, and a row count that differed), in the plan it froze narrowed to them. It says where it came from and follows none of it. isPreview: what would be made, nothing made. Refused for an execution holding no plan as frozen, or going')
+def api_check_exec_derive(ctx, id: str, outcomeList: Optional[List[str]] = None, actionList: Optional[List[str]] = None, name: str = '', isPreview: bool = False):
+    from dmt.check.check_derive import derive_preview, exec_derive
+    if isPreview:
+        return derive_preview(ctx.project, id, outcomeList, actionList)
+    return exec_derive(ctx.project, id, outcomeList, actionList, name)
+
+
 @api('check/exec/update', 'the name or the note of a check execution')
 def api_check_exec_update(ctx, id: str, name: Optional[str] = None, note: Optional[str] = None):
     from dmt.check.check_exec import exec_update

@@ -4,14 +4,13 @@ one, or worked on where the file is (External).
     file/kind/list                  the kinds a file may hold, the tools taking each
     file/inspect                    what a file holds and which tools take it, nothing written
     file/export, file/download      a resource written as a file (to a path; or for a browser to download)
-    file/import                     a copy of the resource of a file in the workspace
+    file/import                     a copy of the resource of a file in the workspace (of a held kind, a
+                                    scope: into the holder named)
     file/open, file/list, file/get  a file opened as External; those open; one of them
     file/save, file/discard, file/close
 """
 from __future__ import annotations
 
-import base64
-import binascii
 import os
 from typing import Optional
 
@@ -19,29 +18,15 @@ from dmt.api.registry import api
 from dmt.core.error import conflict, invalid, not_found
 from dmt.file.file_external import file_close, file_discard, file_list, file_open, file_save, file_state, registry_list, side_path, BACK_WORD
 from dmt.file.file_import import need_resolve, pack_import
-from dmt.file.file_kind import FILE_KIND, TOOL_LABEL, TOOL_LIST, kind_declared, kind_list, tool_takes
-from dmt.file.file_pack import (container_check, extension_of, file_write_whole, pack_build, pack_bytes_build, pack_from_bytes, pack_read)
+from dmt.file.file_kind import FILE_KIND, HELD_IMPORT, TOOL_LABEL, TOOL_LIST, kind_declared, kind_list, tool_takes
+from dmt.file.file_pack import (container_check, extension_of, file_write_whole, pack_build, pack_bytes_build, pack_of_source)
 from dmt.util.export_file import export_read, export_write, file_name_check
 
 EXPORT_FOLDER = ('export', 'resource')
 MIME_BY_CONTAINER = {'yaml': 'application/yaml', 'zip': 'application/zip'}
 
 
-def _pack_of(path: Optional[str], content: Optional[str], name: Optional[str]):
-    """(pack, container, file name) of a file named by its path, or given as its bytes (base64: a
-    browser has no path)"""
-    if path:
-        real = os.path.realpath(os.path.expanduser(str(path)))
-        pack, container, _data = pack_read(real)
-        return pack, container, os.path.basename(real), real
-    if content is None:
-        raise invalid('a file is named by its path, or given as its content (base64)')
-    try:
-        data = base64.b64decode(str(content), validate=True)
-    except (binascii.Error, ValueError):
-        raise invalid('the content of a file is given as base64')
-    pack, container = pack_from_bytes(data, f'the file {name or ""}'.strip())
-    return pack, container, str(name or ''), ''
+_pack_of = pack_of_source
 
 
 @api('file/kind/list', 'the kinds of resource a file may hold, the tools taking each', is_project=False)
@@ -59,6 +44,11 @@ def inspect(ctx, path: Optional[str] = None, content: Optional[str] = None, name
            'itemList': [{'part': one['part'], 'kind': one['kind'], 'name': one.get('name') or ''} for one in pack['itemList']],
            'needList': need_resolve(ctx.project, pack), 'isOpen': bool(open_entry), 'openKey': (open_entry or {}).get('key'),
            'isKeyTaken': bool(pack.get('key')) and ctx.project.workspace.has(str(pack.get('key')))}
+    if declared.get('heldUnder'):
+        # held by another resource where it was written: imported into one a person chooses
+        main = pack['itemList'][0].get('data') or {}
+        out.update({'isHeld': True, 'holderKindList': list(declared['holderKindList']), 'heldBy': pack.get('heldBy'), 'isKeyTaken': False,
+                    'summary': {'type': main.get('type'), 'itemCount': len(main.get('itemList') or []), 'groupCount': len(main.get('groupList') or [])}})
     if tool:
         out['isTaken'] = tool_takes(pack['kind'], tool)
         out['takenWhy'] = '' if out['isTaken'] else (f'{TOOL_LABEL.get(tool, tool)} does not take a {declared["label"].lower()}: open it in '
@@ -117,12 +107,17 @@ def download(ctx, exportId: str) -> dict:
     raise not_found('the file of that export is gone: export it again')
 
 
-@api('file/import', 'a copy of the resource of a file in the workspace (a new id when its own is taken): in the data folder of what it names')
-def import_file(ctx, path: Optional[str] = None, content: Optional[str] = None, name: Optional[str] = None, tool: Optional[str] = None) -> dict:
+@api('file/import', 'a copy of the resource of a file in the workspace (a new id when its own is taken): in the data folder of what it names. A file of a held kind (a scope) is imported into the holder named (holder: a database or a plan), never under the key it had')
+def import_file(ctx, path: Optional[str] = None, content: Optional[str] = None, name: Optional[str] = None, tool: Optional[str] = None, holder: Optional[str] = None,
+                newName: Optional[str] = None) -> dict:
     pack, _container, file_name, _real = _pack_of(path, content, name)
+    declared = FILE_KIND[pack['kind']]
     if tool and not tool_takes(pack['kind'], tool):
-        declared = FILE_KIND[pack['kind']]
         raise invalid(f'{TOOL_LABEL.get(tool, tool)} does not take a {declared["label"].lower()}: import it in ' + ', '.join(TOOL_LABEL.get(one, one) for one in declared['toolList']))
+    if declared.get('heldUnder'):
+        if not holder:
+            raise invalid(f'a {declared["label"].lower()} is imported into what holds it: name it (holder: a {", a ".join(FILE_KIND[one]["label"].lower() for one in declared["holderKindList"])})')
+        return {**HELD_IMPORT[pack['kind']](ctx.project, str(holder), pack, file_name, newName or ''), 'fileName': file_name}
     return {**pack_import(ctx.project, pack), 'fileName': file_name}
 
 

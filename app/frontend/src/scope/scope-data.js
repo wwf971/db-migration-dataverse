@@ -138,8 +138,17 @@ export function concernScopeText(scope, word = same) {
 // where a scope came from, in a few words: imported, derived, or made here ('')
 export function scopeOriginText(scope, word = same, nameOf = () => '') {
   if (scope.derive) return word('derived from {name}: {kind}', { name: nameOf(scope.derive.scope) || word('a table scope'), kind: word(CHOICE_KIND_LABEL[scope.derive.kind] ?? scope.derive.kind).toLowerCase() });
+  if (scope.from?.file) return word('imported from {file}', { file: scope.from.file });
   if (scope.from) return word('imported');
   return '';
+}
+
+// a scope imported from a file, said where it came from: the file, and what held it where the file was
+// written (by name alone: it is no resource here)
+export function scopeFileOriginText(from, word = same, kindLabelOf = (kind) => kind) {
+  if (!from?.file) return '';
+  return from.holderName ? word('the file {file}, written from {holder} ({kind})', { file: from.file, holder: from.holderName, kind: word(kindLabelOf(from.holderKind)) })
+    : word('the file {file}', { file: from.file });
 }
 
 // the kinds a list of names is narrowed to, by what its things are (components/NameTickList filterList)

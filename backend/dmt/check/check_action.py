@@ -9,12 +9,17 @@ A kind is three functions of its compiled parameters (the spec: every name resol
 pipeline; doc/chk_impl_action.md#the-spec):
 
     prepare(spec, env)           what is decided when the table is about to be checked: its batches
-                                 (ranges of ids, cut by scanning the ids: dmt/run/id_range.py), and,
-                                 for rows found by a key, the keys of the target
+                                 (ranges of ids, cut by scanning the ids; or, of a set of rows, groups
+                                 of its ids: dmt/run/id_range.py), and, for rows found by a key, the
+                                 keys of the target
     batch_run(spec, batch, env)  one batch: its result (counts) and the outcome of every row
     receipt_finish(receipt)      what the counts mean: clean or not, in a sentence
 
     env   { source, target: drivers; pageSize; cancel_check(); prepared: what prepare answered; rowMax? }
+
+Which rows of the source are read (source_pages): every row of the table, a range of ids a batch, or
+the rows of a set given by their ids (dmt/check/check_row_set.py), a group of ids a batch; the
+conditions of the filter then keep or leave out each row read, whichever way it was read.
 
 Start reading at RowCompare.batch_run: a page of source rows filtered, their target rows found
 (by id, or by key) and filtered, the records lookups refer to read, each pair judged column by
@@ -23,12 +28,13 @@ column (column_judge).
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from dmt.driver.base import lookup_name_key
 from dmt.etl import RowError, filter_eval, filter_is_empty, is_empty, step_list_apply, step_list_column_list, value_equal  # noqa: F401 (step_list_column_list: what others import of here)
 from dmt.logic import logic_leaf_list, logic_trace
-from dmt.run.id_range import SCAN_PAGE_SIZE, range_list_scan
+from dmt.check.check_row_set import row_set_count, row_set_text
+from dmt.run.id_range import SCAN_PAGE_SIZE, id_list_cut, range_list_scan
 from dmt.util.ids import time_now
 
 RECEIPT_FORMAT = 'dmt.check-receipt/1'
@@ -36,11 +42,14 @@ RECEIPT_FORMAT = 'dmt.check-receipt/1'
 OUTCOME_LIST = ['same', 'different', 'missing', 'ambiguous', 'failed']
 # the outcomes that make a check not clean
 OUTCOME_PROBLEM_LIST = ['different', 'missing', 'ambiguous', 'failed']
-# read: the source rows read; filtered: those the conditions of the source leave out; filteredTarget:
-# those whose row of the target the conditions of the target leave out; checked: the rest
+# read: the source rows read (of a set of rows: asked for, the source having them or not); filtered:
+# those the conditions of the source leave out; filteredTarget: those whose row of the target the
+# conditions of the target leave out; checked: the rest
 COUNT_KEY_LIST = ['read', 'filtered', 'filteredTarget', 'checked', *OUTCOME_LIST]
 KEY_SEPARATOR = '\u0001'
 ID_GROUP_SIZE = 200
+# why a row of a set is not judged when the source has it no more
+REASON_ROW_GONE = 'not in the source any more: a row of the set it was given'
 
 
 def count_empty() -> Dict[str, int]:
@@ -179,9 +188,7 @@ class RowCompare(ActionKind):
     def prepare(self, spec: dict, env: dict) -> dict:
         """the batches of the source table, cut by scanning its ids; for rows found by a key, the
         keys of every row of the target"""
-        table = spec['source']['table']
-        cut = range_list_scan(lambda after, size: env['source'].row_page(table, [], after, size), table['primaryId'],
-                              int(spec.get('batchSize') or 1000), env.get('cancel_check'))
+        cut = source_cut(spec, env)
         out = {'rowCount': cut['rowCount'], 'batchList': cut['rangeList']}
         if spec['identify']['by'] == 'key':
             out['keyIndex'] = key_index_build(spec, env['target'], env.get('cancel_check'))
@@ -190,8 +197,8 @@ class RowCompare(ActionKind):
     def batch_run(self, spec: dict, batch: dict, env: dict) -> Tuple[dict, List[dict]]:
         source, target = env['source'], env['target']
         cancel_check: Callable[[], None] = env.get('cancel_check') or (lambda: None)
-        source_table, target_table = spec['source']['table'], spec['target']['table']
-        pid_source, pid_target = source_table['primaryId'], target_table['primaryId']
+        target_table = spec['target']['table']
+        pid_source = spec['source']['table']['primaryId']
         page_size = max(1, int(env.get('pageSize') or 500))
         row_max = env.get('rowMax')
         is_by_key = spec['identify']['by'] == 'key'
@@ -199,14 +206,10 @@ class RowCompare(ActionKind):
         count, column_diff = count_empty(), {}
         outcome_list: List[dict] = []
         time_start = time_now()
-        last_id = None
-        while True:
-            cancel_check()
-            size = page_size if not row_max else max(1, min(page_size, int(row_max) - count['read']))
-            row_list = source.row_page(source_table, spec['readSource'], last_id, size, batch.get('lo'), batch.get('hi'))
-            if not row_list:
-                break
-            count['read'] += len(row_list)
+        for row_list, gone_list in source_pages(spec, batch, source, page_size, row_max, cancel_check):
+            # a row of a set the source has no more: asked for, and not judged
+            count['read'] += len(row_list) + len(gone_list)
+            outcome_list.extend({'id': rid, 'outcome': 'failed', 'reason': REASON_ROW_GONE} for rid in gone_list)
             kept_list = [row for row in row_list if filter_eval(spec.get('filter'), row, spec.get('filterTypeByColumn'))]
             count['filtered'] += len(row_list) - len(kept_list)
             # the target row of each: by its id, or through the keys of the target
@@ -246,9 +249,6 @@ class RowCompare(ActionKind):
                         column_diff[one['column']] = column_diff.get(one['column'], 0) + 1
                 else:
                     outcome_list.append({'id': rid, 'outcome': 'same', **({'targetId': tid} if is_by_key else {})})
-            last_id = row_list[-1][pid_source]
-            if len(row_list) < size or (row_max and count['read'] >= int(row_max)):
-                break
         for one in outcome_list:
             count[one['outcome']] += 1
         count['checked'] = count['read'] - count['filtered'] - count['filteredTarget']
@@ -260,6 +260,45 @@ class RowCompare(ActionKind):
         receipt['isClean'] = receipt['state'] == 'done' and problem == 0
         part = [f'{count.get(key) or 0} {key}' for key in OUTCOME_LIST if count.get(key)]
         receipt['summary'] = (f'{count.get("checked") or 0} rows checked: ' + (', '.join(part) or 'none')) if receipt['state'] == 'done' else ''
+
+
+# ---------- which rows of the source are read (doc/chk_impl_action.md#which-rows-are-checked)
+
+def source_cut(spec: dict, env: dict) -> dict:
+    """the batches of the rows of the source read, { rowCount, rangeList }: of every row of the table,
+    ranges of ids cut by scanning its ids; of a set of rows, groups of its ids, nothing read"""
+    batch_size = int(spec.get('batchSize') or 1000)
+    if spec.get('rowSet'):
+        return id_list_cut(spec['rowSet']['idList'], batch_size)
+    table = spec['source']['table']
+    return range_list_scan(lambda after, size: env['source'].row_page(table, [], after, size), table['primaryId'], batch_size, env.get('cancel_check'))
+
+
+def source_pages(spec: dict, batch: dict, source, page_size: int, row_max: Optional[int], cancel_check: Callable[[], None]) -> Iterator[Tuple[List[dict], List[str]]]:
+    """the rows of the source a batch reads, a page at a time: (the rows read, the ids of a set the source
+    has no more). Of a range: the rows whose id lies in it, by a keyset scan in the order of the ids. Of
+    a group of a set: the rows of its ids, asked by their ids. row_max: the first rows alone (a trial)"""
+    table = spec['source']['table']
+    if batch.get('idList') is not None:
+        id_list = batch['idList'][:int(row_max)] if row_max else batch['idList']
+        for start in range(0, len(id_list), page_size):
+            cancel_check()
+            wanted = id_list[start:start + page_size]
+            found = _row_get_many(source, table, wanted, spec['readSource'], cancel_check)
+            yield [found[rid] for rid in wanted if rid in found], [rid for rid in wanted if rid not in found]
+        return
+    last_id, read = None, 0
+    while True:
+        cancel_check()
+        size = page_size if not row_max else max(1, min(page_size, int(row_max) - read))
+        row_list = source.row_page(table, spec['readSource'], last_id, size, batch.get('lo'), batch.get('hi'))
+        if not row_list:
+            return
+        read += len(row_list)
+        yield row_list, []
+        last_id = row_list[-1][table['primaryId']]
+        if len(row_list) < size or (row_max and read >= int(row_max)):
+            return
 
 
 def identify_by_key(spec: dict, row: dict, key_index: Dict[str, List[str]]) -> dict:
@@ -384,6 +423,7 @@ def receipt_build(spec: dict, prepared: Optional[dict], batch_state_list: List[d
             time_start = min(filter(None, [time_start, result.get('timeStart')]), default=None)
             time_end = max(filter(None, [time_end, result.get('timeEnd')]), default=None)
         batch_list.append({'index': batch['index'], 'lo': batch.get('lo'), 'hi': batch.get('hi'), 'rowCount': batch.get('rowCount'), 'state': found['state'],
+                           **({'isSet': True} if batch.get('idList') is not None else {}),
                            **({'count': result.get('count'), 'timeStart': result.get('timeStart'), 'timeEnd': result.get('timeEnd')} if found['state'] == 'done' else {}),
                            **({'error': found['error']} if found.get('error') else {})})
     if state is None:
@@ -407,6 +447,8 @@ def receipt_build(spec: dict, prepared: Optional[dict], batch_state_list: List[d
         'batchList': batch_list, 'sampleList': sample, 'sampleMax': sample_max,
         **({'error': error} if error else {}),
         **({'identify': spec.get('identify'), 'filter': spec.get('filter'), 'filterText': spec.get('filterText') or '',
+            **({'rowSet': {'count': row_set_count(spec['rowSet']), **({'from': spec['rowSet']['from']} if spec['rowSet'].get('from') else {})},
+                'rowSetText': row_set_text(spec['rowSet'])} if spec.get('rowSet') else {}),
             'targetFilter': spec.get('targetFilter'), 'targetFilterText': spec.get('targetFilterText') or '',
             'columnList': [{key: column.get(key) for key in ('id', 'source', 'target', 'compare', 'judge', 'label') if column.get(key) is not None} for column in spec.get('columnList') or []]}
            if spec['kind'] == RowCompare.id else {'filter': spec.get('filter'), 'filterText': spec.get('filterText') or '',
@@ -427,7 +469,8 @@ def action_run_once(spec: dict, env: dict, sample_max: int = 100) -> dict:
     receipt answered, nothing kept. With env.rowMax, the first rows alone, as one batch (a trial)"""
     kind = ACTION_KIND_BY_ID[spec['kind']]
     if env.get('rowMax') and spec['kind'] == RowCompare.id:
-        prepared = {'rowCount': None, 'batchList': [{'index': 0, 'count': 1, 'lo': None, 'hi': None}]}
+        # the first rows of the table, or of the set, as one batch
+        prepared = {'rowCount': None, 'batchList': [{'index': 0, 'count': 1, 'lo': None, 'hi': None, **({'idList': id_list_cut(spec['rowSet']['idList'], len(spec['rowSet']['idList']))['rangeList'][0]['idList']} if spec.get('rowSet') else {})}]}
         if spec['identify']['by'] == 'key':
             prepared['keyIndex'] = key_index_build(spec, env['target'], env.get('cancel_check'))
     else:

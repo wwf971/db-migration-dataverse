@@ -64,7 +64,8 @@ import { checkExecNew, checkPlanNew } from './check-act.js';
 import { ruleCardOf } from './CheckRuleCard.jsx';
 import {
   ACTION_KIND_LABEL, ACTION_KIND_LIST, ACTION_KIND_WHAT, CHOICE_BY_LABEL, CHOICE_BY_LIST, CHOICE_MAP_FROM_LABEL, COMPARE_LABEL, COMPARE_LIST, IDENTIFY_BY_LIST, IDENTIFY_LABEL,
-  ACTION_ADD_STEP_LABEL, CHOICE_ON_MISSING_LABEL, LOOKUP_BY_LABEL, LOOKUP_BY_LIST, actionAddPathOf, filterPresetAdd, filterPresetListOf, filterWords, identifyText, lookupMatchStart, lookupMatchText, ruleText, sideOf, sideText,
+  ACTION_ADD_STEP_LABEL, CHOICE_ON_MISSING_LABEL, LOOKUP_BY_LABEL, LOOKUP_BY_LIST, ROW_ID_REGEX, actionAddPathOf, filterPresetAdd, filterPresetListOf, filterWords, identifyText, lookupMatchStart, lookupMatchText,
+  rowIdListOf, rowSetText, ruleText, sideOf, sideText, sourceRowsShownOf,
 } from './check-data.js';
 import { conditionText } from '../etl/etl-op.js';
 import { CompareChip } from './CheckPlan.jsx';
@@ -535,10 +536,30 @@ export function ruleRowList(ruleList, sourceTable, targetTable) {
   return rowList;
 }
 
+// which rows of the source a row comparison reads: every row of its table, or a set of rows given by
+// their ids (doc/chk_impl_action.md#which-rows-are-checked); its conditions then keep or leave out each
+const ROWS_READ_LIST = [
+  { value: 'table', label: 'Every row of the table', what: 'The rows of the table are read in batches of ids, every one of them.' },
+  { value: 'set', label: 'A set of rows, by their ids', what: 'Only the rows whose ids are given are read, by their ids: one a line, or by commas.' },
+];
+
 // a filter edited in a form of its own: the conditions (with those said at once: a time, active rows),
-// what they read as, and the expression drawn. note: what the side it filters means for the rows
-function FilterDialog({ title, lead, note = '', value, table, choiceList, onSave, onClose }) {
+// what they read as, and the expression drawn. note: what the side it filters means for the rows.
+// rowSet given (isRowSetOffered: the source of a row comparison): which rows are read is asked first, the
+// ids of a set typed and checked as they are typed; onSave(filter, rowSet: null for every row)
+function FilterDialog({ title, lead, note = '', value, table, choiceList, rowSet = null, isRowSetOffered = false, onSave, onClose }) {
   const [node, setNode] = useState(() => filterEditStart(value));
+  const [rowsRead, setRowsRead] = useState(rowSet ? 'set' : 'table');
+  const [idText, setIdText] = useState(() => (rowSet?.idList ?? []).join('\n'));
+  const idList = useMemo(() => [...new Set(rowIdListOf(idText))], [idText]);
+  const idWrongList = idList.filter((one) => !ROW_ID_REGEX.test(one));
+  const isSet = isRowSetOffered && rowsRead === 'set';
+  const setProblem = !isSet ? '' : !idList.length ? t('A set names at least one row: give the id of each, one a line.')
+    : idWrongList.length === 1 ? t('One of them is not the id of a row: {first}', { first: idWrongList[0] })
+      : idWrongList.length ? t('{count} of them are not the id of a row: {first}', { count: idWrongList.length, first: idWrongList.slice(0, 2).join(', ') }) : '';
+  // a set given by an execution keeps where it came from while its ids stay the same
+  const isSetKept = rowSet && idList.length === (rowSet.idList ?? []).length && idList.every((one) => rowSet.idList.includes(one));
+  const rowSetOut = isSet ? { idList, ...(isSetKept && rowSet.from ? { from: rowSet.from } : {}) } : null;
   const problem = filterProblem(node);
   const choiceByName = useMemo(() => Object.fromEntries((choiceList ?? []).map((one) => [one.name, one])), [choiceList]);
   const columnLabelOf = (logical) => (table?.columnList ?? []).find((one) => one.logical === logical)?.name || logical;
@@ -550,9 +571,31 @@ function FilterDialog({ title, lead, note = '', value, table, choiceList, onSave
       onChoose={(item) => setNode(filterEditStart(filterPresetAdd(filterEditEnd(node), presetList.find((one) => one.id === item.id))))} />
   );
   return (
-    <FormDialog title={title} width="md" actionLabel={t('Save')} busyKey="check-plan-action-set" isDisabled={Boolean(problem)} actionWhy={t('Not complete yet: a condition lacks its column or its value.')} onClose={onClose} lead={lead}
-      onAction={() => onSave(filterEditEnd(node))}>
+    <FormDialog title={title} width="md" actionLabel={t('Save')} busyKey="check-plan-action-set" isDisabled={Boolean(problem || setProblem)} onClose={onClose} lead={lead}
+      actionWhy={setProblem || t('Not complete yet: a condition lacks its column or its value.')}
+      onAction={() => onSave(filterEditEnd(node), rowSetOut)}>
       {note && <Alert severity="info" sx={{ py: 0 }}>{t(note)}</Alert>}
+      {isRowSetOffered && (
+        <Stack spacing={1}>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+            <SelectField label={t('Which rows are read')} size="small" value={rowsRead} onChange={setRowsRead} sx={{ flex: '0 1 260px' }}
+              optionList={ROWS_READ_LIST.map((one) => ({ value: one.value, label: t(one.label) }))} />
+            <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 300px' }}>{t(ROWS_READ_LIST.find((one) => one.value === rowsRead).what)}</Typography>
+          </Stack>
+          {isSet && (
+            <>
+              {rowSet?.from && <Typography variant="body2" color="text.secondary">{isSetKept ? rowSetText(rowSet, t) : t('Changed: it is a set of its own now, no longer the one {exec} gave.', { exec: rowSet.from.execName || rowSet.from.exec })}</Typography>}
+              <TextField multiline minRows={4} maxRows={10} label={t('The ids of the rows')} value={idText} onChange={(event) => setIdText(event.target.value)} placeholder="00000000-0000-0000-0000-000000000000"
+                slotProps={{ inputLabel: { shrink: true }, htmlInput: { spellCheck: false } }} sx={{ '& textarea': { fontVariantNumeric: 'tabular-nums' } }} />
+              {/* how many, or what is wrong: one line, there in every state */}
+              <Typography variant="body2" color={setProblem ? 'warning.main' : 'text.secondary'} sx={{ minHeight: 20, overflowWrap: 'anywhere' }}>
+                {setProblem || rowSetText({ count: idList.length }, t)}
+              </Typography>
+            </>
+          )}
+          <Typography variant="body2" color="text.secondary">{t('Of the rows read, those these conditions keep are checked.')}</Typography>
+        </Stack>
+      )}
       <EtlFilterEditor value={node} onChange={setNode} columnList={table?.columnList ?? []} choiceByName={choiceByName} topAction={presetMenu} />
       {/* what the filter reads as: one line, there in every state */}
       <Typography variant="body2" color={problem ? 'warning.main' : 'text.secondary'} sx={{ minHeight: 40, overflowWrap: 'anywhere' }}>
@@ -643,9 +686,12 @@ function ActionBasics({ plan, detail, onIdentify, onFilter, onTable }) {
       onClick={() => onTable(side)} actionLabel={t('Change')} />;
   };
   const filterTile = (key, caption) => {
-    const words = action[key] ? filterWords(action[key], t) : '';
-    return <FactTile caption={t(caption)} icon={<FilterAltOutlined />} tone={action[key] ? 'info.main' : 'text.secondary'} main={words || t('every row')} title={words}
-      sub={action[key] ? t('only the rows these conditions keep') : t('no condition')} onClick={() => onFilter(key)} actionLabel={t('Change')} />;
+    // the source of a row comparison: the set of rows it reads, when it reads one, then its conditions
+    const rowSet = key === 'filter' && isCompare ? action.rowSet : null;
+    const words = rowSet ? sourceRowsShownOf(rowSet, action[key], '', t) : action[key] ? filterWords(action[key], t) : '';
+    return <FactTile caption={t(caption)} icon={<FilterAltOutlined />} tone={action[key] || rowSet ? 'info.main' : 'text.secondary'} main={words || t('every row')} title={words}
+      sub={rowSet ? (action[key] ? t('the rows of the set these conditions keep') : t('the rows of the set, read by their ids')) : action[key] ? t('only the rows these conditions keep') : t('no condition')}
+      onClick={() => onFilter(key)} actionLabel={t('Change')} />;
   };
   const found = detail.resolved ? identifyText(detail.resolved.identify, t) : '';
   return (
@@ -794,6 +840,13 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
   const filterSide = filterKey === 'targetFilter' ? 'target' : 'source';
   const filterTitle = t(filterKey === 'targetFilter' ? (isCompare ? 'Rows of the target checked' : 'Rows of the target counted') : isCompare ? 'Rows of the source checked' : 'Rows of the source counted');
   const filterNote = isCompare && filterKey === 'targetFilter' ? TARGET_FILTER_NOTE : '';
+  // the source of a row comparison may read a set of rows instead of its whole table: asked in the same form
+  const isRowSetOffered = isCompare && filterKey === 'filter';
+  const filterSaved = (node, rowSet) => {
+    const next = { ...action, [filterKey]: node ?? undefined };
+    if (isRowSetOffered) next.rowSet = rowSet ?? undefined;
+    return next;
+  };
   // opened at one thing: found once the action is read
   const [isSole, setIsSole] = useState(Boolean(filterKeyInitial) || isIdentifyInitial);
   useEffect(() => {
@@ -845,7 +898,7 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
         {editing && <RuleEditor plan={plan} detail={detail} row={editing} onSave={(rule) => { const list = [...(action.column?.columnList ?? [])]; if (editing.index === null) list.push(rule); else list[editing.index] = rule; save({ ...action, column: { from: 'inline', columnList: list } }, onClose); }}
           onRemove={editing.index === null ? null : () => save({ ...action, column: { from: 'inline', columnList: (action.column?.columnList ?? []).filter((_, at) => at !== editing.index) } }, onClose)} onClose={onClose} />}
         {filterKey && <FilterDialog title={filterTitle} note={filterNote} value={action[filterKey]} table={detail.table[filterSide]} choiceList={detail.choice[filterSide]} lead={t(FILTER_LEAD)}
-          onSave={(node) => save({ ...action, [filterKey]: node ?? undefined }, onClose)} onClose={onClose} />}
+          rowSet={action.rowSet ?? null} isRowSetOffered={isRowSetOffered} onSave={(node, rowSet) => save(filterSaved(node, rowSet), onClose)} onClose={onClose} />}
         {isIdentify && isCompare && <IdentifyDialog plan={plan} detail={detail} onSave={(identify) => save({ ...action, identify }, onClose)} onClose={onClose} />}
       </>
     );
@@ -907,7 +960,7 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
       )}
       {editing && <RuleEditor plan={plan} detail={detail} row={editing} onSave={(rule) => ruleSave(editing, rule)} onRemove={editing.index === null ? null : () => ruleRemove(editing)} onClose={() => setEditing(null)} />}
       {filterKey && <FilterDialog title={filterTitle} note={filterNote} value={action[filterKey]} table={detail.table[filterSide]} choiceList={detail.choice[filterSide]} lead={t(FILTER_LEAD)}
-        onSave={(node) => save({ ...action, [filterKey]: node ?? undefined }, () => setFilterKey(''))} onClose={() => setFilterKey('')} />}
+        rowSet={action.rowSet ?? null} isRowSetOffered={isRowSetOffered} onSave={(node, rowSet) => save(filterSaved(node, rowSet), () => setFilterKey(''))} onClose={() => setFilterKey('')} />}
       {isIdentify && isCompare && <IdentifyDialog plan={plan} detail={detail} onSave={(identify) => save({ ...action, identify }, () => setIsIdentify(false))} onClose={() => setIsIdentify(false)} />}
       {sideEditing && <ActionSideDialog plan={plan} detail={detail} side={sideEditing} onSave={(ref) => save({ ...action, [sideEditing]: ref }, () => setSideEditing(''))} onClose={() => setSideEditing('')} />}
       {trial && (

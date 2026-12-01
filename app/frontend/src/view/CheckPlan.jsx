@@ -52,7 +52,7 @@ import { concernCountText, concernScopeText } from '../scope/scope-data.js';
 import { ruleCardOf } from './CheckRuleCard.jsx';
 import { actionParamListOf, actionShownSetOf, paramTableCountText, sideOf, sideText } from './check-data.js';
 import { PlanTableSection } from './CheckPlanTable.jsx';
-import { ACTION_KIND_LABEL, COMPARE_LIST, RULE_FROM_LABEL, actionListFind, filterShownOf, identifyText, planRunWhy, versionText } from './check-data.js';
+import { ACTION_KIND_LABEL, COMPARE_LIST, RULE_FROM_LABEL, actionListFind, filterShownOf, identifyText, planRunWhy, sourceRowsShownOf, versionText } from './check-data.js';
 
 const filterShown = (filter, text) => filterShownOf(filter, text, t);
 
@@ -440,7 +440,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
                   {row.isDisabled && <Chip size="small" variant="outlined" label={t('switched off')} sx={{ height: 19, fontSize: 11.5 }} />}
                 </Stack>) },
               { key: 'identify', title: 'Rows found by', render: (row) => (row.kind === 'row-count' ? '' : <Typography variant="body2" sx={{ fontSize: 12.5 }}>{row.resolved ? identifyText(row.resolved.identify, t) : ''}</Typography>) },
-              { key: 'filter', title: 'Rows of the source checked', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{filterShown(row.resolved?.filter ?? row.filter, row.resolved?.filterText)}</Typography> },
+              { key: 'filter', title: 'Rows of the source checked', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{sourceRowsShownOf(row.resolved?.rowSet ?? row.rowSet, row.resolved?.filter ?? row.filter, row.resolved?.filterText, t)}</Typography> },
               { key: 'targetFilter', title: 'Rows of the target checked', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{filterShown(row.resolved?.targetFilter ?? row.targetFilter, row.resolved?.targetFilterText)}</Typography> },
               // as wide as three chips in a line when the table lays itself out; in widths a reader gave, they wrap
               { key: 'column', title: 'Columns', widthSample: 'The same value 00 · Lookup 00 · Option set 00', render: (row) => <CompareCount count={row.resolved?.compareCount} /> },

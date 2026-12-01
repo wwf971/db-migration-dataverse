@@ -1,6 +1,6 @@
 // The forms of the scopes (doc/dmt_core_scope.md#in-the-app), one level under the pages: items added
-// from what was read (a tick list), items added by names typed or pasted, a scope imported from
-// another holder, an option set scope derived from a table scope, a scope removed. Gathered in
+// from what was read (a tick list), items added by names typed or pasted, a scope imported (from another
+// holder, or from a scope file: a questionnaire), an option set scope derived from a table scope, a scope removed. Gathered in
 // scopeDialogs, which Dialog.jsx hands to the dialogs of the app; each is given the holder of the
 // scope (the id of the database or of the check plan) and nothing else of where it stands.
 import { useEffect, useMemo, useState } from 'react';
@@ -11,8 +11,12 @@ import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { DataTable, FormDialog, SelectField, TwoLine } from '../components/index.jsx';
+import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
+import { ActionButton, DataTable, FormDialog, KeyValue, SelectField, TwoLine } from '../components/index.jsx';
 import { NameTickList } from '../components/NameTickList.jsx';
+import { ChoiceCards, StepDialog } from '../components/StepDialog.jsx';
+import { isApp } from '../api.js';
+import { base64Of, fileKindList, filterListOf } from '../file/file-act.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { act } from '../view/dialog-act.js';
@@ -104,34 +108,115 @@ function ScopeItemType({ holder, id, type, group: groupGiven = '', onClose }) {
   );
 }
 
-// ---------- a scope imported from another holder
+// ---------- a scope imported: from another holder here, or from a scope file (doc/dmt_core_scope.md#a-scope-as-a-file).
+// Where it comes from decides what is asked next: a questionnaire (StepDialog)
+
+const SCOPE_TYPE_WORD = { table: 'Tables', choice: 'Option sets' };
+const kindLabelOf = (kind) => fileKindList.list.find((one) => one.kind === kind)?.label ?? kind;
+
+// a file chosen: in the app by the dialog of the system (its path), in a browser by a field of files (its
+// bytes); what it holds read (file/inspect)
+async function scopeFilePick() {
+  if (isApp()) {
+    const picked = (await window.dmtApp.fileOpenPick({ title: t('Choose a scope file'), filterList: filterListOf('yaml') })).data?.path;
+    if (!picked) return null;
+    return { path: picked, name: picked.split(/[\\/]/).pop(), seen: await store.call('file/inspect', { path: picked, tool: store.tool }) };
+  }
+  const file = await new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.yaml,.yml,.zip';
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.click();
+  });
+  if (!file) return null;
+  const content = await base64Of(file);
+  return { content, name: file.name, seen: await store.call('file/inspect', { content, name: file.name, tool: store.tool }) };
+}
 
 function ScopeImport({ holder, onClose }) {
+  const [from, setFrom] = useState('holder');
   const [data, setData] = useState(null);
   const [chosen, setChosen] = useState('');
+  const [file, setFile] = useState(null);
+  const [fileError, setFileError] = useState('');
   const [name, setName] = useState('');
   useEffect(() => { store.call('scope/import/candidate/list', { holder }).then(setData).catch((error) => setData({ error: error.message, scopeList: [] })); }, [holder]);
   const rowList = data?.scopeList ?? [];
   const one = rowList.find((row) => `${row.holder}:${row.id}` === chosen);
-  return (
-    <FormDialog title={t('Import a scope')} width="md" busyKey="scope-import" isDisabled={!one} actionWhy={t('Choose a scope first.')} actionLabel={t('Import')} onClose={onClose}
-      lead={t('A scope of another resource copied here: of a database into a migration check plan given that database, of a migration check plan into its database. A copy: what becomes of the scope it was taken from changes nothing of it.')}
-      onAction={() => act('scope-import', () => store.call('scope/import', { holder, source: { holder: one.holder, scope: one.id }, name: name.trim() }), { go: (out) => out.scope.path })}>
-      {data?.error && <Alert severity="error">{data.error}</Alert>}
-      {!data ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : (
-        <Stack sx={{ maxHeight: 320, overflowY: 'auto' }}>
-          <DataTable rowList={rowList} rowKey={(row) => `${row.holder}:${row.id}`} chosenKey={chosen} onRowClick={(row) => setChosen(`${row.holder}:${row.id}`)}
-            empty="No scope to import: nothing this one has to do with holds a scope yet."
-            columnList={[
-              { key: 'name', title: 'Scope', render: (row) => <TwoLine main={row.name} sub={row.description} /> },
-              { key: 'type', title: 'Of', isNoWrap: true, render: (row) => t(SCOPE_THING_LABEL[row.type] ?? row.type) },
-              { key: 'itemCount', title: 'Items', isNum: true },
-              { key: 'holderName', title: 'Kept under', isNoWrap: true },
+  const isScopeFile = file?.seen?.kind === 'scope';
+  const pick = () => store.run('scope-file-pick', async () => {
+    setFileError('');
+    try {
+      const picked = await scopeFilePick();
+      if (picked) setFile(picked);
+    } catch (error) {
+      setFile(null);
+      setFileError(error.message);
+    }
+  });
+  // what is imported, as the last step says it
+  const what = from === 'file' ? (isScopeFile ? { name: file.seen.name, type: file.seen.summary?.type, count: file.seen.summary?.itemCount, from: t('the file {file}', { file: file.name }) } : null)
+    : one ? { name: one.name, type: one.type, count: one.itemCount, from: one.holderName } : null;
+  const stepList = [
+    { id: 'from', label: t('From where'), title: t('Where does the scope come from?'), isReady: true,
+      body: <ChoiceCards value={from} onChange={setFrom} label={t('From where')} optionList={[
+        { value: 'holder', label: t('A scope of a resource here'), description: t('Of a database into a migration check plan given that database, of a migration check plan into its database: copied, following nothing of it afterwards.') },
+        { value: 'file', label: t('A scope file'), description: t('A scope written as a file (Export… of a scope), wherever it was written: copied, saying the file it came from.') },
+      ]} /> },
+    from === 'holder' ? {
+      id: 'scope', label: t('The scope'), title: t('Which scope?'), isReady: Boolean(one), why: t('Choose a scope first.'),
+      body: (
+        <>
+          {data?.error && <Alert severity="error">{data.error}</Alert>}
+          {!data ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : (
+            <DataTable rowList={rowList} rowKey={(row) => `${row.holder}:${row.id}`} chosenKey={chosen} onRowClick={(row) => setChosen(`${row.holder}:${row.id}`)}
+              empty="No scope to import: nothing this one has to do with holds a scope yet."
+              columnList={[
+                { key: 'name', title: 'Scope', render: (row) => <TwoLine main={row.name} sub={row.description} /> },
+                { key: 'type', title: 'Of', isNoWrap: true, render: (row) => t(SCOPE_THING_LABEL[row.type] ?? row.type) },
+                { key: 'itemCount', title: 'Items', isNum: true },
+                { key: 'holderName', title: 'Kept under', isNoWrap: true },
+              ]} />
+          )}
+        </>
+      ) } : {
+      id: 'file', label: t('The file'), title: t('Which scope file?'), isReady: isScopeFile, why: file ? t('It holds no scope: choose a scope file.') : t('Choose a file first.'),
+      lead: t('A scope written as a file, by Export… of a scope here or elsewhere. Whatever held it there, it is copied into this one.'),
+      body: (
+        <Stack spacing={1.5}>
+          <ActionButton icon={<FolderOpenOutlined />} busyKey="scope-file-pick" onClick={pick} sx={{ alignSelf: 'flex-start' }}>{file ? 'Choose another file…' : 'Choose a file…'}</ActionButton>
+          {fileError && <Alert severity="error">{fileError}</Alert>}
+          {file && !isScopeFile && <Alert severity="warning">{t('{file} holds a {kind}, not a scope.', { file: file.name, kind: t(file.seen.kindLabel ?? file.seen.kind).toLowerCase() })}</Alert>}
+          {isScopeFile && (
+            <KeyValue item={[
+              ['File', file.name],
+              ['Name', file.seen.name],
+              ['Of', t(SCOPE_TYPE_WORD[file.seen.summary?.type] ?? file.seen.summary?.type ?? '')],
+              ['Items', String(file.seen.summary?.itemCount ?? 0)],
+              ['Groups', String(file.seen.summary?.groupCount ?? 0)],
+              ['Held where it was written', file.seen.heldBy ? `${file.seen.heldBy.name} (${t(kindLabelOf(file.seen.heldBy.kind))})` : ''],
             ]} />
+          )}
         </Stack>
-      )}
-      <TextField label={t('Name')} value={name} onChange={(event) => setName(event.target.value)} placeholder={one?.name ?? t('its own name')} slotProps={{ inputLabel: { shrink: true } }} />
-    </FormDialog>
+      ) },
+    { id: 'review', label: t('Review'), title: t('Import this scope?'), isReady: Boolean(what),
+      lead: t('A copy, saying where it came from: what becomes of what it was taken from changes nothing of it.'),
+      body: (
+        <Stack spacing={2}>
+          <KeyValue item={[
+            ['From', what?.from ?? ''],
+            ['Of', t(SCOPE_TYPE_WORD[what?.type] ?? what?.type ?? '')],
+            ['Items', String(what?.count ?? 0)],
+          ]} />
+          <TextField label={t('Name')} value={name} onChange={(event) => setName(event.target.value)} placeholder={what?.name ?? t('its own name')} slotProps={{ inputLabel: { shrink: true } }} />
+        </Stack>
+      ) },
+  ];
+  const source = from === 'file' ? (file?.path ? { path: file.path } : { content: file?.content, name: file?.name }) : { holder: one?.holder, scope: one?.id };
+  return (
+    <StepDialog title={t('Import a scope')} stepList={stepList} finishLabel={t('Import')} busyKey="scope-import" onClose={onClose}
+      onFinish={() => act('scope-import', () => store.call('scope/import', { holder, source, name: name.trim() }), { go: (out) => out.scope.path })} />
   );
 }
 

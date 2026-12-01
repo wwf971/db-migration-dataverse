@@ -1287,6 +1287,8 @@ export const JA_PATTERN_LIST = [
   [/^(\d+) actions? · v(\d+) · not saved$/, 'アクション $1 件 · v$2 · 未保存'],
   [/^(\d+) diagrams?$/, '図 $1 件'],
   [/^(\d+) of (\d+) actions$/, '$2 件中 $1 件完了'],
+  // an execution derived from another (check_graph.py)
+  [/^derived · (\d+) of (\d+) actions$/, '導出 · $2 件中 $1 件完了'],
   [/^(\d+) tables?$/, '$1 テーブル'],
   [/^(\d+) option sets?$/, '選択肢セット $1 個'],
   [/^(\d+) API systems?$/, 'API システム $1 件'],

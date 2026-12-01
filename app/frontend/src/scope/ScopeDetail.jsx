@@ -29,6 +29,7 @@ import AddOutlined from '@mui/icons-material/AddOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
 import EditNoteOutlined from '@mui/icons-material/EditNoteOutlined';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import LabelOutlined from '@mui/icons-material/LabelOutlined';
@@ -45,7 +46,8 @@ import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { SteadyText } from '../components/SteadyText.jsx';
 import { scopeDuplicate } from './scope-act.js';
-import { CHOICE_KIND_LABEL, SCOPE_COUNT_TEXT, SCOPE_STATE_COLOR, SCOPE_STATE_LABEL, SCOPE_THING_LABEL, SCOPE_TYPE_LABEL, scopeGroupNameList, scopeRefText } from './scope-data.js';
+import { CHOICE_KIND_LABEL, SCOPE_COUNT_TEXT, SCOPE_STATE_COLOR, SCOPE_STATE_LABEL, SCOPE_THING_LABEL, SCOPE_TYPE_LABEL, scopeFileOriginText, scopeGroupNameList, scopeRefText } from './scope-data.js';
+import { fileKindList } from '../file/file-act.js';
 
 const ROW_SHOWN_MAX = 400;
 const STATE_FILTER_LIST = [['', 'All'], ['matched', 'Found'], ['missing', 'Not found'], ['ambiguous', 'Several found']];
@@ -159,6 +161,8 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
     ...(derive ? [{ id: 'derive-again', label: 'Derive it again', icon: <RefreshOutlined fontSize="small" /> }] : []),
     { id: 'missing', label: 'Take out what is not found', icon: <PlaylistRemoveOutlined fontSize="small" />, disabled: !scope.missingCount },
     { id: 'duplicate', label: 'Duplicate', icon: <ContentCopyOutlined fontSize="small" /> },
+    // written as a file of its own, imported into any database or plan (doc/dmt_core_scope.md#a-scope-as-a-file)
+    { id: 'export', label: 'Export…', icon: <SaveAltOutlined fontSize="small" /> },
     { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> },
   ];
   const menuChoose = (item) => {
@@ -167,6 +171,7 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
     if (item.id === 'derive-again') run('scope-derive', 'scope/derive', { id: derive.scope, into: id, kind: derive.kind, database: param.database, groupList: derive.groupList ?? [] }, (out) => t(SCOPE_COUNT_TEXT.choice, { count: out.scope.itemCount }));
     if (item.id === 'missing') run('scope-missing', 'scope/missing/remove', { database: param.database }, (out) => t('{count} items taken out.', { count: out.scope.removedCount }));
     if (item.id === 'duplicate') scopeDuplicate(holder, id);
+    if (item.id === 'export') store.dialogOpen('file-export', { resourceKey: `${holder}.scope.${id}`, name: scope.name, container: 'yaml', path: scope.path });
     if (item.id === 'remove') store.dialogOpen('scope-remove', { holder, id, name: scope.name, back: data.holder.path });
   };
   const isNarrowed = Boolean(text.trim() || state || groupShown);
@@ -193,7 +198,8 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
             ['Groups', groupList.length ? groupList.map((one) => one.name).join(', ') : t('none')],
             derive ? ['Derived from', <Box key="derive" sx={{ minWidth: 0 }}>{deriveScope ? <ResourceLink path={`${data.holder.path}/scope/${derive.scope}`} /> : t('a table scope that is gone')}
               <Typography variant="caption" color="text.secondary" component="div">{[derive.groupList?.length && deriveScope ? scopeRefText(deriveScope.name, scopeGroupNameList(deriveScope, derive.groupList)) : '', t(CHOICE_KIND_LABEL[derive.kind] ?? derive.kind), timeShort(derive.time)].filter(Boolean).join(' · ')}</Typography></Box>] : null,
-            scope.from ? ['Imported from', scope.fromInfo?.path || scope.fromInfo?.holderPath ? <ResourceLink key="from" path={scope.fromInfo.path || scope.fromInfo.holderPath} /> : t('a scope of a resource that is gone')] : null,
+            scope.from?.file ? ['Imported from', scopeFileOriginText(scope.from, t, (kind) => fileKindList.list.find((one) => one.kind === kind)?.label ?? kind)] : null,
+            scope.from && !scope.from.file ? ['Imported from', scope.fromInfo?.path || scope.fromInfo?.holderPath ? <ResourceLink key="from" path={scope.fromInfo.path || scope.fromInfo.holderPath} /> : t('a scope of a resource that is gone')] : null,
             ['Made', timeShort(scope.timeCreated)],
           ]} />
         </PartCard>

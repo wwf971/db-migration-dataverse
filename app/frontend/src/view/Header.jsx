@@ -176,7 +176,7 @@ const HeaderMenus = observer(function HeaderMenus() {
   useEffect(() => { if (store.isBackendUp) fileKindLoad(); }, [store.isBackendUp]);
   // the resource the page shown is of, when its kind is written as a file
   const shownKind = moreAnchor ? kindOfPath(store.path, fileKindList.list) : null;
-  const shownPath = shownKind ? `${shownKind.pathPrefix}${shownKind.key}` : '';
+  const shownPath = shownKind ? shownKind.path ?? `${shownKind.pathPrefix}${shownKind.key}` : '';
   const shownName = shownKind ? t(store.graph.get(shownPath)?.label ?? shownKind.key) : '';
   // a page whose resource is no file of its own may still write one (a check execution: a report of it)
   const otherExport = moreAnchor && !shownKind ? exportOfPath(store.path) : null;
@@ -219,7 +219,7 @@ const HeaderMenus = observer(function HeaderMenus() {
         {workspace && <FileMenuItem icon={<FileUploadOutlined sx={{ fontSize: 18 }} />} label={t('Import a file…')} onClick={fileImportPick} />}
         {workspace && <FileMenuItem icon={<SaveAltOutlined sx={{ fontSize: 18 }} />} label={shownKind ? t('Export {name}…', { name: shownName }) : otherExport ? otherExport.label : t('Export…')}
           why={shownKind || otherExport ? '' : t('Shown on the page of a resource kept as a file (a database, a connection, a pool, a migration plan, a migration check plan, a diagram, a report), or of an execution: a report of it')}
-          onClick={() => (shownKind ? store.dialogOpen('file-export', { key: shownKind.key, name: shownName, container: shownKind.container, path: shownPath }) : otherExport.onClick())} />}
+          onClick={() => (shownKind ? store.dialogOpen('file-export', { resourceKey: shownKind.key, name: shownName, container: shownKind.container, path: shownPath }) : otherExport.onClick())} />}
         <Divider />
         <MenuItem dense onClick={() => store.dialogOpen('app-config')}><ListItemIcon><TuneOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Settings…')}</MenuItem>
         {/* the shape the app was left in, and its stale entries (doc/dmt_impl_config.md#remembered-state) */}

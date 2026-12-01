@@ -50,7 +50,7 @@ import { yamlParse } from '@react-doc/main/frontend/src/lib/yaml.js';
 import { ArrowDown, ArrowUp, Check, Copy, Database, EyeOff, Filter, Key, ListChecks, Pencil, Play, Plus, Search, Settings, Table2, Trash2, Undo2, Workflow } from '@react-doc/main/frontend/UICommon.js';
 import { ETL_FILTER_OP_LIST, filterEditEnd, filterValueOf, stepListText, typeClassOf } from '../etl/etl-op.js';
 import { KIND } from '../resource.js';
-import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, identifyText, sideOf, tableOf } from '../view/check-data.js';
+import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, identifyText, sideOf, sourceRowsShownOf, tableOf } from '../view/check-data.js';
 import { typeLabelOf } from './mig-map-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 import {
@@ -267,7 +267,10 @@ function actionLabelListBuild(plan, action, { word }) {
       valueText: full, howText, ...Object.fromEntries(extraList.map(([key, , text]) => [key, text])),
     },
   });
-  const filterOf = (labelId, key, name) => labelOf(labelId, { name: word(name), value: filterShownOf(resolved[key] ?? action[key], resolved[`${key}Text`], word), icon: 'filter', tone: action[key] ? 'blue' : 'slate' });
+  // the source: the set of rows it reads (when it reads one), then its conditions
+  const rowSet = isCompare ? resolved.rowSet ?? action.rowSet ?? null : null;
+  const filterOf = (labelId, key, name) => labelOf(labelId, { name: word(name), icon: 'filter', tone: action[key] || (key === 'filter' && rowSet) ? 'blue' : 'slate',
+    value: key === 'filter' && rowSet ? sourceRowsShownOf(rowSet, resolved.filter ?? action.filter, resolved.filterText, word) : filterShownOf(resolved[key] ?? action[key], resolved[`${key}Text`], word) });
   if (!isCompare) return [filterOf(FILTER_ID, 'filter', 'Rows of the source counted'), filterOf(FILTER_TARGET_ID, 'targetFilter', 'Rows of the target counted')];
   // in the label, a key in a few words: its columns, a pair said once where both sides name it alike
   const identify = resolved.identify ?? action.identify;

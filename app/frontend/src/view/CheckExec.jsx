@@ -5,6 +5,10 @@
 // receipt, and what its runs did (runs, errors, log: CheckRunLog.jsx); while a run goes, it is read
 // again every second. Its report, and a report written as a file, are CheckReport.jsx.
 //
+// An execution derived from another (doc/chk_impl.md#a-derived-execution) is an execution like any
+// other: it says what it was derived from (DerivedFromChip), and an execution is derived from on its page
+// (Derive an execution…: CheckExecDerive.jsx).
+//
 // The body of the page (ExecBody) is also the execution as it was that a report file holds
 // (/check/report/{key}/exec): the same sections, read only, its rows read from the run folder the file
 // carries (reportKey given to the dialogs of a receipt and of a batch).
@@ -30,10 +34,12 @@ import { BlockMap, BlockMapGroup } from '../components/BlockMap.jsx';
 import { WORKER_STATE_LIST, workerBlockMap, workerWaitList } from '../blockmap/block-data.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, BATCH_STATE_LIST, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_SHORT, OUTCOME_WHAT, checkBlockMap, checkExecStateColor, checkExecStateWord, checkExecStatusOf, countText, planFromText } from './check-data.js';
+import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, BATCH_STATE_LIST, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_SHORT, OUTCOME_WHAT, checkBlockMap, checkExecStateColor, checkExecStateWord, checkExecStatusOf, countText, outcomeListText, planFromText } from './check-data.js';
 import { ParamScopeChip, paramScopeHolderList, useScopeListByHolder } from './CheckPlan.jsx';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
-import { actionParamListOf, actionShownSetOf } from './check-data.js';
+import CallSplitOutlined from '@mui/icons-material/CallSplitOutlined';
+import { actionParamListOf, actionShownSetOf, derivedFromText } from './check-data.js';
+import { CheckExecDerive } from './CheckExecDerive.jsx';
 import { ReceiptView, leftOutHint } from './CheckReceipt.jsx';
 import { ErrorSection, LogSection, RunSection, SaidLink } from './CheckRunLog.jsx';
 import { act } from './dialog-act.js';
@@ -49,6 +55,25 @@ export function FrozenPlanChip({ id, from, reportKey, why = '' }) {
       title={why || t('The plan as it was frozen, read only')} aria-disabled={why ? true : undefined} sx={why ? { opacity: 0.6 } : undefined}
       label={<Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{t('Plan')}: {planFromText(from, t) || t('the plan it froze')}</Box>} />
   );
+}
+
+// what an execution was derived from, as a badge: the execution (a link while it is here, else its name
+// as said) and the outcomes of the rows it checks again. It follows none of it
+export function DerivedFromChip({ derivedFrom }) {
+  if (!derivedFrom?.exec) return null;
+  return (
+    <Chip sx={{ pl: 0.5 }} icon={<CallSplitOutlined sx={{ fontSize: 18 }} />} title={derivedFromText(derivedFrom, t)}
+      label={<Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{t('Derived from')} <SaidLink path={`/check/exec/${derivedFrom.exec}`} name={derivedFrom.execName} kind="check-exec" />
+        <Typography component="span" variant="inherit" color="text.secondary">{t('its {outcomes} rows', { outcomes: outcomeListText(derivedFrom.outcomeList, t) })}</Typography></Box>} />
+  );
+}
+
+// why an execution cannot be derived from now, or '' (doc/chk_impl.md#a-derived-execution)
+export function deriveWhy(exec) {
+  if (exec.problem) return t('It holds no plan as frozen, so nothing can be derived from it.');
+  if (exec.state === 'ongoing') return t('It is going: what it finds changes while it goes. Pause it first, or let it end.');
+  if (!exec.progress?.batchDone) return t('It has checked nothing yet: run it first.');
+  return '';
 }
 
 // what the state means, in a sentence
@@ -84,7 +109,9 @@ export const CheckExecList = observer(function CheckExecList() {
               </Stack>) },
             { key: 'count', title: 'Rows', render: (row) => countText(row.count, t) },
             // where its plan came from, said: an execution follows nothing of it
-            { key: 'plan', title: 'Made from', render: (row) => <Typography variant="body2" sx={{ fontSize: 13 }}>{planFromText(row.from, t)}</Typography> },
+            { key: 'plan', title: 'Made from', render: (row) => (row.derivedFrom
+              ? <TwoLine main={planFromText(row.from, t)} sub={derivedFromText(row.derivedFrom, t)} />
+              : <Typography variant="body2" sx={{ fontSize: 13 }}>{planFromText(row.from, t)}</Typography>) },
             { key: 'timeCreated', title: 'Made', isNoWrap: true, render: (row) => timeShort(row.timeCreated) },
           ]} />
       </Section>
@@ -206,6 +233,7 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
         <ActionButton icon={data.state === 'paused' ? <ReplayOutlined /> : <PlayArrowOutlined />} variant="contained" busyKey="check-exec-run" disabled={!canRun} disabledWhy={t(isComplete ? 'It is complete: make a new execution of its plan to check again.' : isOngoing ? 'It is going already.' : 'It is starting.')} onClick={run}>{data.state === 'paused' ? 'Resume' : 'Run'}</ActionButton>
         <ActionButton icon={<PauseOutlined />} busyKey="check-exec-pause" disabled={!isOngoing} disabledWhy={t('It is not going: nothing to pause.')} onClick={() => store.run('check-exec-pause', () => store.call('check/exec/pause', { id }), 'Pausing: the batches going are given up and done again by the next run.')}>Pause</ActionButton>
         <ReportExportButton id={id} name={data.name} />
+        <ActionButton icon={<CallSplitOutlined />} disabled={Boolean(deriveWhy(data))} disabledWhy={deriveWhy(data)} onClick={() => store.dialogOpen('check-exec-derive', { id, name: data.name })}>Derive an execution…</ActionButton>
         {isApp() && <ActionButton icon={<FolderOpenOutlined />} onClick={() => window.dmtApp.pathOpen(`${store.projectRoot}/${data.dir}`)}>Folder</ActionButton>}
         <ActionMenu label="More" icon={<MoreHoriz />} disabled={isOngoing} disabledWhy={t('Pause it first.')} itemList={[{ id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]} onChoose={() => store.dialogOpen('check-exec-remove', { id, name: data.name })} />
       </>}>
@@ -236,16 +264,24 @@ export function ExecBody({ data, id, reportKey, planWhy = '', isOngoing = false 
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
           {/* the plan it froze, read whole in a large dialog: not the plan, which may have changed since */}
           <FrozenPlanChip id={id} from={data.from} reportKey={reportKey} why={planWhy} />
+          <DerivedFromChip derivedFrom={data.derivedFrom} />
           {(data.paramList ?? []).filter((one) => one.type === 'database').map((one) => (
             <Chip key={one.id} sx={{ pl: 0.5 }} label={<Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{one.id}: <SaidLink path={`/database/${one.database}`} name={one.name} />{one.throughPath && <><Typography component="span" variant="inherit" color="text.secondary">{t('through')}</Typography><SaidLink path={one.throughPath} name={one.throughName} /></>}</Box>} />
           ))}
           <Typography variant="caption" color="text.secondary">{t('frozen {time}', { time: timeShort(data.timeFrozen) })} · {t('{size} rows per batch, at most {count} batches at once', { size: data.option?.batchSize ?? '', count: data.option?.maxConcurrency ?? '' })}</Typography>
         </Stack>
-        {(data.leftOutList ?? []).filter((one) => !one.isDisabled).length > 0 && (
+        {(data.leftOutList ?? []).filter((one) => !one.isDisabled && !one.isDerivedOut).length > 0 && (
           <Alert severity="warning" sx={{ mt: 1.5 }}>
-            {t('{count} actions were left out when it was frozen: what they need was not found as expected.', { count: data.leftOutList.filter((one) => !one.isDisabled).length })}
-            {data.leftOutList.filter((one) => !one.isDisabled).slice(0, 4).map((one) => <Box key={one.action} sx={{ fontSize: 12.5 }}>・{one.name}: {one.why}</Box>)}
+            {t('{count} actions were left out when it was frozen: what they need was not found as expected.', { count: data.leftOutList.filter((one) => !one.isDisabled && !one.isDerivedOut).length })}
+            {data.leftOutList.filter((one) => !one.isDisabled && !one.isDerivedOut).slice(0, 4).map((one) => <Box key={one.action} sx={{ fontSize: 12.5 }}>・{one.name}: {one.why}</Box>)}
           </Alert>
+        )}
+        {/* derived: the plan its parent froze, narrowed to the rows it checks again; the other actions are not in it */}
+        {data.derivedFrom && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.25 }}>
+            {t('The plan {exec} froze, narrowed to the rows it checks again: {rows} rows by {count} actions, each reading the set of its rows.', { exec: data.derivedFrom.execName, rows: data.derivedFrom.rowCount, count: data.derivedFrom.actionCount })}
+            {(data.leftOutList ?? []).some((one) => one.isDerivedOut) ? ` ${t('{count} actions of the plan are not in it: they had nothing to check again, or were not chosen.', { count: data.leftOutList.filter((one) => one.isDerivedOut).length })}` : ''}
+          </Typography>
         )}
       </Section>
       <BlockMapGroup sectionListList={[workerSectionList, batchSectionList]}>
@@ -348,4 +384,4 @@ function CheckExecRemove({ id, name, onClose }) {
   );
 }
 
-export const checkExecDialogs = { 'check-exec-action': CheckExecAction, 'check-exec-batch': CheckExecBatch, 'check-exec-remove': CheckExecRemove };
+export const checkExecDialogs = { 'check-exec-action': CheckExecAction, 'check-exec-batch': CheckExecBatch, 'check-exec-remove': CheckExecRemove, 'check-exec-derive': CheckExecDerive };

@@ -450,6 +450,55 @@ test('what makes, orders or removes something is a command, scene by scene; a va
   assert.ok(!act.log.some((one) => one[0] === 'dialog'));
 });
 
+test('a set of rows an action reads, and an execution derived from another, in words of either language', () => {
+  const derivedSet = { count: 7, from: { kind: 'exec', exec: 'e1', execName: 'Check execution 1', outcomeList: ['different', 'missing'] } };
+  assert.equal(data.rowSetText({ idList: ['a', 'b'] }), 'a set of 2 rows');
+  assert.equal(data.rowSetText({ count: 1 }), 'a set of 1 row');
+  assert.equal(data.rowSetText(derivedSet), 'a set of 7 rows: the different, missing rows of Check execution 1');
+  // the rows of the source checked: the set read, then what its conditions keep; every row without either
+  assert.equal(data.sourceRowsShownOf({ count: 3 }, null, ''), 'a set of 3 rows');
+  assert.equal(data.sourceRowsShownOf({ count: 3 }, null, 'statecode is 0'), 'a set of 3 rows · statecode is 0');
+  assert.equal(data.sourceRowsShownOf(null, null, ''), 'every row');
+  assert.equal(data.derivedFromText({ exec: 'e1', execName: 'X', outcomeList: ['missing'] }), 'derived from X: its missing rows');
+  // ids as a person writes them: a line each, or by commas, braces and case as they come
+  assert.deepEqual(data.rowIdListOf(' {AAAAAAAA-0000-0000-0000-000000000001} , bbbbbbbb-0000-0000-0000-000000000002\n\n x '),
+    ['aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000002', 'x']);
+  assert.ok(data.ROW_ID_REGEX.test('aaaaaaaa-0000-0000-0000-000000000001') && !data.ROW_ID_REGEX.test('x'));
+  // the scene of an action reading a set says it on the label of the rows of the source
+  const variant = structuredClone(plan);
+  variant.actionList[0].rowSet = { idList: ['aaaaaaaa-0000-0000-0000-000000000001'] };
+  variant.actionList[0].resolved.rowSet = derivedSet;
+  const label = scenes.checkPlanProviderBuild(variant, { act: actBuild() }).sceneGet('/plan/actions/a1').diagram.nodes.find((one) => one.id === 'filter');
+  assert.ok(label.data.title.startsWith('Rows of the source checked: a set of 7 rows'), label.data.title);
+  assert.equal(label.data.valueText, 'a set of 7 rows: the different, missing rows of Check execution 1');
+  assert.equal(label.data.tone, 'blue');
+  // every word of them, of the form writing a set, of deriving an execution and of a derived one, in Japanese
+  const said = new Set();
+  const word = (text, param) => { said.add(text); return param ? text.replace(/\{(\w+)\}/g, (_, key) => param[key] ?? '') : text; };
+  data.rowSetText(derivedSet, word);
+  data.rowSetText({ count: 1 }, word);
+  data.derivedFromText(derivedSet.from, word);
+  const wordList = [...said, 'Which rows are read', 'Every row of the table', 'A set of rows, by their ids', 'The rows of the table are read in batches of ids, every one of them.',
+    'Only the rows whose ids are given are read, by their ids: one a line, or by commas.', 'A set names at least one row: give the id of each, one a line.',
+    '{count} of them are not the id of a row: {first}', 'One of them is not the id of a row: {first}', 'Changed: it is a set of its own now, no longer the one {exec} gave.', 'The ids of the rows',
+    'Of the rows read, those these conditions keep are checked.', 'the rows of the set these conditions keep', 'the rows of the set, read by their ids',
+    'Derived from', 'its {outcomes} rows', 'Derive an execution…', 'Derive an execution of {name}', 'It holds no plan as frozen, so nothing can be derived from it.',
+    'It is going: what it finds changes while it goes. Pause it first, or let it end.', 'It has checked nothing yet: run it first.',
+    'The plan {exec} froze, narrowed to the rows it checks again: {rows} rows by {count} actions, each reading the set of its rows.',
+    '{count} actions of the plan are not in it: they had nothing to check again, or were not chosen.', 'its two tables held as many rows', 'it counted nothing yet',
+    'none of the rows it checked is {outcomes}', 'it checked nothing yet', 'Made {name}: the rows it checks again are those {parent} found', 'The rows', 'Actions', 'Review',
+    'Which rows should be checked again?', 'None of its actions found a row of these outcomes, nor a count that differed.',
+    'The rows of the outcomes chosen, gathered across the batches of each action into a set of rows per action: the batches are gone, and the new execution cuts its own. Several outcomes may be chosen; none chosen is every row checked.',
+    'It is not complete: the rows of the batches it did so far.', 'Rows checked again', 'Every row checked', 'every row checked', '{rows} rows to check again, in {count} actions',
+    'By which actions?', 'Tick one action at least.',
+    'Every action holding such rows starts ticked, and reads the set of them. A row count whose counts differed counts its two tables again, as it is: it has no rows to narrow to. The others have nothing to check again.',
+    'Find an action', 'It has no action.', '{ticked} of {total} actions ticked: {rows} rows', 'counted again', '{count} rows', 'Make this execution?',
+    'An execution like any other, run when you choose. It runs the plan {name} froze, narrowed to these rows, says it was derived from {name}, and follows none of it.',
+    'The plan', 'the {outcomes} rows', '{count} actions: {rows} rows, {again} counted again', '1 row', '{count} actions: {rows} rows', 'Name', 'Left empty: {name}', 'Make the execution',
+    'derived · 3 of 7 actions'];
+  assert.deepEqual(wordList.filter((text) => !(text in ja.JA) && !ja.JA_PATTERN_LIST.some(([pattern]) => pattern.test(text))), []);
+});
+
 test('how the rows of an action are found and which are checked: a label each beside the settings, and the key drawn as lines of their own', () => {
   const provider = scenes.checkPlanProviderBuild(plan, { act: actBuild() });
   const sceneOf = (id) => provider.sceneGet(`/plan/actions/${id}`).diagram;

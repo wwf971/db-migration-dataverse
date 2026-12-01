@@ -17,7 +17,8 @@ from tests.fixture import ExampleProject
 from dmt.api.registry import ApiContext, api_call
 from dmt.check import check_action
 from dmt.check.check_action import RowCompare
-from dmt.check.check_exec import KIND_REPORT, CheckExec, exec_create, exec_list, key_report
+from dmt.check.check_derive import derive_preview, exec_derive
+from dmt.check.check_exec import KIND_REPORT, CheckExec, exec_create, exec_list, exec_remove, key_frozen, key_report
 from dmt.check.check_graph import check_graph
 from dmt.check.check_plan import plan_action_add, plan_action_get, plan_action_set, plan_create, plan_freeze, plan_get, plan_param_set, plan_update
 from dmt.driver.local import local_store_open
@@ -375,6 +376,84 @@ class TestExecution(CheckCase):
         self.assertFalse(self.project.workspace.has(key_report(made['id'])))
 
 
+class TestDerive(CheckCase):
+    def before(self) -> CheckExec:
+        """the example checked before its migration: some rows the same, some different, most missing, a
+        count that differs"""
+        return CheckExec(self.project, example_check_create(self.project, self.example.plan_make())['exec'])
+
+    def test_the_rows_of_some_outcomes_are_checked_again_by_an_execution_of_their_own(self):
+        parent = self.before()
+        frozen = parent.frozen()
+        by_table = {spec['source']['table']['logical'] + ('#count' if spec['kind'] == 'row-count' else ''): spec['id'] for spec in frozen['actionList']}
+        missing_area = {row['id'] for row in parent.outcome_list(by_table['new_area'], ['different', 'missing'], limit=100)['outcomeList']}
+        made = exec_derive(self.project, parent.id)
+        derived = CheckExec(self.project, made['id'])
+        # an execution like any other, saying where it came from
+        self.assertEqual(made['derivedFrom'], {**made['derivedFrom'], 'exec': parent.id, 'execName': parent.data['name'], 'outcomeList': ['different', 'missing', 'ambiguous', 'failed'],
+                                               'actionCount': 7, 'rowCount': 140, 'state': 'complete'})
+        self.assertEqual((made['state'], made['name'], made['from']), ('before', f'{parent.data["name"]} (derived)', parent.data['from']))
+        # the plan the parent froze, never the plan now: each action reads the set of its rows of concern,
+        # gathered across the batches of the parent; the row count counts again as it is
+        narrowed = derived.frozen()
+        self.assertEqual(narrowed['from'], frozen['from'])
+        spec_by = {spec['id']: spec for spec in narrowed['actionList']}
+        self.assertEqual(set(spec_by[by_table['new_area']]['rowSet']['idList']), missing_area)
+        self.assertEqual(spec_by[by_table['new_area']]['rowSet']['from'], {'kind': 'exec', 'exec': parent.id, 'execName': parent.data['name'], 'outcomeList': ['different', 'missing', 'ambiguous', 'failed'],
+                                                                           'time': made['derivedFrom']['time']})
+        self.assertNotIn('rowSet', spec_by[by_table['new_property#count']])
+        self.assertEqual({action['id'] for action in narrowed['document']['actionList']}, set(spec_by))
+        self.assertEqual(narrowed['document']['actionList'][0]['rowSet']['idList'], spec_by[narrowed['document']['actionList'][0]['id']]['rowSet']['idList'])
+        # its batches are its own: cut from its sets when it runs
+        plan_rows = {key: len(spec_by[aid].get('rowSet', {}).get('idList', [])) for key, aid in by_table.items()}
+        self.assertEqual(plan_rows, {'new_area': 9, 'new_memberbasic': 30, 'new_property': 30, 'new_propertymaster': 10, 'new_unit': 60, 'systemuser': 1, 'new_property#count': 0})
+        derived.run()
+        self.assertEqual(summary_of(CheckExec(self.project, derived.id)), {
+            'new_area': '9 rows checked: 1 different, 8 missing', 'new_memberbasic': '30 rows checked: 30 missing', 'new_property': '30 rows checked: 30 missing',
+            'new_propertymaster': '10 rows checked: 10 missing', 'new_unit': '60 rows checked: 60 missing', 'systemuser': '1 rows checked: 1 missing',
+            'new_property#count': '30 rows in the source, 0 in the target: 30 fewer in the target'})
+        report = CheckExec(self.project, derived.id).report()
+        self.assertEqual(report['exec']['derivedFrom']['exec'], parent.id)
+        # following nothing of the parent: removed, the derived one still is, and is derived from in its turn
+        exec_remove(self.project, parent.id)
+        again = exec_derive(self.project, derived.id, outcome_list=['different'])
+        self.assertEqual((again['name'], again['derivedFrom']['rowCount'], again['derivedFrom']['actionCount']), (f'{parent.data["name"]} (derived) 2', 1, 2))
+        self.assertEqual(CheckExec(self.project, again['id']).run()['reason'], 'completed')
+        self.assertNotIn(parent.id, [node.get('derivedFrom', {}).get('exec') for node in check_graph(self.project)['nodeList'] if node['path'] == f'/check/exec/{again["id"]}'])
+
+    def test_the_rows_and_the_actions_are_chosen(self):
+        parent = self.before()
+        # the same rows may be checked again too: not only those that were a problem
+        preview = derive_preview(self.project, parent.id, ['same'])
+        by_table = {item['source']['table'] + ('#count' if item['kind'] == 'row-count' else ''): item for item in preview['actionList']}
+        self.assertEqual({key: item['rowCount'] for key, item in by_table.items() if item['isIncluded']}, {'new_area': 1, 'new_propertymaster': 10, 'systemuser': 5, 'new_property#count': 0})
+        self.assertEqual(by_table['new_unit']['why'], 'none of the rows it checked is same')
+        self.assertEqual(by_table['new_area']['countByOutcome'], {'same': 1, 'different': 1, 'missing': 8})
+        # the actions chosen alone; the others left out of its plan, each said why
+        made = exec_derive(self.project, parent.id, ['missing'], [by_table['new_area']['id']], name='The areas again')
+        self.assertEqual((made['name'], made['derivedFrom']['actionCount'], made['derivedFrom']['rowCount']), ('The areas again', 1, 8))
+        left = [one for one in made['leftOutList'] if one.get('isDerivedOut')]
+        self.assertEqual(len(left), 6)
+        self.assertEqual(next(one['why'] for one in left if one['action'] == by_table['systemuser']['id']), 'not chosen to check again the missing rows of Example check execution')
+        # what cannot be checked again is refused when chosen
+        answer = api_call('check/exec/derive', {'id': parent.id, 'outcomeList': ['different'], 'actionList': [by_table['new_unit']['id']]}, self.ctx)
+        self.assertIn('nothing to check again', answer['message'])
+        self.assertNotEqual(api_call('check/exec/derive', {'id': parent.id, 'outcomeList': ['wrong']}, self.ctx)['code'], 0)
+        self.assertNotEqual(api_call('check/exec/derive', {'id': parent.id, 'outcomeList': []}, self.ctx)['code'], 0)
+
+    def test_an_execution_holding_no_plan_as_frozen_cannot_be_derived_from(self):
+        parent = self.before()
+        # one that checked nothing yet has nothing to check again
+        fresh = exec_create(self.project, parent.data['from']['plan'])
+        self.assertIn('nothing to check again', api_call('check/exec/derive', {'id': fresh['id']}, self.ctx)['message'])
+        self.assertEqual({item['why'] for item in self.call('check/exec/derive', id=fresh['id'], isPreview=True)['actionList']}, {'it checked nothing yet', 'it counted nothing yet'})
+        # one that lost the plan it froze holds nothing to derive from
+        self.project.workspace.remove(key_frozen(parent.id))
+        answer = api_call('check/exec/derive', {'id': parent.id}, self.ctx)
+        self.assertNotEqual(answer['code'], 0)
+        self.assertIn('holds no plan as frozen', answer['message'])
+
+
 class TestRule(CheckCase):
     def test_a_filter_says_which_rows_of_the_source_are_checked(self):
         pid = self.plan_of_pair('new_unit', 'new_room', filter={'op': 'and', 'itemList': [
@@ -384,6 +463,40 @@ class TestRule(CheckCase):
         self.assertTrue(0 < expected < 60)
         self.assertEqual((receipt['count']['read'], receipt['count']['checked'], receipt['count']['filtered']), (60, expected, 60 - expected))
         self.assertEqual(receipt['filterText'], 'new_layout is one of 1, 2 and not (new_number starts with "1")')
+
+    def test_a_set_of_rows_says_which_rows_of_the_source_are_read(self):
+        """the rows of a set given by their ids, read by their ids in batches of the set, a condition still
+        keeping or leaving out each; a row the source has no more is not judged, and said why"""
+        unit_list = self.store('legacy').row_all('new_unit')
+        chosen = [row['new_unitid'] for row in unit_list[:5]]
+        gone = '00000000-0000-0000-0000-0000000000aa'
+        layout_one = sum(1 for row in unit_list[:5] if row['new_layout'] == 1)
+        pid = self.plan_of_pair('new_unit', 'new_room', rowSet={'idList': [' {' + chosen[0].upper() + '} ', *chosen, gone]}, batchSize=2)
+        aid = plan_get(self.project, pid)['actionList'][0]['id']
+        action = plan_action_get(self.project, pid, aid)['action']
+        # written each once, lowercased, in the order the database keeps ids
+        self.assertEqual(len(action['rowSet']['idList']), 6)
+        self.assertEqual(plan_action_get(self.project, pid, aid)['resolved']['rowSetText'], 'a set of 6 rows')
+        receipt = run_to_end(self.project, pid).report()['actionList'][0]
+        # cut by the set, two ids a batch: nothing of the rest of the table is read
+        self.assertEqual(([batch['rowCount'] for batch in receipt['batchList']], receipt['batchList'][0].get('isSet')), ([2, 2, 2], True))
+        self.assertEqual((receipt['rowCount'], receipt['count']['read'], receipt['count']['checked']), (6, 6, 6))
+        self.assertEqual((receipt['count']['missing'], receipt['count']['failed']), (5, 1))
+        self.assertEqual(receipt['sampleList']['failed'][0], {'id': gone, 'outcome': 'failed', 'reason': check_action.REASON_ROW_GONE, 'batch': receipt['sampleList']['failed'][0]['batch']})
+        self.assertEqual(receipt['rowSet'], {'count': 6})
+        # a condition keeps or leaves out the rows of the set as those of a table
+        plan_action_set(self.project, pid, aid, {**action, 'filter': {'column': 'new_layout', 'op': 'eq', 'value': 1}})
+        count = run_to_end(self.project, pid).report()['actionList'][0]['count']
+        self.assertEqual((count['read'], count['filtered'], count['checked']), (6, 5 - layout_one, 1 + layout_one))
+        # tried: its first rows alone
+        self.assertEqual(self.call('check/plan/action/run', id=pid, action=aid, rowMax=3)['receipt']['count']['read'], 3)
+        # what a set may be: ids of rows, one at least, of a row comparison
+        for wrong, said in (({'idList': ['not an id']}, 'not the id of a row'), ({'idList': []}, 'at least one row'), ({'idList': chosen, 'from': {'kind': 'file'}}, 'where a set of rows came from')):
+            answer = api_call('check/plan/action/set', {'id': pid, 'action': aid, 'data': {**action, 'rowSet': wrong}}, self.ctx)
+            self.assertNotEqual(answer['code'], 0)
+            self.assertIn(said, answer['message'])
+        answer = api_call('check/plan/action/set', {'id': pid, 'action': aid, 'data': {**{key: action[key] for key in ('source', 'target')}, 'kind': 'row-count', 'rowSet': {'idList': chosen}}}, self.ctx)
+        self.assertIn('a set of rows is of a row comparison', answer['message'])
 
     def test_a_filter_of_the_target_leaves_out_the_rows_found_it_does_not_keep(self):
         # the one area renamed in Cloud is kept; the other area found is not checked; the areas Cloud lacks are still missing
@@ -550,7 +663,6 @@ class TestWebApi(unittest.TestCase):
         finally:
             server.stop()
             example.close()
-
 
     def test_a_column_not_valid_for_read_is_said_so_by_the_scan(self):
         """the scan keeps IsValidForRead (only when false), and Dataverse refuses a $select naming such a column"""

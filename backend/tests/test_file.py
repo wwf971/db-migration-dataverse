@@ -1,10 +1,12 @@
 """Resource files (doc/dmt_impl_file.md, dmt/file/): every kind written as a file and read back through
-both containers, imported with its key taken, never holding a secret; a file opened as External worked
+both containers, imported with its key taken, never holding a secret; a scope, held by a database or a
+plan, written alone and imported into a holder chosen; a file opened as External worked
 on where it is (its temp, Save with its back, Save As, Discard, Close), a file changed on the disk never
 written over, a temp taken up when the file is opened again; what is made from an External resource
 lying in your data, and an example never relating to one."""
 from __future__ import annotations
 
+import base64
 import os
 import shutil
 import tempfile
@@ -16,7 +18,7 @@ from dmt.core.isolation import isolation_check
 from dmt.core.project import project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore
 from dmt.example.build import example_add
-from dmt.file.file_kind import FILE_KIND, kind_of_path
+from dmt.file.file_kind import FILE_KIND, kind_of_path, path_of
 from dmt.file.file_pack import pack_build, pack_hash, pack_read, pack_rekey
 from dmt.util.yaml_text import runner_call
 
@@ -75,7 +77,20 @@ class RoundTripCase(Base):
             execution = next(one['key'] for one in self.project.workspace.records(exec_kind) if '.' not in one['key'])
             out = self.call(api, id=execution, isPlan=True, container='yaml')
             return self.call('file/import', path=self.project.path('export', 'resource', out['exportId'] + '.yaml'))['key']
+        if kind == 'scope':
+            return self.scope_key()
         return next(one['key'] for one in self.project.workspace.records(kind))
+
+    def scope_key(self) -> str:
+        """a scope of the example's source database, with a group: made once"""
+        found = next((one['key'] for one in self.project.workspace.records('scope')), None)
+        if found:
+            return found
+        database = next(one['key'] for one in self.project.workspace.records('database') if '.' not in one['key'])
+        made = self.call('scope/create', holder=database, type='table', name='Members first', description='what moves first',
+                         itemList=['new_memberbasic', {'logical': 'new_area', 'name': 'エリア'}, 'new_unit'])['scope']
+        self.call('scope/group/create', holder=database, id=made['id'], name='Core', itemList=['new_area'])
+        return f'{database}.scope.{made["id"]}'
 
     def test_every_kind_both_containers(self):
         for kind in FILE_KIND:
@@ -96,6 +111,12 @@ class RoundTripCase(Base):
                     seen = self.call('file/inspect', path=path)
                     self.assertEqual(seen['kind'], kind)
                     self.assertEqual(len(seen['itemList']), len(pack['itemList']))
+                    if FILE_KIND[kind].get('heldUnder'):
+                        # held by another resource: imported into a holder chosen there (test_a_scope_file_is_imported_into_a_holder_chosen)
+                        holder = self.call('database/create', root=self.other, name='Holder')['id']
+                        made = self.call('file/import', root=self.other, path=path, holder=holder)
+                        self.assertEqual(kind_of_path(made['path']), (kind, made['key']))
+                        continue
                     # into a workspace that has none of what it names: written still, what it names said not found
                     made = self.call('file/import', root=self.other, path=path)
                     self.assertEqual(made['folder'], 'real')
@@ -104,6 +125,51 @@ class RoundTripCase(Base):
                     again = pack_build(other, made['key'])
                     self.assertEqual(pack_hash(again), pack_hash(pack_rekey(pack, made['key'])), 'imported as it was written')
                     self.assertEqual(kind_of_path(made['path']), (kind, made['key']))
+
+    def test_a_scope_file_is_imported_into_a_holder_chosen(self):
+        """a scope is a part of what holds it: written alone, saying what held it; imported into a database
+        or a plan a person chooses (never under the key it had, never opened where it is), its items, groups
+        and description as they were, saying the file it came from"""
+        key = self.scope_key()
+        database = key.split('.scope.')[0]
+        before = self.call('scope/get', holder=database, id=key.split('.scope.')[1])['scope']
+        path = os.path.join(self.out, 'members.yaml')
+        self.call('file/export', key=key, path=path)
+        with open(path, encoding='utf-8') as stream:
+            text = stream.read()
+        self.assertTrue(text.startswith('# A scope of db-migration-tool'), text[:120])
+        seen = self.call('file/inspect', path=path, tool='check')
+        self.assertEqual((seen['kind'], seen['isHeld'], seen['isTaken'], seen['heldBy']['key'], seen['summary']), ('scope', True, True, database, {'type': 'table', 'itemCount': 3, 'groupCount': 1}))
+        # the page of a scope exports the scope, never its database
+        self.assertEqual(kind_of_path(f'/database/{database}/scope/{key.split(".scope.")[1]}'), ('scope', key))
+        self.assertEqual(path_of('scope', key, 'database'), f'/database/{database}/scope/{key.split(".scope.")[1]}')
+        # where it goes is a person's choice: said, else refused; never opened as External
+        self.assertIn('imported into what holds it', self.refused('file/import', path=path))
+        self.assertIn('not opened as External', self.refused('file/open', path=path))
+        self.assertIn('nothing holding scopes', self.refused('file/import', path=path, holder='c-web'))
+        # into a plan of the workspace: a copy of its own, saying where it came from
+        plan = self.call('check/plan/create', name='Takes a scope')['id']
+        made = self.call('file/import', path=path, holder=plan, tool='check')
+        self.assertEqual((made['kind'], made['path']), ('scope', f'/check/plan/{plan}/scope/{made["scope"]["id"]}'))
+        got = self.call('scope/get', holder=plan, id=made['scope']['id'])['scope']
+        self.assertEqual([(one.get('logical'), one.get('name')) for one in got['itemList']], [(one.get('logical'), one.get('name')) for one in before['itemList']])
+        self.assertEqual([(one['name'], one['itemCount']) for one in got['groupList']], [('Core', 1)])
+        self.assertEqual((got['name'], got['description']), (before['name'], before['description']))
+        # where it came from, by name alone: a key of where the file was written names nothing here (an example's database, from your data)
+        self.assertEqual({key_said: got['from'].get(key_said) for key_said in ('file', 'holderName', 'holderKind', 'holder')},
+                         {'file': 'members.yaml', 'holderName': seen['heldBy']['name'], 'holderKind': 'database', 'holder': None})
+        self.assertIn(plan, [one['id'] for one in self.call('scope/holder/list', tool='check')['holderList']])
+        self.assertNotIn(plan, [one['id'] for one in self.call('scope/holder/list', tool='migration')['holderList']])
+        # its bytes, as a browser gives them, into the database it came from: another scope, of its own name
+        with open(path, 'rb') as stream:
+            content = base64.b64encode(stream.read()).decode()
+        again = self.call('scope/import', holder=database, source={'content': content, 'name': 'members.yaml'}, name='Members again')['scope']
+        self.assertEqual((again['name'], again['itemCount']), ('Members again', 3))
+        self.assertNotEqual(again['id'], key.split('.scope.')[1])
+        # a file of another kind is no scope
+        other = os.path.join(self.out, 'connection.yaml')
+        self.call('file/export', key='c-web', path=other)
+        self.assertIn('not a scope', self.refused('scope/import', holder=database, source={'path': other}))
 
     def test_database_carries_its_active_reading(self):
         key = self.key_of('database')

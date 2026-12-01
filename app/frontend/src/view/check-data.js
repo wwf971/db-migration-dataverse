@@ -367,6 +367,42 @@ export function versionText(version, word) {
 }
 
 // where a frozen plan came from, in words: Example check, version 2 (or: with changes not saved)
+// ---------- which rows of the source are read: every row of its table, or a set of them given by their ids
+// (doc/chk_impl_action.md#which-rows-are-checked); an execution derived from another reads sets of rows
+
+// outcomes in words: different, missing (in Japanese 不一致・欠落: the separator is a word of its own)
+export const outcomeListText = (outcomeList, word) => (outcomeList ?? []).map((one) => wordOf(word)(OUTCOME_SHORT[one] ?? one).toLowerCase()).join(wordOf(word)(', '));
+
+// a set of rows in words: how many, and where it came from (the rows of some outcomes of an execution)
+export function rowSetText(rowSet, word) {
+  const say = wordOf(word);
+  if (!rowSet) return '';
+  const count = rowSet.count ?? rowSet.idList?.length ?? 0;
+  const head = count === 1 ? say('a set of 1 row') : say('a set of {count} rows', { count });
+  if (rowSet.from?.kind !== 'exec') return head;
+  return say('{set}: the {outcomes} rows of {exec}', { set: head, outcomes: outcomeListText(rowSet.from.outcomeList, word), exec: rowSet.from.execName || rowSet.from.exec });
+}
+
+// the rows of the source checked, as a page shows them: the set it reads (when it reads one), then what
+// its conditions keep of them; every row of the table and its conditions otherwise (filterShownOf)
+export function sourceRowsShownOf(rowSet, filter, text, word) {
+  const set = rowSetText(rowSet, word);
+  if (!set) return filterShownOf(filter, text, word);
+  const kept = filterWords(filter, word) || text;
+  return kept ? `${set} · ${kept}` : set;
+}
+
+// an execution derived from another, in words: derived from Check execution 1: its different, missing rows
+export function derivedFromText(derivedFrom, word) {
+  const say = wordOf(word);
+  if (!derivedFrom?.exec) return '';
+  return say('derived from {exec}: its {outcomes} rows', { exec: derivedFrom.execName || derivedFrom.exec, outcomes: outcomeListText(derivedFrom.outcomeList, word) });
+}
+
+// the ids of rows a person writes: one a line, or by commas or spaces; braces and case as they come
+export const rowIdListOf = (text) => String(text ?? '').split(/[\s,;]+/).map((one) => one.trim().replace(/^\{|\}$/g, '').toLowerCase()).filter(Boolean);
+export const ROW_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export function planFromText(from, word) {
   const say = wordOf(word);
   if (!from?.plan) return '';

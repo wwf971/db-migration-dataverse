@@ -378,6 +378,12 @@ def build_parser() -> argparse.ArgumentParser:
     one = p.add_parser('create')
     one.add_argument('plan')
     one.add_argument('--name', default='')
+    one = p.add_parser('derive', help='an execution derived from another: the rows of some outcomes it found, checked again in the plan it froze')
+    one.add_argument('id')
+    one.add_argument('--outcome', default='', help='the outcomes whose rows are checked again, by commas (default: different, missing, ambiguous, failed)')
+    one.add_argument('--action', default='', help='the actions, by commas (default: every one holding such rows, and a row count that differed)')
+    one.add_argument('--name', default='')
+    one.add_argument('--preview', action='store_true', help='what would be made, nothing made')
     p.add_parser('list')
     one = p.add_parser('run', help='runs or goes on; ctrl-c pauses (the batches going are done again by the next run)')
     one.add_argument('id')
@@ -412,8 +418,10 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('key', help='the id of the resource')
     one.add_argument('path')
     one.add_argument('--container', choices=['yaml', 'zip'], help='not said: by the extension of the path, else the kind\'s own')
-    one = p.add_parser('import', help='a copy of the resource of a file in the workspace (a new id when its own is taken)')
+    one = p.add_parser('import', help='a copy of the resource of a file in the workspace (a new id when its own is taken); a scope into the holder named')
     one.add_argument('path')
+    one.add_argument('--holder', default='', help='of a scope file: the database or plan it is imported into')
+    one.add_argument('--name', default='', help='of a scope file: its name here (else the one it says)')
     one = p.add_parser('open', help='a file opened as External: worked on where it is, changes in {name}-temp until saved')
     one.add_argument('path')
     one.add_argument('--tool', default='')
@@ -474,8 +482,8 @@ def _file_command(cli: Cli, command: str) -> int:
         cli.out(cli.call('file/export', key=a.key, path=os.path.abspath(a.path), **({'container': a.container} if a.container else {})),
                 lambda d: print(f'{d["name"]} written to {d["path"]} [{d["container"]}]' + (f'; the file before kept as {d["backPath"]}' if d.get('backPath') else '')))
     elif command == 'import':
-        cli.out(cli.call('file/import', path=os.path.abspath(a.path)), lambda d: (print(f'{d["name"]} imported as {d["key"]} into {d["folder"]}: {d["path"]}'),
-                                                                                    _print_table(d['needList'], ['key', 'kind', 'name', 'isFound'])))
+        cli.out(cli.call('file/import', path=os.path.abspath(a.path), **({'holder': a.holder} if a.holder else {}), **({'newName': a.name} if a.name else {})),
+                lambda d: (print(f'{d["name"]} imported as {d["key"]} into {d["folder"]}: {d["path"]}'), _print_table(d.get('needList') or [], ['key', 'kind', 'name', 'isFound'])))
     elif command == 'open':
         cli.out(cli.call('file/open', path=os.path.abspath(a.path), **({'tool': a.tool} if a.tool else {})), _file_state_print)
     elif command == 'list':
@@ -949,6 +957,17 @@ def _check_command(cli: Cli, group: str, command: str) -> int:
         return 0
     if command == 'create':
         cli.out(cli.call('check/exec/create', plan=a.plan, name=a.name), lambda d: print(f'made the check execution {d["id"]} in {d["dir"]}'))
+    elif command == 'derive':
+        listed = lambda text: [one.strip() for one in text.split(',') if one.strip()] or None  # noqa: E731
+        param = {'id': a.id, 'outcomeList': listed(a.outcome), 'actionList': listed(a.action)}
+        if a.preview:
+            cli.out(cli.call('check/exec/derive', isPreview=True, **param), lambda d: (
+                print(f'derived from {d["execName"]} ({d["state"]}): {d["rowCount"]} {", ".join(d["outcomeList"])} rows by {d["actionCount"]} actions'),
+                _print_table([{'action': one['name'], 'kind': one['kind'], 'rows': one['rowCount'] if one['kind'] == 'row-compare' else 'counted again', 'checked again': one['isIncluded'], 'why not': one['why']}
+                              for one in d['actionList']], ['action', 'kind', 'rows', 'checked again', 'why not'])))
+        else:
+            cli.out(cli.call('check/exec/derive', name=a.name, **param),
+                    lambda d: print(f'made the check execution {d["id"]} ({d["name"]}), derived from {d["derivedFrom"]["execName"]}: {d["derivedFrom"]["rowCount"]} rows by {d["derivedFrom"]["actionCount"]} actions, in {d["dir"]}'))
     elif command == 'list':
         cli.out(cli.call('check/exec/list'), lambda d: _print_table([{**one, 'plan': f'{(one.get("from") or {}).get("planName")} v{(one.get("from") or {}).get("versionNumber")}', 'clean': one.get('isClean'),
                                                                       'batches': f'{(one.get("progress") or {}).get("batchDone", 0)}/{(one.get("progress") or {}).get("batchTotal", 0)}'} for one in d['execList']],

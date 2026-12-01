@@ -12,11 +12,17 @@ their holder:
               finds what it names, or is said missing
     groupList [{ id, name, description? }]: its groups, subsets of its items with a name
               (scope_group.py); an item says the groups it is in, so it leaves them when it goes
-    from      { holder, scope }: the scope of another holder it was imported from (a copy: it follows
-              nothing afterwards)
+    from      { holder, scope }: the scope of another holder it was imported from (a key of this
+              workspace: isolation_check holds it); { file, holderName?, holderKind? }: a scope file it
+              was imported from, and what held it where the file was written, by name alone (a key
+              there names nothing here). A copy either way: it follows nothing afterwards
     derive    { scope, kind, database }: for a scope of option sets, the table scope of its holder
               it was derived from and which option sets were taken (suggest_choice.py), so it is
               derived again when the tables change
+
+A scope is also a file of its own (doc/dmt_core_scope.md#a-scope-as-a-file): exported as every resource is
+(file/export of its key), imported into a holder a person chooses (scope_import_pack, the held import of
+the kind scope: FILE_KIND of dmt/file/file_kind.py).
 
 A scope says what is of concern, never what there is: whoever uses one holds it against a reading
 (scope_set.py). ScopeStore is the scopes of one holder; the functions under it are the calls of the
@@ -249,8 +255,8 @@ def scope_get(project, holder_id: str, scope_id: str, database: str = '') -> dic
     described = store.describe(scope, EntryIndex(entry_list) if against else None, is_detailed=True)
     # what the items found, by logical name: the names and what is known of each, for the page of the scope
     found = set(described.get('logicalList') or [])
-    if scope.get('from'):
-        # where it was imported from, while that is still there
+    if scope.get('from') and not scope['from'].get('file'):
+        # where it was imported from, while that is still there (a file is said as it is: it is no resource here)
         try:
             other = ScopeStore(project, scope['from'].get('holder') or '')
             source = other.find(scope['from'].get('scope') or '')
@@ -385,6 +391,56 @@ def scope_import(project, holder_id: str, from_holder: str, from_scope: str, nam
         raise invalid('a scope is imported from another holder: duplicate it to copy it where it is')
     return scope_create(project, holder_id, source['type'], (name or '').strip() or source.get('name') or from_scope, source.get('itemList') or [], source.get('description') or '',
                         extra={'groupList': group_list_of(source), 'from': {'holder': source_store.holder['id'], 'scope': from_scope, 'time': time_now()}})
+
+
+def scope_import_pack(project, holder_id: str, pack: dict, file_name: str = '', name: str = '') -> dict:
+    """A scope read from a file (a pack of kind scope) copied into a holder a person chose (a database,
+    a plan of a check or of a migration), whatever held it where the file was written: its items in
+    their order, its groups, its description, and where it came from (the file, and what held it
+    there). A copy: the file, or what held it, changes nothing of it afterwards. What it was derived
+    from (a table scope of its holder there) is not carried: it is a scope of its own here"""
+    if pack.get('kind') != KIND_SCOPE:
+        raise invalid(f'{file_name or "the file"} holds a {pack.get("kind") or "thing"}, not a scope')
+    main = pack['itemList'][0].get('data')
+    if not isinstance(main, dict):
+        raise invalid(f'{file_name or "the file"}: its scope is {{ type, name, itemList, groupList? }}')
+    scope_type = scope_type_check(main.get('type'))
+    group_list: List[dict] = []
+    for one in group_list_of(main):
+        group_list.append({'id': str(one['id']), 'name': group_name_check(one.get('name'), {'groupList': group_list}), **({'description': str(one['description'])} if one.get('description') else {})})
+    held = pack.get('heldBy') or {}
+    origin = {'file': file_name or pack.get('name') or 'a file', 'holderName': held.get('name'), 'holderKind': held.get('kind'), 'time': time_now()}
+    made = scope_create(project, holder_id, scope_type, (name or '').strip() or str(main.get('name') or pack.get('name') or ''), main.get('itemList') or [], str(main.get('description') or ''),
+                        extra={'groupList': group_list, 'from': {key: value for key, value in origin.items() if value}})
+    store = ScopeStore(project, holder_id)
+    return {'key': key_scope(store.holder['id'], made['id']), 'kind': KIND_SCOPE, 'name': made['name'], 'path': made['path'], 'folder': store.holder['partition'],
+            'holder': store.holder['id'], 'scope': made}
+
+
+def scope_import_file(project, holder_id: str, path: Optional[str] = None, content: Optional[str] = None, file_name: Optional[str] = None, name: str = '') -> dict:
+    """a scope file (by its path, or its bytes as base64: a browser has no path) imported into a holder"""
+    from dmt.file.file_pack import pack_of_source
+    pack, _container, said_name, _real = pack_of_source(path, content, file_name)
+    return scope_import_pack(project, holder_id, pack, said_name, name)
+
+
+def holder_list(project, tool: str = '') -> List[dict]:
+    """every resource that may hold a scope (a scope file is imported into one), of the tool named (its
+    kinds taken by it: FILE_KIND): { kind, id, name, path, label, partition, isExample, isExternal }"""
+    from dmt.file.file_kind import tool_takes
+    out = []
+    for kind in HOLDER_BY_KIND:
+        if tool and not tool_takes(kind, tool):
+            continue
+        for record in project.workspace.records(kind):
+            if '.' in record['key']:
+                continue
+            try:
+                one = holder_of(project, record['key'])
+            except DmtError:
+                continue
+            out.append({**one, **folder_describe(one['partition'])})
+    return sorted(out, key=lambda one: (list(HOLDER_BY_KIND).index(one['kind']), one['name'].lower()))
 
 
 def scope_import_candidate_list(project, holder_id: str) -> dict:
@@ -600,3 +656,11 @@ def scope_remove(project, holder_id: str, scope_id: str) -> dict:
 def scope_remove_of_holder(project, holder_id: str) -> List[str]:
     """the scopes of a holder that goes: removed with it"""
     return project.workspace.remove_prefix(f'{holder_id}.scope.')
+
+
+def _held_import_register() -> None:
+    from dmt.file.file_kind import held_import_register
+    held_import_register(KIND_SCOPE, scope_import_pack)
+
+
+_held_import_register()

@@ -2,7 +2,9 @@
 was made. Its items (in the partition of its plan) say what it is; its run folder what happened:
 
     {id}           check-exec          { name, from: { plan, planName, versionId, versionNumber, isUnsaved },
-                                       hash, note }: where its plan came from is said, never followed
+                                       derivedFrom?, hash, note }: where its plan came from is said, never
+                                       followed; derivedFrom: the execution it was derived from, likewise
+                                       (dmt/check/check_derive.py)
     {id}.frozen    check-plan-frozen   the plan as frozen, a resource of its own depending on nothing: its
                                        document with every definition it used, its parameters, every
                                        action compiled (its spec), what was left out, the plan drawn
@@ -473,7 +475,8 @@ class CheckExec:
         st = self.state()
         state = self.state_of(st)
         is_ongoing = state['state'] == STATE_ONGOING
-        out = {'id': self.id, 'name': self.data.get('name') or self.id, 'note': self.data.get('note') or '', 'from': self.data.get('from') or {}, **folder_describe(self.partition),
+        out = {'id': self.id, 'name': self.data.get('name') or self.id, 'note': self.data.get('note') or '', 'from': self.data.get('from') or {},
+               **({'derivedFrom': self.data['derivedFrom']} if self.data.get('derivedFrom') else {}), **folder_describe(self.partition),
                'timeCreated': self.data.get('timeCreated'), **state, 'runCount': len(st.run_list),
                'hasReport': self.project.workspace.has(key_report(self.id))}
         try:
@@ -604,7 +607,8 @@ class CheckExec:
         st = self.state()
         state = self.state_of(st)
         time_list = [one.get('timeStart') for one in st.run_list if one.get('timeStart')]
-        out = {'format': REPORT_FORMAT, 'exec': {'key': self.id, 'name': self.data.get('name') or self.id, 'note': self.data.get('note') or '', 'timeCreated': self.data.get('timeCreated')},
+        out = {'format': REPORT_FORMAT, 'exec': {'key': self.id, 'name': self.data.get('name') or self.id, 'note': self.data.get('note') or '', 'timeCreated': self.data.get('timeCreated'),
+                                                 **({'derivedFrom': self.data['derivedFrom']} if self.data.get('derivedFrom') else {})},
                'from': dict(self.data.get('from') or {}), 'time': time_now(), 'timeStart': min(time_list) if time_list else None,
                'timeEnd': st.run_list[-1].get('timeEnd') if st.run_list else None, **state, 'isComplete': state['state'] == STATE_COMPLETE}
         try:
@@ -693,21 +697,30 @@ def exec_create(project, plan_id: str, name: str = '') -> dict:
     says it came from stays what it came from"""
     plan = CheckPlan(project, plan_id)
     frozen = plan_freeze(project, plan_id)
-    eid = id_new()
     name = (name or '').strip() or name_default('Check execution', [one.get('name') for one in exec_list(project)])
-    data = {'name': name, 'from': frozen['from'], 'hash': frozen['hash'], 'note': '', 'timeCreated': time_now()}
-    project.workspace.put(KIND_EXEC, eid, data, partition=plan.partition, name=name, path_list=[exec_path(eid)], note='made')
-    project.workspace.put(KIND_FROZEN, key_frozen(eid), frozen, partition=plan.partition, lang='json', name=f'{name}: the plan as frozen', path_list=[exec_path(eid, 'frozen')], note='frozen')
+    eid = exec_put(project, frozen, name, plan.partition)
     if not frozen['from']['isUnsaved'] and frozen['from'].get('versionId'):
         plan.version_lock(frozen['from']['versionId'])
+    return CheckExec(project, eid).describe(is_detailed=True)
+
+
+def exec_put(project, frozen: dict, name: str, partition: str, extra: Optional[dict] = None) -> str:
+    """An execution made of a plan as frozen, in a partition: its item (saying where its plan came from,
+    and what else extra says: derivedFrom), the plan as frozen beside it, its run folder with its journal
+    begun. Answers its id. Whatever made the frozen plan (a plan frozen now: exec_create; another
+    execution's narrowed: dmt/check/check_derive.py), the execution is the same"""
+    eid = id_new()
+    data = {'name': name, 'from': frozen['from'], **(extra or {}), 'hash': frozen['hash'], 'note': '', 'timeCreated': time_now()}
+    project.workspace.put(KIND_EXEC, eid, data, partition=partition, name=name, path_list=[exec_path(eid)], note='made')
+    project.workspace.put(KIND_FROZEN, key_frozen(eid), frozen, partition=partition, lang='json', name=f'{name}: the plan as frozen', path_list=[exec_path(eid, 'frozen')], note='frozen')
     # its run data beside the folder it lies in: the plan's, or your data for a plan kept in a file
     folder = project.run_dir(project.workspace.folder_of(eid), eid)
     os.makedirs(folder, exist_ok=True)
     journal = Journal(os.path.join(folder, 'journal.jsonl'))
     journal.open_for_append()
-    journal.append({'type': 'instance-create', 'time': time_now(), 'from': data['from']})
+    journal.append({'type': 'instance-create', 'time': time_now(), 'from': data['from'], **({'derivedFrom': data['derivedFrom']} if data.get('derivedFrom') else {})})
     journal.close()
-    return CheckExec(project, eid).describe(is_detailed=True)
+    return eid
 
 
 def exec_update(project, eid: str, patch: dict) -> dict:

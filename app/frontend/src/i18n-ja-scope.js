@@ -343,6 +343,31 @@ export const JA_SCOPE = {
   'A scope of another resource copied here: of a database into a migration check plan given that database, of a migration check plan into its database. A copy: what becomes of the scope it was taken from changes nothing of it.': '他のリソースのスコープをここにコピーします：データベースのスコープをそのデータベースを与えた移行検証計画へ、移行検証計画のスコープをそのデータベースへ。コピーなので、取り込み元がその後どうなっても影響しません。',
   'Only the scope goes: the tables and option sets it names are left as they are. A scope a migration check plan takes its tables or option sets of concern from is not removed: choose another there first.': '削除されるのはスコープだけです。指定していたテーブルや選択肢セットはそのまま残ります。移行検証計画が対象のテーブル・選択肢セットの取得元にしているスコープは削除できません。先にそちらで別のスコープを選んでください。',
   'Only the group goes: its items stay in the scope, and in their other groups. A group something names (the tables of concern of a migration check plan) is not removed: choose another there first.': '削除されるのはグループだけです。項目はスコープと他のグループに残ります。何かに指定されているグループ（移行検証計画の対象のテーブルなど）は削除できません。先にそちらで別のものを選んでください。',
+  // a scope as a file (doc/dmt_core_scope.md#a-scope-as-a-file): exported alone, imported into a holder chosen
+  'imported from {file}': '{file} から取り込み',
+  'the file {file}, written from {holder} ({kind})': 'ファイル {file}（書き出し元：{holder}、{kind}）',
+  'the file {file}': 'ファイル {file}',
+  'Choose a scope file': 'スコープファイルを選ぶ',
+  'Where does the scope come from?': 'スコープをどこから取り込みますか？',
+  'A scope of a resource here': 'ここにあるリソースのスコープ',
+  'Of a database into a migration check plan given that database, of a migration check plan into its database: copied, following nothing of it afterwards.':
+    'データベースのスコープをそのデータベースを使う移行検証計画へ、移行検証計画のスコープをそのデータベースへ。コピーするので、以後は元のスコープを参照しません。',
+  'A scope file': 'スコープファイル',
+  'A scope written as a file (Export… of a scope), wherever it was written: copied, saying the file it came from.':
+    'ファイルとして書き出したスコープ（スコープの「エクスポート…」）。どこで書き出したものでも取り込めます。コピーし、取り込み元のファイルを記録します。',
+  'The scope': 'スコープ',
+  'Which scope?': 'どのスコープですか？',
+  'Which scope file?': 'どのスコープファイルですか？',
+  'It holds no scope: choose a scope file.': 'スコープを含んでいません：スコープファイルを選んでください。',
+  'Choose a file first.': '先にファイルを選んでください。',
+  'A scope written as a file, by Export… of a scope here or elsewhere. Whatever held it there, it is copied into this one.':
+    'ここ、またはほかの場所でスコープの「エクスポート…」により書き出したファイルです。書き出し元で何に属していたかに関わらず、ここへコピーします。',
+  'Choose another file…': '別のファイルを選ぶ…',
+  'Choose a file…': 'ファイルを選ぶ…',
+  '{file} holds a {kind}, not a scope.': '{file} はスコープではなく{kind}を含んでいます。',
+  'Held where it was written': '書き出し元での所属',
+  'Import this scope?': 'このスコープを取り込みますか？',
+  'A copy, saying where it came from: what becomes of what it was taken from changes nothing of it.': '取り込み元を記録したコピーです。取り込み元が変わっても影響はありません。',
 };
 
 // the texts the backend words with a number or a name in them ($1, $2: what the pattern caught)

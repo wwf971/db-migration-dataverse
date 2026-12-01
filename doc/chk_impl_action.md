@@ -1,4 +1,4 @@
-<!-- The check actions of the tool Migration check: an action as a function of its parameters, its kinds, how the rows of each side are chosen, how a row finds its row in the target, how each column of the pair is judged the same, what becomes of a row, the receipt. Parent document: chk_impl.md -->
+<!-- The check actions of the tool Migration check: an action as a function of its parameters, its kinds, how the rows of each side are chosen (the rows read: every row of the table or a set of rows given by their ids; the conditions keeping some), how a row finds its row in the target, how each column of the pair is judged the same, what becomes of a row, the receipt. Parent document: chk_impl.md -->
 
 # Check Actions: Design
 
@@ -26,7 +26,9 @@ name: Members                                # empty: "{source table} → {targe
 source: { table: t1, version: 1 }                      # a table of the plan and the version read (chk_impl.md#the-tables-of-a-plan)
 target: { table: t2, version: 2 }                      # written to take one in: { param, table } of its database as read,
                                                        # { param, copyOf: source }, { param, from }, { param, definition }
-filter: { op: eq, column: statecode, value: 0 }         # which source rows are checked; absent: every row
+rowSet: { idList: [3f2a…, 9c1e…] }                       # which source rows are read (a row comparison): a set given by
+                                                       # their ids, from?; absent: every row of the table
+filter: { op: eq, column: statecode, value: 0 }         # which source rows are checked of those read; absent: every row
 targetFilter: { op: gt, column: modifiedon, value: '2026-11-01' }   # which rows of the target they are checked against
 identify: { from: inline, by: guid }                    # how a source row finds its row in the target
 column:                                                 # how each column of the pair is judged the same
@@ -59,14 +61,21 @@ A reference is followed each time the plan is resolved, as the head version of t
 
 ## Which rows are checked
 
-**Each side says which of its rows are checked, alike**: `filter` of the source, `targetFilter` of the target, each a condition `column [operator] value` or conditions joined by `and`, `or`, `not`, nested as deep as needed ([Row filters](dmt_impl_etl_ops.md#row-filters), a [logic expression](dmt_impl_logic.md)).
+**Which rows of the source are read, then which of them are kept.** A row comparison reads **every row of its source table** (the default: batches of ranges of ids, cut by scanning its ids), or **a set of rows given by their ids** (`rowSet`); **each side then says which of the rows it reads are checked, alike**: `filter` of the source, `targetFilter` of the target, each a condition `column [operator] value` or conditions joined by `and`, `or`, `not`, nested as deep as needed ([Row filters](dmt_impl_etl_ops.md#row-filters), a [logic expression](dmt_impl_logic.md)). So a set and conditions work together: the rows of the set its conditions keep.
+
+| rows read | written | batches ([Batches](chk_impl.md#batches)) | a batch reads |
+| --- | --- | --- | --- |
+| every row of the table | nothing | ranges of ids, cut by scanning the ids when the table is about to be checked (`range_list_scan`) | the rows whose id lies in its range, a page at a time (`row_page`) |
+| **a set of rows** | `rowSet: { idList, from? }` (`dmt/check/check_row_set.py`): each id once, lowercased, in the order the database keeps ids; `from` where it came from, said and never followed (`{ kind: exec, exec, execName, outcomeList, time }`: the rows of some outcomes of an execution, [A derived execution](chk_impl.md#a-derived-execution)) | groups of `batchSize` of its ids, nothing read to cut them (`id_list_cut` of `dmt/run/id_range.py`) | the rows of its ids, by their ids (`row_get_many`), a page at a time; **a row the source has no more is not judged** (`failed`, *not in the source any more*), counted read |
+
+A set is written by a person (ids given in the form of the rows of the source, one a line or by commas) or by an execution derived from another; it is **of a row comparison alone** (a row count counts its two tables whole: refused). It is checked when it is written (`row_set_check`: ids of rows, one at least), and compiled into the spec as it is (`rowSet` with its `count`, `rowSetText`). Both ways meet in one place of the action (`source_cut` and `source_pages` of `dmt/check/check_action.py`): what follows (the conditions, finding the row of the target, judging the columns) is the same whichever way a row was read. A trial of an action reading a set reads its first ids.
 
 | | a row comparison | a row count |
 | --- | --- | --- |
 | `filter` | a source row it leaves out is not read further: counted `filtered` | the source rows counted |
 | `targetFilter` | a source row whose row in the target it leaves out is not checked: counted `filteredTarget`. A source row with **no** row in the target is still **missing**: nothing of it is there to leave out, and a missing row is never hidden by a filter | the target rows counted |
 
-So `checked` = `read` − `filtered` − `filteredTarget`. The rows of the target are judged by its conditions once found (by id or by key), on the columns read with them; a key is read of every row of the target, whatever its conditions.
+So `checked` = `read` − `filtered` − `filteredTarget` (`read`, of a set: the rows asked for, the source having them or not). The rows of the target are judged by its conditions once found (by id or by key), on the columns read with them; a key is read of every row of the target, whatever its conditions.
 
 **Conditions said at once** (`FILTER_PRESET_LIST` of `view/check-data.js`): a few conditions on columns every table of Dataverse has, offered where the table has the column and added to what the filter says already (and): *changed after a time* (`modifiedon` more than), *not changed since a time* (`modifiedon` at most), *made after a time* (`createdon` more than), *active rows only* (`statecode` is 0). They are conditions like any other, changed in the form afterwards.
 
@@ -170,6 +179,7 @@ One line per source row checked, `{ id, outcome, targetId?, key?, diff?, reason?
 ```text
 { id, kind, name,
   source, target: { param, database, databaseName, table: { logical, name, entitySet, primaryId, primaryName }, from },
+  rowSet?: { idList, count, from? }, rowSetText,    the rows read: a set (absent: every row of the table)
   filter, filterText, filterTypeByColumn, targetFilter, targetFilterText, targetFilterTypeByColumn,
   identify: { by, columnList? },   identifyFrom, columnFrom: inline | table-map
   ruleList: the rules as written (those a table map means, when taken from one),
@@ -189,12 +199,12 @@ Its tables are **tables of the plan's own**, the version each side names ([The t
 ```text
 { format, kind, action: { id, name },
   source, target: { param, database, databaseName, table, tableName },
-  identify, filter, filterText, targetFilter, targetFilterText, columnList: [{ id, source, target, compare, judge, label }],
+  identify, rowSet?: { count, from? }, rowSetText?, filter, filterText, targetFilter, targetFilterText, columnList: [{ id, source, target, compare, judge, label }],
   state: pending | running | done | failed,   isClean,   summary,   timeStart, timeEnd,
-  rowCount,                                   the rows of the source table when its batches were cut
+  rowCount,                                   the rows of the source table when its batches were cut (of a set: its ids)
   count: { read, filtered, filteredTarget, checked, same, different, missing, ambiguous, failed },
   columnDiffList: [{ column, count }],        the columns that differ, the most often first
-  batchList: [{ index, lo, hi, rowCount, state, count?, timeStart?, timeEnd?, error? }],
+  batchList: [{ index, lo, hi, isSet?, rowCount, state, count?, timeStart?, timeEnd?, error? }],   isSet: a group of ids of a set, no range
   sampleList: { different: [...], missing: [...], ambiguous: [...], failed: [...] },   the first rows of each, up to sampleMax
   keyIndex?: { rowCount, emptyCount, duplicateCount } }       for rows found by key: what the target holds
 ```

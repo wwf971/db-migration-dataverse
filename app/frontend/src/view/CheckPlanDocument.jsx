@@ -11,7 +11,7 @@ import { DataTable, Empty, KeyValue, ResourceIcon, StatusChip, timeShort } from 
 import { DocumentPart, DocumentSection, DocumentSheet } from '../components/DocumentSheet.jsx';
 import { t } from '../i18n.js';
 import {
-  ACTION_KIND_LABEL, COMPARE_COLOR, COMPARE_LABEL, DEPEND_EFFECT_LABEL, DEPEND_EFFECT_STATUS, DEPEND_KIND_LABEL, RULE_FROM_LABEL, dependExpectedText, dependWhatOf, filterShownOf, identifyText,
+  ACTION_KIND_LABEL, COMPARE_COLOR, COMPARE_LABEL, DEPEND_EFFECT_LABEL, DEPEND_EFFECT_STATUS, DEPEND_KIND_LABEL, RULE_FROM_LABEL, dependExpectedText, dependWhatOf, filterShownOf, sourceRowsShownOf, identifyText,
   planFromText, ruleText, sideOf, sideText, tableFromText, tableOf, versionText,
 } from './check-data.js';
 
@@ -75,7 +75,7 @@ function ActionPart({ plan, action, number }) {
       {action.isLeftOut && action.leftOutWhy && <Typography variant="body2" color="warning.main" sx={{ mb: 1 }}>{action.leftOutWhy}</Typography>}
       <KeyValue item={[
         ...(action.kind === 'row-count' ? [] : [['Rows found by', resolved ? identifyText(resolved.identify, t) : '']]),
-        [action.kind === 'row-count' ? 'Rows of the source counted' : 'Rows of the source checked', filterShown(resolved?.filter ?? action.filter, resolved?.filterText)],
+        [action.kind === 'row-count' ? 'Rows of the source counted' : 'Rows of the source checked', sourceRowsShownOf(resolved?.rowSet ?? action.rowSet, resolved?.filter ?? action.filter, resolved?.filterText, t)],
         [action.kind === 'row-count' ? 'Rows of the target counted' : 'Rows of the target checked', filterShown(resolved?.targetFilter ?? action.targetFilter, resolved?.targetFilterText)],
         ...(action.kind === 'row-count' ? [] : [['Rules from', action.column?.from === 'table-map' ? t('the table map {table} of {plan}', { table: action.column.map ?? action.column.table, plan: action.column.param }) : t(RULE_FROM_LABEL.inline)]]),
         ...(action.batchSize ? [['Rows per batch', String(action.batchSize)]] : []),

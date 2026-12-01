@@ -75,9 +75,17 @@ def api_scope_duplicate(ctx, holder: str, id: str, name: str = ''):
     return {'scope': scope_store.scope_duplicate(ctx.project, holder, id, name)}
 
 
-@api('scope/import', 'a scope of another holder copied into this one (source: { holder, scope }): a database\'s into a plan given it, a plan\'s into a database; it says where it came from')
+@api('scope/import', 'a scope copied into this holder, saying where it came from: of another holder (source: { holder, scope }: a database\'s into a plan given it, a plan\'s into a database), or of a scope file (source: { path } | { content (base64), name }: whatever held it where it was written)')
 def api_scope_import(ctx, holder: str, source: dict, name: str = ''):
-    return {'scope': scope_store.scope_import(ctx.project, holder, str((source or {}).get('holder') or ''), str((source or {}).get('scope') or ''), name)}
+    source = source or {}
+    if source.get('path') or source.get('content') is not None:
+        return {'scope': scope_store.scope_import_file(ctx.project, holder, source.get('path'), source.get('content'), source.get('name'), name)['scope']}
+    return {'scope': scope_store.scope_import(ctx.project, holder, str(source.get('holder') or ''), str(source.get('scope') or ''), name)}
+
+
+@api('scope/holder/list', 'every resource that may hold a scope (a database, a plan of a check or of a migration), of the tool named: where a scope file is imported into')
+def api_scope_holder_list(ctx, tool: str = ''):
+    return {'holderList': scope_store.holder_list(ctx.project, tool)}
 
 
 @api('scope/import/candidate/list', 'the scopes a holder may import: those of the databases of a plan, those of the plans given a database')

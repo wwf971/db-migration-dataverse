@@ -53,6 +53,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from dmt.check.check_action import ACTION_KIND_BY_ID, step_list_column_list
 from dmt.check.check_depend import (SIDE_LIST, abnormal, abnormality_group_list, action_column_drop, action_column_rename, action_name_list, action_table_rename,
                                     column_change_list, expect_update)
+from dmt.check.check_row_set import row_set_check, row_set_shown, row_set_spec, row_set_text
 from dmt.check.check_rule import (RuleContext, compare_count_of, identify_check, identify_compile, identify_of_table_map, rule_check, rule_compile,
                                   rule_list_of_table_map, rule_list_propose)
 from dmt.core.error import conflict, invalid, not_found
@@ -341,6 +342,13 @@ class PlanResolver(TableResolver):
             for logical in missing:
                 self._missing('column-missing', f'{side} filter', f'the {side} table has no column {logical} (a condition of its rows checked)', side=side, column=logical, use='filter')
             spec.update(self._filter_resolve(action.get(key), type_by, key, where, is_column_checked=not missing))
+        # which rows of the source are read: every row of its table, or a set of them given by their ids
+        if action.get('rowSet'):
+            if kind != 'row-compare':
+                self.problem('error', f'{where} · rows', 'a set of rows is of a row comparison: a row count counts its two tables whole')
+            else:
+                spec['rowSet'] = row_set_spec(action['rowSet'])
+                spec['rowSetText'] = row_set_text(spec['rowSet'])
         if kind == 'row-count':
             spec['readSource'] = [_read_of(source_table, logical) for logical in filter_column_list(spec.get('filter')) if logical in source_type]
             spec['readTarget'] = [_read_of(target_table, logical) for logical in filter_column_list(spec.get('targetFilter')) if logical in target_type]
@@ -498,6 +506,11 @@ def action_check(action: dict) -> dict:
             if problem:
                 raise invalid(problem['message'])
             out[key] = node
+    # which rows of the source are read: a set given by their ids, instead of every row of its table
+    if action.get('rowSet') not in (None, {}, ''):
+        if kind != 'row-compare':
+            raise invalid('a set of rows is of a row comparison: a row count counts its two tables whole')
+        out['rowSet'] = row_set_check(action['rowSet'])
     if kind == 'row-compare':
         for key in ('identify', 'column'):
             said = action.get(key) or {}
@@ -682,9 +695,11 @@ def _table_summary_of(table: dict) -> dict:
 
 def _spec_summary(spec: dict) -> dict:
     """a spec as a page reads it: without what only a batch needs"""
-    out = {key: spec.get(key) for key in ('name', 'source', 'target', 'filter', 'filterText', 'targetFilter', 'targetFilterText', 'identify', 'identifyFrom', 'columnFrom', 'ruleList', 'columnList',
+    out = {key: spec.get(key) for key in ('name', 'source', 'target', 'filter', 'filterText', 'targetFilter', 'targetFilterText', 'rowSetText', 'identify', 'identifyFrom', 'columnFrom', 'ruleList', 'columnList',
                                           'leftOutList', 'batchSize', 'noteList')
            if spec.get(key) is not None}
+    if spec.get('rowSet'):
+        out['rowSet'] = row_set_shown(spec['rowSet'])
     if spec.get('columnList') is not None:
         out['compareCount'] = compare_count_of(spec['columnList'])
     return out

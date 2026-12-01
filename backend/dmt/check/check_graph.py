@@ -22,7 +22,9 @@ project (dmt/core/graph.py; doc/chk_impl.md#as-resources):
     plan      -> a migration plan     rules from     a migration plan given to the plan (drawn where it is)
 
 An execution has no edge to the plan it was made from: it froze it into a resource of its own and says
-where it came from (its text), following none of it (doc/chk_impl.md#the-execution).
+where it came from (its text), following none of it (doc/chk_impl.md#the-execution). Nor has an execution
+derived from another an edge to it: its node says it (derivedFrom: the execution, its name), and follows
+none of it (doc/chk_impl.md#a-derived-execution).
 """
 from __future__ import annotations
 
@@ -88,9 +90,9 @@ def check_graph(project: Project) -> dict:
     for one in executions:
         path = f'{EXEC_PATH}/{one["id"]}'
         progress = one.get('progress') or {}
-        text = one.get('problem') or (f'{progress.get("actionDone", 0)} of {progress.get("actionTotal", 0)} actions' if progress else '')
+        text = one.get('problem') or (('derived · ' if one.get('derivedFrom') else '') + f'{progress.get("actionDone", 0)} of {progress.get("actionTotal", 0)} actions' if progress else '')
         node_list.append({'path': path, 'parent': EXEC_PATH, 'kind': 'check-exec', 'label': one.get('name') or one['id'], 'text': text, 'status': 'failed' if one.get('problem') else exec_status_of(one),
-                          'state': one.get('state'), **example_mark(one)})
+                          'state': one.get('state'), **({'derivedFrom': {key: one['derivedFrom'].get(key) for key in ('exec', 'execName')}} if one.get('derivedFrom') else {}), **example_mark(one)})
         if one.get('hasReport'):
             node_list.append({'path': f'{path}/report', 'parent': path, 'kind': 'check-report', 'label': 'Report', 'text': 'clean' if one.get('isClean') else 'with differences',
                               'status': 'completed' if one.get('isClean') else 'warning', **example_mark(one)})

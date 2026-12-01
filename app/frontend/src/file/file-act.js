@@ -3,17 +3,20 @@
 // what a window can do and a backend cannot: the path of a file dropped on it, the dialogs of the
 // system choosing a file, a download in a browser.
 //
-//   fileDropped(fileList)        each file: opened as External where it is (its path known: the app),
-//                                else (a browser has no path) what it holds shown, to import
+//   fileDropped(fileList)        each file: opened as External where it is (its path known: the app), but
+//                                a kind never opened so (a scope: held by a database or a plan) and any
+//                                file in a browser (no path): what it holds shown, to import
 //   fileOpenPick(), fileImportPick()     the menu of the header: a file chosen, opened or imported
 //   resourceExport(key, container)       a resource written as a file: where the system's dialog says,
 //                                or downloaded in a browser
 //   fileSave(key, option), fileDiscard(key), fileClose(key, isDiscarded)   the bar of an External resource
-//   kindOfPath(path)             (kind, key) of the resource a path names, when its kind is written as a file
+//   kindOfPath(path)             (kind, key, path) of the resource a path names, when its kind is written as a
+//                                file: a held one (a scope under its database or plan) before its holder
 //   exportOfPath(path)           what the menu of the header exports on a page whose resource is not a file
 //                                of its own (an execution writes a report): { label, onClick }, registered by
 //                                the tool (exportOfPathRegister)
 import { isApp } from '../api.js';
+import { kindOfPathIn } from './file-kind.js';
 import { exportFileDownload } from '../plugins/export-file.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
@@ -41,15 +44,8 @@ export function filterListOf(container) {
 // what a file opened or imported may be: a resource file, or a migration check execution report a version before wrote as JSON
 const filterOpenList = () => [...filterListOf('yaml'), { name: t('A migration check execution report a version before wrote (JSON)'), extensions: ['json'] }];
 
-// { kind, key, label, container, isExternal } of the resource a path of the app names, the path of its
-// page or of what it holds; null when it names none written as a file
-export function kindOfPath(path, kindList = fileKindList.list) {
-  const text = String(path || '');
-  const found = [...kindList].sort((a, b) => b.pathPrefix.length - a.pathPrefix.length).find((one) => text.startsWith(one.pathPrefix));
-  if (!found) return null;
-  const key = text.slice(found.pathPrefix.length).split('/')[0];
-  return key ? { ...found, key } : null;
-}
+// (kind, key, path) of the resource a path names: file-kind.js, the kinds as file/kind/list answered them
+export const kindOfPath = (path, kindList = fileKindList.list) => kindOfPathIn(path, kindList);
 
 // what a tool writes as a file from a page whose resource is no file kind of its own (the page of a check
 // execution: a report of it). Each registered function answers { label, onClick } for a path, or null
@@ -63,7 +59,8 @@ export function fileNameOfResource(name, container) {
   return `${base}.${container === 'zip' ? 'zip' : 'yaml'}`;
 }
 
-const base64Of = (file) => new Promise((resolve, reject) => {
+// the bytes of a file a browser gives (no path), as base64: what file/inspect, file/import and scope/import take
+export const base64Of = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '');
   reader.onerror = () => reject(reader.error ?? new Error('the file could not be read'));
@@ -84,10 +81,11 @@ export function fileOpen(path) {
       : t('{file} opened as External', { file: state.fileName })));
 }
 
-// a copy of what a file holds, in the workspace: by its path, or by its bytes (a browser)
-export function fileImport({ path, content, name }) {
+// a copy of what a file holds, in the workspace: by its path, or by its bytes (a browser); a scope into the
+// holder chosen (holder: a database or a plan), under the name given (newName) or its own
+export function fileImport({ path, content, name, holder, newName }) {
   return store.run('file-import', async () => {
-    const out = await store.call('file/import', { ...(path ? { path } : { content, name }), tool: store.tool });
+    const out = await store.call('file/import', { ...(path ? { path } : { content, name }), tool: store.tool, ...(holder ? { holder } : {}), ...(newName ? { newName } : {}) });
     await store.refresh();
     store.dialogClose();
     store.go(out.path);
@@ -103,6 +101,12 @@ export async function fileDropped(fileList) {
   for (const file of list) {
     const path = window.dmtApp?.pathOfFile?.(file) ?? '';
     if (path) {
+      // a kind never opened where it is (a scope: a part of what holds it) is imported, into a holder chosen
+      const seen = await store.call('file/inspect', { path, tool: store.tool }).catch(() => null);
+      if (seen && !seen.isExternalKind) {
+        store.dialogOpen('file-import', { seen, path });
+        return;
+      }
       await fileOpen(path);
       continue;
     }

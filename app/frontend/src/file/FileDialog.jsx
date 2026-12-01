@@ -2,20 +2,22 @@
 //
 //   file-import    what a file holds (its kind, its name, what it names and whether that is here), and
 //                  importing a copy of it; also where a browser lands a file dropped on it (no path:
-//                  nothing can be opened where it is)
+//                  nothing can be opened where it is). A file of a held kind (a scope) asks which
+//                  database or plan takes it, and its name there
 //   file-export    a resource written as a file, in one of the two containers: Export (the menu of the
 //                  header), or Save as… of a file opened as External (the resource follows the new file)
 //   file-discard   what is not saved thrown away (or a file changed on the disk read again)
 //   file-close     an External file closed: what becomes of its changes not saved, asked
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import TextField from '@mui/material/TextField';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import { DataTable, FormDialog, KeyValue, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
+import { DataTable, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
 import { ChoiceCards } from '../components/StepDialog.jsx';
 import { isApp } from '../api.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { fileClose, fileDiscard, fileImport, fileSave, fileSaveAs, resourceExport } from './file-act.js';
+import { fileClose, fileDiscard, fileImport, fileKindList, fileSave, fileSaveAs, kindOfPath, resourceExport } from './file-act.js';
 
 const TOOL_LABEL = { migration: 'Migration', check: 'Migration check', sql2fetchxml: 'SQL to FetchXML' };
 
@@ -31,8 +33,56 @@ function NeedTable({ needList }) {
   );
 }
 
+// the label of a kind of resource (a database, a migration check plan), as the kinds of files say it
+const kindLabelOf = (kind) => fileKindList.list.find((one) => one.kind === kind)?.label ?? kind;
+// what a scope file holds, in words: tables or option sets
+const SCOPE_TYPE_WORD = { table: 'Tables', choice: 'Option sets' };
+
+// a file of a held kind (a scope) goes into a holder chosen: the one whose page is shown (or what it holds),
+// else the one it was written from when it is here, else the first; its name there, else its own
+function useHolderChoice(seen) {
+  const [holderList, setHolderList] = useState(null);
+  const [holder, setHolder] = useState('');
+  useEffect(() => {
+    if (!seen.isHeld) return;
+    store.call('scope/holder/list', { tool: store.tool }).then((out) => {
+      const list = out.holderList ?? [];
+      setHolderList(list);
+      const shown = kindOfPath(store.path);
+      const shownHolder = shown?.holder ?? shown?.key;
+      setHolder([shownHolder, seen.heldBy?.key].find((one) => one && list.some((each) => each.id === one)) ?? list[0]?.id ?? '');
+    }).catch(() => setHolderList([]));
+  }, [seen]);
+  return { holderList, holder, setHolder };
+}
+
 function FileImport({ seen, path, content, name, onClose }) {
   const isTaken = seen.isTaken !== false;
+  const { holderList, holder, setHolder } = useHolderChoice(seen);
+  const [newName, setNewName] = useState('');
+  if (seen.isHeld) {
+    const why = !isTaken ? t(seen.takenWhy) : !holderList ? t('Reading…') : !holderList.length ? t('Nothing here may hold it yet: make a database or a plan first.') : !holder ? t('Choose where it goes first.') : '';
+    return (
+      <FormDialog title={t('Import {name}', { name: seen.name || seen.fileName })} actionLabel={t('Import')} busyKey="file-import" onClose={onClose}
+        lead={t('A scope is held by a database or a plan: a copy of it is made in the one you choose, saying the file it came from. The file is left as it is.')}
+        isDisabled={Boolean(why)} actionWhy={why}
+        onAction={() => fileImport({ ...(path ? { path } : { content, name }), holder, newName: newName.trim() })}>
+        <KeyValue item={[
+          ['File', seen.fileName],
+          ['What it is', t(seen.kindLabel)],
+          ['Of', t(SCOPE_TYPE_WORD[seen.summary?.type] ?? seen.summary?.type ?? '')],
+          ['Items', String(seen.summary?.itemCount ?? 0)],
+          ['Groups', String(seen.summary?.groupCount ?? 0)],
+          ['Held where it was written', seen.heldBy ? `${seen.heldBy.name} (${t(kindLabelOf(seen.heldBy.kind))})` : ''],
+          ['When it was written', seen.written?.time ? timeShort(seen.written.time) : ''],
+        ]} />
+        {!isTaken && <Typography variant="body2" color="warning.main" sx={{ fontWeight: 600 }}>{t(seen.takenWhy)}</Typography>}
+        <SelectField label={t('Held by')} value={holder} onChange={setHolder} isSearchable emptyLabel={t('choose one')}
+          optionList={(holderList ?? []).map((one) => ({ value: one.id, label: `${one.name} · ${t(kindLabelOf(one.kind))}` }))} />
+        <TextField label={t('Name')} value={newName} onChange={(event) => setNewName(event.target.value)} placeholder={seen.name} slotProps={{ inputLabel: { shrink: true } }} />
+      </FormDialog>
+    );
+  }
   const lead = path
     ? t('A copy of what the file holds is made in the workspace; the file is left as it is. To work on it where it is, open it instead.')
     : t('A browser gives no path of a file, so it cannot be opened where it is: a copy of what it holds is made in the workspace instead.');
@@ -57,10 +107,11 @@ function FileImport({ seen, path, content, name, onClose }) {
   );
 }
 
-// export: a resource of the workspace ({ key, name, path }); save-as: an open file ({ file }). A resource
+// export: a resource of the workspace ({ resourceKey, name, path }: never a param named key, which React keeps
+// for itself); save-as: an open file ({ file }). A resource
 // carrying the files of its run (a check report holding the execution as it was: hasRunFile of its node)
 // is a zip: one YAML file greyed out, saying why
-function FileExport({ mode = 'export', key, name, container: containerStart, path, file, onClose }) {
+function FileExport({ mode = 'export', resourceKey, name, container: containerStart, path, file, onClose }) {
   const isSaveAs = mode === 'save-as';
   const isFileCarried = Boolean(store.graph.get(isSaveAs ? file.resourcePath : path)?.hasRunFile);
   const [container, setContainer] = useState(isFileCarried ? 'zip' : isSaveAs ? file.container : containerStart ?? 'yaml');
@@ -70,7 +121,7 @@ function FileExport({ mode = 'export', key, name, container: containerStart, pat
     : isApp() ? t('The resource is written as a file where you choose: to keep, to send, to open again.') : t('The resource is written as a file and downloaded.');
   return (
     <FormDialog title={title} lead={lead} actionLabel={isSaveAs ? t('Choose where…') : isApp() ? t('Choose where…') : t('Download')} busyKey={isSaveAs ? 'file-save' : 'file-export'} onClose={onClose}
-      onAction={async () => { if (isSaveAs) { if (await fileSaveAs({ ...file, container })) onClose(); } else await resourceExport({ key, name, container }); }}>
+      onAction={async () => { if (isSaveAs) { if (await fileSaveAs({ ...file, container })) onClose(); } else await resourceExport({ key: resourceKey, name, container }); }}>
       <Typography variant="subtitle2">{t('What the file is')}</Typography>
       <ChoiceCards value={container} onChange={setContainer} label={t('What the file is')} optionList={[
         { value: 'yaml', label: t('One YAML file'), description: t('Everything the resource holds in one text, read and changed in any editor: for what is small'),

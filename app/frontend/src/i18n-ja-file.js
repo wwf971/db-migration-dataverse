@@ -109,6 +109,12 @@ export const JA_FILE = {
   "a report holding the execution as it was carries its run folder (every row's outcome): it is written as a zip, not as one YAML file": '当時の検証実行を含むレポートは実行フォルダー（全行の結果）を含むため、1 つの YAML ファイルではなく zip として書き出します',
   // a report of an earlier version (file/file-act.js)
   'A migration check execution report a version before wrote (JSON)': '以前のバージョンで書き出した移行検証実行レポート（JSON）',
+  // a file of a held kind (a scope): imported into a holder chosen (file/FileDialog.jsx)
+  'A scope is held by a database or a plan: a copy of it is made in the one you choose, saying the file it came from. The file is left as it is.':
+    'スコープはデータベースまたは計画に属します。選んだ先にコピーを作り、取り込み元のファイルを記録します。ファイルはそのまま残ります。',
+  'Nothing here may hold it yet: make a database or a plan first.': 'まだ取り込み先がありません：先にデータベースまたは計画を作成してください。',
+  'Choose where it goes first.': '先に取り込み先を選んでください。',
+  'Held by': '取り込み先',
 };
 
 // what the backend says of resource files (dmt/file/), with a name or a file in it
@@ -124,4 +130,8 @@ export const JA_FILE_PATTERN_LIST = [
   [/^(.+) carries (\d+) files of its run \(every row's outcome\): a YAML file holds none, so it is written as a zip$/, '$1 は実行のファイル $2 個（全行の結果）を含みます。YAML ファイルには含められないため、zip として書き出します'],
   [/^the execution (.+) lost the plan it froze \((.*)\): write the report without it$/, '検証実行 $1 は固定した計画を失っています（$2）：計画なしでレポートを書き出してください'],
   [/^(.+): (.+) is no path of a file it may carry$/, '$1：$2 は含めることのできるファイルのパスではありません'],
+  // a held kind (a scope: dmt/file/file_kind.py heldUnder, dmt/scope/scope_store.py)
+  [/^a (.+) is imported into what holds it: name it \(holder: (.+)\)$/, '$1 は属する先へ取り込みます。取り込み先を指定してください（holder：$2）'],
+  [/^a (.+) is not opened as External: import it$/, '$1 は外部ファイルとして開けません。取り込んでください'],
+  [/^(.+) holds a (.+), not a scope$/, '$1 はスコープではなく $2 を含んでいます'],
 ];

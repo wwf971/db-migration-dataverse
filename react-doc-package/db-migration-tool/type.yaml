@@ -291,6 +291,14 @@ typeList:
                   target: { $ref: "#/$defs/tableRef" }
                   filter: { $ref: "#/$defs/filter" }
                   targetFilter: { $ref: "#/$defs/filter" }
+                  # which rows of the source are read (a row comparison): a set of them, given by their ids;
+                  # from: where it came from (the rows of some outcomes of an execution: a derived execution)
+                  rowSet:
+                    type: object
+                    required: [idList]
+                    properties:
+                      idList: { type: array, items: { type: string } }
+                      from: { type: object, required: [kind], properties: { kind: { enum: [exec] }, exec: { type: string }, execName: { type: string }, outcomeList: { type: array, items: { type: string } } } }
                   identify:
                     type: object
                     required: [from]
