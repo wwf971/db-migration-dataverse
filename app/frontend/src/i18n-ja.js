@@ -17,7 +17,8 @@ import { JA_DATA } from './i18n-ja-data.js';
 import { JA_SCOPE, JA_SCOPE_PATTERN_LIST } from './i18n-ja-scope.js';
 import { JA_WORKER } from './i18n-ja-worker.js';
 import { JA_LOGIC } from './i18n-ja-logic.js';
-import { JA_COMPONENTS } from './i18n-ja-components.js';
+import { JA_COMPONENTS } from '@wwf971/react-comp-misc/mui/i18n-ja.js';
+import { JA_WHY } from './i18n-ja-why.js';
 import { JA_FILE, JA_FILE_PATTERN_LIST } from './i18n-ja-file.js';
 
 const JA_BASE = {
@@ -1265,7 +1266,7 @@ const JA_BASE = {
   'The tables the migration plans of the workspace hold of this database, and those their lookups refer to.': 'ワークスペースの移行計画がこのデータベースについて持つテーブルと、それらのルックアップが参照するテーブル。',
 };
 
-export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_PLAN, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_FILE };
+export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_PLAN, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_WHY, ...JA_FILE };
 
 export const JA_PATTERN_LIST = [
   [/^(\d+) connections?$/, '接続 $1 件'],
@@ -1288,7 +1289,7 @@ export const JA_PATTERN_LIST = [
   [/^(\d+) diagrams?$/, '図 $1 件'],
   [/^(\d+) of (\d+) actions$/, '$2 件中 $1 件完了'],
   // an execution derived from another (check_graph.py)
-  [/^derived · (\d+) of (\d+) actions$/, '導出 · $2 件中 $1 件完了'],
+  [/^derived · (\d+) of (\d+) actions$/, '派生 · $2 件中 $1 件完了'],
   [/^(\d+) tables?$/, '$1 テーブル'],
   [/^(\d+) option sets?$/, '選択肢セット $1 個'],
   [/^(\d+) API systems?$/, 'API システム $1 件'],

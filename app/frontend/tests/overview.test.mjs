@@ -12,7 +12,7 @@ before(async () => {
   overview = await server.ssrLoadModule('/src/graph/graph-diagram.js');
   side = await server.ssrLoadModule('/src/graph/side-diagram.js');
   ({ ResourceGraph } = await server.ssrLoadModule('/src/resource.js'));
-  iconTree = await server.ssrLoadModule('/src/components/icon-tree-data.js');
+  iconTree = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/icon-tree-data.js');
 });
 after(async () => { await server?.close(); delete globalThis.document; });
 

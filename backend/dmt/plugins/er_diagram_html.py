@@ -37,7 +37,7 @@ DATA_FORMAT = 'dmt.diagram-data/1'
 FOLDER = ('export', 'er-diagram')
 VIEWER_JS = 'diagram-viewer.js'
 VIEWER_CSS = 'diagram-viewer.css'
-# the folder of the repository (main/): backend/dmt/plugins/ is three below it
+# the folder of the repository (db-migration/): backend/dmt/plugins/ is three below it
 REPOSITORY_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 LANGUAGE_LIST = ('en', 'ja')
 

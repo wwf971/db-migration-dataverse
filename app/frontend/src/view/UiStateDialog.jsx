@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import { ActionButton, DataTable, DetailDialog } from '../components/index.jsx';
+import { ActionButton, DataTable, DetailDialog } from '@wwf971/react-comp-misc/mui';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
 import { target } from '../target.js';

@@ -9,7 +9,7 @@ import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
-import { ActionButton, FormDialog, timeShort } from '../components/index.jsx';
+import { ActionButton, FormDialog, timeShort } from '@wwf971/react-comp-misc/mui';
 import { tableOrderPictureListBuild } from '../graph/mig-table-order-scenes.js';
 import { language, t, tOf } from '../i18n.js';
 import { store } from '../store.js';

@@ -18,9 +18,9 @@ import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { DataTable, Empty, FilterChipSet, KeyValue, StatusChip, timeShort } from '../components/index.jsx';
+import { DataTable, Empty, FilterChipSet, KeyValue, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
 import { t } from '../i18n.js';
-import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, OUTCOME_SHORT, OUTCOME_WHAT, diffLineList, filterShownOf, identifyText, sourceRowsShownOf, outcomeDetailText } from './check-data.js';
+import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, OUTCOME_SHORT, OUTCOME_WHAT, diffLineList, filterShownOf, identifyText, notJudgedOf, sourceRowsShownOf, outcomeDetailText } from './check-data.js';
 
 const filterShown = (filter, text) => filterShownOf(filter, text, t);
 // how many rows are listed at once
@@ -56,6 +56,23 @@ export function TablePair({ source, target }) {
 }
 
 // what differs of a row, column by column: the value of the source (and what it becomes) / of the target
+// why a row was not judged: its cause, its reason, and what the cause concerns (column, value, step...)
+function NotJudged({ row }) {
+  const one = notJudgedOf(row, t);
+  const small = { fontSize: 12.5, overflowWrap: 'anywhere' };
+  return (
+    <Stack spacing={0.25}>
+      {one.cause && <Typography variant="body2" component="div" sx={{ ...small, fontWeight: 600 }}>{one.cause}</Typography>}
+      {one.reason && <Typography variant="body2" component="div" sx={{ ...small, color: 'text.secondary' }}>{one.reason}</Typography>}
+      {one.lineList.map((line) => (
+        <Typography key={line.label} variant="body2" component="div" sx={small}>
+          <Box component="span" sx={{ color: 'text.secondary', mr: 0.75 }}>{line.label}</Box>{line.text}
+        </Typography>
+      ))}
+    </Stack>
+  );
+}
+
 function DiffList({ diff }) {
   return (
     <Stack spacing={0.25}>
@@ -87,7 +104,7 @@ export function RowTable({ rowList, total, isBatchShown = true, isTargetShown = 
           ...(isTargetShown ? [{ key: 'targetId', title: 'Row of the target', isNoWrap: true, render: (row) => (row.targetId ? cell(row.targetId) : (row.targetIdList ?? []).length ? cell(t('{count} rows', { count: row.targetIdList.length })) : cell('–')) }] : []),
           { key: 'outcome', title: 'Outcome', isNoWrap: true, render: (row) => <Typography component="span" variant="body2" title={t(OUTCOME_WHAT[row.outcome] ?? '')} sx={{ color: OUTCOME_COLOR[row.outcome] }}>{t(OUTCOME_LABEL[row.outcome] ?? row.outcome)}</Typography> },
           ...(isBatchShown ? [{ key: 'batch', title: 'Batch', isNum: true, isNoWrap: true, render: (row) => (row.batch ?? 0) + 1 }] : []),
-          { key: 'detail', title: 'What differs (the source / the target), or why', render: (row) => (row.diff?.length ? <DiffList diff={row.diff} />
+          { key: 'detail', title: 'What differs (the source / the target), or why', render: (row) => (row.diff?.length ? <DiffList diff={row.diff} /> : row.outcome === 'failed' ? <NotJudged row={row} />
             : <Typography variant="body2" component="span" sx={{ fontSize: 12.5, overflowWrap: 'anywhere', color: 'text.secondary' }}>{outcomeDetailText(row, t)}</Typography>) },
         ]} />
       {total > rowList.length && <Typography variant="caption" color="text.secondary">{t('The first {count} of {total}.', { count: rowList.length, total })}</Typography>}

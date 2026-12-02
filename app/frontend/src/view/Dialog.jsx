@@ -15,9 +15,9 @@ import Typography from '@mui/material/Typography';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import OpenInNewOutlined from '@mui/icons-material/OpenInNewOutlined';
 import { apiCall } from '../api.js';
-import { ActionButton, DataTable, DetailDialog, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, sizeText, timeShort } from '../components/index.jsx';
-import { CheckList, FolderField, NameField, nameDefault } from '../components/FormFields.jsx';
-import { NumberField } from '../components/NumberField.jsx';
+import { ActionButton, DataTable, DetailDialog, FormDialog, KeyValue, SelectField, StatusChip, TwoLine, sizeText, timeShort } from '@wwf971/react-comp-misc/mui';
+import { CheckList, FolderField, NameField, nameDefault } from '@wwf971/react-comp-misc/mui/FormFields.jsx';
+import { NumberField } from '@wwf971/react-comp-misc/mui/NumberField.jsx';
 import { sql2FetchXmlDialogs } from './Sql2FetchXmlDialog.jsx';
 import { MessageClear } from './Message.jsx';
 import { UiStateDetail } from './UiStateDialog.jsx';
@@ -36,6 +36,7 @@ import { checkDialogs } from './Check.jsx';
 import { scopeDialogs } from '../scope/ScopeDialog.jsx';
 import { tableOrderDialogs } from './MigTableOrder.jsx';
 import { fileDialogs } from '../file/FileDialog.jsx';
+import { TutorialDialog } from './Tutorial.jsx';
 
 // does it, reads everything again, closes, and goes to what was made (dialog-act.js)
 
@@ -652,7 +653,7 @@ const DIALOG_BY_ID = {
   'database-create': DatabaseCreate, 'database-bind': DatabaseBind, 'database-remove': DatabaseRemove, rename: Rename,
   'canvas-create': CanvasCreate, 'canvas-remove': CanvasRemove, 'canvas-change': CanvasChange, 'item-version': ItemDetail, 'table-detail': TableDetail, 'choice-detail': ChoiceDetail,
   'pool-create': PoolCreate, 'pool-edit': PoolEdit, 'pool-account-add': PoolAccountAdd,
-  'app-config': AppConfigDialog,
+  'app-config': AppConfigDialog, tutorial: TutorialDialog,
   ...migPlanDialogs, ...migExecDialogs, ...migReportDialogs, ...diagramDialogs, ...checkDialogs, ...scopeDialogs, ...tableOrderDialogs,
 };
 

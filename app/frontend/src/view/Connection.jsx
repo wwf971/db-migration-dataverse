@@ -2,7 +2,7 @@
 // The pages say what a connection is and what it is bound to; what is typed (where, as whom, the
 // secrets, the options) is a form a level below (view/Dialog.jsx).
 import { useEffect, useState } from 'react';
-import { CardColumns } from '../components/CardColumns.jsx';
+import { CardColumns } from '@wwf971/react-comp-misc/mui/CardColumns.jsx';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -16,7 +16,8 @@ import PowerOutlined from '@mui/icons-material/PowerOutlined';
 import PublicOutlined from '@mui/icons-material/PublicOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import ButtonBase from '@mui/material/ButtonBase';
-import { ActionButton, DataTable, KeyValue, NameCell, Page, PartCard, ResourceIcon, ResourceLinkList, Section, StatusChip } from '../components/index.jsx';
+import { ActionButton, KeyValue, NameCell, Page, PartCard, ResourceIcon, ResourceLinkList, Section, StatusChip } from '@wwf971/react-comp-misc/mui';
+import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
 import { t } from '../i18n.js';
 import { MessageSection } from './Message.jsx';
 import { store } from '../store.js';
@@ -29,7 +30,9 @@ export const ConnectionList = observer(function ConnectionList() {
       lead={t('How a database is reached and as whom. A connection is a resource of its own, bound to a database; its secrets are never in its file: they lie in secret/ (out of git), or it names env:NAME / file:/path.')}
       action={<ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('connection-create')}>{t('New connection')}</ActionButton>}>
       <Section>
-        <DataTable tableId="connection" rowList={store.listShown(store.connectionList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/connection/${row.id}`)} empty={t('No connection yet.')}
+        {/* in the order a person gives them (doc/dmt_core_connection.md): dragged here or in the side panel's Accounts */}
+        <ReorderTable tableId="connection" rowList={store.listShown(store.connectionList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/connection/${row.id}`)} empty={t('No connection yet.')}
+          onReorder={(next, { row, to }) => store.orderMove('connection/move', { next, to, row, listKey: 'connectionList' })} disabledWhy={store.orderWhy} labelOf={(row) => row.name}
           columnList={[{ key: 'name', title: 'Connection', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> }, { key: 'method', title: 'Method', isNoWrap: true }, { key: 'url', title: 'Url' },
             { key: 'auth', title: 'Authentication', render: (row) => (row.method === 'webapi' ? authLabelOf(row.auth?.kind) : '') }, { key: 'databaseList', title: 'Reaches', render: (row) => <ResourceLinkList pathList={row.databaseList.map((one) => `/database/${one}`)} /> }]} />
       </Section>

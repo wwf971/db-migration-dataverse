@@ -14,7 +14,7 @@ before(async () => {
   delete globalThis.document;
   ({ ProductTable } = await server.ssrLoadModule('/src/view/Database.jsx'));
   ({ store } = await server.ssrLoadModule('/src/store.js'));
-  ({ DetailDialog, FormDialog } = await server.ssrLoadModule('/src/components/index.jsx'));
+  ({ DetailDialog, FormDialog } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui'));
   scenes = await server.ssrLoadModule('/src/graph/database-scenes.js');
   ja = await server.ssrLoadModule('/src/i18n-ja.js');
 });
@@ -61,8 +61,8 @@ test('scan rows render during refresh completion with custom canvases and no pro
 });
 
 test('option tags visibly distinguish types and export columns can be reordered', async () => {
-  const { NameTagSearch } = await server.ssrLoadModule('/src/components/NameTag.jsx');
-  const { listMove, edgeScrollSpeed, ReorderTable } = await server.ssrLoadModule('/src/components/ReorderTable.jsx');
+  const { NameTagSearch } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/NameTag.jsx');
+  const { listMove, edgeScrollSpeed, ReorderTable } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/ReorderTable.jsx');
   const { fileNameOf, fileNameProblem } = await server.ssrLoadModule('/src/plugins/export-file.jsx');
   const html = renderToStaticMarkup(createElement(NameTagSearch, {
     itemList: [{ id: 'g', name: 'Global choice', badge: 'global' }, { id: 'l', name: 'Local choice', badge: 'local' }],
@@ -98,7 +98,7 @@ test('option tags visibly distinguish types and export columns can be reordered'
 });
 
 test('option-set downloads use an icon menu beside the section heading', async () => {
-  const { Section } = await server.ssrLoadModule('/src/components/index.jsx');
+  const { Section } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui');
   const { PluginActionMenu } = await server.ssrLoadModule('/src/plugins/index.jsx');
   const menu = createElement(PluginActionMenu, {
     resource: 'database', slot: 'option-sets', context: { database: 'db' },

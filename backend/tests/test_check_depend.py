@@ -117,6 +117,23 @@ class TestVersion(DependCase):
         self.assertTrue(made['from']['isUnsaved'])
         self.assertFalse(plan_version_list(self.project, pid)['versionList'][0]['isLocked'])
 
+    def test_plans_are_put_in_order_beside_their_versions(self):
+        """a check plan's place among the check plans is its rank (doc/dmt_core.md#the-order-of-a-list): a
+        move makes no version and no change not saved; a plan with changes not saved keeps them"""
+        id_list = [plan_create(self.project, name=name, param_list=[{'type': 'database', 'database': 'legacy'}])['id'] for name in ('One', 'Two', 'Three')]
+        name_list = lambda: [one['name'] for one in self.call('check/plan/list')['planList']]  # noqa: E731
+        self.assertEqual(name_list(), ['One', 'Two', 'Three'])
+        plan_update(self.project, id_list[0], {'note': 'not saved yet'})
+        self.call('check/plan/move', id=id_list[0], after=id_list[2])
+        self.assertEqual(name_list(), ['Two', 'Three', 'One'])
+        got = self.call('check/plan/get', id=id_list[0])
+        self.assertEqual((got['note'], got['version']['isDirty'], got['version']['count']), ('not saved yet', True, 1))
+        plan_save(self.project, id_list[0])
+        self.call('check/plan/move', id=id_list[1], before=id_list[0])
+        self.assertEqual(name_list(), ['Three', 'Two', 'One'])
+        self.assertFalse(self.call('check/plan/get', id=id_list[1])['version']['isDirty'])
+        self.assertIn('no check plan gone', self.refused('check/plan/move', id=id_list[1], before='gone'))
+
 
 class TestTable(DependCase):
     def test_an_action_made_copies_its_tables_into_the_plan_once(self):

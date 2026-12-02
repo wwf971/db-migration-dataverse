@@ -17,7 +17,7 @@ import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
 import SaveOutlined from '@mui/icons-material/SaveOutlined';
 import { isApp } from '../api.js';
-import { ActionButton, ExternalMark, timeShort, useInterval } from '../components/index.jsx';
+import { ActionButton, ExternalMark, timeShort, useInterval } from '@wwf971/react-comp-misc/mui';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { fileListRead, fileSave } from './file-act.js';

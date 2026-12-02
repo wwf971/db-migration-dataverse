@@ -29,9 +29,9 @@ import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import PlayCircleOutline from '@mui/icons-material/PlayCircleOutline';
 import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
 import { isApp } from '../api.js';
-import { ActionButton, ActionMenu, DataTable, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, sizeText, timeShort } from '../components/index.jsx';
-import { BlockMap } from '../components/BlockMap.jsx';
-import { ChoiceCards, StepDialog } from '../components/StepDialog.jsx';
+import { ActionButton, ActionMenu, DataTable, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, sizeText, timeShort } from '@wwf971/react-comp-misc/mui';
+import { BlockMap } from '@wwf971/react-comp-misc/mui/BlockMap.jsx';
+import { ChoiceCards, StepDialog } from '@wwf971/react-comp-misc/mui/StepDialog.jsx';
 import { exportOfPathRegister, fileImportPick, fileNameOfResource, fileOpenPick, filterListOf } from '../file/file-act.js';
 import { exportFileDownload } from '../plugins/export-file.jsx';
 import { pathSegmentList } from '../resource.js';
@@ -68,7 +68,7 @@ function ReportBody({ report, execId, reportKey }) {
           ['State', <Stack key="state" direction="row" spacing={1} sx={{ alignItems: 'center' }}><CheckExecStateChip exec={report} />
             <Typography component="span" variant="body2" color="text.secondary">{reportKey ? t('when the report was written') : ''}</Typography></Stack>],
           ['Plan', <FrozenPlanChip key="plan" id={execId} from={report.from} reportKey={reportKey} why={reportKey ? reportHeldWhy(report, 'plan', t) : ''} />],
-          ...(report.exec?.derivedFrom ? [['Derived from', <DerivedFromChip key="derived" derivedFrom={report.exec.derivedFrom} />]] : []),
+          ...(report.exec?.derivedFrom ? [['Derived from the execution', <DerivedFromChip key="derived" derivedFrom={report.exec.derivedFrom} />]] : []),
           ['Run time', report.timeStart ? `${timeShort(report.timeStart)} – ${report.timeEnd ? timeShort(report.timeEnd) : t('going')}` : t('not run yet')],
           ['Report written', timeShort(report.time)],
           ...(report.paramList ?? []).filter((one) => one.type === 'database').map((one) => [`${one.id}`, <Box key={one.id} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>

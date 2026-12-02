@@ -148,7 +148,7 @@ One folder per target and per version, `app/icon/{target}/{YYYYMMDD}/`: the icon
 
 The app is tried on a Windows machine other than the one it is built on. A build is copied into a folder of that machine, reached from the build machine as a mounted network share.
 
-**The scripts that deliver stand beside the repository, not in it** (`copy_to_dest.py`, `copy_to_dest-single.py`, `dest_data.py`, `example_copy.py`, in the folder holding `main/`): they name a machine and a folder of it, which is of one desk and not of the tool. This document describes the layout there and the rules of the copy, which are what matters.
+**The scripts that deliver stand beside the repository, not in it** (`copy_to_dest.py`, `copy_to_dest-single.py`, `dest_data.py`, `example_copy.py`, in the folder holding `db-migration/`): they name a machine and a folder of it, which is of one desk and not of the tool. This document describes the layout there and the rules of the copy, which are what matters.
 
 ```text
 {destination}/                 one folder per app on the test machine

@@ -156,6 +156,47 @@ class ConnectionOrderCase(unittest.TestCase):
         self.assertEqual(answer['code'], 0, answer)
         self.assertEqual(self.order()[0], 'e')
 
+    def test_databases_are_put_in_order_lazily_each_data_folder_alone(self):
+        """a database has no rank until its order has to be kept; a move writes the one moved and the
+        unranked it passes, in place (no version); an example instance is put in order among its own"""
+        databases = DatabaseStore(self.project)
+        for one in ('da', 'db', 'dc', 'dd'):
+            databases.create({'id': one})
+        # two of an example instance (doc/dmt_core.md#the-order-of-a-list): a folder of their own
+        for one in ('dx', 'dy'):
+            databases.folder.write({'id': one, 'name': one.upper(), 'timeCreated': '1'}, partition='example/small-1')
+
+        def order(folder='real'):
+            return [one['id'] for one in databases.list() if one['partition'] == folder]
+        self.assertEqual((order(), order('example/small-1')), (['da', 'db', 'dc', 'dd'], ['dx', 'dy']))
+        self.assertFalse(any(one.get('rank') for one in databases.list()))
+        # dd before db: da is passed (ranked for the first time), db and dc after it stay without one
+        written = databases.move('dd', before='db')['rankById']
+        self.assertEqual(sorted(written), ['da', 'dd'])
+        self.assertEqual(order(), ['da', 'dd', 'db', 'dc'])
+        # among the ranked, the moved alone changes; a move is no version of the database
+        api = lambda **param: api_call('database/move', param, ApiContext(self.root))  # noqa: E731
+        self.assertEqual(list(api(id='da', after='dd')['data']['rankById']), ['da'])
+        self.assertEqual(order(), ['dd', 'da', 'db', 'dc'])
+        self.assertEqual(len(self.project.workspace.version_list('da')), 1)
+        moved = api(id='da')
+        self.assertEqual(moved['code'], 0, moved)
+        self.assertEqual(order(), ['dd', 'db', 'dc', 'da'])
+        # the example's: among themselves, nothing of your data written; never beside one of your data
+        before = {one['id']: one.get('rank') for one in databases.list() if one['partition'] == 'real'}
+        self.assertEqual(api(id='dy', before='dx')['data']['rankById'], {'dy': 'i'})
+        self.assertEqual(order('example/small-1'), ['dy', 'dx'])
+        self.assertEqual({one['id']: one.get('rank') for one in databases.list() if one['partition'] == 'real'}, before)
+        refused = api(id='dy', before='db')
+        self.assertNotEqual(refused['code'], 0)
+        self.assertIn('another data folder', refused['message'])
+        self.assertIn('not both', api(id='da', before='db', after='dc')['message'])
+        self.assertIn('no database gone', api(id='da', before='gone')['message'])
+        # a new one is the last of its folder; a change keeps its place
+        databases.create({'id': 'de'})
+        databases.update('dd', {'description': 'changed', 'rank': 'zz'})
+        self.assertEqual(order(), ['dd', 'db', 'dc', 'da', 'de'])
+
     def test_connections_and_pools_are_things_of_trees_in_the_graph(self):
         from dmt.core.resource import DatabaseStore
         DatabaseStore(self.project).create({'id': 'db', 'connection': 'a'})

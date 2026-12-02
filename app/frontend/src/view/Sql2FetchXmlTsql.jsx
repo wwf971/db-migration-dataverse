@@ -30,8 +30,9 @@ import RestoreOutlined from '@mui/icons-material/RestoreOutlined';
 import SaveOutlined from '@mui/icons-material/SaveOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import UndoOutlined from '@mui/icons-material/UndoOutlined';
-import { CodeEditor } from '../components/CodeEditor.jsx';
-import { ActionButton, COMPACT_FIELD_SX, DataTable, Page, ResourceLink, Section, StatusChip, timeShort } from '../components/index.jsx';
+import { CodeEditor } from '@wwf971/react-comp-misc/mui/CodeEditor.jsx';
+import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
+import { ActionButton, COMPACT_FIELD_SX, DataTable, Page, ResourceLink, Section, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
 import { t } from '../i18n.js';
 import { RUNTIME_PATH, sqlStore } from '../sql2fetchxml-store.js';
 import { store } from '../store.js';
@@ -64,7 +65,9 @@ export const TsqlListPage = observer(function TsqlListPage() {
         <ActionButton icon={<AddOutlined />} busyKey="sql-group-create" onClick={() => sqlStore.groupNew('tsql')}>New group</ActionButton>
       </>}>
       <Section title={t('T-SQL texts')}>
-        <DataTable tableId="sql-tsql" rowList={store.sqlTsqlList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} empty="No T-SQL text is kept yet."
+        {/* as their tree stands in the side panel, read top to bottom: put in order there, or here among those of their own group */}
+        <ReorderTable tableId="sql-tsql" rowList={store.sqlTsqlList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} empty="No T-SQL text is kept yet."
+          onReorder={(next, { row, to }) => sqlStore.rowMove('tsql', { next, to, row })} disabledWhy={sqlStore.rowMoveWhy} labelOf={(row) => row.name}
           columnList={[{ key: 'name', title: 'Name', render: (row) => <ResourceLink path={row.path} /> },
             { key: 'group', title: 'Group', render: (row) => (groupById.get(row.group) ? <ResourceLink path={groupById.get(row.group).path} /> : '') },
             { key: 'description', title: 'Description' }, { key: 'headNumber', title: 'Current', isNoWrap: true, render: (row) => `v${row.headNumber}` },

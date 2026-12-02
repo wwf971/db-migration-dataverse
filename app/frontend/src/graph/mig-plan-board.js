@@ -24,7 +24,7 @@
 //            map-add, choice:{key}, choice-new, manual, option, exec-new, depend }
 import { switchProviderCompose } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram-switch/SwitchMount.js';
 import { Database, FilePlus2, ListChecks, Play, Plus, Settings2, Table2 } from 'lucide-react';
-import { timeShort } from '../components/time-text.js';
+import { timeShort } from '@wwf971/react-comp-misc/mui/time-text.js';
 import { KIND } from '../resource.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 

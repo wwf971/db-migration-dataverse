@@ -7,8 +7,8 @@ import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { DataTable, Empty, KeyValue, ResourceIcon, StatusChip, timeShort } from '../components/index.jsx';
-import { DocumentPart, DocumentSection, DocumentSheet } from '../components/DocumentSheet.jsx';
+import { DataTable, Empty, KeyValue, ResourceIcon, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
+import { DocumentPart, DocumentSection, DocumentSheet } from '@wwf971/react-comp-misc/mui/DocumentSheet.jsx';
 import { t } from '../i18n.js';
 import {
   ACTION_KIND_LABEL, COMPARE_COLOR, COMPARE_LABEL, DEPEND_EFFECT_LABEL, DEPEND_EFFECT_STATUS, DEPEND_KIND_LABEL, RULE_FROM_LABEL, dependExpectedText, dependWhatOf, filterShownOf, sourceRowsShownOf, identifyText,

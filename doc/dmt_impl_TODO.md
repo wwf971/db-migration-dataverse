@@ -84,3 +84,4 @@ Grouped by layer; the design documents point here. When an item is built, remove
 - The window of the app remembered (its size and place), and a second window on another project.
 - A diff of two versions of a canvas chosen freely (the changes between neighbours are kept), of two versions of a plan, in the app.
 - The app with a python of its own, so a machine needs none.
+- <a id="tutorial-delivery"></a>**The tutorial on a test machine** ([dmt_impl_tutorial.md](dmt_impl_tutorial.md)): a build of the app carries no tutorial; the delivery (`copy_to_dest*.py`, `launch-dev dmt-win`) could build the doc page db-migration-doc (`react-doc build … --out`) and send it beside the build, its place named in the defaults (`tutorial.sourceList`), or the doc page be published on a site the machine reaches.

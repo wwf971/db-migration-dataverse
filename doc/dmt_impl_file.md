@@ -12,7 +12,7 @@
 | a file opened as External: its data folder, its temp and back files, Save, Discard, Close | `backend/dmt/file/file_external.py`; the workspace object answers for a key (`is_external`, `external_of`, `external_save`, `external_discard`, `external_close`, `external_sync`) |
 | the YAML text, a person's comments kept | `backend/dmt/util/yaml_text.py` ([dmt_impl_yaml_text.md](dmt_impl_yaml_text.md)) |
 | the apis, the command line | `backend/dmt/api/api_file.py`, `dmt file …` |
-| the app | `app/frontend/src/file/` (`file-act.js`, `ExternalBar.jsx`, `FileDrop.jsx`, `FileDialog.jsx`), `ExternalMark` of `src/components/index.jsx`, the preload's `pathOfFile`, `fileOpenPick`, `fileSavePick` |
+| the app | `app/frontend/src/file/` (`file-act.js`, `ExternalBar.jsx`, `FileDrop.jsx`, `FileDialog.jsx`), `ExternalMark` of `@wwf971/react-comp-misc/mui/index.jsx`, the preload's `pathOfFile`, `fileOpenPick`, `fileSavePick` |
 
 ## What a file holds
 

@@ -17,7 +17,7 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
-import { ActionButton, DataTable, Empty, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, timeShort } from '../components/index.jsx';
+import { ActionButton, DataTable, Empty, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { act } from './dialog-act.js';

@@ -36,12 +36,13 @@ import Popover from '@mui/material/Popover';
 import TranslateOutlined from '@mui/icons-material/TranslateOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
+import SchoolOutlined from '@mui/icons-material/SchoolOutlined';
 import FileOpenOutlined from '@mui/icons-material/FileOpenOutlined';
 import FileUploadOutlined from '@mui/icons-material/FileUploadOutlined';
 import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import { CARD_ICON_BY_NAME } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CompactCard.jsx';
-import { ResourceIcon } from '../components/index.jsx';
+import { ResourceIcon } from '@wwf971/react-comp-misc/mui';
 import { LANGUAGE_LIST, language, t } from '../i18n.js';
 import { KIND } from '../resource.js';
 import { sqlStore } from '../sql2fetchxml-store.js';
@@ -52,7 +53,7 @@ import { checkPlanNew } from './check-act.js';
 
 // the height, the drag regions and the room of the window's buttons: view/window-chrome.js
 import { DRAG, HEADER_HEIGHT, NO_DRAG, PAD_LEFT, PAD_RIGHT } from './window-chrome.js';
-import { SteadyText } from '../components/SteadyText.jsx';
+import { SteadyText } from '@wwf971/react-comp-misc/mui/SteadyText.jsx';
 import { isApp } from '../api.js';
 import { exportOfPath, fileImportPick, fileKindList, fileKindLoad, fileOpenPick, kindOfPath } from '../file/file-act.js';
 
@@ -191,6 +192,8 @@ const HeaderMenus = observer(function HeaderMenus() {
           {store.messageErrorCount > 0 && <Box sx={{ position: 'absolute', right: -3, top: -2, width: 7, height: 7, borderRadius: '50%', bgcolor: 'error.main' }} />}
         </Box>
       </HeaderButton>
+      {/* the tutorial: a doc page outside the tool, shown in a dialog (doc/dmt_impl_tutorial.md) */}
+      <HeaderButton title={t('Tutorial')} onClick={() => store.dialogOpen('tutorial')}><SchoolOutlined sx={{ fontSize: 18 }} /></HeaderButton>
       <HeaderButton title={t('More')} onClick={(event) => setMoreAnchor(event.currentTarget)}><MoreHoriz sx={{ fontSize: 18 }} /></HeaderButton>
       <Tooltip title={store.isBackendUp ? t('The backend runs: dmt {version}, {python}', { version: backend?.version ?? '', python: backend?.python ?? '' }) : store.isBackendUp === false ? t('The backend is down') : t('The backend is starting')} disableInteractive>
         <Box sx={{ ...NO_DRAG, width: 20, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

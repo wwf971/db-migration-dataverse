@@ -14,8 +14,10 @@ A **diagram** (`/diagram/{id}`) is an explanation drawn with react-doc's card di
 
 | kind | key | holds |
 | --- | --- | --- |
-| `diagram` | `{id}` | `{ name, description, attachList: [resource path], format, data, import? }` |
-| `diagram-source` | `{id}` | an external place diagrams are imported from: `{ name, kind: doc-page \| file, path, status, timeChecked }` |
+| `diagram` | `{id}` | `{ name, description, attachList: [resource path], format, data, import?, rank? }` |
+| `diagram-source` | `{id}` | an external place diagrams are imported from: `{ name, kind: doc-page \| file, path, status, timeChecked, rank? }` |
+
+The diagrams, and the places they are imported from, stand in the order a person drags them into on the page *Diagrams*, those of each data folder among themselves (`rank`, written in place, never a version of the diagram; absent until it is first moved: [The order of a list](dmt_core.md#the-order-of-a-list)).
 
 **`format`** says how `data` is drawn, each by the component of cloud-dev-vis that draws it in a doc page:
 
@@ -52,4 +54,4 @@ import:
 
 ## The apis
 
-`diagram/list`, `diagram/get { id }` (with the state of its import, checked now), `diagram/create { name, format, data, attachList? }`, `diagram/update { id, name?, description?, data? }`, `diagram/remove`, `diagram/attach { id, path }`, `diagram/detach { id, path }`, `diagram/source/list`, `diagram/source/create { path, name? }`, `diagram/source/update { id, path?, name? }` (relink), `diagram/source/scan { id }`, `diagram/import { source, locatorList, attachList? }`, `diagram/import/refresh { id }`, `diagram/import/locate { id, locator }`, `diagram/import/drop { id }` (keep as held). Implementation: `backend/dmt/mig/diagram.py`.
+`diagram/list`, `diagram/get { id }` (with the state of its import, checked now), `diagram/create { name, format, data, attachList? }`, `diagram/update { id, name?, description?, data? }`, `diagram/remove`, `diagram/move { id, before?, after? }` (its place among the diagrams), `diagram/attach { id, path }`, `diagram/detach { id, path }`, `diagram/source/list`, `diagram/source/create { path, name? }`, `diagram/source/update { id, path?, name? }` (relink), `diagram/source/move { id, before?, after? }`, `diagram/source/scan { id }`, `diagram/import { source, locatorList, attachList? }`, `diagram/import/refresh { id }`, `diagram/import/locate { id, locator }`, `diagram/import/drop { id }` (keep as held). Implementation: `backend/dmt/mig/diagram.py`.

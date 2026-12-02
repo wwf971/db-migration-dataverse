@@ -39,7 +39,8 @@ from dmt.mig.mig_compile import manual_check, option_resolve, plan_compile
 from dmt.mig.mig_map import (PROCESS_LIST, map_check, map_column_drop, map_column_rename, map_key_of, map_names, map_propose, process_count_of)
 from dmt.plan.plan_choice import ON_MISSING_LIST, choice_map_build, map_id_of, option_problem_list
 from dmt.plan.plan_depend import SIDE_LIST, abnormal, abnormality_group_list, expect_update_of
-from dmt.plan.plan_document import PlanDocument
+from dmt.plan.plan_document import PlanDocument, plan_record_sorted
+from dmt.plan.plan_document import plan_move as plan_document_move
 from dmt.plan.plan_resolve import TableResolver
 from dmt.plan.plan_table import choice_used_of, table_clean, table_label, version_get, version_latest
 from dmt.plan.plan_take import (choice_copy, depend_accept, depend_drop, depend_rebind, localize_database, side_definition, sides_take, table_add, table_by_id_of,
@@ -427,13 +428,21 @@ def _relationship_keep(plan: MigPlan, resolver: MapResolver) -> None:
 # ---------- the plan as the apis answer it
 
 def plan_list(project) -> List[dict]:
+    """the plans in the order a person gave them (plan_move): by data folder, by rank, those never moved
+    after them in the order they were made"""
     out = []
-    for record in project.workspace.records(KIND_PLAN):
+    for record in plan_record_sorted(project.workspace, KIND_PLAN):
         try:
-            out.append(MigPlan(project, record['key']).describe())
+            out.append({**MigPlan(project, record['key']).describe(), 'rank': record['rank']})
         except Exception as error:
-            out.append({'id': record['key'], 'name': record.get('name') or record['key'], 'problem': str(error)})
+            out.append({'id': record['key'], 'name': record.get('name') or record['key'], 'problem': str(error), 'rank': record['rank'], **folder_describe(record.get('partition'))})
     return out
+
+
+def plan_move(project, pid: str, before: str = '', after: str = '') -> dict:
+    """a plan put right before one (before), right after one (after), or last, among the plans of its
+    data folder (doc/dmt_core.md#the-order-of-a-list): its rank, kept beside its versions"""
+    return plan_document_move(project, MigPlan, pid, before, after)
 
 
 def plan_get(project, pid: str, version: str = '') -> dict:

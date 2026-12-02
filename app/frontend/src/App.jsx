@@ -12,8 +12,8 @@ import Snackbar from '@mui/material/Snackbar';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import Typography from '@mui/material/Typography';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
-import { ActionButton, Page } from './components/index.jsx';
-import { PanelSplit } from './components/PanelSplit.jsx';
+import { ActionButton, Page } from '@wwf971/react-comp-misc/mui';
+import { PanelSplit } from '@wwf971/react-comp-misc/mui/PanelSplit.jsx';
 import { store } from './store.js';
 import { uiState } from './ui-state.js';
 import { target } from './target.js';
@@ -79,6 +79,9 @@ const Content = observer(function Content() {
   return <Overview tool={store.tool} />;
 });
 
+// the look of a notice by its tone (store.noticeSet): info, what was not done and why (a row dropped where it cannot go)
+const NOTICE_SEVERITY = { error: 'error', info: 'info', success: 'success' };
+
 // what an action said: an error stays until closed, a success goes by itself. An error has Details:
 // where it came from, what was asked, what was answered (view/ErrorDetail.jsx)
 const Notice = observer(function Notice() {
@@ -91,7 +94,7 @@ const Notice = observer(function Notice() {
   ) : undefined;
   return (
     <Snackbar open={Boolean(notice)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} onClose={(event, reason) => { if (reason !== 'clickaway') store.noticeClear(); }}>
-      {notice ? <Alert variant="filled" severity={notice.tone === 'error' ? 'error' : 'success'} onClose={store.noticeClear} action={action} sx={{ maxWidth: 620, alignItems: 'center' }}>{notice.text}</Alert> : <span />}
+      {notice ? <Alert variant="filled" severity={NOTICE_SEVERITY[notice.tone] ?? 'success'} onClose={store.noticeClear} action={action} sx={{ maxWidth: 620, alignItems: 'center' }}>{notice.text}</Alert> : <span />}
     </Snackbar>
   );
 });

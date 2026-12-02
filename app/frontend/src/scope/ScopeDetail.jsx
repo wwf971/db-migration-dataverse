@@ -38,13 +38,13 @@ import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import PlaylistRemoveOutlined from '@mui/icons-material/PlaylistRemoveOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
-import { ActionButton, ActionMenu, COMPACT_FIELD_SX, Empty, KeyValue, Page, PartCard, ResourceLink, Section, SelectField, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
-import { CardColumns } from '../components/CardColumns.jsx';
-import { ReorderTable } from '../components/ReorderTable.jsx';
-import { Highlight, wordListOf } from '../components/NameTag.jsx';
+import { ActionButton, ActionMenu, COMPACT_FIELD_SX, Empty, KeyValue, Page, PartCard, ResourceLink, Section, SelectField, StatusChip, TwoLine, timeShort } from '@wwf971/react-comp-misc/mui';
+import { CardColumns } from '@wwf971/react-comp-misc/mui/CardColumns.jsx';
+import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
+import { Highlight, wordListOf } from '@wwf971/react-comp-misc/mui/NameTag.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { SteadyText } from '../components/SteadyText.jsx';
+import { SteadyText } from '@wwf971/react-comp-misc/mui/SteadyText.jsx';
 import { scopeDuplicate } from './scope-act.js';
 import { CHOICE_KIND_LABEL, SCOPE_COUNT_TEXT, SCOPE_STATE_COLOR, SCOPE_STATE_LABEL, SCOPE_THING_LABEL, SCOPE_TYPE_LABEL, scopeFileOriginText, scopeGroupNameList, scopeRefText } from './scope-data.js';
 import { fileKindList } from '../file/file-act.js';
@@ -270,7 +270,7 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
             </Stack>
             <Box sx={{ height: 520, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
               <ReorderTable tableId="scope-item" rowList={rowList.slice(0, ROW_SHOWN_MAX)} rowKey={(row) => `${row.logical ?? ''}:${row.name ?? ''}`} empty="Nothing by these words."
-                onReorder={itemMove} disabled={Boolean(store.busy['scope-item-move'])} labelOf={(row) => row.name || row.logical} orderTitle="Order"
+                onReorder={itemMove} disabledWhy={store.busy['scope-item-move'] ? t('Wait until it is done.') : ''} labelOf={(row) => row.name || row.logical} orderTitle="Order"
                 columnList={[
                   { key: 'place', title: '#', isNum: true, render: (row) => row.index + 1 },
                   { key: 'item', title: 'As written', render: (row) => <TwoLine main={<Highlight text={row.name || row.logical} wordList={wordList} />} sub={row.name && row.logical ? <Highlight text={row.logical} wordList={wordList} /> : t(row.logical ? 'a logical name' : 'a display name')} /> },

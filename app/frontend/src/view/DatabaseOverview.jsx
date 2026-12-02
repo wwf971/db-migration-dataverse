@@ -19,7 +19,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import CheckOutlined from '@mui/icons-material/CheckOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
-import { BarChip, timeShort } from '../components/index.jsx';
+import { BarChip, timeShort } from '@wwf971/react-comp-misc/mui';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
 import {
   DATABASE_SCENE_ROOT, databaseProviderBuild, orderPathOf, readingChosenRead, readingChosenWrite, scanPathOf, scanTypeOf, scopeRefTextOf,

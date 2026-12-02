@@ -30,7 +30,10 @@ def _is_path_list(value: Any) -> bool:
 # a type of setting: whether a value is one, and what a wrong one is told
 TYPE_CHECK = {
     'boolean': (lambda value: isinstance(value, bool), 'must be a boolean (true or false)'),
+    'text': (lambda value: isinstance(value, str), 'must be a text'),
     'path-list': (_is_path_list, 'must be a list of folder paths'),
+    # places tried in order: each a url (http, https) or a path of a folder or a file
+    'source-list': (_is_path_list, 'must be a list of places: urls, folder or file paths'),
 }
 
 

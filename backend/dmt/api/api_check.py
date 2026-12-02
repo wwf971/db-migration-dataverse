@@ -113,6 +113,12 @@ def api_check_plan_create(ctx, name: str = '', description: str = '', migPlan: s
     return plan_create(ctx.project, name, description, migPlan, paramList)
 
 
+@api('check/plan/move', 'a check plan put in another place among the check plans of its data folder: right before one (before), right after one (after), or last; its rank changes (and, the first time, those of the plans it passes), kept beside its versions: no version and no change of it')
+def api_check_plan_move(ctx, id: str, before: str = '', after: str = ''):
+    from dmt.check.check_plan import plan_move
+    return plan_move(ctx.project, id, before, after)
+
+
 @api('check/plan/update', 'the name, description, note of a check plan; its options (batchSize, pageSize, maxConcurrency, sampleMax, retryMax); the order of its actions')
 def api_check_plan_update(ctx, id: str, name: Optional[str] = None, description: Optional[str] = None, note: Optional[str] = None, option: Optional[dict] = None,
                           actionIdList: Optional[List[str]] = None):

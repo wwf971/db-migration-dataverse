@@ -16,7 +16,7 @@ pool ────── connections to ─────▶ database          mig-
 
 | resource | item | holds |
 | --- | --- | --- |
-| connection | `connection`, key `{id}` | `{ name, method, url, apiVersion, auth: { kind, … }, option, rank }`; `rank`: its place among the connections, as a person puts them in order (`connection/move`): the order of every list of them, the folder *Accounts* of the side panel first |
+| connection | `connection`, key `{id}` | `{ name, method, url, apiVersion, auth: { kind, … }, option, rank }`; `rank`: its place among the connections, as a person puts them in order (`connection/move`, dragged in the folder *Accounts* of the side panel or in the list of the page *Connections*): the order of every list of them ([The order of a list](dmt_core.md#the-order-of-a-list)) |
 | pool | `pool`, key `{id}` | `{ name, description, database, connectionList, workerPerConnection }` |
 | secret | none: `secret/{connection}.yaml` | the password, client secret, token, refresh token of a connection (mode 600, never in git, never in an answer) |
 

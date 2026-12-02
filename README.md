@@ -2,14 +2,14 @@
 
 Migrates data between Dataverse databases (an on-premises source → an online target). Its resources (doc/dmt_core.md): **databases** and what was read from them, **connections** and pools of accounts, **migration plans** of two databases, each one document kept in versions (its own tables, copied once from what was read; which target table each source table goes into, how every column and option set is processed, what is 移管対象外; what it compiles to, operator nodes and actions with dependencies, batches by ranges of ids, computed whenever it is read), **migration executions** of a plan (the plan frozen into a resource of its own; paused, given other accounts, resumed, surviving a killed process; a record found in the target is compared, never overwritten) and their **migration execution reports** (at any moment, written as a file of their own), **diagrams** explaining any of them, and the **config**. Beside the migration, a **migration check**: **migration check plans** saying, table by table, which rows of a source are looked for in a target and how each column is judged the same, their **migration check executions** in batches (one derived from another checks again the rows of some outcomes it found), and the **migration check execution reports** they leave (doc/chk_impl.md). Every resource is data items of a react-doc frontend object, the example and the real data in two partitions. A desktop app (Electron) and a command line, over one set of apis.
 
-An introduction for whoever uses it, as a react-doc doc page: [`guide/`](guide/index.md) (`react-doc dev main/guide`): the kinds of resources and how they relate, drawn as scenes.
+An introduction for whoever uses it, as a react-doc doc page: [`guide/`](guide/index.md) (`react-doc dev db-migration/guide`): the kinds of resources and how they relate, drawn as scenes.
 
-Why it exists and what it replaces: `@react-doc-db-migration-tool/0-report-xrmtoolbox.md` (beside the repository). The design: [`doc/dmt_impl.md`](doc/dmt_impl.md).
+Why it exists and what it replaces: `@react-doc-apps/0-report-xrmtoolbox.md` (beside the repository). The design: [`doc/dmt_impl.md`](doc/dmt_impl.md).
 
 ## Try it
 
 ```sh
-cd main/backend
+cd db-migration/backend
 script-cli/dmt example create ~/dmt-example              # a workspace holding an example (small-1): two local databases read, a migration plan, an execution of it, a migration check plan run
                                                           # --type medium: 36 tables, about 7000 rows (hierarchies, a cycle, N:N, tables renamed)
 cd ~/dmt-example
@@ -23,7 +23,7 @@ $DMT mig-exec report <execution id>                         # created, same, con
 
 Over HTTP instead: `dmt local serve example/small-1/local-db/source --port 45201 --throttle-every 20` and the same for `target` on 45202, with an example made for it (`dmt example create DIR --webapi`: a database speaks one API system for good, so the databases behind the mock Web API are databases of their own), scan them (`dmt scan run <database id> scan-all`), make a migration plan of them (`dmt mig-plan create <source> <target>`). The example also has a pool of four connections to its target: bound to an execution, they work side by side.
 
-The app (Material UI, and the diagrams of react-doc's card diagram framework, bundled from its checkout): `cd main/app && npm install && npm run build:frontend && npm start` (its window is there at once; it finds a python and starts `dmt serve` beside it; from VS Code, unset `ELECTRON_RUN_AS_NODE`). It opens on the resources, not on a project: the landing page is a diagram of them in blocks, the side panel the graph around the one shown, the title bar of the window a header line holding the path and the controls; forms are dialogs. In a browser: [`doc/dmt_impl_ui.md`](doc/dmt_impl_ui.md#the-start). A Windows build sent to the test PC: `npm run build:win && python3 ../../copy_to_dest.py --example` (the scripts that deliver stand beside the repository) ([Delivering a build](doc/dmt_impl_build.md#delivering-a-build-to-a-test-machine)).
+The app (Material UI, and the diagrams of react-doc's card diagram framework, bundled from its checkout): `cd db-migration/app && npm install && npm run build:frontend && npm start` (its window is there at once; it finds a python and starts `dmt serve` beside it; from VS Code, unset `ELECTRON_RUN_AS_NODE`). It opens on the resources, not on a project: the landing page is a diagram of them in blocks, the side panel the graph around the one shown, the title bar of the window a header line holding the path and the controls; forms are dialogs. In a browser: [`doc/dmt_impl_ui.md`](doc/dmt_impl_ui.md#the-start). A Windows build sent to the test PC: `npm run build:win && python3 ../../copy_to_dest.py --example` (the scripts that deliver stand beside the repository) ([Delivering a build](doc/dmt_impl_build.md#delivering-a-build-to-a-test-machine)).
 
 In the app examples are added to the workspace you work in, beside your own data, from *⋯ › Example data…*: an instance of a type (small, medium) as many times as wanted, each isolated from your data and from the others, reset or removed on its own, all shown or hidden together ([`doc/dmt_impl_example.md`](doc/dmt_impl_example.md)); *⋯ › Data folders…* says where the workspace keeps what. Several executables of one build may be open on one data folder: one window writes at a time, the others are covered until clicked ([`doc/dmt_impl_config.md`](doc/dmt_impl_config.md#several-windows-on-one-data-folder)).
 
@@ -38,7 +38,7 @@ App-wide settings live in the data folder's `config.yaml`, exposed by `config/ge
 ## Tests
 
 ```sh
-cd main/backend && python3 -m unittest discover -s tests -t .
+cd db-migration/backend && python3 -m unittest discover -s tests -t .
 ```
 
 App frontend regressions: from `app`, run `npm run test:frontend` (or `npm run test:diagrams` for diagrams alone). Electron data-location checks: `npm run test:electron`. These use existing tooling without changing the react-doc checkout.

@@ -35,12 +35,14 @@ What the file may hold is declared in one place, `backend/dmt/core/config_settin
 | `dmt/core/config.py` (`config_get`, `config_update`) | the backend, at run time | every setting |
 | `app/script-build/app-config.js` (`appConfigRead`) | the build of the app (`vite.config.mjs`), before any backend runs | every setting; the build uses `reactDoc` |
 
-A type is one both readers check (`TYPE_CHECK` in each): `boolean`, or `path-list` (a list of non-empty folder paths). A new setting is a line in the declaration and a section of this document; a new type is a check in both readers. The build reads the data folder a run from the checkout uses (`DMT_DATA_DIR`, else `{repository}/data`); the backend CLI run on its own, without `DMT_DATA_DIR`, reads `~/.config/dmt`.
+A type is one both readers check (`TYPE_CHECK` in each): `boolean`, `text`, `path-list` (a list of non-empty folder paths), or `source-list` (a list of places: each a url, a folder or a file path). A new setting is a line in the declaration and a section of this document; a new type is a check in both readers. The build reads the data folder a run from the checkout uses (`DMT_DATA_DIR`, else `{repository}/data`); the backend CLI run on its own, without `DMT_DATA_DIR`, reads `~/.config/dmt`.
 
 | setting | type | default |
 | --- | --- | --- |
 | `network.trustWindowsCertificates` | boolean | `false` ([Network trust](#network-trust)) |
 | `reactDoc.pathCandidateList` | path-list | `[../react-doc, ../../react-doc]` ([Where react-doc is](#where-react-doc-is)) |
+| `tutorial.sourceList` | source-list | `[http://localhost:45182, ../db-migration-doc-build]`: where the tutorial is, tried in order ([dmt_impl_tutorial.md](dmt_impl_tutorial.md#where-it-is)) |
+| `tutorial.portal` | text | `tutorial`: the portal of its doc page shown, by its name ([dmt_impl_tutorial.md](dmt_impl_tutorial.md#where-it-is)) |
 
 ### Network trust
 

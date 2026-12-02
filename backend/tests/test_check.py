@@ -482,7 +482,7 @@ class TestRule(CheckCase):
         self.assertEqual(([batch['rowCount'] for batch in receipt['batchList']], receipt['batchList'][0].get('isSet')), ([2, 2, 2], True))
         self.assertEqual((receipt['rowCount'], receipt['count']['read'], receipt['count']['checked']), (6, 6, 6))
         self.assertEqual((receipt['count']['missing'], receipt['count']['failed']), (5, 1))
-        self.assertEqual(receipt['sampleList']['failed'][0], {'id': gone, 'outcome': 'failed', 'reason': check_action.REASON_ROW_GONE, 'batch': receipt['sampleList']['failed'][0]['batch']})
+        self.assertEqual(receipt['sampleList']['failed'][0], {'id': gone, 'outcome': 'failed', 'reason': check_action.REASON_ROW_GONE, 'cause': 'row-gone', 'batch': receipt['sampleList']['failed'][0]['batch']})
         self.assertEqual(receipt['rowSet'], {'count': 6})
         # a condition keeps or leaves out the rows of the set as those of a table
         plan_action_set(self.project, pid, aid, {**action, 'filter': {'column': 'new_layout', 'op': 'eq', 'value': 1}})
@@ -528,6 +528,7 @@ class TestRule(CheckCase):
         ambiguous = receipt['sampleList']['ambiguous'][0]
         self.assertEqual((ambiguous['key'], ambiguous['targetCount'], len(ambiguous['targetIdList'])), (twice['new_code'].lower(), 2, 2))
         self.assertIn('its key is empty: new_code', receipt['sampleList']['failed'][0]['reason'])
+        self.assertEqual({key: receipt['sampleList']['failed'][0].get(key) for key in ('cause', 'columnList')}, {'cause': 'key-empty', 'columnList': ['new_code']})
         self.assertEqual(receipt['keyIndex']['duplicateCount'], 1)
 
     def test_every_way_a_column_is_judged_the_same(self):
@@ -555,6 +556,7 @@ class TestRule(CheckCase):
                 receipt = answer['receipt']
                 self.assertEqual(receipt['count']['checked'], 1, answer)
                 row = (receipt['sampleList']['different'] + receipt['sampleList']['failed'] or [{'outcome': 'same'}])[0]
+                outcome_of.row = row
                 return row['outcome'], row.get('diff') or row.get('reason')
             return outcome_of
 
@@ -570,7 +572,14 @@ class TestRule(CheckCase):
                          ('different', [{'column': 'new_number', 'source': 'Ａ－１０１', 'target': 'A-101', 'expected': 'B-101'}]))
         # not compared, and a step refusing the value
         self.assertEqual(outcome_of([{**number, 'compare': 'ignore', 'reason': 'not of concern'}])[0], 'same')
-        self.assertEqual(outcome_of([{**number, 'compare': 'pipeline', 'stepList': [{'op': 'check-length', 'max': 3}]}]), ('failed', 'check-length: 5 characters, more than 3'))
+        self.assertEqual(outcome_of([{**number, 'compare': 'pipeline', 'stepList': [{'op': 'trim'}, {'op': 'check-length', 'max': 3, 'name': '桁数'}]}]),
+                         ('failed', 'new_number: 桁数: 5 characters, more than 3'))
+        # what it was written with: the column, the value the step was given, the step
+        row = outcome_of.row
+        self.assertEqual({key: row.get(key) for key in ('cause', 'column', 'side', 'value', 'step')},
+                         {'cause': 'step-refused', 'column': 'new_number', 'side': 'source', 'value': 'Ａ－１０１', 'step': {'index': 1, 'op': 'check-length', 'name': '桁数'}})
+        self.assertEqual(outcome_of([{**number, 'compare': 'pipeline', 'targetStepList': [{'op': 'check-length', 'max': 2}]}])[0], 'failed')
+        self.assertEqual((outcome_of.row['side'], outcome_of.row['column'], outcome_of.row['value']), ('target', 'new_number', 'A-101'))
         # an option set: by its value, by its label, through a map of its own
         pid_member = self.plan_of_pair('new_memberbasic', 'new_member', filter={'column': 'new_memberbasicid', 'op': 'eq', 'value': member['new_memberbasicid']})
         choice_of = judge_of(pid_member)
@@ -582,6 +591,7 @@ class TestRule(CheckCase):
         self.assertEqual(choice_of([{**contact, 'choice': {'by': 'map', 'map': {**own, 'optionList': [{'source': 2, 'target': 30}]}}}]),
                          ('different', [{'column': 'new_preferredcontact', 'source': 2, 'target': 20, 'expected': 30}]))
         self.assertEqual(choice_of([{**contact, 'choice': {'by': 'map', 'map': {**own, 'optionList': [{'source': 1, 'target': 10}]}}}])[0], 'failed')
+        self.assertEqual({key: choice_of.row.get(key) for key in ('cause', 'column', 'value')}, {'cause': 'step-refused', 'column': 'new_contactmethod', 'value': 2})
         # a map of the plan's own, between option sets of its two database parameters
         proposed = self.call('check/plan/choice/propose', id=pid_member, source={'param': 'source', 'choice': 'new_contactmethod'}, target={'param': 'target', 'choice': 'new_preferredcontact'})
         self.assertEqual(proposed['optionList'], [{'source': 1, 'target': 10}, {'source': 2, 'target': 20}, {'source': 3, 'target': 30}])  # paired by label: the values differ
@@ -615,6 +625,9 @@ class TestRule(CheckCase):
         outcome, reason = record_of([{**area, 'lookup': {'by': 'record', 'table': {'target': 'new_estate'}, 'match': name_pair}}])
         self.assertEqual(outcome, 'failed')
         self.assertIn('is not in new_estate', reason)
+        self.assertEqual({key: record_of.row.get(key) for key in ('cause', 'column', 'side', 'table')},
+                         {'cause': 'record-not-found', 'column': 'new_thirdareaid', 'side': 'target', 'table': 'new_estate'})
+        self.assertTrue(record_of.row['record'])
         # a column the record's table lacks is not found as expected: the rule is left out, said, the action runs
         plan_action_set(self.project, pid_area, aid_area, {**plan_action_get(self.project, pid_area, aid_area)['action'],
                                                            'column': {'from': 'inline', 'columnList': [{**area, 'lookup': {'by': 'record', 'match': {'source': 'new_name', 'target': 'new_nothing'}}}]}})

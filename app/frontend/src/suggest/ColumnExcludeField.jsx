@@ -11,7 +11,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import RestoreOutlined from '@mui/icons-material/RestoreOutlined';
 import { t } from '../i18n.js';
-import { ActionButton } from '../components/index.jsx';
+import { ActionButton } from '@wwf971/react-comp-misc/mui';
 
 const sameList = (one, two) => one.length === two.length && one.every((value, index) => value === two[index]);
 

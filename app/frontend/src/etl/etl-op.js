@@ -10,7 +10,7 @@
 //   filterText(filter)     a row filter in words
 import YAML from 'yaml';
 import declareText from '../../../../backend/dmt/etl/etl_op.yaml?raw';
-import { LOGIC_LABEL, LOGIC_NOT_SENTENCE, LOGIC_OP_LIST, logicEditEnd, logicEditStart, logicIsEmpty, logicIsGroup, logicLeafList, logicProblem, logicText } from '../components/logic-expr.js';
+import { LOGIC_LABEL, LOGIC_NOT_SENTENCE, LOGIC_OP_LIST, logicEditEnd, logicEditStart, logicIsEmpty, logicIsGroup, logicLeafList, logicProblem, logicText } from '@wwf971/react-comp-misc/mui/logic-expr.js';
 
 const DECLARE = YAML.parse(declareText);
 

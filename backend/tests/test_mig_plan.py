@@ -178,6 +178,34 @@ class TestApis(PlanCase):
         self.assertEqual([one['id'] for one in self.call('mig-plan/get', id=pid)['tableMapList']], ['new_area'])
         self.call('mig-plan/remove', id=pid)
 
+    def test_plans_are_put_in_order_beside_their_versions(self):
+        """a plan's place among the plans is its rank (doc/dmt_core.md#the-order-of-a-list), kept beside its
+        versions: a move makes no version and no change not saved, and a save, a discard or a check out
+        keeps it"""
+        id_list = [plan_create(self.project, 'legacy', 'cloud', name, table_list=['new_area'])['id'] for name in ('One', 'Two', 'Three')]
+        name_list = lambda: [one['name'] for one in self.call('mig-plan/list')['planList']]  # noqa: E731
+        self.assertEqual(name_list(), ['One', 'Two', 'Three'])
+        written = self.call('mig-plan/move', id=id_list[2], before=id_list[0])['rankById']
+        self.assertEqual(list(written), [id_list[2]])
+        self.assertEqual(name_list(), ['Three', 'One', 'Two'])
+        version = self.call('mig-plan/get', id=id_list[2])['version']
+        self.assertEqual((version['count'], version['isDirty']), (1, False))
+        # a change not saved, saved as a new version, discarded, another version checked out: it stays
+        self.call('mig-plan/update', id=id_list[2], patch={'note': 'later'})
+        self.call('mig-plan/save', id=id_list[2], isNewVersion=True)
+        self.call('mig-plan/update', id=id_list[2], patch={'note': 'thrown away'})
+        self.call('mig-plan/discard', id=id_list[2])
+        self.call('mig-plan/version/checkout', id=id_list[2], version='v1')
+        self.assertEqual(name_list(), ['Three', 'One', 'Two'])
+        # last: those it passes are ranked for the first time; the list keeps the order dragged
+        self.call('mig-plan/move', id=id_list[2])
+        self.assertEqual(name_list(), ['One', 'Two', 'Three'])
+        self.call('mig-plan/move', id=id_list[1], after=id_list[2])
+        self.assertEqual(name_list(), ['One', 'Three', 'Two'])
+        self.assertFalse(self.call('mig-plan/get', id=id_list[1])['version']['isDirty'])
+        answer = api_call('mig-plan/move', {'id': id_list[0], 'before': id_list[0]}, ApiContext(self.project.root))
+        self.assertIn('not beside itself', answer['message'])
+
 
 class TestMapView(PlanCase):
     """what a check plan reads of a migration plan: its table maps by the logical names of their tables,

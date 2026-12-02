@@ -585,12 +585,66 @@ def medium_plan_decide(project: Project, pid: str) -> None:
         plan_map_set(project, pid, source, {key: value for key, value in data.items() if key not in ('id', 'expect')})
 
 
+# ---------- what both sides went through after the migration, before it is checked
+
+# Cloud is used from the day of the migration, and Legacy until the cutover: a check run some days later
+# finds rows changed on either side, rows removed, a master registered twice, values Legacy took that the
+# rules refuse. Each as (index of the row in medium_rows(), what changed); a handful of each, so the rows
+# of a problem are a few dozen out of thousands, as a check finds them in practice.
+AFTER_CLOUD_CHANGE = [
+    # changed in Cloud by the people using it: different
+    ('contact', 'contactid', 'contact', [(4, {'mobilephone': '080-1111-2222'}), (37, {'mobilephone': '080-3333-4444'}), (88, {'mobilephone': '080-5555-6666'}),
+                                         (151, {'mobilephone': '080-7777-8888'}), (260, {'mobilephone': '080-9999-0000'})]),
+    ('new_lease', 'new_leaseid', 'new_contract', [(12, {'new_rentamount': 98000.0}), (140, {'new_rentamount': 123000.0}), (333, {'new_rentamount': 76000.0})]),
+    ('new_building', 'new_buildingid', 'new_building', [(7, {'new_name': '本館（旧名称）'})]),
+]
+# removed in Cloud: missing (two of the readings: their count differs too)
+AFTER_CLOUD_REMOVE = [('new_note', 'new_noteid', 'new_note', [3, 71, 150]), ('new_payment', 'new_paymentid', 'new_payment', [20, 305]),
+                      ('new_meterreading', 'new_meterreadingid', 'new_reading', [10, 11])]
+# registered again in Cloud under a code it has: the masters found by code meet two rows (ambiguous)
+AFTER_CLOUD_TWICE = [('new_facility', {'new_name': '駐輪場（重複登録）', 'new_code': 'F03', 'new_category': 3}),
+                     ('new_chargetype', {'new_name': '共益費（重複登録）', 'new_code': 'C02', 'new_taxrate': 0.1})]
+# changed in Legacy, still in use until the cutover: different, or not judged when what it took cannot be
+# made into what Cloud keeps (a user moved to a domain the plan maps to nothing, an address longer than
+# Cloud keeps)
+AFTER_LEGACY_CHANGE = [
+    ('account', 'accountid', [(25, {'telephone1': '03-4321-0001'}), (77, {'telephone1': '03-4321-0002'})]),
+    ('systemuser', 'systemuserid', [(4, {'domainname': 'BRANCH\\user05'}), (13, {'domainname': 'BRANCH\\user14'})]),
+    ('new_document', 'new_documentid', [(index, {'new_url': 'https://files.example.com/archive/' + 'moved-by-hand/' * 8 + f'{index:05d}.pdf'}) for index in (5, 90, 181)]),
+]
+
+
+def medium_after_migration(b, row: Dict[str, Dict[str, List[dict]]]) -> dict:
+    """what both sides went through after the migration (AFTER_*), written as the people using them would:
+    a count of each kind of change"""
+    from dmt.driver.local import local_store_open
+    legacy, cloud = (local_store_open(b.dir('local-db', side)) for side in ('source', 'target'))
+    count = {'changed': 0, 'removed': 0, 'twice': 0, 'legacyChanged': 0}
+    for table, primary, target, change_list in AFTER_CLOUD_CHANGE:
+        for index, values in change_list:
+            cloud.upsert(target, row['legacy'][table][index][primary], values, mode='update')
+            count['changed'] += 1
+    for table, primary, target, index_list in AFTER_CLOUD_REMOVE:
+        for index in index_list:
+            cloud.delete(target, row['legacy'][table][index][primary])
+            count['removed'] += 1
+    for table, values in AFTER_CLOUD_TWICE:
+        cloud.upsert(table, None, values, mode='create')
+        count['twice'] += 1
+    for table, primary, change_list in AFTER_LEGACY_CHANGE:
+        for index, values in change_list:
+            legacy.upsert(table, row['legacy'][table][index][primary], values, mode='update')
+            count['legacyChanged'] += 1
+    return count
+
+
 # ---------- the check
 
 def medium_check_create(project: Project, mig_plan_id: str, name_of) -> dict:
     """the migration check plan of the medium example: an action for every table the migration plan migrates, its rules taken
-    from the table map; the meter readings counted as well; and one execution of it, run before the
-    migration (most rows are missing in Cloud)"""
+    from the table map; the meter readings counted as well; and one execution of it, run after the migration
+    and what both sides went through since (medium_after_migration): most rows the same, a few of every
+    other outcome, as a check finds it in practice"""
     from dmt.check.check_exec import CheckExec, exec_create
     from dmt.check.check_plan import plan_action_add, plan_create, plan_save, plan_update
     plan = plan_create(project, name_of('check'), 'Whether the rows of Legacy are in Cloud, and the same: every table the migration plan migrates, by its rules', mig_plan=mig_plan_id)
@@ -634,7 +688,7 @@ def medium_scope_create(project: Project, database_id: str, b) -> None:
 
 def build(b) -> None:
     """an instance of the medium example (b: dmt/example/build.py ExampleBuild)"""
-    from dmt.mig.mig_exec import exec_create
+    from dmt.mig.mig_exec import MigExec, exec_create
     from dmt.mig.mig_plan import plan_create, plan_get, plan_save, plan_update
     project = b.project
     row = medium_rows()
@@ -678,12 +732,23 @@ def build(b) -> None:
     compiled = plan['compiled']
     b.step('plan', f'{pid}: {len(source_table)} tables of Legacy, {len(LEFT_TABLE)} of them left behind; {len(compiled["actionList"])} actions in {len(compiled["groupList"])} groups, '
                    f'runnable: {plan["isRunnable"]}')
-    if plan.get('isRunnable'):
-        execution = exec_create(project, pid, b.name('execution'), binding={'target': {'pool': pool['id']}})
-        b.out['exec'] = execution['id']
-        b.step('execution', f'{execution["id"]}: the target worked through the pool')
     b.out.update({'plan': pid})
+    if not plan.get('isRunnable'):
+        return
+    # the migration run, so the check meets what a check meets in practice: Cloud after a migration
+    execution = exec_create(project, pid, b.name('execution'), binding={'target': {'pool': pool['id']}})
+    b.out['exec'] = execution['id']
+    migration = MigExec(project, execution['id'])
+    for step in migration.step_list():
+        if step['kind'] == 'manual':
+            migration.manual_done(step['id'])
+    ran = migration.run({})
+    count = migration.describe()['count']
+    b.step('execution', f'{execution["id"]}: the target worked through the pool, run ({ran["reason"]}): {count["created"]} created, {count["same"]} the same, '
+                        f'{count["conflict"]} in conflict, {count["failed"]} failed')
+    after = medium_after_migration(b, row)
+    b.step('after', f'since the migration: {after["changed"]} rows changed and {after["removed"]} removed in Cloud, {after["twice"]} masters registered twice there; '
+                    f'{after["legacyChanged"]} rows changed in Legacy')
     check = medium_check_create(project, pid, b.name)
     b.out.update({'checkPlan': check['plan'], 'checkExec': check['exec']})
-    b.step('check', f'{check["plan"]}: every migrated table looked for in Cloud; its execution {check["exec"]} run (before the migration, most rows are missing)')
-    b.step('next', f'dmt --project {project.root} mig-exec run {b.out.get("exec")}')
+    b.step('check', f'{check["plan"]}: every migrated table looked for in Cloud; its execution {check["exec"]} run after the migration')

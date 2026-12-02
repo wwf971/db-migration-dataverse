@@ -32,10 +32,11 @@ import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { ActionButton, ActionMenu, DataTable, Empty, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, SearchField, Section, StatusChip, TwoLine, timeShort } from '../components/index.jsx';
-import { CardColumns } from '../components/CardColumns.jsx';
-import { ItemGallery, viewModeListOf } from '../components/ItemGallery.jsx';
-import { PageModeSwitch, pageModeListOf } from '../components/PageModeSwitch.jsx';
+import { EXPORT_MENU_ID, FileImportButton, exportMenuItem, resourceExportOpen } from '../file/FileAction.jsx';
+import { ActionButton, ActionMenu, DataTable, Empty, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, SearchField, Section, StatusChip, TwoLine, timeShort } from '@wwf971/react-comp-misc/mui';
+import { CardColumns } from '@wwf971/react-comp-misc/mui/CardColumns.jsx';
+import { ItemGallery, viewModeListOf } from '@wwf971/react-comp-misc/mui/ItemGallery.jsx';
+import { PageModeSwitch, pageModeListOf } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
 import { CompareChip } from './CheckPlanDocument.jsx';
 import { DependSection } from './CheckPlanDepend.jsx';
 import { PlanVersionBar, planRun } from './CheckPlanVersion.jsx';
@@ -110,9 +111,12 @@ export const CheckPlanList = observer(function CheckPlanList() {
         <PageModeSwitch value={mode} onChange={(next) => uiState.set('check-plan-list.mode', next)} label="How the migration check plans are shown" modeList={CHECK_PLAN_LIST_MODE_LIST} />
         <ActionButton icon={<AddOutlined />} variant="contained" busyKey="check-plan-create" onClick={() => checkPlanNew()}>New migration check plan</ActionButton>
         <ActionButton icon={<PlaylistAddOutlined />} disabled={!store.planList.length} disabledWhy={t('There is no migration plan yet: make one in the migration tool, or start a plan with New migration check plan.')} onClick={() => store.dialogOpen('check-plan-from-mig-plan')}>From a migration plan…</ActionButton>
+        <FileImportButton />
       </>}>
       <Section>
-        <ItemGallery mode={mode} look="document" itemList={planList} itemKey={(row) => row.id} onOpen={(row) => store.go(`/check/plan/${row.id}`)} tableId="check-plan"
+        {/* in the order a person gives them, those of each data folder among themselves (doc/dmt_core.md#the-order-of-a-list) */}
+        <ItemGallery mode={mode} look="document" itemList={planList} itemKey={(row) => row.id} onOpen={(row) => store.go(`/check/plan/${row.id}`)}
+          onReorder={(next, { item, to }) => store.orderMove('check/plan/move', { next, to, row: item, listKey: 'checkPlanList', ...store.orderInFolderOf(item) })} reorderDisabledWhy={store.orderWhy} tableId="check-plan"
           empty="No migration check plan yet: make one, then give it the databases to check."
           tileOf={(row) => ({
             title: row.name, isExample: row.isExample, mark: <ResourceIcon kind="check-plan" size={26} />,
@@ -381,8 +385,9 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
         <ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} disabledWhy={noDatabaseWhy} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>
         <ActionButton icon={<PlayArrowOutlined />} variant="contained" busyKey="check-exec-create" disabled={!data.isRunnable} disabledWhy={planRunWhy(data, t)}
           onClick={() => planRun(data, load)}>Run</ActionButton>
-        <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'option', label: 'Options…', icon: <TuneOutlined fontSize="small" /> }, { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
-          onChoose={(item) => store.dialogOpen(item.id === 'option' ? 'check-plan-option' : 'check-plan-remove', { id, name: data.name })} />
+        <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'option', label: 'Options…', icon: <TuneOutlined fontSize="small" /> }, exportMenuItem(), { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
+          onChoose={(item) => (item.id === EXPORT_MENU_ID ? resourceExportOpen({ kind: 'check-plan', key: id, name: data.name, path })
+            : store.dialogOpen(item.id === 'option' ? 'check-plan-option' : 'check-plan-remove', { id, name: data.name }))} />
       </>,
   };
   // the overview: the plan as scenes, as large as the page leaves them; changed where it is drawn

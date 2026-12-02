@@ -983,13 +983,13 @@ test('every word of the check pages and of the operators has its Japanese', () =
 
 test('adding actions asks one question a step, the steps following the answers', () => {
   // the usual answers: a row comparison of one pair
-  assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'one' }), ['kind', 'count', 'database', 'pair', 'column', 'review']);
+  assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'one' }), ['count', 'database', 'pair', 'kind', 'column', 'review']);
   // several pairs: where they come from is asked; from the tables of concern, the pairs are ticked
-  assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'many', from: 'concern' }), ['kind', 'count', 'from', 'database', 'pair-list', 'column', 'review']);
+  assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'many', from: 'concern' }), ['count', 'from', 'database', 'pair-list', 'kind', 'column', 'review']);
   // from the table maps of a migration plan: no database and no columns are asked, the maps say them
-  assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'many', from: 'table-map' }), ['kind', 'count', 'from', 'table-map', 'review']);
+  assert.deepEqual(data.actionAddPathOf({ kind: 'row-compare', count: 'many', from: 'table-map' }), ['count', 'from', 'table-map', 'review']);
   // a row count compares no column
-  assert.deepEqual(data.actionAddPathOf({ kind: 'row-count', count: 'one' }), ['kind', 'count', 'database', 'pair', 'review']);
+  assert.deepEqual(data.actionAddPathOf({ kind: 'row-count', count: 'one' }), ['count', 'database', 'pair', 'kind', 'review']);
   for (const stepId of ['kind', 'count', 'from', 'database', 'pair', 'pair-list', 'table-map', 'column', 'review']) assert.ok(data.ACTION_ADD_STEP_LABEL[stepId], stepId);
 });
 

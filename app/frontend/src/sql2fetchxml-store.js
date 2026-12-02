@@ -23,6 +23,13 @@ import { store } from './store.js';
 import { contextTextOf, problemCountText, problemTextOf } from './sql2fetchxml-context.js';
 import { uiState } from './ui-state.js';
 import { TOOL } from './tool.js';
+import { besideOf, treeBesideOf } from './list-place.js';
+
+// why a row of a flat list of a tree dropped among the rows of another group moves nothing (rowMove)
+const ROW_MOVE_WHY = {
+  query: 'A query is put in order among those of its own group only: drop it beside one of them, or put it into another group in the tree of the side panel.',
+  tsql: 'A T-SQL text is put in order among those of its own group only: drop it beside one of them, or put it into another group in the tree of the side panel.',
+};
 
 export const SCRATCH = 'scratch';
 export const SCRATCH_CSHARP = 'scratch-csharp';
@@ -693,6 +700,25 @@ class Sql2FetchXmlStore {
       await store.call('sql2fetchxml/tree/move', { key, ...(parentId ? { parent: parentId } : {}), ...(beforeId ? { before: beforeId } : afterId ? { after: afterId } : {}) });
       await store.refresh();
     });
+  }
+
+  // A row of a list of the page dragged (ReorderTable: next, where it went, the row): put at its place in the
+  // tree (treeMove), among its own siblings. kind query or tsql: a flat list of the tree read top to bottom
+  // (the queries of a conversion, of a group; the T-SQL texts), a row staying in its group, one in no group
+  // put among the groups too (treeBesideOf); kind group: the groups of a place. A drop among the rows of
+  // another group moves nothing and says why
+  rowMove(kind, { next, to, row }) {
+    const beside = kind === 'group' ? besideOf(next, to, (one) => one.id !== row.id, (one) => `group:${one.id}`) : treeBesideOf(next, to, kind);
+    if (!beside) {
+      store.noticeSet('info', ROW_MOVE_WHY[kind]);
+      return Promise.resolve();
+    }
+    return this.treeMove(`${kind}:${row.id}`, { parentId: beside.parent ?? null, beforeId: beside.before, afterId: beside.after });
+  }
+
+  // why the rows of the lists of the trees are not dragged now ('' when they are): a move is being kept
+  get rowMoveWhy() {
+    return store.busy['sql-tree-move'] ? t('The last move is being kept: a moment.') : '';
   }
 
   // a thing renamed in its place, by its path as every resource is

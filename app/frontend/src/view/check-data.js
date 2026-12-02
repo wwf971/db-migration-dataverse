@@ -3,8 +3,8 @@
 // key in words, the state of an execution, its batches as blocks. Pure: the views (CheckPlan.jsx,
 // CheckExec.jsx, CheckPlanDialog.jsx) and the tests use it alike.
 import { ETL_OP_BY, filterEditEnd, filterText, stepListIsAbandoned, stepListText } from '../etl/etl-op.js';
-import { wordListOf } from '../components/name-match.js';
-import { logicText } from '../components/logic-expr.js';
+import { wordListOf } from '@wwf971/react-comp-misc/mui/name-match.js';
+import { logicText } from '@wwf971/react-comp-misc/mui/logic-expr.js';
 
 export const CHECK_ROOT = '/check';
 export const ACTION_KIND_LIST = ['row-compare', 'row-count'];
@@ -189,10 +189,14 @@ export const filterShownOf = (filter, text, word = (one) => one) => filterWords(
 //   column     (a row comparison, but from table maps) how the columns are matched at first
 //   review     what will be made
 export const ACTION_ADD_STEP_LABEL = { kind: 'Kind', count: 'How many', from: 'From where', database: 'Databases', pair: 'Tables', 'pair-list': 'Pairs', 'table-map': 'Table maps', column: 'Columns compared', review: 'Review' };
+// the steps of adding actions (doc/chk_impl_ui.md#adding-actions): the tables first (one pair or several,
+// where the pairs come from, the databases, the tables), then what is checked of them (a row comparison
+// or a row count), how the columns are compared, the review. Pairs from table maps are row comparisons:
+// they skip what is checked
 export function actionAddPathOf(answer) {
   const isMany = answer.count === 'many';
   const isFromMap = isMany && answer.from === 'table-map';
-  return ['kind', 'count', ...(isMany ? ['from'] : []), ...(isFromMap ? ['table-map'] : ['database', isMany ? 'pair-list' : 'pair']),
+  return ['count', ...(isMany ? ['from'] : []), ...(isFromMap ? ['table-map'] : ['database', isMany ? 'pair-list' : 'pair', 'kind']),
     ...(answer.kind === 'row-compare' && !isFromMap ? ['column'] : []), 'review'];
 }
 
@@ -300,8 +304,35 @@ export function diffLineList(diff, word = (text) => text) {
   });
 }
 
+// why a row was not judged (its cause: backend dmt/check/check_action.py CAUSE_*; doc/chk_impl_action.md#a-row-not-judged)
+export const NOT_JUDGED_CAUSE_LABEL = {
+  'key-not-made': 'Its key could not be made',
+  'key-empty': 'Its key is empty',
+  'step-refused': 'A step refused its value',
+  'record-not-found': 'A record its lookup refers to is not there',
+  'row-gone': 'Not in the source any more',
+};
+
+// a row not judged, in words: its cause, and what the cause concerns as label/value lines (the
+// column and its side, the value refused, the step; the record and its table; the empty columns of
+// its key). Of an outcome kept before causes were written: its reason alone
+export function notJudgedOf(row, word = (text) => text) {
+  const shown = (value) => (value === null || value === undefined || value === '' ? '–' : String(value));
+  const lineList = [];
+  if (row.column) lineList.push({ label: word('Column'), text: row.side ? `${row.column} (${word(row.side)})` : row.column });
+  if (row.columnList?.length) lineList.push({ label: word('Empty columns of its key'), text: row.columnList.join(', ') });
+  if ('value' in row) lineList.push({ label: word('Value'), text: shown(row.value) });
+  if (row.step) lineList.push({ label: word('Step'), text: row.step.name || word(ETL_OP_BY[row.step.op]?.label ?? row.step.op ?? '') });
+  if (row.record) lineList.push({ label: word('Record'), text: row.table ? `${row.record} (${row.table})` : String(row.record) });
+  return { cause: row.cause ? word(NOT_JUDGED_CAUSE_LABEL[row.cause] ?? row.cause) : '', reason: row.reason ?? '', lineList };
+}
+
 // a row of an outcome list in one text, for a detail cell
 export function outcomeDetailText(row, word = (text) => text) {
+  if (row.outcome === 'failed') {
+    const one = notJudgedOf(row, word);
+    return [one.cause, one.reason, ...one.lineList.map((line) => `${line.label}: ${line.text}`)].filter(Boolean).join(' · ');
+  }
   if (row.reason) return row.reason;
   if (row.outcome === 'ambiguous') return word('{count} rows of the target have the key {key}', { count: row.targetCount ?? (row.targetIdList ?? []).length, key: row.key ?? '' });
   if (row.outcome === 'missing' && row.key) return word('no row of the target has the key {key}', { key: row.key });

@@ -9,7 +9,7 @@ let server, logic, op, data, edit, ja;
 before(async () => {
   globalThis.document = { documentElement: { lang: 'en' } };
   server = await createServer({ configFile: 'frontend/vite.config.mjs', server: { middlewareMode: true, ws: false }, appType: 'custom' });
-  logic = await server.ssrLoadModule('/src/components/logic-expr.js');
+  logic = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/logic-expr.js');
   op = await server.ssrLoadModule('/src/etl/etl-op.js');
   data = await server.ssrLoadModule('/src/view/check-data.js');
   edit = await server.ssrLoadModule('/src/graph/check-plan-scene-edit.js');

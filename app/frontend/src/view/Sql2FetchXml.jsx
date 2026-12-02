@@ -51,11 +51,12 @@ import SaveOutlined from '@mui/icons-material/SaveOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import UndoOutlined from '@mui/icons-material/UndoOutlined';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
-import { CodeEditor } from '../components/CodeEditor.jsx';
-import { LogList, textCopy } from '../components/LogList.jsx';
-import { PanelSplit } from '../components/PanelSplit.jsx';
-import { TagList } from '../components/TagList.jsx';
-import { ActionButton, COMPACT_FIELD_SX, DataTable, Page, RenameButton, ResourceIcon, ResourceLink, Section, SelectField, StatusChip, timeShort } from '../components/index.jsx';
+import { CodeEditor } from '@wwf971/react-comp-misc/mui/CodeEditor.jsx';
+import { LogList, textCopy } from '@wwf971/react-comp-misc/mui/LogList.jsx';
+import { PanelSplit } from '@wwf971/react-comp-misc/mui/PanelSplit.jsx';
+import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
+import { TagList } from '@wwf971/react-comp-misc/mui/TagList.jsx';
+import { ActionButton, COMPACT_FIELD_SX, DataTable, Page, RenameButton, ResourceIcon, ResourceLink, Section, SelectField, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
 import { t, tc } from '../i18n.js';
 import { pathSegmentList } from '../resource.js';
 import { FEATURE_PATH, PLAYGROUND_PATH, PROGRAM, RUNTIME_PATH, SCRATCH, SCRATCH_BY_TARGET, isProgram, isScratch, runtimeOf, sqlStore } from '../sql2fetchxml-store.js';
@@ -118,18 +119,21 @@ const FeaturePage = observer(function FeaturePage({ target }) {
         <DataTable tableId="sql-playground" rowList={[store.graph.get(PLAYGROUND_PATH[target])].filter(Boolean)} rowKey={(row) => row.path} onRowClick={(row) => store.go(row.path)}
           columnList={[{ key: 'label', title: 'Playground', render: (row) => <ResourceLink path={row.path} /> }, { key: 'text', title: 'Writes', render: (row) => t(row.text) }]} />
       </Section>
-      {/* the queries kept and their groups, as they stand in the side panel under the playground: put in order there */}
+      {/* the queries kept and their groups, as they stand in the side panel under the playground (its tree read top
+          to bottom): put in order there, or here among those of their own group (sqlStore.rowMove) */}
       <Section title={t({ fetchxml: 'Queries written as FetchXML', csharp: 'Queries written as a C# program', javascript: 'Queries written as a JavaScript program' }[target])}
         action={<>
           <ActionButton icon={<AddOutlined />} busyKey="sql-query-create" onClick={() => sqlStore.queryNew(target)}>{NEW_WORD[target]}</ActionButton>
           <ActionButton icon={<AddOutlined />} busyKey="sql-group-create" onClick={() => sqlStore.groupNew(target)}>New group</ActionButton>
         </>}>
-        <DataTable tableId="sql-query" rowList={queryList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} empty="No query is kept yet: write one in the playground, and save it."
+        <ReorderTable tableId="sql-query" rowList={queryList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} empty="No query is kept yet: write one in the playground, and save it."
+          onReorder={(next, { row, to }) => sqlStore.rowMove('query', { next, to, row })} disabledWhy={sqlStore.rowMoveWhy} labelOf={(row) => row.name}
           columnList={[QUERY_COLUMN_LIST[0], { key: 'group', title: 'Group', render: (row) => (groupById.get(row.group) ? <ResourceLink path={groupById.get(row.group).path} /> : '') }, QUERY_TEXT_COLUMN, ...QUERY_COLUMN_LIST.slice(2)]} />
       </Section>
       {groupList.length > 0 && (
         <Section title={t('Groups')}>
-          <DataTable tableId="sql-group" rowList={groupList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)}
+          <ReorderTable tableId="sql-group" rowList={groupList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)}
+            onReorder={(next, { row, to }) => sqlStore.rowMove('group', { next, to, row })} disabledWhy={sqlStore.rowMoveWhy} labelOf={(row) => row.name}
             columnList={[{ key: 'name', title: 'Name', render: (row) => <ResourceLink path={row.path} /> }, { key: 'description', title: 'Description' }, { key: 'queryCount', title: 'Queries', isNum: true }]} />
         </Section>
       )}
@@ -249,13 +253,15 @@ const GroupPage = observer(function GroupPage({ id }) {
       </>}>
       {isTsql ? (
         <Section title={t('T-SQL texts')} action={<ActionButton icon={<AddOutlined />} busyKey="tsql-create" onClick={() => sqlStore.tsqlNew(id)}>New T-SQL text</ActionButton>}>
-          <DataTable tableId="sql-group-tsql" rowList={tsqlList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} empty="No T-SQL text is in this group yet."
+          <ReorderTable tableId="sql-group-tsql" rowList={tsqlList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} empty="No T-SQL text is in this group yet."
+            onReorder={(next, { row, to }) => sqlStore.rowMove('tsql', { next, to, row })} disabledWhy={sqlStore.rowMoveWhy} labelOf={(row) => row.name}
             columnList={[{ key: 'name', title: 'Name', render: (row) => <ResourceLink path={row.path} /> }, { key: 'description', title: 'Description' },
               { key: 'versionCount', title: 'Versions', isNum: true }, { key: 'useCount', title: 'Uses', isNum: true }, { key: 'time', title: 'Changed', isNoWrap: true, render: (row) => timeShort(row.time) }]} />
         </Section>
       ) : (
         <Section title={t('Queries')} action={<ActionButton icon={<AddOutlined />} busyKey="sql-query-create" onClick={() => sqlStore.queryNew(group.target, id)}>{NEW_WORD[group.target] ?? NEW_WORD.fetchxml}</ActionButton>}>
-          <DataTable tableId="sql-group-query" rowList={queryList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} columnList={[QUERY_COLUMN_LIST[0], QUERY_TEXT_COLUMN, ...QUERY_COLUMN_LIST.slice(2)]} empty="No query is in this group yet." />
+          <ReorderTable tableId="sql-group-query" rowList={queryList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)} columnList={[QUERY_COLUMN_LIST[0], QUERY_TEXT_COLUMN, ...QUERY_COLUMN_LIST.slice(2)]} empty="No query is in this group yet."
+            onReorder={(next, { row, to }) => sqlStore.rowMove('query', { next, to, row })} disabledWhy={sqlStore.rowMoveWhy} labelOf={(row) => row.name} />
         </Section>
       )}
     </Page>

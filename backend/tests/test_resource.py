@@ -332,6 +332,32 @@ class TestDiagram(unittest.TestCase):
         finally:
             example.close()
 
+    def test_diagrams_and_their_sources_are_put_in_order(self):
+        """a diagram's place among the diagrams is its rank (doc/dmt_core.md#the-order-of-a-list), written in
+        place: no version of it; the places they are imported from likewise"""
+        example = ExampleProject(row_count=1, is_snapshot=False)
+        try:
+            id_list = [call(example.project, 'diagram/create', name=name)['id'] for name in ('One', 'Two', 'Three')]
+            name_list = lambda: [one['name'] for one in call(example.project, 'diagram/list')['diagramList']]  # noqa: E731
+            self.assertEqual(name_list(), ['One', 'Two', 'Three'])
+            written = call(example.project, 'diagram/move', id=id_list[1], before=id_list[0])['rankById']
+            self.assertEqual(list(written), [id_list[1]])
+            self.assertEqual(name_list(), ['Two', 'One', 'Three'])
+            self.assertEqual(len(call(example.project, 'diagram/get', id=id_list[1])['versionList']), 1)
+            # changed, it keeps its place; moved last, those it passes are ranked
+            call(example.project, 'diagram/update', id=id_list[1], description='changed')
+            call(example.project, 'diagram/move', id=id_list[0])
+            self.assertEqual(name_list(), ['Two', 'Three', 'One'])
+            for folder in ('doc-a', 'doc-b'):
+                os.makedirs(example.project.path(folder))
+            source_list = [call(example.project, 'diagram/source/create', path=f'./{folder}')['id'] for folder in ('doc-a', 'doc-b')]
+            call(example.project, 'diagram/source/move', id=source_list[1], before=source_list[0])
+            self.assertEqual([one['name'] for one in call(example.project, 'diagram/source/list')['sourceList']], ['doc-b', 'doc-a'])
+            call(example.project, 'diagram/source/update', id=source_list[1], name='renamed')
+            self.assertEqual([one['name'] for one in call(example.project, 'diagram/source/list')['sourceList']], ['renamed', 'doc-a'])
+        finally:
+            example.close()
+
 
 class TestLegacyAdopt(unittest.TestCase):
     def test_a_project_of_the_layout_before_is_adopted(self):

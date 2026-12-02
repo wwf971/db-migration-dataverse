@@ -5,7 +5,7 @@ import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import LockOutlined from '@mui/icons-material/LockOutlined';
-import { HeadLine, RenameButton, ResourceIcon, StickyHead, TitleLine } from '../components/index.jsx';
+import { HeadLine, RenameButton, ResourceIcon, StickyHead, TitleLine } from '@wwf971/react-comp-misc/mui';
 import { t } from '../i18n.js';
 
 // what each target is called where it is said

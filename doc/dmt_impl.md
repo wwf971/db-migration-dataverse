@@ -38,6 +38,7 @@ the workspace folder (dmt_impl_project.md)
 | connection | API systems (built in), databases, connections (method, url, authentication, options), secrets, pools; the drivers; a local database and a mock Web API to rehearse with | [dmt_impl_connection.md](dmt_impl_connection.md) |
 | schema | the readings of a database as items of the workspace object: scans, canvases, versions, what is known | [dmt_impl_schema.md](dmt_impl_schema.md) |
 | doc page | the doc page of a workspace through react-doc: made, served; objects written in its files by the tool itself; the package declaring their types | [dmt_impl_doc_page.md](dmt_impl_doc_page.md) |
+| tutorial | a doc page outside the tool (db-migration-doc, its portal Tutorial) found where the configuration says (a url, a static build), served to a frame of the app's window, said when not found | [dmt_impl_tutorial.md](dmt_impl_tutorial.md) |
 | execution | the engine running a graph of steps with a journal: pause, stop, crash, resume, per-run steps; the actions of a migration plan as its steps; what the runs did, a report as a file | [dmt_impl_execution.md](dmt_impl_execution.md) |
 | ETL operators | what is common to carrying values and to comparing them: the operators of a value and pipelines of them, values compared as their type means it, row filters; declared once for the backend and the app; the step editor, the filter editor, a pipeline drawn | [dmt_impl_etl_ops.md](dmt_impl_etl_ops.md) |
 | logic expressions | AND, OR and NOT over leaves of an owner's, nested: judged, said, checked, edited (`LogicEditor`) and drawn (`LogicDiagram`) by one module; the row filters and the lookups held together by their records are its users | [dmt_impl_logic.md](dmt_impl_logic.md) |
@@ -56,7 +57,7 @@ the workspace folder (dmt_impl_project.md)
 
 How a desktop app built on react-doc is laid out in general (frontend objects as the semantic store, partitions, config objects, run data beside them): react-doc `main/doc_page_impl_desktop.md`; this tool is its first instance.
 
-For someone using the tool rather than changing it there is a doc page, `main/guide/` (react-doc: `react-doc dev main/guide`): what the resources are and how they relate, as a diagram of scenes to walk through.
+For someone using the tool rather than changing it there is a doc page, `db-migration/guide/` (react-doc: `react-doc dev db-migration/guide`): what the resources are and how they relate, as a diagram of scenes to walk through.
 
 What is left for later is in one place, [dmt_impl_TODO.md](dmt_impl_TODO.md).
 
@@ -67,7 +68,7 @@ What is left for later is in one place, [dmt_impl_TODO.md](dmt_impl_TODO.md).
 ## The code
 
 ```text
-main/
+db-migration/
   backend/              python 3.8+, pyyaml, requests (dmt_impl_cli.md#running-it)
     script-cli/dmt      the command line, run from the source
     dmt/

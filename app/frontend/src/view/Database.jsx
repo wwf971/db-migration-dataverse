@@ -8,7 +8,7 @@
 // computed for it (MigTableOrder.jsx). Nothing is read from the database by opening the page: reading is
 // an action, and everything read says when it was.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CardColumns } from '../components/CardColumns.jsx';
+import { CardColumns } from '@wwf971/react-comp-misc/mui/CardColumns.jsx';
 import { PluginActionMenu } from '../plugins/index.jsx';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import { observer } from 'mobx-react-lite';
@@ -30,21 +30,22 @@ import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import LayersOutlined from '@mui/icons-material/LayersOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
-import { ActionButton, ActionMenu, CellFill, DataTable, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, RowActions, Section, SelectField, StatusChip, TwoLine, countPad, timeShort, useInterval } from '../components/index.jsx';
+import { ActionButton, ActionMenu, CellFill, DataTable, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, RowActions, Section, SelectField, StatusChip, TwoLine, countPad, timeShort, TimeText, useInterval } from '@wwf971/react-comp-misc/mui';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { t } from '../i18n.js';
 import { canvasPathOf } from './Canvas.jsx';
 import { DatabaseOverview } from './DatabaseOverview.jsx';
-import { PageModeSwitch, pageModeListOf } from '../components/PageModeSwitch.jsx';
+import { PageModeSwitch, pageModeListOf } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
+import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
 
 // the two modes of the page of a database (PageModeSwitch, uiState database.mode)
 const DATABASE_MODE_LIST = pageModeListOf('Everything read from it and done to it, on one canvas', 'Its sections: connections, names read, scans, scopes, orders, activity');
 import { databaseScan, scanBusyKeyOf, scanRunningOf } from './database-act.js';
 import { DiagramAttachedSection } from './Diagram.jsx';
 import { MessageSection } from './Message.jsx';
-import { NameTagSearch } from '../components/NameTag.jsx';
-import { SteadyText } from '../components/SteadyText.jsx';
+import { NameTagSearch } from '@wwf971/react-comp-misc/mui/NameTag.jsx';
+import { SteadyText } from '@wwf971/react-comp-misc/mui/SteadyText.jsx';
 import { ScopeSection } from '../scope/ScopeSection.jsx';
 import { TableOrderSection } from './MigTableOrder.jsx';
 
@@ -60,13 +61,16 @@ export const DatabaseList = observer(function DatabaseList() {
       lead={t('What is migrated from and to. A database speaks one API system, chosen when it is made, and is reached by one or several connections of it: a rehearsal and the production run are the same database, reached otherwise.')}
       action={<ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('database-create')}>{t('New database')}</ActionButton>}>
       <Section>
-        <DataTable tableId="database" rowList={store.listShown(store.databaseList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/database/${row.id}`)} empty={t('No database yet.')}
+        {/* in the order a person gives them, those of each data folder among themselves (doc/dmt_core.md#the-order-of-a-list) */}
+        <ReorderTable tableId="database" rowList={store.listShown(store.databaseList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/database/${row.id}`)} empty={t('No database yet.')}
+          onReorder={(next, { row, to }) => store.orderMove('database/move', { next, to, row, listKey: 'databaseList', ...store.orderInFolderOf(row) })} disabledWhy={store.orderWhy} labelOf={(row) => row.name}
           columnList={[
             { key: 'name', title: 'Database', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> }, { key: 'api', title: 'API system', isNoWrap: true, render: (row) => <ResourceLink path={`/api/${row.api}`} /> },
             { key: 'plan', title: 'In migration plans', render: (row) => <ResourceLinkList pathList={planListOf(row.id).map((one) => `/mig-plan/${one.id}`)} /> },
             { key: 'connection', title: 'Connections', render: (row) => <ResourceLinkList pathList={(row.connectionList || []).slice(0, 3).map((one) => `/connection/${one}`)} /> },
             { key: 'tableList', title: 'Tables listed', isNum: true, render: (row) => (row.tableList?.time ? row.tableList.count : <Never />) },
-            { key: 'timeRead', title: 'Read last', isNoWrap: true, render: (row) => (row.timeRead ? timeShort(row.timeRead) : <Never />) },
+            // a time breaking between its date and its clock where the table is short of room
+            { key: 'timeRead', title: 'Read last', render: (row) => (row.timeRead ? <TimeText value={row.timeRead} /> : <Never />) },
           ]} />
       </Section>
     </Page>

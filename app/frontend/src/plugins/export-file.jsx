@@ -10,7 +10,7 @@
 //   ExportFileNameField, ExcelLanguageField
 import InputAdornment from '@mui/material/InputAdornment';
 import TextField from '@mui/material/TextField';
-import { SelectField } from '../components/index.jsx';
+import { SelectField } from '@wwf971/react-comp-misc/mui';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
 

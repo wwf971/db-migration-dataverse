@@ -44,7 +44,7 @@ import { migrationModelBuild } from '@react-doc/package/cloud-dev-vis/comp-mdx/p
 import { MIGRATION_RELATION_SHAPE_LIST, MIGRATION_RELATION_SHAPE_MAX, migrationDbProviderBuild, migrationRelationCountOf, migrationRelationIsHeavy, migrationRelationShapeOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationScenes.js';
 import { switchPathViewRead } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram-switch/SwitchData.js';
 import { migrationCanvasSync, migrationCanvasTableListOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationCanvas.js';
-import { ActionButton, BarChip, ExampleMark, FormDialog, Page, RenameButton, ResourceIcon, timeShort } from '../components/index.jsx';
+import { ActionButton, BarChip, ExampleMark, FormDialog, Page, RenameButton, ResourceIcon, timeShort } from '@wwf971/react-comp-misc/mui';
 import { DiagramEdit, DiagramScenes, DiagramView } from '../diagram/DiagramHost.jsx';
 import { canvasArrangeAfterAdd } from '../graph/canvas-diagram.js';
 import { readingChosenRead, readingChosenWrite, scanTypeOf } from '../graph/database-scenes.js';
@@ -52,7 +52,7 @@ import { ScopeViewChip } from '../scope/ScopeViewChip.jsx';
 import { uiState } from '../ui-state.js';
 import { store } from '../store.js';
 import { language, t } from '../i18n.js';
-import { nameMatch, wordListOf } from '../components/NameTag.jsx';
+import { nameMatch, wordListOf } from '@wwf971/react-comp-misc/mui/NameTag.jsx';
 
 const ROOT = '/canvas';
 // a table of more columns shows its key and the columns a line leaves; a database of more tables

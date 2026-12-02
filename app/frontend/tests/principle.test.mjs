@@ -117,7 +117,7 @@ test('a block map takes no size of its own; maps shown together share one side',
     for (const [tag] of text.matchAll(/<BlockMap\s[^>]*>/g)) if (/\ssize=\{/.test(tag)) sizedList.push(`${file}: ${tag.slice(0, 100)}`);
   }
   assert.deepEqual(sizedList, []);
-  const block = await server.ssrLoadModule('/src/components/block-map-data.js');
+  const block = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/block-map-data.js');
   assert.deepEqual([block.blockSideOf(2), block.blockSideOf(700), block.blockSideOf(701), block.blockSideOf(2401)], [14, 14, 11, 8]);
   const sectionOf = (count) => [{ id: 's', groupList: [{ id: 'g', label: 'g', blockList: Array.from({ length: count }, (_, index) => ({ id: String(index), state: 'done' })) }] }];
   assert.equal(block.blockCountOf(sectionOf(3)), 3);

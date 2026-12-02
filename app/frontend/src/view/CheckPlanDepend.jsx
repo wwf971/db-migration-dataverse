@@ -19,7 +19,7 @@ import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { ActionButton, DataTable, Empty, FormDialog, KeyValue, Section, SelectField, StatusChip, timeShort } from '../components/index.jsx';
+import { ActionButton, DataTable, Empty, FormDialog, KeyValue, Section, SelectField, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { DEPEND_EFFECT_LABEL, DEPEND_EFFECT_STATUS, DEPEND_KIND_LABEL, dependEffectLabel, dependExpectedText, dependFixListOf, dependSideOf, dependWhatOf } from './check-data.js';

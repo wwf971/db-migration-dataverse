@@ -114,6 +114,19 @@ class TestTsql(unittest.TestCase):
         self.call('sql2fetchxml/group/remove', id=group['id'])
         self.assertIsNone(self.call('sql2fetchxml/tsql/get', id=two['id'])['group'])
 
+    def test_the_list_of_the_texts_is_their_tree_read_top_to_bottom(self):
+        """the page of the texts lists them as their tree stands (doc/s2f_impl_tsql.md), so a row dragged
+        there is put where the tree shows it"""
+        one = self.call('sql2fetchxml/tsql/create', sql=TEXT_ONE, name='one')
+        two = self.call('sql2fetchxml/tsql/create', sql=TEXT_TWO, name='two')
+        group = self.call('sql2fetchxml/group/create', target='tsql')
+        self.call('sql2fetchxml/tree/move', key=f'tsql:{one["id"]}', parent=f'group:{group["id"]}')
+        # the group before the text in no group: its text first
+        self.call('sql2fetchxml/tree/move', key=f'group:{group["id"]}', before=f'tsql:{two["id"]}')
+        self.assertEqual([row['name'] for row in self.call('sql2fetchxml/tsql/list')['tsqlList']], ['one', 'two'])
+        self.call('sql2fetchxml/tree/move', key=f'tsql:{two["id"]}', before=f'group:{group["id"]}')
+        self.assertEqual([row['name'] for row in self.call('sql2fetchxml/tsql/list')['tsqlList']], ['two', 'one'])
+
     def test_the_graph_holds_the_texts_their_versions_and_the_runtimes(self):
         text = self.call('sql2fetchxml/tsql/create', sql=TEXT_ONE)
         query = self.call('sql2fetchxml/query/create', target='csharp', csharpOption={'sdk': 'xrm-tooling'}, source={'tsql': text['id'], 'version': text['versionHead']})

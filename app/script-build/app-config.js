@@ -24,7 +24,9 @@ const SETTING_FILE = path.join(REPOSITORY_ROOT, 'backend', 'dmt', 'core', 'confi
 // a type of setting (as TYPE_CHECK of dmt/core/config.py): whether a value is one, and what a wrong one is told
 const TYPE_CHECK = {
   boolean: [(value) => typeof value === 'boolean', 'must be a boolean (true or false)'],
+  text: [(value) => typeof value === 'string', 'must be a text'],
   'path-list': [(value) => Array.isArray(value) && value.every((one) => typeof one === 'string' && one.trim() !== ''), 'must be a list of folder paths'],
+  'source-list': [(value) => Array.isArray(value) && value.every((one) => typeof one === 'string' && one.trim() !== ''), 'must be a list of places: urls, folder or file paths'],
 };
 
 const isMapping = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -88,7 +90,7 @@ function reactDocLocate({ env = process.env, dataDir = dataDirOf(env), repositor
 }
 
 function reactCompMiscLocate({ env = process.env, reactDoc = null } = {}) {
-  const marker = path.join('src', 'app', 'prop-editor', 'PropEditor.jsx');
+  const marker = path.join('mui', 'index.jsx');
   const candidateList = [
     ...(env.DMT_REACT_COMP_MISC ? [path.resolve(env.DMT_REACT_COMP_MISC)] : []),
     path.join(reactDoc ?? reactDocLocate({ env }), 'main', 'frontend', 'node_modules', '@wwf971', 'react-comp-misc'),

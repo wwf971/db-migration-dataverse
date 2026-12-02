@@ -107,7 +107,7 @@ The exports of a workspace stay in `{project}/export/option-set-excel/` until re
 | `backend/dmt/driver/base.py` | `choice_all_list` of the other drivers, `usageList` from the schema |
 | `app/frontend/src/plugins/index.jsx` | the plugins of the app: their actions (`PluginActionMenu`), dialogs and reply components |
 | `app/frontend/src/plugins/option-set-excel.jsx` | the panel (`ExcelDialog`), the reply (`ExcelResult`) |
-| `app/frontend/src/components/ReorderTable.jsx`, `components/index.jsx` (`ActionMenu`, `Section.titleAction`) | the pieces the panel and the menu are made of |
+| `@wwf971/react-comp-misc/mui/ReorderTable.jsx`, `@wwf971/react-comp-misc/mui/index.jsx` (`ActionMenu`, `Section.titleAction`) | the pieces the panel and the menu are made of |
 | `react-doc-package/db-migration-tool/type.yaml` | the kind `option-set-list` of the database type, kept for the versions saved by earlier tools |
 | `backend/tests/test_option_set_excel.py`, `app/frontend/tests/database.test.mjs` | its tests |
 

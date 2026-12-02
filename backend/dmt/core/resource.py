@@ -17,6 +17,7 @@ from typing import Dict, List, Optional
 
 from dmt.core.error import conflict, invalid, not_found
 from dmt.core.project import FOLDER_SECRET, Project
+from dmt.core.resource_order import order_move, order_sorted
 from dmt.core.workspace_object import example_of_folder, folder_check, folder_is_example, folder_is_external
 from dmt.driver.api_system import API_SYSTEM_DEFAULT, API_SYSTEM_ID_LIST
 from dmt.util.fileio import yaml_read, yaml_write_atomic
@@ -75,16 +76,17 @@ class ResourceItems:
         except Exception:
             return None
 
-    def write(self, data: dict, partition: Optional[str] = None, note: str = '') -> None:
+    def write(self, data: dict, partition: Optional[str] = None, note: str = '', mode: str = 'version') -> None:
         """written; a new one into the data folder given (the example builds its own), else the one of
-        what it names (dmt/core/isolation.py folder_for: real when it names nothing)"""
+        what it names (dmt/core/isolation.py folder_for: real when it names nothing). mode in-place: its
+        head rewritten where it is (its place in a list: no change of the resource, no version of it)"""
         rid = slug_check(str(data.get('id') or ''), f'the id of a {self.kind}')
         body = {key: value for key, value in data.items() if key not in FOLDER_KEY_LIST and value is not None}
         if not self.workspace.has(rid):
             from dmt.core.isolation import folder_for, references_of
             partition = folder_check(partition or data.get('partition')) if (partition or data.get('partition')) else \
                 folder_for(self.project, references_of(self.kind, body), f'the {self.kind} {data.get("name") or rid}')
-        self.workspace.put(self.kind, rid, body, partition=partition, name=str(data.get('name') or rid), path_list=[f'{self.path_root}/{rid}'], note=note)
+        self.workspace.put(self.kind, rid, body, partition=partition, name=str(data.get('name') or rid), path_list=[f'{self.path_root}/{rid}'], note=note, mode=mode)
 
     def remove(self, rid: str) -> None:
         self.read(rid)
@@ -119,8 +121,10 @@ def _clean(data: dict, key_list: List[str]) -> dict:
 # a database is neither source nor target: a migration plan says which it is (doc/dmt_core_database.md)
 # connectionList: the connections reaching it, the first the one it is reached through when nothing
 # says otherwise (connection names that one too). partition: the data folder a new one is made in
-# (the example builds its own; else that of its connections), never written into it. api: the API system the tool speaks to it, chosen when the database is made and kept
-DATABASE_KEY_LIST = ['id', 'name', 'description', 'kind', 'api', 'connection', 'connectionList', 'note', 'partition', 'timeCreated', 'timeUpdated']
+# (the example builds its own; else that of its connections), never written into it. api: the API system the tool speaks to it, chosen when the database is made and kept.
+# rank: where it stands among the databases of its data folder, as a person put them in order (database/move,
+# dmt/core/resource_order.py); none until it is first moved, the order of every list of them
+DATABASE_KEY_LIST = ['id', 'name', 'description', 'kind', 'api', 'connection', 'connectionList', 'note', 'rank', 'partition', 'timeCreated', 'timeUpdated']
 # what a database said of itself before (side, its id in a migration schema of before, its own object): dropped
 DATABASE_KEY_GONE = {'side': 'a database is neither source nor target: a migration plan says which it is',
                      'schemaDb': 'a migration plan names its databases by their parameters', 'object': 'what is read from a database lies in the workspace object'}
@@ -132,7 +136,18 @@ class DatabaseStore:
         self.project = project
 
     def list(self) -> List[dict]:
-        return [self.describe(self.folder.read(rid)) for rid in self.folder.id_list()]
+        """the databases in the order a person gave them (dmt/core/resource_order.py): by data folder, by
+        rank, those never moved after them in the order they were made"""
+        return [self.describe(one) for one in order_sorted([self.folder.read(rid) for rid in self.folder.id_list()])]
+
+    def move(self, rid: str, before: str = '', after: str = '') -> dict:
+        """a database put right before one (before), right after one (after), or last, among the databases
+        of its data folder: its rank changes (and, the first time, those of the databases it passes), in
+        place. -> { id, rank, rankById }: what was written"""
+        written = order_move([self.folder.read(one) for one in self.folder.id_list()], rid, before, after, 'database')
+        for one, rank in written.items():
+            self.folder.write({**self.folder.read(one), 'rank': rank}, note='put in order', mode='in-place')
+        return {'id': rid, 'rank': self.folder.read(rid).get('rank') or '', 'rankById': written}
 
     def get(self, rid: str) -> dict:
         return self.describe(self.folder.read(rid))
@@ -179,7 +194,8 @@ class DatabaseStore:
         for key in DATABASE_KEY_GONE:
             if data.get(key):
                 raise invalid(f'a database has no {key} any more: {DATABASE_KEY_GONE[key]}')
-        record = {**_clean(data, DATABASE_KEY_LIST), 'id': rid}
+        # a new one is the last of its data folder: it has no rank until it is moved
+        record = {**_clean(data, [key for key in DATABASE_KEY_LIST if key != 'rank']), 'id': rid}
         if not record.get('name'):
             # an id named by the caller is its name too; one given here says nothing, so the name is made
             record['name'] = rid if data.get('id') else name_default('Database', [one.get('name') for one in self.list()])
@@ -195,7 +211,8 @@ class DatabaseStore:
         record = self.folder.read(rid)
         before = connection_list_of(record)
         for key, value in patch.items():
-            if key in ('id', 'timeCreated', *FOLDER_KEY_LIST):
+            # its place among the databases is changed by database/move alone
+            if key in ('id', 'timeCreated', 'rank', *FOLDER_KEY_LIST):
                 continue
             if key in DATABASE_KEY_GONE:
                 if value:

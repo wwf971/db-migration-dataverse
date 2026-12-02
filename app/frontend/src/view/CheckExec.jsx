@@ -12,7 +12,7 @@
 // The body of the page (ExecBody) is also the execution as it was that a report file holds
 // (/check/report/{key}/exec): the same sections, read only, its rows read from the run folder the file
 // carries (reportKey given to the dialogs of a receipt and of a batch).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -29,8 +29,8 @@ import PauseOutlined from '@mui/icons-material/PauseOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import { isApp } from '../api.js';
-import { ActionButton, ActionMenu, Bar, DataTable, DetailDialog, Empty, FormDialog, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, countPad, timeShort, useInterval } from '../components/index.jsx';
-import { BlockMap, BlockMapGroup } from '../components/BlockMap.jsx';
+import { ActionButton, ActionMenu, Bar, DataTable, DetailDialog, Empty, FormDialog, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, countPad, timeShort, useInterval } from '@wwf971/react-comp-misc/mui';
+import { BlockMap, BlockMapGroup } from '@wwf971/react-comp-misc/mui/BlockMap.jsx';
 import { WORKER_STATE_LIST, workerBlockMap, workerWaitList } from '../blockmap/block-data.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
@@ -63,7 +63,7 @@ export function DerivedFromChip({ derivedFrom }) {
   if (!derivedFrom?.exec) return null;
   return (
     <Chip sx={{ pl: 0.5 }} icon={<CallSplitOutlined sx={{ fontSize: 18 }} />} title={derivedFromText(derivedFrom, t)}
-      label={<Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{t('Derived from')} <SaidLink path={`/check/exec/${derivedFrom.exec}`} name={derivedFrom.execName} kind="check-exec" />
+      label={<Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>{t('Derived from the execution')} <SaidLink path={`/check/exec/${derivedFrom.exec}`} name={derivedFrom.execName} kind="check-exec" />
         <Typography component="span" variant="inherit" color="text.secondary">{t('its {outcomes} rows', { outcomes: outcomeListText(derivedFrom.outcomeList, t) })}</Typography></Box>} />
   );
 }
@@ -197,8 +197,13 @@ export function FigureRow({ actionLabel = 'Actions', actionText, actionNote, bat
 export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
   const [data, setData] = useState(null);
   const [isStarting, setIsStarting] = useState(false);
+  // the id shown now: an answer of an id left meanwhile is dropped (a refresh reads the page left while
+  // the page gone to is read, as after deriving an execution, and the larger answer comes last)
+  const idShown = useRef(id);
+  idShown.current = id;
   const load = async () => {
     const next = await store.call('check/exec/get', { id }).catch((error) => ({ error: error.message }));
+    if (idShown.current !== id) return null;
     setData(next);
     return next;
   };

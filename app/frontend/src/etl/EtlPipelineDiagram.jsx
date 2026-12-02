@@ -5,7 +5,7 @@
 //   <EtlPipelineDiagram source target stepList targetStepList? isJudged? isAbandoned? />
 import { useMemo } from 'react';
 import { DiagramStill } from '../diagram/DiagramHost.jsx';
-import { SidewaysScroll } from '../components/SidewaysScroll.jsx';
+import { SidewaysScroll } from '@wwf971/react-comp-misc/mui/SidewaysScroll.jsx';
 import { language, t } from '../i18n.js';
 import { etlPipelineDiagramBuild } from './etl-diagram.js';
 

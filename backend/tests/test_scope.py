@@ -212,6 +212,30 @@ class ScopeStoreCase(ApiCase):
         self.assertIn('has no item new_gone', self.refused('scope/item/move', holder='legacy', id=sid, item='new_gone'))
         self.assertIn('not both', self.refused('scope/item/move', holder='legacy', id=sid, item='new_unit', before='new_area', after='new_room'))
 
+    def test_the_scopes_of_a_holder_are_put_in_order_within_their_type(self):
+        """the scopes of tables first, then those of option sets; within a type, the order a person gives
+        them (rank, written in place: no version); a scope is never put among those of the other type"""
+        table_list = [self.call('scope/create', holder='legacy', type='table', name=name)['scope']['id'] for name in ('T1', 'T2', 'T3')]
+        choice_list = [self.call('scope/create', holder='legacy', type='choice', name=name)['scope']['id'] for name in ('C1', 'C2')]
+        name_list = lambda: [one['name'] for one in self.call('scope/list', holder='legacy')['scopeList']]  # noqa: E731
+        self.assertEqual(name_list(), ['T1', 'T2', 'T3', 'C1', 'C2'])
+        moved = self.call('scope/move', holder='legacy', id=table_list[2], before=table_list[0])
+        self.assertEqual(list(moved['rankById']), [table_list[2]])
+        self.call('scope/move', holder='legacy', id=choice_list[0])
+        self.assertEqual(name_list(), ['T3', 'T1', 'T2', 'C2', 'C1'])
+        self.assertEqual(len(self.project.workspace.version_list(f'legacy.scope.{table_list[2]}')), 1)
+        # changed, duplicated: it keeps its place; the copy is the last of its type
+        self.call('scope/item/add', holder='legacy', id=table_list[2], itemList=['new_area'])
+        self.call('scope/duplicate', holder='legacy', id=table_list[2], name='T3 copy')
+        self.assertEqual(name_list(), ['T3', 'T1', 'T2', 'T3 copy', 'C2', 'C1'])
+        self.assertIn('its own type', self.refused('scope/move', holder='legacy', id=choice_list[0], before=table_list[0]))
+        self.assertIn('has no scope gone', self.refused('scope/move', holder='legacy', id='gone'))
+        # the scopes of a plan, held in its data folder, likewise
+        plan = self.plan_make()
+        plan_list = [self.call('scope/create', holder=plan, type='table', name=name)['scope']['id'] for name in ('P1', 'P2')]
+        self.call('scope/move', holder=plan, id=plan_list[1], before=plan_list[0])
+        self.assertEqual([one['name'] for one in self.call('scope/list', holder=plan)['scopeList']], ['P2', 'P1'])
+
 
 class ConcernCase(ApiCase):
     def test_a_check_plan_works_on_what_is_of_concern(self):

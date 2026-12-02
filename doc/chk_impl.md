@@ -31,7 +31,7 @@ a report read again (External or imported): read only, says where it came from, 
 | **migration check plan** (移行検証計画) | a series of actions, each fully said, on the parameters it depends on by name and the tables it holds of its own; **one document kept in versions**, built as every plan is ([dmt_core_plan.md](dmt_core_plan.md)) | [below](#the-check-plan) |
 | **table of a plan** | what an action checks: a table **copied into the plan once** (from a database as read, another table of the plan, a file, or written new), **assumed to be in a database parameter** whether that database has it yet or not, **kept in versions** | [below](#the-tables-of-a-plan) |
 | **migration check execution** (移行検証実行) | a plan **frozen into a resource of its own** and run; survives a pause and a killed process | [below](#the-execution) |
-| **derived migration check execution** (導出した移行検証実行) | an execution made once of another: **the rows of some outcomes it found, checked again**, gathered across its batches into a set of rows per action, in the plan it froze narrowed to them; an execution like any other, saying where it came from and following none of it | [below](#a-derived-execution) |
+| **derived migration check execution** (派生した移行検証実行) | an execution made once of another: **the rows of some outcomes it found, checked again**, gathered across its batches into a set of rows per action, in the plan it froze narrowed to them; an execution like any other, saying where it came from and following none of it | [below](#a-derived-execution) |
 | **migration check execution report** (移行検証実行レポート) | what an execution found, at any moment of it: the receipt of every action, its runs, the log of what they did, every error met; an item under the execution once it is complete | [below](#the-report) |
 | **report file** | a report written as a file of its own, with the plan as frozen and the execution as it was each as asked; read again as a resource of its own, read only | [below](#a-report-as-a-file) |
 
@@ -360,7 +360,7 @@ run/{folder}/{key}/                                               its run folder
 | kind (`react-doc-package/db-migration-tool/type.yaml`) | key | path |
 | --- | --- | --- |
 | `check-plan` | `{id}` (its versions: those of the item) | `/check/plan/{id}` |
-| `check-plan-draft` (internal) | `{plan}.draft` | |
+| `check-plan-draft` (internal) | `{plan}.draft`: its changes not saved, and its place among the plans (`rank`) | |
 | `scope` | `{plan}.scope.{id}` | `/check/plan/{id}/scope/{scope}` |
 | a table of a plan (in its document) | `tableList[].id` | `/check/plan/{id}/table/{table}`; its list `/check/plan/{id}/table` |
 | `check-exec` | `{id}` | `/check/exec/{id}` |
@@ -369,7 +369,7 @@ run/{folder}/{key}/                                               its run folder
 | `check-report` read from a file | `{key}` | `/check/report/{key}`; the list `/check/report` |
 | `check-report-plan` (internal), `check-report-exec` | `{key}.plan`, `{key}.exec` | the execution as it was: `/check/report/{key}/exec` |
 
-An execution and what is under it lie in the partition of its plan, a plan made from an example migration plan in `example`; an execution derived from another, in the partition of that one. A plan and an execution are renamed by their path (`dmt/core/resource_rename.py`).
+An execution and what is under it lie in the partition of its plan, a plan made from an example migration plan in `example`; an execution derived from another, in the partition of that one. A plan and an execution are renamed by their path (`dmt/core/resource_rename.py`). **The plans stand in the order a person drags them into** on the page *Migration check plans* (its icons or its rows), those of each data folder among themselves: the rank of each, kept in its draft beside its versions (`check/plan/move`; [The order of a list](dmt_core.md#the-order-of-a-list)). The executions stand by when they were made, and the actions of a plan in the order they run: neither is dragged.
 
 **The graph of the tool** (`check/graph`, `check_graph`) is a graph of its own in the form of `project/graph`, under the root `/check`: the node of the tool, **the base resources** (the API systems, the connections and pools, the databases with their canvases: `base_graph(project, root)` of `dmt/core/graph.py`, the same nodes and paths the migration's graph holds), the plans and the executions with their reports, and the reports read from files (`/check/report`, each with the execution as it was under it when its file holds it). A plan holds its scopes as a database holds its own, and its tables under one node of them (kind `check-table`, `/check/plan/{id}/table`), renamed by their path. Edges: a plan to each database parameter (named by the parameter), to what it is reached through, to a migration plan it takes rules from. **An execution has no edge to its plan**: it froze it into a resource of its own; nor has a derived execution one to the execution it was derived from (its node says it: `derivedFrom`, and its text begins *derived ·*); a report read from a file has no edge at all. So the tool stands alone in an executable holding nothing else: a database is made, reached and read there.
 
@@ -378,7 +378,7 @@ An execution and what is under it lie in the partition of its plan, a plan made 
 | | |
 | --- | --- |
 | the operators | `etl/op/list`, `etl/step/apply { stepList, value, row? }` |
-| plans | `check/plan/list`, `/get { id, version? }`, `/create { name?, paramList?, migPlan? }`, `/update { id, patch }` (name, description, note, option, the order of the actions), `/remove` |
+| plans | `check/plan/list` (in their order), `/get { id, version? }`, `/create { name?, paramList?, migPlan? }`, `/update { id, patch }` (name, description, note, option, the order of the actions), `/move { id, before?, after? }` (its place among the plans, kept beside its versions), `/remove` |
 | versions | `check/plan/save { id, isNewVersion?, note? }`, `/discard`, `/version/list`, `/version/checkout { id, version, isDiscarded? }` ([A document in versions](#a-document-in-versions)) |
 | dependencies | `check/plan/localize { id, param, choiceList?, isScopeTaken? }`, `/depend/rebind { id, table, to?, version?, column?, side? }`, `/depend/accept { id, action?, table? }`, `/depend/drop { id, table, column, side? }` ([Dependencies](#dependencies)) |
 | its tables | `check/plan/table/list { id }` (the plan's tables: where each is assumed to be, its versions, what reads it, what it is against its database as read), `/table/get { id, table, version? }`, `/table/add { id, param, copyFrom?, logical?, name?, note? }`, `/table/set { id, table, patch }`, `/table/column/set { id, table, data, column? }`, `/table/column/remove`, `/table/version/add { id, table, note?, isRead?, isMoved? }`, `/table/use { id, table, version, actionList?, side? }`, `/table/remove`; `check/plan/choice/copy { id, param, choiceList }` ([The tables of a plan](#the-tables-of-a-plan)) |

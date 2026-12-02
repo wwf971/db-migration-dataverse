@@ -11,7 +11,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
-import { ActionButton, FormDialog, SelectField, timeShort } from '../components/index.jsx';
+import { ActionButton, FormDialog, SelectField, timeShort } from '@wwf971/react-comp-misc/mui';
 import { language, t } from '../i18n.js';
 import { store } from '../store.js';
 import { ExportFileNameField, exportFileDownload, fileNameProblem } from './export-file.jsx';

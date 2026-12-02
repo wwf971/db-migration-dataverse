@@ -3,7 +3,7 @@ sets, kept under the resource that holds it. Items of the workspace object, in t
 their holder:
 
     {holder}.scope.{id}   scope   { format, type: table | choice, name, description, itemList,
-                                    groupList?, from?, derive?, timeCreated }
+                                    groupList?, from?, derive?, timeCreated, rank? }
 
     holder    a resource that may hold scopes (HOLDER_BY_KIND): a database, a check plan
     itemList  [{ logical?, name?, groupList?, rank? }]: what the scope names, by logical name, display
@@ -19,6 +19,8 @@ their holder:
     derive    { scope, kind, database }: for a scope of option sets, the table scope of its holder
               it was derived from and which option sets were taken (suggest_choice.py), so it is
               derived again when the tables change
+    rank      where it stands among the scopes of its holder of its type, as a person put them in order
+              (scope_move, dmt/core/resource_order.py); none until it is first moved, written in place
 
 A scope is also a file of its own (doc/dmt_core_scope.md#a-scope-as-a-file): exported as every resource is
 (file/export of its key), imported into a holder a person chooses (scope_import_pack, the held import of
@@ -34,6 +36,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from dmt.core.error import DmtError, conflict, invalid, not_found
 from dmt.core.resource import folder_describe
+from dmt.core.resource_order import order_move, order_sorted
 from dmt.scope.scope_group import (GROUP_MAX, group_count_by, group_find, group_id_list_resolve, group_list_of, group_name_check, scope_item_list_of, scope_ref_text,
                                    scope_ref_text_parse)
 from dmt.scope.scope_match import (SCOPE_TYPE_LIST, EntryIndex, entry_of, item_check, item_key, item_list_check, item_list_ranked, item_of_entry, scope_match,
@@ -174,9 +177,13 @@ class ScopeStore:
         return found
 
     def list(self, scope_type: Optional[str] = None) -> List[dict]:
+        """the scopes by type (those of tables, then those of option sets), of a type in the order a person
+        gave them (scope_move): by rank, those never moved after them in the order they were made"""
         out = [self.find(scope_id) for scope_id in self.id_list()]
         out = [one for one in out if one and (not scope_type or one.get('type') == scope_type)]
-        return sorted(out, key=lambda one: (SCOPE_TYPE_LIST.index(one.get('type')) if one.get('type') in SCOPE_TYPE_LIST else 9, one.get('timeCreated') or '', one['id']))
+        out = sorted(out, key=lambda one: (SCOPE_TYPE_LIST.index(one.get('type')) if one.get('type') in SCOPE_TYPE_LIST else 9, one.get('timeCreated') or '', one['id']))
+        # a type is a folder of its own: its scopes are put in order among themselves
+        return order_sorted(out, folder_of=lambda one: str(one.get('type') or ''))
 
     def describe(self, scope: dict, index: Optional[EntryIndex] = None, is_detailed: bool = False) -> dict:
         """a scope as a list shows it; with an index of the names it is held against, what it matches
@@ -185,6 +192,7 @@ class ScopeStore:
         count_by = group_count_by(scope)
         out = {'id': scope['id'], 'holder': self.holder['id'], 'holderKind': self.holder['kind'], 'path': scope_path(self.holder, scope['id']), 'type': scope.get('type'),
                'name': scope.get('name') or scope['id'], 'description': scope.get('description') or '', 'itemCount': len(item_list), 'timeCreated': scope.get('timeCreated'),
+               'rank': scope.get('rank') or '',
                # its groups, each with how many items it holds, and how many items are in none
                'groupList': [{**one, 'itemCount': count_by.get(one['id'], 0)} for one in group_list_of(scope)],
                'ungroupedCount': sum(1 for item in item_list if not item.get('groupList')),
@@ -200,7 +208,7 @@ class ScopeStore:
             out['itemList'] = [dict(item) for item in item_list]
         return out
 
-    def write(self, scope_id: str, data: dict, note: str = 'changed') -> None:
+    def write(self, scope_id: str, data: dict, note: str = 'changed', mode: str = 'version') -> None:
         body = {key: value for key, value in data.items() if key != 'id' and value is not None}
         # an item is only in groups its scope has: a group gone, or one of another scope, is dropped
         known = {one['id'] for one in group_list_of(body)}
@@ -210,7 +218,7 @@ class ScopeStore:
         if not body.get('groupList'):
             body.pop('groupList', None)
         self.workspace.put(KIND_SCOPE, key_scope(self.holder['id'], scope_id), body, partition=self.holder['partition'], name=body.get('name') or scope_id,
-                           path_list=[scope_path(self.holder, scope_id)], note=note)
+                           path_list=[scope_path(self.holder, scope_id)], note=note, mode=mode)
 
     def name_default(self, scope_type: str) -> str:
         return name_default(TYPE_LABEL[scope_type], [one.get('name') for one in self.list()])
@@ -361,6 +369,26 @@ def scope_item_move(project, holder_id: str, scope_id: str, item: Any, before: A
     scope['itemList'] = [*others[:at], {**moved, 'rank': rank}, *others[at:]]
     store.write(scope_id, scope, 'item moved')
     return {**store.describe(store.get(scope_id), is_detailed=True), 'moved': {'item': item_key(moved), 'rank': rank, 'index': at}}
+
+
+def scope_move(project, holder_id: str, scope_id: str, before: str = '', after: str = '') -> dict:
+    """a scope put right before one (before), right after one (after), or last, among the scopes of its
+    holder of its type (a scope of tables among those of tables): its rank changes (and, the first time,
+    those of the scopes it passes), in place: no version of it. -> { id, rank, rankById }"""
+    store = ScopeStore(project, holder_id)
+    scope_list_ = store.list()
+    by_id = {one['id']: one for one in scope_list_}
+    for said in (scope_id, before, after):
+        if said and said not in by_id:
+            raise not_found(f'{store.holder["name"]} has no scope {said}')
+    beside = by_id.get(before or after)
+    if beside and beside.get('type') != by_id[scope_id].get('type'):
+        raise invalid(f'{beside.get("name") or beside["id"]} is a scope of {TYPE_WORD.get(beside.get("type"), beside.get("type"))} and {by_id[scope_id].get("name") or scope_id} '
+                      f'one of {TYPE_WORD.get(by_id[scope_id].get("type"), by_id[scope_id].get("type"))}: a scope is put in order among the scopes of its own type')
+    written = order_move(scope_list_, scope_id, before, after, 'scope', folder_of=lambda one: str(one.get('type') or ''))
+    for one, rank in written.items():
+        store.write(one, {**by_id[one], 'rank': rank}, 'put in order', mode='in-place')
+    return {'id': scope_id, 'rank': (store.find(scope_id) or {}).get('rank') or '', 'rankById': written}
 
 
 def scope_missing_remove(project, holder_id: str, scope_id: str, database: str = '') -> dict:

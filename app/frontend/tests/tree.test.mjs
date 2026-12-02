@@ -8,10 +8,10 @@ let server, treeRowListBuild, matchRangeList, sideDiagramBuild, ResourceGraph, S
 before(async () => {
   globalThis.document = { documentElement: { lang: 'en' } };
   server = await createServer({ configFile: 'frontend/vite.config.mjs', server: { middlewareMode: true, ws: false }, appType: 'custom' });
-  ({ treeRowListBuild, matchRangeList } = await server.ssrLoadModule('/src/components/tree-data.js'));
+  ({ treeRowListBuild, matchRangeList } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/tree-data.js'));
   ({ sideDiagramBuild, SIDE_ROW_COMPACT } = await server.ssrLoadModule('/src/graph/side-diagram.js'));
   ({ ResourceGraph } = await server.ssrLoadModule('/src/resource.js'));
-  ({ iconTreeFoldOf, iconTreeLayout } = await server.ssrLoadModule('/src/components/icon-tree-data.js'));
+  ({ iconTreeFoldOf, iconTreeLayout } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/icon-tree-data.js'));
 });
 after(async () => { await server?.close(); delete globalThis.document; });
 

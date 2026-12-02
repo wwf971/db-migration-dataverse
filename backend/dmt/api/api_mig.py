@@ -36,6 +36,12 @@ def api_plan_update(ctx, id: str, patch: dict):
     return plan_update(ctx.project, id, patch or {})
 
 
+@api('mig-plan/move', 'a migration plan put in another place among the migration plans of its data folder: right before one (before), right after one (after), or last; its rank changes (and, the first time, those of the plans it passes), kept beside its versions: no version and no change of it')
+def api_plan_move(ctx, id: str, before: str = '', after: str = ''):
+    from dmt.mig.mig_plan import plan_move
+    return plan_move(ctx.project, id, before, after)
+
+
 @api('mig-plan/remove', 'a migration plan taken out with its scopes; the executions made from it keep the plans they froze')
 def api_plan_remove(ctx, id: str):
     from dmt.mig.mig_plan import plan_remove
@@ -396,6 +402,12 @@ def api_diagram_remove(ctx, id: str):
     return {'id': id}
 
 
+@api('diagram/move', 'a diagram put in another place among the diagrams of its data folder: right before one (before), right after one (after), or last; its rank changes (and, the first time, those of the diagrams it passes), in place: no version of it')
+def api_diagram_move(ctx, id: str, before: str = '', after: str = ''):
+    from dmt.mig.diagram import diagram_move
+    return diagram_move(ctx.project, id, before, after)
+
+
 @api('diagram/attach', 'a diagram attached to a resource it explains (by its path)')
 def api_diagram_attach(ctx, id: str, path: str):
     from dmt.mig.diagram import diagram_attach
@@ -426,6 +438,12 @@ def api_diagram_source_create(ctx, path: str, name: str = ''):
 def api_diagram_source_update(ctx, id: str, path: Optional[str] = None, name: Optional[str] = None):
     from dmt.mig.diagram import source_update
     return source_update(ctx.project, id, path, name)
+
+
+@api('diagram/source/move', 'a place diagrams are imported from put in another place among those of its data folder: right before one (before), right after one (after), or last; its rank changes, in place')
+def api_diagram_source_move(ctx, id: str, before: str = '', after: str = ''):
+    from dmt.mig.diagram import source_move
+    return source_move(ctx.project, id, before, after)
 
 
 @api('diagram/source/scan', 'what a source offers: the diagram blocks of its documents, its migration objects')

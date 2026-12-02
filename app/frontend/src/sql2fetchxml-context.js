@@ -7,7 +7,7 @@
 //   contextTextOf({ ... })                     the context, as Markdown
 //   contextFileName(time)                      the name of the file it is saved as
 import { store } from './store.js';
-import { tagCountText, tagOf } from './components/TagList.jsx';
+import { tagCountText, tagOf } from '@wwf971/react-comp-misc/mui/TagList.jsx';
 
 export const KIND_LABEL = { sql: 'SQL', fetchxml: 'not in FetchXML', convert: 'no rule yet' };
 // the tags a problem may carry beside its level (problem.tagList), as the backend gives them

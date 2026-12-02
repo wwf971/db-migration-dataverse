@@ -17,7 +17,7 @@ import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import ViewListOutlined from '@mui/icons-material/ViewListOutlined';
 import KeyboardDoubleArrowLeft from '@mui/icons-material/KeyboardDoubleArrowLeft';
 import KeyboardDoubleArrowRight from '@mui/icons-material/KeyboardDoubleArrowRight';
-import { IconTree } from '../components/IconTree.jsx';
+import { IconTree } from '@wwf971/react-comp-misc/mui/IconTree.jsx';
 import { DEFAULTS } from '../graph/graph-diagram.js';
 import { SIDE_IS_SLANT, SIDE_KIND_STYLE_DEFAULT, SIDE_TREE_OPTION, sideItemIdOf, sideItemListBuild, sideNodeOf, sideRelationFinish } from '../graph/side-diagram.js';
 import { SIDE_TREE_BY_KIND } from './side-tree.js';

@@ -8,7 +8,7 @@
 //   poolBlockMap           the connections of a pool, a block each, as its last test found them
 //   workerBlockMap         the workers of a run, a block each, grouped by the database parameter they
 //                          work for: free, at work (on what), not answering (asked again when)
-import { timeShort } from '../components/time-text.js';
+import { timeShort } from '@wwf971/react-comp-misc/mui/time-text.js';
 
 // the states of a task of the engine
 export const TASK_STATE_LIST = [

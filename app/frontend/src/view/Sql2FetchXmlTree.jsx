@@ -23,7 +23,7 @@ import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import NoteAddOutlined from '@mui/icons-material/NoteAddOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { TreeView } from '../components/TreeView.jsx';
+import { TreeView } from '@wwf971/react-comp-misc/mui/TreeView.jsx';
 import { SIDE_TREE_HEAD, sideRelationNoteOf } from '../graph/side-diagram.js';
 import { store } from '../store.js';
 import { sqlStore } from '../sql2fetchxml-store.js';

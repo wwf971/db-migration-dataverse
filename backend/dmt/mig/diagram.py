@@ -1,8 +1,11 @@
 """Diagrams (doc/dmt_core_diagram.md): explanations drawn with the card diagram framework, held or
 imported, attached to any resource. Items of the workspace object:
 
-    diagram           {id}   { name, description, attachList: [path], format, data, import? }
-    diagram-source    {id}   { name, kind: doc-page | file, path, status, timeChecked }
+    diagram           {id}   { name, description, attachList: [path], format, data, import?, rank? }
+    diagram-source    {id}   { name, kind: doc-page | file, path, status, timeChecked, rank? }
+
+rank: where it stands among the diagrams (the sources) of its data folder, as a person put them in order
+(diagram_move, source_move: dmt/core/resource_order.py); none until it is first moved, written in place.
 
 An imported diagram keeps the last content it took as its data, so it is drawn whatever became of its
 source; looking at it checks the source (found, changed, missing, not-found) without changing it.
@@ -18,6 +21,7 @@ import yaml
 from dmt.core.error import invalid, not_found
 from dmt.core.isolation import folder_for, references_of
 from dmt.core.resource import folder_describe
+from dmt.core.resource_order import order_move, order_sorted
 from dmt.util.fileio import hash_data, text_read
 from dmt.util.ids import id_new, name_default, time_now
 
@@ -208,7 +212,7 @@ class Diagram:
     def describe(self, is_detailed: bool = False, is_checked: bool = False) -> dict:
         out = {'id': self.id, 'name': self.data.get('name') or self.id, 'description': self.data.get('description') or '',
                'format': self.data.get('format'), 'attachList': list(self.data.get('attachList') or []), **folder_describe(self.partition),
-               'origin': 'import' if self.data.get('import') else 'held'}
+               'origin': 'import' if self.data.get('import') else 'held', 'rank': self.data.get('rank') or ''}
         imported = self.data.get('import')
         if imported:
             source = source_get(self.project, imported.get('source'))
@@ -232,13 +236,41 @@ class Diagram:
         return 'found' if hash_data(content['data']) == imported.get('hash') else 'changed'
 
 
+def _record_sorted(project, kind: str) -> List[dict]:
+    """the records of a kind in the order a person gave them: by data folder, by rank, those never moved
+    after them in the order they were made"""
+    workspace = project.workspace
+    return order_sorted([{**record, 'id': record['key'], 'rank': (workspace.data(record['key']) or {}).get('rank') or ''} for record in workspace.records(kind)])
+
+
+def _move(project, kind: str, rid: str, before: str, after: str, word: str) -> dict:
+    """a diagram, or a source, put right before one (before), right after one (after), or last, among those
+    of its data folder: its rank, written in place (no version of it), and the first time those it passes"""
+    workspace = project.workspace
+    written = order_move(_record_sorted(project, kind), rid, before, after, word)
+    for one, rank in written.items():
+        record = workspace.record(one)
+        workspace.put(kind, one, {**(workspace.data_copy(one) or {}), 'rank': rank}, name=record.get('name') or one, path_list=list(record.get('pathList') or []),
+                      note='put in order', mode='in-place')
+    return {'id': rid, 'rank': (workspace.data(rid) or {}).get('rank') or '', 'rankById': written}
+
+
+def diagram_move(project, did: str, before: str = '', after: str = '') -> dict:
+    return _move(project, KIND_DIAGRAM, did, before, after, 'diagram')
+
+
+def source_move(project, sid: str, before: str = '', after: str = '') -> dict:
+    return _move(project, KIND_SOURCE, sid, before, after, 'diagram source')
+
+
 def diagram_list(project, path: Optional[str] = None) -> List[dict]:
+    """the diagrams in the order a person gave them (diagram_move); with path, those attached to it"""
     out = []
-    for record in project.workspace.records(KIND_DIAGRAM):
+    for record in _record_sorted(project, KIND_DIAGRAM):
         try:
             one = Diagram(project, record['key']).describe()
         except Exception as error:
-            one = {'id': record['key'], 'name': record.get('name') or record['key'], 'problem': str(error), 'attachList': []}
+            one = {'id': record['key'], 'name': record.get('name') or record['key'], 'problem': str(error), 'attachList': [], 'rank': record['rank'], **folder_describe(record.get('partition'))}
         if path is None or path in one.get('attachList') or []:
             out.append(one)
     return out
@@ -306,8 +338,9 @@ def source_get(project, sid: Optional[str]) -> Optional[dict]:
 
 
 def source_list(project) -> List[dict]:
+    """the sources in the order a person gave them (source_move)"""
     out = []
-    for record in project.workspace.records(KIND_SOURCE):
+    for record in _record_sorted(project, KIND_SOURCE):
         one = source_get(project, record['key'])
         path = source_path_resolve(project, one.get('path'))
         exists = os.path.isfile(path) if one.get('kind') == 'file' else os.path.isdir(path)

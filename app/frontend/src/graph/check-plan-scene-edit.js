@@ -36,7 +36,7 @@ import { labelBandWidthOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/card
 import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/power-platform-node-registry.js';
 import { SWITCH_TITLE_EDIT_ID } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram-switch/SwitchData.js';
 import { stepListIsAbandoned, stepListText } from '../etl/etl-op.js';
-import { logicText } from '../components/logic-expr.js';
+import { logicText } from '@wwf971/react-comp-misc/mui/logic-expr.js';
 
 export const SCENE_DEFAULTS = { connection: { renderer: { type: 'smoothstep' }, markerEnd: 'none' } };
 export const SETTINGS_ID = 'settings';

@@ -1,7 +1,7 @@
 // The page of an exported diagram: a line saying what it is and what it was made of, and the
 // scenes filling the window. Its few words are in the language the export was made in.
 import { DiagramScenes } from '../src/diagram/DiagramHost.jsx';
-import { timeShort } from '../src/components/time-text.js';
+import { timeShort } from '@wwf971/react-comp-misc/mui/time-text.js';
 
 const WORD = {
   en: { read: 'read {time}', canvas: 'canvas', version: 'version', optionSets: 'option sets', noOptionSets: 'no option-set list', aside: '{count} global option sets no column uses: in the menu of the path bar', exported: 'exported {time}', error: 'This diagram cannot be shown' },

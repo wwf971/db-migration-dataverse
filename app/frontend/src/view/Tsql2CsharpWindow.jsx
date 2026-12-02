@@ -24,7 +24,7 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import CloseFullscreenOutlined from '@mui/icons-material/CloseFullscreenOutlined';
-import { ActionButton } from '../components/index.jsx';
+import { ActionButton } from '@wwf971/react-comp-misc/mui';
 import { t } from '../i18n.js';
 import { isScratch, sqlStore } from '../sql2fetchxml-store.js';
 import { store } from '../store.js';

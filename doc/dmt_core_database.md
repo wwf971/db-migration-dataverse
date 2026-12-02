@@ -2,7 +2,7 @@
 
 # Database
 
-A **database** (`/database/{id}`) is one Dataverse database instance: `{ name, description, kind: dataverse, api, connectionList, note }`, an item of kind `database` of the workspace object. It is **neither a source nor a target**: a migration plan makes it one or the other, by its parameters ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#its-two-databases)). It speaks one API system for good (`api`) and is reached through its connections, the first by default ([dmt_core_connection.md](dmt_core_connection.md)).
+A **database** (`/database/{id}`) is one Dataverse database instance: `{ name, description, kind: dataverse, api, connectionList, note, rank? }`, an item of kind `database` of the workspace object. The databases stand in the order a person drags them into, those of each data folder among themselves (`rank`, written in place by `database/move`, absent until the database is first moved: [The order of a list](dmt_core.md#the-order-of-a-list)). It is **neither a source nor a target**: a migration plan makes it one or the other, by its parameters ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#its-two-databases)). It speaks one API system for good (`api`) and is reached through its connections, the first by default ([dmt_core_connection.md](dmt_core_connection.md)).
 
 ## Readings
 

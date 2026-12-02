@@ -4,8 +4,10 @@ PlanDocument, and say what is theirs through the hooks below.
 
     {id}           {KIND}           the plan as saved: one version per save as a new version, the head
                                     the version checked out
-    {id}.draft     {KIND_DRAFT}     what is changed and not saved yet: { base, document }, document None
-                                    when nothing is; written in place, never in versions
+    {id}.draft     {KIND_DRAFT}     what is changed and not saved yet: { base, document, rank? }, document
+                                    None when nothing is; written in place, never in versions. rank: where
+                                    the plan stands among the plans of its data folder (plan_move,
+                                    doc/dmt_core.md#the-order-of-a-list), said of the plan and of no version
 
 **Every change goes into what is not saved yet**; Save writes it into the version read (refused for a
 version kept as it was: an execution was made from it), or as a new version, the head from then on;
@@ -59,6 +61,7 @@ class PlanDocument:
         self.head = self.workspace.version_head(pid)
         self.version_view = ''
         self.is_dirty = False
+        self.rank = ''
         # what a kind of plan computes from the document and reads many times while it is not changed (the
         # map views of a migration plan a check plan reads): cleared by every write (derived)
         self._derived: dict = {}
@@ -67,6 +70,8 @@ class PlanDocument:
             self.data = self._document_read(self.workspace.data_of_version(pid, self.version_view))
             return
         draft = self.workspace.data(key_draft(pid)) if self.workspace.has(key_draft(pid)) else None
+        # its place among the plans (rank_set): kept beside what is not saved, never in a version
+        self.rank = str((draft or {}).get('rank') or '') if isinstance(draft, dict) else ''
         document = (draft or {}).get('document')
         if isinstance(document, dict):
             self.data = self._document_read(document)
@@ -79,7 +84,7 @@ class PlanDocument:
         """a plan being made, not written yet: what is added to it goes into its first version"""
         one = cls.__new__(cls)
         one.project, one.workspace, one.id, one.partition = project, project.workspace, pid, partition
-        one.head, one.version_view, one.is_dirty = None, '', False
+        one.head, one.version_view, one.is_dirty, one.rank = None, '', False, ''
         one.data = data
         one.write = lambda note='changed': None
         return one
@@ -207,15 +212,30 @@ class PlanDocument:
         if is_same and not (has_draft and (self.workspace.data(key_draft(self.id)) or {}).get('document') is not None):
             self.is_dirty = False
             return
-        self.workspace.put(self.KIND_DRAFT, key_draft(self.id), {'format': self.DRAFT_FORMAT, 'base': self.head, 'time': time_now(), 'document': None if is_same else document},
+        self.workspace.put(self.KIND_DRAFT, key_draft(self.id), {'format': self.DRAFT_FORMAT, 'base': self.head, 'time': time_now(), 'document': None if is_same else document,
+                                                                 **self._draft_kept()},
                            partition=self.partition, lang='json', name=f'{document.get("name") or self.id}: changes not saved', path_list=[], note=note, mode='in-place')
         self.is_dirty = not is_same
 
+    def _draft_kept(self) -> dict:
+        """what the draft holds beside what is not saved, kept whatever is saved or discarded: the rank"""
+        draft = self.workspace.data(key_draft(self.id)) if self.workspace.has(key_draft(self.id)) else None
+        return {'rank': draft['rank']} if isinstance(draft, dict) and draft.get('rank') else {}
+
     def _draft_clear(self) -> None:
         if self.workspace.has(key_draft(self.id)) and (self.workspace.data(key_draft(self.id)) or {}).get('document') is not None:
-            self.workspace.put(self.KIND_DRAFT, key_draft(self.id), {'format': self.DRAFT_FORMAT, 'base': self.head, 'time': time_now(), 'document': None},
+            self.workspace.put(self.KIND_DRAFT, key_draft(self.id), {'format': self.DRAFT_FORMAT, 'base': self.head, 'time': time_now(), 'document': None, **self._draft_kept()},
                                partition=self.partition, lang='json', path_list=[], note='saved', mode='in-place')
         self.is_dirty = False
+
+    def rank_set(self, rank: str) -> None:
+        """the plan's place among the plans of its data folder (plan_move): said of the plan, never of a
+        version, so kept in its draft beside what is not saved, in place; nothing is changed by it"""
+        draft = self.workspace.data_copy(key_draft(self.id)) if self.workspace.has(key_draft(self.id)) else None
+        body = draft if isinstance(draft, dict) else {'format': self.DRAFT_FORMAT, 'base': self.head, 'time': time_now(), 'document': None}
+        self.workspace.put(self.KIND_DRAFT, key_draft(self.id), {**body, 'rank': rank}, partition=self.partition, lang='json',
+                           name=f'{self.data.get("name") or self.id}: changes not saved', path_list=[], note='put in order', mode='in-place')
+        self.rank = rank
 
     def save(self, is_new_version: bool = False, note: str = '') -> None:
         """the changes saved: into the version checked out (unless it is kept as it was: locked, as a
@@ -274,3 +294,27 @@ class PlanDocument:
         version = self.version_info()
         return {'plan': self.id, 'planName': self.data.get('name') or self.id, 'versionId': version['id'], 'versionNumber': version['number'], 'versionCount': version['count'],
                 'isUnsaved': self.is_dirty, 'timeSaved': version['time']}
+
+
+# ---------- the order of the plans of a kind (doc/dmt_core.md#the-order-of-a-list)
+
+def plan_record_sorted(workspace, kind: str) -> List[dict]:
+    """the records of the plans of a kind in the order a person gave them, each with its rank (rank):
+    by data folder, by rank, those never moved after them in the order they were made"""
+    from dmt.core.resource_order import order_sorted
+    out = []
+    for record in workspace.records(kind):
+        draft = workspace.data(key_draft(record['key'])) if workspace.has(key_draft(record['key'])) else None
+        out.append({**record, 'id': record['key'], 'rank': str(draft.get('rank') or '') if isinstance(draft, dict) else ''})
+    return order_sorted(out)
+
+
+def plan_move(project, plan_class, pid: str, before: str = '', after: str = '') -> dict:
+    """a plan put right before one (before), right after one (after), or last, among the plans of its
+    kind and data folder: its rank changes (and, the first time, those of the plans it passes), each
+    kept in its draft. -> { id, rank, rankById }: what was written"""
+    from dmt.core.resource_order import order_move
+    written = order_move(plan_record_sorted(project.workspace, plan_class.KIND), pid, before, after, plan_class.WORD)
+    for one, rank in written.items():
+        plan_class(project, one).rank_set(rank)
+    return {'id': pid, 'rank': plan_class(project, pid).rank, 'rankById': written}

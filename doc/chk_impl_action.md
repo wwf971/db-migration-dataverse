@@ -168,9 +168,23 @@ They are written into the action when it is made (unless the columns are not to 
 | `different` | its row was found, and a compared column differs: `diff: [{ column, source, expected?, target, actual?, part? }]` (`expected`, `actual`: the values after their steps; `part: name`: the primary names of a lookup; `part: record`: the two lookups, with the columns of their records that are not the same as `expected` and `actual`) |
 | `missing` | no row of the target is its row |
 | `ambiguous` | several rows of the target have its key (`targetIdList`, `targetCount`) |
-| `failed` | it could not be judged: a step refused a value, or its key is empty (`reason`) |
+| `failed` | it could not be judged (判定不可): its row could not be looked for, or a column could not be compared; why and what of it are in the row (`reason`, `cause`, …: [below](#a-row-not-judged)) |
 
-One line per source row checked, `{ id, outcome, targetId?, key?, diff?, reason? }`. **An action is clean when every row checked is `same`**; a `row-count` when the two counts are equal.
+One line per source row checked, `{ id, outcome, targetId?, key?, diff?, reason?, cause?, column?, side?, value?, step?, columnList?, record?, table? }`. **An action is clean when every row checked is `same`**; a `row-count` when the two counts are equal.
+
+### A row not judged
+
+**A row is not judged when the tool cannot say whether it is the same**: neither same nor different, an abnormality of the rules or of the data rather than a difference. Its outcome says why in a sentence (`reason`) and **which case it is (`cause`) with what the case concerns**, so the row can be put right without running anything again (`dmt/check/check_action.py`, `CAUSE_*`, `RowNotJudged`):
+
+| `cause` | when | written into the row |
+| --- | --- | --- |
+| `key-not-made` | the row is found by a key, and a step of a key column refused the value (a sign-in name of a domain `upn` maps to nothing) | `column` (of the source), `value` (the value the step was given), `step: { index, op, name? }` |
+| `key-empty` | the row is found by a key, and a column of it is empty (after its steps) | `columnList`: the empty columns of the key |
+| `step-refused` | its row was found, and a step of a compared column refused a value (`check-length` on a text longer than the target keeps, an option set mapping without the value and set to fail) | `column`, `side` (`source`, or `target` for a step of the target's value), `value` (the value the step was given), `step: { index, op, name? }` (absent when the refusal was not of one step), `targetId` |
+| `record-not-found` | a lookup compared by the records it refers to (`lookup: { by: record }`, [Column rules](#column-rules)) names a record that is not in the table read | `column`, `side`, `record` (its id), `table`, `targetId` |
+| `row-gone` | the action reads a set of rows ([A derived execution](chk_impl.md#a-derived-execution)), and the source has a row of it no more | nothing more: the id is the row |
+
+A value kept in a row is cut after 300 characters. An outcome written before causes were (an execution of an earlier version) has its `reason` alone. The app draws a row not judged as its cause, its reason, and what the cause concerns line by line (`notJudgedOf` of `view/check-data.js`, `RowTable` of `view/CheckReceipt.jsx`).
 
 ## The spec
 

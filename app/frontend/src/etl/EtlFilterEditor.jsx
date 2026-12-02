@@ -20,8 +20,8 @@ import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
-import { COMPACT_FIELD_SX, SelectField } from '../components/index.jsx';
-import { LogicEditor } from '../components/LogicEditor.jsx';
+import { COMPACT_FIELD_SX, SelectField } from '@wwf971/react-comp-misc/mui';
+import { LogicEditor } from '@wwf971/react-comp-misc/mui/LogicEditor.jsx';
 import { t } from '../i18n.js';
 import { ETL_FILTER_OP_BY, ETL_FILTER_OP_LIST, filterValueOf, opIsFit, typeClassOf } from './etl-op.js';
 

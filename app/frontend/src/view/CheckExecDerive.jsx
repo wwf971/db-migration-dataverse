@@ -10,9 +10,9 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import CallSplitOutlined from '@mui/icons-material/CallSplitOutlined';
-import { FilterChipSet, KeyValue } from '../components/index.jsx';
-import { NameTickList } from '../components/NameTickList.jsx';
-import { StepDialog } from '../components/StepDialog.jsx';
+import { FilterChipSet, KeyValue } from '@wwf971/react-comp-misc/mui';
+import { NameTickList } from '@wwf971/react-comp-misc/mui/NameTickList.jsx';
+import { StepDialog } from '@wwf971/react-comp-misc/mui/StepDialog.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, OUTCOME_SHORT, OUTCOME_WHAT, outcomeListText, planFromText } from './check-data.js';
@@ -105,7 +105,7 @@ export function CheckExecDerive({ id, name, onClose }) {
       body: (
         <Stack spacing={2}>
           <KeyValue item={[
-            ['Derived from', name],
+            ['Derived from the execution', name],
             ['The plan', planFromText(preview?.from, t)],
             ['Rows checked again', outcomeList?.length ? t('the {outcomes} rows', { outcomes: outcomeListText(outcomeAsked, t) }) : t('every row checked')],
             ['Actions', countAgain ? t('{count} actions: {rows} rows, {again} counted again', { count: tickedList.length, rows: rowCount, again: countAgain }) : t('{count} actions: {rows} rows', { count: tickedList.length, rows: rowCount })],

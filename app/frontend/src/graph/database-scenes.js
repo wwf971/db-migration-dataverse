@@ -27,7 +27,7 @@
 //     mountList   [{ mount: { path, sourcePath, label }, provider?, message? }] (switchProviderCompose)
 import { switchProviderCompose } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram-switch/SwitchMount.js';
 import { FilePlus2, FileSpreadsheet, Filter, History, LayoutList, Link2, Play, Plus, RefreshCw, Waypoints } from 'lucide-react';
-import { timeShort } from '../components/time-text.js';
+import { timeShort } from '@wwf971/react-comp-misc/mui/time-text.js';
 import { KIND } from '../resource.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 

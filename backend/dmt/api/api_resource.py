@@ -117,6 +117,11 @@ def api_database_bind(ctx, id: str, connection: Optional[str] = None):
     return DatabaseStore(ctx.project).bind(id, connection or '')
 
 
+@api('database/move', 'a database put in another place among the databases of its data folder: right before one (before), right after one (after), or last; its rank changes (and, the first time, those of the databases it passes), nothing else')
+def api_database_move(ctx, id: str, before: str = '', after: str = ''):
+    return DatabaseStore(ctx.project).move(id, before, after)
+
+
 @api('database/remove')
 def api_database_remove(ctx, id: str):
     """a database removed with its readings (off the lists of the workspace object, their files kept, marked deleted)"""

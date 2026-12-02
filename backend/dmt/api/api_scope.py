@@ -59,6 +59,12 @@ def api_scope_item_remove(ctx, holder: str, id: str, itemList: List[Any]):
     return {'scope': scope_store.scope_item_remove(ctx.project, holder, id, itemList)}
 
 
+@api('scope/move', 'a scope put in another place among the scopes of its holder of its type (tables, or option sets): right before one (before), right after one (after), or last; '
+     'its rank changes (and, the first time, those of the scopes it passes), in place: no version of it')
+def api_scope_move(ctx, holder: str, id: str, before: str = '', after: str = ''):
+    return scope_store.scope_move(ctx.project, holder, id, before, after)
+
+
 @api('scope/item/move', 'an item of a scope put in another place of its order: right before another (before), right after one (after), or last with neither; '
      'its rank changes, nothing else. The order is the scope\'s, one for all its groups')
 def api_scope_item_move(ctx, holder: str, id: str, item: Any, before: Any = None, after: Any = None):

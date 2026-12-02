@@ -1,6 +1,8 @@
 """The transports of the api registry (doc/dmt_impl_api.md#transports).
 
-http    POST /api/{name}, the parameters as a JSON object; GET /health. Bound to 127.0.0.1; with a token,
+http    POST /api/{name}, the parameters as a JSON object; GET /health; GET /tutorial/{path}, a file of the
+        static build of the tutorial (dmt/docpage/tutorial.py), which a frame opens without a token: it is
+        a published doc page, read only. Bound to 127.0.0.1; with a token,
         every call carries it in X-Dmt-Token (the ui gets it from the process that started the server),
         so another page of the browser cannot call the tool. Prints one line {"event": "ready", "port"}
         once it listens, for whoever started it (an event, not an answer).
@@ -62,15 +64,35 @@ class _HttpHandler(BaseHTTPRequestHandler):
         self._send(204)
 
     def _method_refuse(self):
-        self._send(405, {'code': -1, 'data': None, 'message': f'{self.command} is not taken: POST /api/{{name}}, GET /health'})
+        self._send(405, {'code': -1, 'data': None, 'message': f'{self.command} is not taken: POST /api/{{name}}, GET /health, GET /tutorial/{{path}}'})
 
     do_PUT = do_DELETE = do_PATCH = do_HEAD = _method_refuse
 
     def do_GET(self):
-        if self.path.split('?')[0] == '/health':
+        path = self.path.split('?')[0]
+        if path == '/health':
             self._send(200, {'code': 0, 'data': {'version': __version__, 'project': self.project_root}, 'message': ''})
             return
+        if path.startswith('/tutorial/'):
+            self._tutorial_file(path[len('/tutorial/'):])
+            return
         self._send(404, {'code': -2, 'data': None, 'message': 'POST /api/{name}'})
+
+    # a file of the static build of the tutorial: the file itself, or this shape when there is none
+    def _tutorial_file(self, sub_path: str):
+        from urllib.parse import unquote
+        from dmt.docpage.tutorial import tutorial_static_get
+        answer = tutorial_static_get(unquote(sub_path))
+        if answer is None:
+            self._send(404, {'code': -2, 'data': None, 'message': f'the tutorial has no static build holding {sub_path or "index.html"} (tutorial.sourceList, doc/dmt_impl_tutorial.md)'})
+            return
+        data, media = answer
+        self.send_response(200)
+        self.send_header('Content-Type', media)
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-cache')
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_POST(self):
         try:

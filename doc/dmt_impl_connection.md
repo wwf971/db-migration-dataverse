@@ -45,7 +45,7 @@ A **connection** is how a database is reached and as whom, a resource of its own
 
 | method | url | what it is |
 | --- | --- | --- |
-| `webapi` | `https://<org>.crm7.dynamics.com`, `http://<server>:<port>/<org>` | the Dataverse Web API (OData v4, `{url}/api/data/v{apiVersion}/`), which an on-premises database (8.0 and later) and the online one both expose: the one method used on both sides (`@react-doc-db-migration-tool/0-report-xrmtoolbox.md` §5) |
+| `webapi` | `https://<org>.crm7.dynamics.com`, `http://<server>:<port>/<org>` | the Dataverse Web API (OData v4, `{url}/api/data/v{apiVersion}/`), which an on-premises database (8.0 and later) and the online one both expose: the one method used on both sides (`@react-doc-apps/0-report-xrmtoolbox.md` §5) |
 | `local` | the folder of a local database (relative to the project) | [the local database](#the-local-database), for rehearsals and tests |
 
 ### Authentication

@@ -27,7 +27,7 @@ from typing import List, Optional
 
 from dmt.core.error import conflict, invalid, not_found
 from dmt.schema.frontend_object import ITEM_FOLDER, LIST_FILE, FrontendObject, object_folder_root
-from dmt.util.fileio import dir_make, text_write_atomic, yaml_dump, yaml_read, yaml_write_atomic
+from dmt.util.fileio import bytes_write_atomic, dir_make, text_write_atomic, yaml_dump, yaml_read, yaml_write_atomic
 from dmt.util.ids import id_new, time_stamp
 
 OBJECT_HEADER = ('A frontend object written by db-migration-tool: everything of it is in this folder (design: react-doc\n'
@@ -77,8 +77,17 @@ def write_guard() -> None:
 
 
 def _hash_of(text: str) -> str:
+    return _hash_of_bytes(text.encode('utf-8'))
+
+
+def _hash_of_bytes(data: bytes) -> str:
+    """the hash of a version's bytes, as react-doc's asset layer makes it (sha1 of the bytes)"""
     import hashlib
-    return hashlib.sha1(text.encode('utf-8')).hexdigest()
+    return hashlib.sha1(data).hexdigest()
+
+
+FILE_EXT_REGEX = re.compile(r'^[0-9a-z]{1,12}$')
+CONTENT_TYPE_REGEX = re.compile(r'^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$')
 
 
 def folder_name_of(object_id: str, name: str, type_id: str) -> str:
@@ -87,9 +96,13 @@ def folder_name_of(object_id: str, name: str, type_id: str) -> str:
     return f'{object_id}--{ascii_name[:48] or type_id}'
 
 
-def _version_of(version_id: str, text: str, note: str, prev: Optional[str]) -> dict:
+def _version_of(version_id: str, text: str, note: str, prev: Optional[str], data: Optional[bytes] = None,
+                dependency_list: Optional[List[dict]] = None) -> dict:
+    """a version of text, or of bytes (data: a file); dependency_list: what its data depends on
+    (react-doc main/doc_page_impl_asset.md#dependencies: [{ type: asset, itemId }])"""
+    raw = data if data is not None else text.encode('utf-8')
     return {'versionId': version_id, 'versionIdPrevList': [prev] if prev else [], 'time': time_stamp(), 'note': note or '',
-            'size': len(text.encode('utf-8')), 'hash': _hash_of(text), 'isLocked': False, 'dependencyList': []}
+            'size': len(raw), 'hash': _hash_of_bytes(raw), 'isLocked': False, 'dependencyList': list(dependency_list or [])}
 
 
 MANAGER_REF_REGEX = re.compile(r'^asset:[A-Za-z0-9_-]+/[0-9a-z]+$')
@@ -107,10 +120,22 @@ def manager_normalize(manager: Optional[dict]) -> Optional[dict]:
     return {'ref': ref, 'role': role} if role else {'ref': ref}
 
 
-def _item_create(item_dir: str, item_id: str, text: str, lang: str, owner: dict, note: str, manager: Optional[dict] = None) -> dict:
-    content_type, ext = lang_info_of(lang)
+def _item_create(item_dir: str, item_id: str, text: str, lang: str, owner: dict, note: str, manager: Optional[dict] = None,
+                 data: Optional[bytes] = None, content_type: str = '', file_ext: str = '', dependency_list: Optional[List[dict]] = None) -> dict:
+    """an item with its first version: text in a language, or bytes (data: a file, with its content type and
+    extension, in no language)"""
+    if data is None:
+        content_type, ext = lang_info_of(lang)
+    else:
+        ext = str(file_ext or 'bin').lower()
+        if not FILE_EXT_REGEX.match(ext):
+            raise invalid(f'the extension of a file is letters and digits: {file_ext!r}')
+        content_type = str(content_type or 'application/octet-stream')
+        if not CONTENT_TYPE_REGEX.match(content_type):
+            raise invalid(f'the content type of a file is a type and a subtype: {content_type!r}')
+        lang = ''
     version_id = id_new()
-    version = _version_of(version_id, text, note, None)
+    version = _version_of(version_id, text, note, None, data, dependency_list)
     meta = {'itemId': item_id, 'name': '', 'lang': lang, 'contentType': content_type, 'fileExt': ext, 'owner': owner,
             'versionIdHead': version_id, 'isDeleted': False, 'isLocked': False, 'timeCreated': version['time'],
             'versionList': [version], 'eventList': [{'eventType': 'create', 'time': version['time'], 'versionId': version_id}]}
@@ -119,7 +144,10 @@ def _item_create(item_dir: str, item_id: str, text: str, lang: str, owner: dict,
         if manager['ref'].endswith(f'/{item_id}'):
             raise invalid('an item does not manage itself')
         meta['manager'] = manager
-    text_write_atomic(os.path.join(item_dir, f'{version_id}.{ext}'), text)
+    if data is None:
+        text_write_atomic(os.path.join(item_dir, f'{version_id}.{ext}'), text)
+    else:
+        bytes_write_atomic(os.path.join(item_dir, f'{version_id}.{ext}'), data)
     yaml_write_atomic(os.path.join(item_dir, 'item.yaml'), meta)
     return meta
 
@@ -135,15 +163,16 @@ def _event_add(meta: dict, event: dict) -> None:
     meta['eventList'] = [*(meta.get('eventList') or []), event][-EVENT_KEEP:]
 
 
-def _item_version_add(item_dir: str, text: str, note: str) -> dict:
-    """a new version of an item, which becomes its head; unchanged text writes nothing"""
+def _item_version_add(item_dir: str, text: str, note: str, dependency_list: Optional[List[dict]] = None) -> dict:
+    """a new version of an item, which becomes its head; unchanged text writes nothing. dependency_list: what
+    the new data depends on (None: those of the head kept)"""
     meta = _item_meta(item_dir)
     head = meta.get('versionIdHead')
     current = next((one for one in meta.get('versionList') or [] if one.get('versionId') == head), None)
     if current and current.get('hash') == _hash_of(text):
         return current
     version_id = id_new()
-    version = _version_of(version_id, text, note, head)
+    version = _version_of(version_id, text, note, head, None, dependency_list if dependency_list is not None else (current or {}).get('dependencyList'))
     text_write_atomic(os.path.join(item_dir, f'{version_id}.{meta.get("fileExt") or "yaml"}'), text)
     meta['versionList'] = [*(meta.get('versionList') or []), version]
     meta['versionIdHead'] = version_id
@@ -218,9 +247,10 @@ def _item_version_lock_set(item_dir: str, version_id: str, is_locked: bool, note
     return version
 
 
-def _item_write_in_place(item_dir: str, text: str) -> None:
+def _item_write_in_place(item_dir: str, text: str, dependency_list: Optional[List[dict]] = None) -> None:
     """the head of an item rewritten where it is (the asset layer's save mode inPlace): the entry, and
-    an asset whose head is not locked (ObjectWriter.asset_write). A locked version is never rewritten"""
+    an asset whose head is not locked (ObjectWriter.asset_write). A locked version is never rewritten.
+    dependency_list: what the data depends on now (None: kept)"""
     meta = _item_meta(item_dir)
     head = meta.get('versionIdHead')
     if meta.get('isLocked') or any(one.get('versionId') == head and one.get('isLocked') for one in meta.get('versionList') or []):
@@ -229,6 +259,8 @@ def _item_write_in_place(item_dir: str, text: str) -> None:
     for version in meta.get('versionList') or []:
         if version.get('versionId') == head:
             version.update({'size': len(text.encode('utf-8')), 'hash': _hash_of(text)})
+            if dependency_list is not None:
+                version['dependencyList'] = list(dependency_list)
     _event_add(meta, {'eventType': 'updateInPlace', 'time': time_stamp(), 'versionId': head})
     yaml_write_atomic(os.path.join(item_dir, 'item.yaml'), meta)
 
@@ -309,10 +341,25 @@ class ObjectWriter:
 
     # ---------- the assets
     def asset_create(self, kind: str, key: str, text: str, lang: str = 'yaml', name: str = '', path_list: Optional[List[str]] = None,
-                     partition: str = 'main', group_path: str = '', note: str = '', manager: Optional[dict] = None) -> dict:
+                     partition: str = 'main', group_path: str = '', note: str = '', manager: Optional[dict] = None,
+                     dependency_list: Optional[List[dict]] = None) -> dict:
         """a new asset: the item in the folder of the object, declaring it, then its record in the
         list of its partition. manager: the item fully managing it ({ ref: asset:{store}/{itemId}, role? }).
+        dependency_list: what its data depends on. Answers the record"""
+        return self._asset_create(kind, key, name, path_list, partition, group_path,
+                                  lambda item_dir, item_id: _item_create(item_dir, item_id, text, lang, {'ref': self.obj.ref}, note, manager,
+                                                                         dependency_list=dependency_list))
+
+    def asset_file_create(self, kind: str, key: str, data: bytes, content_type: str, file_ext: str, name: str = '',
+                          partition: str = 'main', group_path: str = '', note: str = '', manager: Optional[dict] = None) -> dict:
+        """a new asset whose data is a file: its bytes, with their content type and extension, in no language
+        (an image a card of a drawing shows: react-doc main/doc_page_impl_asset.md#files-of-a-components-data).
         Answers the record"""
+        return self._asset_create(kind, key, name, None, partition, group_path,
+                                  lambda item_dir, item_id: _item_create(item_dir, item_id, '', '', {'ref': self.obj.ref}, note, manager,
+                                                                         data=bytes(data), content_type=content_type, file_ext=file_ext))
+
+    def _asset_create(self, kind: str, key: str, name: str, path_list: Optional[List[str]], partition: str, group_path: str, item_make) -> dict:
         write_guard()
         if not KEY_REGEX.match(key or ''):
             raise invalid(f'the key of an asset is letters, digits, "_", "." and "-": {key!r}')
@@ -321,7 +368,7 @@ class ObjectWriter:
                 raise conflict(f'the object {self.obj.name} has an asset {key} already')
             item_id = id_new()
             item_dir = os.path.join(self.obj.item_dir, partition, *[part for part in (group_path or kind).split('/') if part], item_id)
-            _item_create(item_dir, item_id, text, lang, {'ref': self.obj.ref}, note, manager)
+            item_make(item_dir, item_id)
             record = {'key': key, 'kind': kind, 'itemId': item_id}
             if name:
                 record['name'] = name
@@ -346,9 +393,10 @@ class ObjectWriter:
                 raise not_found(f'the object {self.obj.name} has no asset {key}')
             return _item_version_add(folder, text, note)
 
-    def asset_write(self, key: str, text: str, note: str = '') -> dict:
+    def asset_write(self, key: str, text: str, note: str = '', dependency_list: Optional[List[dict]] = None) -> dict:
         """the asset written as the asset layer saves by default: its head rewritten in place, unless the
-        head is locked, then a new version made from it. Answers { version, isNew }; unchanged text writes nothing"""
+        head is locked, then a new version made from it. Answers { version, isNew }; unchanged text writes nothing.
+        dependency_list: what the data depends on now (None: those of the head kept)"""
         write_guard()
         with _lock:
             folder = self._item_dir_require(key)
@@ -358,9 +406,9 @@ class ObjectWriter:
             if current and current.get('hash') == _hash_of(text):
                 return {'version': current, 'isNew': False}
             if current and not current.get('isLocked'):
-                _item_write_in_place(folder, text)
+                _item_write_in_place(folder, text, dependency_list)
                 return {'version': next(one for one in _item_meta(folder)['versionList'] if one.get('versionId') == head), 'isNew': False}
-            return {'version': _item_version_add(folder, text, note), 'isNew': True}
+            return {'version': _item_version_add(folder, text, note, dependency_list), 'isNew': True}
 
     def asset_version_lock_set(self, key: str, version_id: str, is_locked: bool, note: Optional[str] = None) -> dict:
         write_guard()

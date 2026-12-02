@@ -1,4 +1,4 @@
-import { ActionMenu } from '../components/index.jsx';
+import { ActionMenu } from '@wwf971/react-comp-misc/mui';
 import { store } from '../store.js';
 import { optionSetExcel } from './option-set-excel.jsx';
 import { erDiagramHtml } from './er-diagram-html.jsx';

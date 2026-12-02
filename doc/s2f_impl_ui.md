@@ -147,6 +147,8 @@ There are three **playgrounds**, one per conversion: SQL to FetchXML, T-SQL to C
 
 A query written as something else (*Written as* on its page) moves to the tree of the other conversion, the last there, out of its group.
 
+**The lists of the pages are put in order too** (`ReorderTable`): the queries of a conversion and its groups (the page of the conversion), the queries or the texts of a group (the page of the group), the T-SQL texts (their page). Each lists its things as the tree reads top to bottom, and a row dragged by its handle, or moved by up and down at the end of its row, is put among its own siblings by the same move as the tree's ([s2f_impl_query.md](s2f_impl_query.md#the-tree-of-a-conversion)); a row is put into another group in the tree alone.
+
 ## When a text is translated
 
 **The reader decides**, with the switch labelled **Translation** beside the button **Translate** (remembered: `s2f.translateMode`, [Remembered state](dmt_impl_config.md#remembered-state)). The label says what the switch is about, and each option says when it acts in its tooltip: options that read naturally alone (*As I type*) leave the reader to guess what they are about.

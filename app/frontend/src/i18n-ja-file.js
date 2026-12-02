@@ -81,6 +81,8 @@ export const JA_FILE = {
   'Import a file…': 'ファイルを取り込む…',
   'Export {name}…': '{name} をエクスポート…',
   'Export…': 'エクスポート…',
+  'Export as a file…': 'ファイルとしてエクスポート…',
+  'Import from a file…': 'ファイルから取り込む…',
   'A browser gives no path of a file: import it instead, or drop it on the window': 'ブラウザーではファイルの場所が分かりません。代わりに取り込むか、ウィンドウにドロップしてください',
   // the dialogs of the system, and what an action said
   'Open a file as External': 'ファイルを外部ファイルとして開く',

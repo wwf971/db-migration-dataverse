@@ -2,7 +2,7 @@
 // built in: nobody makes, renames or removes one. A database names one when it is made and keeps
 // it; the page of one says what it is, whether a driver speaks it, and which databases do.
 import { observer } from 'mobx-react-lite';
-import { CardColumns } from '../components/CardColumns.jsx';
+import { CardColumns } from '@wwf971/react-comp-misc/mui/CardColumns.jsx';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import CardActionArea from '@mui/material/CardActionArea';
@@ -10,7 +10,7 @@ import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
-import { ActionButton, Empty, Page, PartCard, ResourceIcon, ResourceLinkList, Section, StatusChip } from '../components/index.jsx';
+import { ActionButton, Empty, Page, PartCard, ResourceIcon, ResourceLinkList, Section, StatusChip } from '@wwf971/react-comp-misc/mui';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 

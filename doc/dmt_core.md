@@ -93,6 +93,24 @@ Two things are not items, on purpose:
 
 The rule, its implementation and the types of example: [dmt_impl_example.md](dmt_impl_example.md#isolation).
 
+## The order of a list
+
+**A list of things a person makes and names, whose order means nothing of its own, stands in the order the person gives it**: a row or an icon dragged to another place (`ReorderTable`, `ItemGallery` of react-comp-misc's Material UI kit, `@react-comp-misc/mui/README.md#ranks`), and the side panel shows the things in that order too. Each thing keeps a **rank** (`rank`, a text of `backend/dmt/util/rank.py`, compared as texts are), and **a thing gets its rank the first time its order has to be kept**: a list nobody has dragged has no ranks, the ranked come first by rank, the unranked after them in the order they were made. A move gives the thing a rank between its new neighbours, and ranks the unranked it passes; nothing else is written. The api of each is `{kind}/move { id, before?, after? }` (right before one, right after one, or the last with neither).
+
+**The things of one data folder are put in order among themselves** (`backend/dmt/core/resource_order.py`): the folders stand together, in the order their first thing comes, so an example instance is ordered within itself and nothing of another folder is written when one of its things moves; dropped beside a thing of another folder, it moves nothing, and the app says why. **A place in a list is no change of the thing**: its rank is written in place, never as a version of it, and a plan keeps its rank beside its versions ([A document in versions](dmt_core_plan.md#a-document-in-versions)). **A copy read from a file comes unranked** (`pack_rank_dropped` of `dmt/file/file_import.py`): the rank it had where it was written placed it among other things, none of which are here; it stands after the ranked until it is moved. A file opened as External keeps its rank (a data folder of its own).
+
+| list | kept | api |
+| --- | --- | --- |
+| connections | `rank` of the connection, one order for all of them | `connection/move` ([dmt_core_connection.md](dmt_core_connection.md)) |
+| databases | `rank` of the database | `database/move` ([dmt_core_database.md](dmt_core_database.md)) |
+| migration plans, migration check plans | `rank` of its draft (`{id}.draft`) | `mig-plan/move`, `check/plan/move` ([dmt_core_plan.md](dmt_core_plan.md#a-document-in-versions)) |
+| diagrams, the places they are imported from | `rank` of the diagram, of the source | `diagram/move`, `diagram/source/move` ([dmt_core_diagram.md](dmt_core_diagram.md)) |
+| the scopes of a holder | `rank` of the scope, among those of its type | `scope/move` ([dmt_core_scope.md](dmt_core_scope.md#in-the-app)) |
+| the items of a scope | `rank` of the item | `scope/item/move` ([dmt_core_scope.md](dmt_core_scope.md)) |
+| the queries, the T-SQL texts and their groups of sql2fetchxml | `rank` of each in its entry, among its place | `sql2fetchxml/tree/move` ([s2f_impl_query.md](s2f_impl_query.md#the-tree-of-a-conversion)) |
+
+**A list whose order means something keeps it, and is not dragged**: the executions and the reports (by when), a migration order (computed), the check actions of a plan (run in that order), the layers of the config (by precedence), the connections of a database (the first is its default), and what a plan holds in its versions (its table maps, its tables, its rules: a move there is a change of the plan). Every log, version and problem stands as it happened. A list shown sorted by a column, on top of the ranks, is for later (`@react-comp-misc/mui/README.md#order-todo`).
+
 ## Principles
 
 **The principles of the tool are one document, [dmt_core_principle.md](dmt_core_principle.md)**, those of the model among them ([The model](dmt_core_principle.md#the-model): example data managed and never mixed, work on what is of concern, freeze what is run into a resource of its own, **depend by name and tolerate what is not found**, roles belong to the relation, reading is an action, a problem never an exception, a document a person works on kept in versions, never overwrite in the target). Every change keeps them.

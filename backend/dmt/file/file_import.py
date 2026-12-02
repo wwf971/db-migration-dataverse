@@ -82,10 +82,24 @@ def pack_place(project, pack: dict, folder: str, key: Optional[str] = None) -> d
     return {'key': key, 'kind': kind, 'name': placed.get('name') or key, 'path': path_of(kind, key), 'folder': folder, 'keyBefore': placed.get('keyBefore')}
 
 
+def pack_rank_dropped(pack: dict) -> dict:
+    """the pack without the rank of its main item: a copy has no place among the things of this workspace
+    yet, so it comes unranked, after the ranked, whatever rank it had where it was written
+    (doc/dmt_core.md#the-order-of-a-list)"""
+    item_list = []
+    for one in pack.get('itemList') or []:
+        data = one.get('data')
+        if one.get('part') == '' and isinstance(data, dict) and 'rank' in data:
+            one = {**one, 'data': {key: value for key, value in data.items() if key != 'rank'}}
+        item_list.append(one)
+    return {**pack, 'itemList': item_list}
+
+
 def pack_import(project, pack: dict) -> dict:
-    """a copy of the pack in the workspace, in the data folder of what it names: { key, kind, name, path,
-    folder, keyBefore?, needList }"""
+    """a copy of the pack in the workspace, in the data folder of what it names, unranked: { key, kind,
+    name, path, folder, keyBefore?, needList }"""
     from dmt.core.isolation import folder_for
+    pack = pack_rank_dropped(pack)
     need = need_resolve(project, pack)
     folder = folder_for(project, [('key', one['key']) for one in need if one['isFound']], f'the {kind_declared(pack["kind"])["label"].lower()} {pack.get("name") or ""}'.strip())
     if folder.startswith('external/'):

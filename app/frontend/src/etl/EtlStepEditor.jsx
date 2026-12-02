@@ -26,7 +26,7 @@ import ArrowUpwardOutlined from '@mui/icons-material/ArrowUpwardOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import EastOutlined from '@mui/icons-material/EastOutlined';
 import { apiCall } from '../api.js';
-import { COMPACT_FIELD_SX } from '../components/index.jsx';
+import { COMPACT_FIELD_SX } from '@wwf971/react-comp-misc/mui';
 import { t } from '../i18n.js';
 import { ETL_OP_BY, ETL_TYPE_CLASS_LIST, etlOpGroupList, opIsFit, stepParamText, stepParamValue, stepProblem, typeClassAfter } from './etl-op.js';
 

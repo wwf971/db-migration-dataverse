@@ -22,6 +22,8 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const reactDoc = reactDocLocate();
 // the components a doc page gives the diagrams (property editor, color picker, path bar): src/diagram/DiagramHost.jsx
 const reactCompMisc = reactCompMiscLocate({ reactDoc });
+// how this app takes react-comp-misc's entries and the libraries its Material UI kit draws with
+const { kitAliasList, kitDedupeList } = requireHere(path.join(reactCompMisc, 'mui', 'vite.cjs'));
 // The build targets (app-target.yaml, doc/dmt_impl_build.md#build-targets): one built renderer serves
 // every target, so the pages are handed all of them and find theirs when they open
 // (window.dmtTarget: the one the app names, else ?target=, else the first). Each carries its icon as
@@ -58,11 +60,12 @@ export default defineConfig({
       { find: /^.*\/frontend\/UICommon\.js$/, replacement: path.join(here, 'src/diagram/diagram-ui-common.jsx') },
       { find: '@react-doc', replacement: reactDoc },
       { find: '@react-comp-misc', replacement: reactCompMisc },
-      // what a module of react-doc imports of it by its name (its index), the same copy: never one found
-      // only through a workspace above the checkouts
-      { find: /^@wwf971\/react-comp-misc$/, replacement: path.join(reactCompMisc, 'src', 'index.js') },
+      // react-comp-misc by its name: the index of its mobx part (what a module of react-doc imports) and
+      // the Material UI kit (mui/), the same copy: never one found only through a workspace above the
+      // checkouts (@react-comp-misc/mui/README.md#an-app-built-by-vite)
+      ...kitAliasList(reactCompMisc),
     ],
-    dedupe: ['react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit', '@codemirror/state', '@codemirror/view', '@codemirror/language', '@lezer/common', '@lezer/highlight',
+    dedupe: [...kitDedupeList(reactCompMisc), 'react', 'react-dom', '@emotion/react', '@emotion/styled', 'mobx', 'mobx-react-lite', '@xyflow/react', 'lucide-react', 'yaml', 'html-to-image', 'unist-util-visit', '@codemirror/state', '@codemirror/view', '@codemirror/language', '@lezer/common', '@lezer/highlight',
       // the markdown and MDX libraries of react-doc's editing modules, which the create panel of a diagram reaches (EditSourceSurface, CardCompEntry)
       '@mdx-js/mdx', 'remark', 'remark-gfm', 'remark-math', 'rehype-katex', 'mdast-util-to-hast', 'hast-util-to-jsx-runtime', 'vfile', 'fumadocs-core'],
   },

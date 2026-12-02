@@ -7,12 +7,12 @@
 ## Running it
 
 ```sh
-main/backend/script-cli/dmt <command>         # from the source; python 3.8+ with pyyaml and requests
-DMT_PYTHON=/path/to/python script-cli/dmt …   # another python
-python -m dmt <command>                       # with main/backend on PYTHONPATH
+db-migration/backend/script-cli/dmt <command>    # from the source; python 3.8+ with pyyaml and requests
+DMT_PYTHON=/path/to/python script-cli/dmt …      # another python
+python -m dmt <command>                          # with db-migration/backend on PYTHONPATH
 ```
 
-`ntlm` needs `requests_ntlm`; react-doc is found as [dmt_impl_doc_page.md](dmt_impl_doc_page.md#where-react-doc-is) says. The tests: `cd main/backend && python -m unittest discover -s tests -t .`.
+`ntlm` needs `requests_ntlm`; react-doc is found as [dmt_impl_doc_page.md](dmt_impl_doc_page.md#where-react-doc-is) says. The tests: `cd db-migration/backend && python -m unittest discover -s tests -t .`.
 
 ## Commands
 

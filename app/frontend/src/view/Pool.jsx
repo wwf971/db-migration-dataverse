@@ -2,7 +2,7 @@
 // database, each an account of its own, which an execution works through side by side. The page of
 // a pool draws its connections as a block map, in the state its last test found them.
 import { useEffect, useState } from 'react';
-import { CardColumns } from '../components/CardColumns.jsx';
+import { CardColumns } from '@wwf971/react-comp-misc/mui/CardColumns.jsx';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -16,9 +16,9 @@ import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import GroupAddOutlined from '@mui/icons-material/GroupAddOutlined';
 import PowerOutlined from '@mui/icons-material/PowerOutlined';
-import { BlockMap } from '../components/BlockMap.jsx';
+import { BlockMap } from '@wwf971/react-comp-misc/mui/BlockMap.jsx';
 import { POOL_STATE_LIST, poolBlockMap } from '../blockmap/block-data.js';
-import { ActionButton, Empty, Page, ResourceIcon, Section, StatusChip } from '../components/index.jsx';
+import { ActionButton, Empty, Page, ResourceIcon, Section, StatusChip } from '@wwf971/react-comp-misc/mui';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
 import { MessageSection } from './Message.jsx';

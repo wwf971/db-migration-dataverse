@@ -33,9 +33,11 @@ import { parse as yamlParse, stringify as yamlStringify } from 'yaml';
 import { switchDocNormalize, switchProviderFromDoc } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram-switch/SwitchData.js';
 import { migrationModelBuild } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationData.js';
 import { migrationProviderBuild } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/migration/MigrationScenes.js';
-import { ActionButton, ActionMenu, DataTable, DetailDialog, Empty, FormDialog, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, Section, SelectField, StatusChip, timeShort } from '../components/index.jsx';
-import { CheckList, NameField, nameDefault } from '../components/FormFields.jsx';
-import { CodeEditor } from '../components/CodeEditor.jsx';
+import { ActionButton, ActionMenu, DataTable, DetailDialog, Empty, FormDialog, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, Section, SelectField, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
+import { CheckList, NameField, nameDefault } from '@wwf971/react-comp-misc/mui/FormFields.jsx';
+import { CodeEditor } from '@wwf971/react-comp-misc/mui/CodeEditor.jsx';
+import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
+import { listPlace } from '../list-place.js';
 import { DiagramScenes, DiagramView } from '../diagram/DiagramHost.jsx';
 import { act } from './dialog-act.js';
 import { KIND } from '../resource.js';
@@ -133,9 +135,12 @@ export const DiagramList = observer(function DiagramList() {
       lead={t('Explanations drawn as card diagrams, each attached to the resources it explains: held by the workspace, or imported from a doc page or a file, keeping what it took last so it is drawn whatever became of its source. A diagram is never needed: nothing reads it but a person.')}
       action={<ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('diagram-create')}>{t('New diagram')}</ActionButton>}>
       <Section>
-        <DataTable rowList={diagramList} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/diagram/${row.id}`)} empty="No diagram yet."
+        {/* in the order a person gives them, those of each data folder among themselves (doc/dmt_core.md#the-order-of-a-list) */}
+        <ReorderTable rowList={diagramList} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/diagram/${row.id}`)} empty="No diagram yet."
+          onReorder={(next, { row, to }) => store.orderMove('diagram/move', { next, to, row, listKey: 'diagramList', ...store.orderInFolderOf(row) })} disabledWhy={store.orderWhy} labelOf={(row) => row.name}
           columnList={[
-            { key: 'name', title: 'Diagram', render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
+            // a long name (a document and its scene) breaks between its words where the table is short of room
+            { key: 'name', title: 'Diagram', render: (row) => <NameCell name={row.name} isExample={row.isExample} isWrapAllowed /> },
             { key: 'format', title: 'Drawn as', isNoWrap: true, render: (row) => formatLabelOf(row.format) },
             { key: 'origin', title: 'Held or imported', render: (row) => (row.origin === 'import'
               ? <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', minWidth: 200 }}><span>{t('from {source}', { source: row.import?.sourceName ?? '' })}</span>
@@ -146,7 +151,9 @@ export const DiagramList = observer(function DiagramList() {
       </Section>
       <Section title={t('Where they are imported from')} lead={t('A doc page (a folder) or a file, named once by a path relative to the workspace or absolute: every diagram imported from it follows when it is relinked.')}>
         {sourceList === null ? null : (
-          <DataTable rowList={sourceList} rowKey={(row) => row.id} empty="No source yet: import a diagram to name one."
+          <ReorderTable rowList={sourceList} rowKey={(row) => row.id} empty="No source yet: import a diagram to name one."
+            onReorder={(next, { row, to }) => store.orderMove('diagram/source/move', { next, to, row, ...store.orderInFolderOf(row), onPlace: (beside) => setSourceList(listPlace(sourceList, row.id, beside)) })}
+            disabledWhy={store.orderWhy} labelOf={(row) => row.name}
             columnList={[
               { key: 'name', title: 'Import source', render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
               { key: 'path', title: 'Path', render: (row) => <Tooltip title={row.pathResolved} disableInteractive><Box component="span" sx={{ whiteSpace: 'nowrap' }}>{row.path}</Box></Tooltip> },

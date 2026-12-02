@@ -587,6 +587,13 @@ export const JA_CHECK = {
   'Missing in the target': '移行先に欠落',
   'Several rows by its key': 'キーに複数行が該当',
   'Could not be judged': '判定不可',
+  // why a row was not judged (check-data.js NOT_JUDGED_CAUSE_LABEL, notJudgedOf)
+  'Its key could not be made': 'キーを作成できません',
+  'Its key is empty': 'キーが空です',
+  'A step refused its value': 'ステップが値を受け付けません',
+  'A record its lookup refers to is not there': '参照先のレコードがありません',
+  'Not in the source any more': '移行元にもうありません',
+  'Empty columns of its key': 'キーの空の列',
   Same: '一致',
   Missing: '欠落',
   Ambiguous: '複数該当',
@@ -1309,12 +1316,13 @@ export const JA_CHECK = {
   'the rows of the set these conditions keep': 'セットの行のうち、条件に合う行',
   'the rows of the set, read by their ids': 'セットの行（ID で読み取り）',
   // an execution derived from another (view/CheckExecDerive.jsx, view/CheckExec.jsx; doc/chk_impl.md#a-derived-execution):
-  // derive 導出 · derived execution 導出した検証実行 · checked again 再検証
-  'derived from {exec}: its {outcomes} rows': '{exec} から導出：その{outcomes}の行',
+  // derive 派生 · derived execution 派生した検証実行 · derived from 派生元 · checked again 再検証
+  'derived from {exec}: its {outcomes} rows': '{exec} から派生：その{outcomes}の行',
   'its {outcomes} rows': 'その{outcomes}の行',
-  'Derive an execution…': '検証実行を導出…',
-  'Derive an execution of {name}': '{name} から検証実行を導出',
-  'It holds no plan as frozen, so nothing can be derived from it.': '固定した計画がないため、導出できません。',
+  'Derive an execution…': '検証実行を派生…',
+  'Derived from the execution': '派生元',
+  'Derive an execution of {name}': '{name} から検証実行を派生',
+  'It holds no plan as frozen, so nothing can be derived from it.': '固定した計画がないため、派生できません。',
   'It is going: what it finds changes while it goes. Pause it first, or let it end.': '実行中です：実行中は結果が変わります。先に一時停止するか、終わるまでお待ちください。',
   'It has checked nothing yet: run it first.': 'まだ何も検証していません：先に実行してください。',
   'The plan {exec} froze, narrowed to the rows it checks again: {rows} rows by {count} actions, each reading the set of its rows.':
@@ -1344,7 +1352,7 @@ export const JA_CHECK = {
   'counted again': '数え直し',
   'Make this execution?': 'この検証実行を作成しますか？',
   'An execution like any other, run when you choose. It runs the plan {name} froze, narrowed to these rows, says it was derived from {name}, and follows none of it.':
-    'ほかの検証実行と同じく、好きなときに実行できます。{name} が固定した計画を、これらの行に絞り込んで実行します。{name} から導出したことを記録しますが、それを参照し続けることはありません。',
+    'ほかの検証実行と同じく、好きなときに実行できます。{name} が固定した計画を、これらの行に絞り込んで実行します。{name} から派生したことを記録しますが、それを参照し続けることはありません。',
   'the {outcomes} rows': '{outcomes}の行',
   '{count} actions: {rows} rows, {again} counted again': 'アクション {count} 件：{rows} 行、{again} 件は数え直し',
   '1 row': '1 行',

@@ -14,7 +14,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { SelectField } from '../components/index.jsx';
+import { SelectField } from '@wwf971/react-comp-misc/mui';
 import { t } from '../i18n.js';
 import { scopeGroupNameList, scopeOfRef, scopeOptionListBuild, scopeRefKeyOf, scopeRefOfKey, scopeRefText } from './scope-data.js';
 

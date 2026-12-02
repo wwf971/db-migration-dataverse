@@ -58,6 +58,7 @@ execution ────── the plan as it was, run by the engine (dmt_impl_exe
 
 - A plan made is its first version; the examples save what they change as a second. A version is never removed (its number is its place among them).
 - **The scopes of a plan** (`{id}.scope.{scope}`) are kept beside its versions, not in them: a version names a scope by its id, and holds it against what it is given each time.
+- **Where a plan stands among the plans of its kind** is kept beside its versions too: `rank` of its draft (`{ base, document, rank? }`), written in place by `{api}/move { id, before?, after? }` and kept whatever is saved, discarded or checked out, so putting plans in order makes no version and no change not saved ([The order of a list](dmt_core.md#the-order-of-a-list)). The plans of each data folder are ordered among themselves; a plan never moved has none and comes after those that have one, in the order the plans were made.
 - **A plan opened from a file** (External, [dmt_impl_file.md](dmt_impl_file.md)) is its file: one version, saved into the file (its back kept), refused a new version, locked by no execution.
 - **What a plan computes is never kept in it.** A migration plan's operator nodes and actions, a check plan's specs, what is of concern, what is not found as expected: each is computed when the plan is read, so nothing derived goes stale and nothing asks to be derived again. What must not change is frozen by the execution that runs it ([Frozen by an execution](#frozen-by-an-execution)).
 

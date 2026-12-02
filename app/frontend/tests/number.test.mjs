@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 let server, numberNormalize, numberTextRead, numberBaseOf, numberDragValue;
 before(async () => {
   server = await createServer({ configFile: 'frontend/vite.config.mjs', server: { middlewareMode: true, ws: false }, appType: 'custom' });
-  ({ numberNormalize, numberTextRead, numberBaseOf, numberDragValue } = await server.ssrLoadModule('/src/components/number-value.js'));
+  ({ numberNormalize, numberTextRead, numberBaseOf, numberDragValue } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/number-value.js'));
 });
 after(async () => { await server?.close(); });
 

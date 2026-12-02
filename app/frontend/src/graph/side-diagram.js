@@ -29,8 +29,8 @@
 // row (cross-entry lines: a query to the version of the T-SQL text it takes its text from, in the
 // tree of another kind), or at what stands in for it when it is folded away.
 import { t } from '../i18n.js';
-import { iconTreeBuild } from '../components/icon-tree-data.js';
-import { treeHeadMarkOf } from '../components/tree-data.js';
+import { iconTreeBuild } from '@wwf971/react-comp-misc/mui/icon-tree-data.js';
+import { treeHeadMarkOf } from '@wwf971/react-comp-misc/mui/tree-data.js';
 import { TEXT_ANCHOR_GAP } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CardIconData.js';
 import { DEFAULTS, LINE, LINE_RELATED, handleOf, iconNodeBuild, textHandleFinish, titleRiseOf } from './graph-diagram.js';
 

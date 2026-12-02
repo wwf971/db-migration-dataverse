@@ -368,6 +368,9 @@ export const JA_SCOPE = {
   'Held where it was written': '書き出し元での所属',
   'Import this scope?': 'このスコープを取り込みますか？',
   'A copy, saying where it came from: what becomes of what it was taken from changes nothing of it.': '取り込み元を記録したコピーです。取り込み元が変わっても影響はありません。',
+  // the scopes of a holder put in order (ScopeSection, scope/move)
+  'A scope is put in order among the scopes of its own kind only (of tables, or of option sets): drop it beside one of them.':
+    'スコープの並べ替えは同じ種類（テーブルのスコープ、または選択肢セットのスコープ）の中だけです。そのいずれかの隣にドロップしてください。',
 };
 
 // the texts the backend words with a number or a name in them ($1, $2: what the pattern caught)

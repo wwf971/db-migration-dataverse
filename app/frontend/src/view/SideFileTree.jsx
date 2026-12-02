@@ -15,8 +15,8 @@
 import { useMemo } from 'react';
 import { observer } from 'mobx-react-lite';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { ExampleMark, ExternalMark, ResourceIcon } from '../components/index.jsx';
-import { TreeView } from '../components/TreeView.jsx';
+import { ExampleMark, ExternalMark, ResourceIcon } from '@wwf971/react-comp-misc/mui';
+import { TreeView } from '@wwf971/react-comp-misc/mui/TreeView.jsx';
 import { SIDE_TREE_HEAD, sideRelationNoteOf } from '../graph/side-diagram.js';
 import { pathIsRenamable } from '../resource.js';
 import { store } from '../store.js';

@@ -18,8 +18,8 @@
 //                      scene at a time on the canvas)
 //   diagramRegistry    the kinds a diagram of the app may draw: the base series, Dataverse, scenes
 //
-// This module and src/components/ are shared with another app (zatelier-drawboard, beside the
-// repository: @react-doc-db-migration-tool/AGENTS.md). What differs between the apps is given, never
+// This module is shared with other apps (zatelier-drawboard, beside the
+// repository: @react-doc-apps/AGENTS.md). What differs between the apps is given, never
 // imported: a registry (registry, default the one of this app), and the services a page would give
 // (services: { assetStore } for the items a document of scenes mounts)
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -40,11 +40,11 @@ import { StoreContext } from '@react-doc/main/frontend/src/store/context.js';
 import { DocEventRouter } from '@react-doc/main/frontend/src/lib/doc-event.js';
 import { DocCellStore } from '@react-doc/main/frontend/src/store/DocCellStore.ts';
 import { DocSlashStore } from '@react-doc/main/frontend/src/store/DocSlashStore.ts';
-import PropEditor from '@react-comp-misc/src/app/prop-editor/PropEditor.jsx';
-import ColorPicker from '@react-comp-misc/src/app/color-picker/ColorPicker.jsx';
-import { createColorPickerStore } from '@react-comp-misc/src/app/color-picker/colorPickerStore.js';
-import PathBar from '@react-comp-misc/src/component/path/PathBar.jsx';
-import NumValue from '@react-comp-misc/src/component/button/NumValue.jsx';
+import PropEditor from '@react-comp-misc/mobx/app/prop-editor/PropEditor.jsx';
+import ColorPicker from '@react-comp-misc/mobx/app/color-picker/ColorPicker.jsx';
+import { createColorPickerStore } from '@react-comp-misc/mobx/app/color-picker/colorPickerStore.js';
+import PathBar from '@react-comp-misc/mobx/component/path/PathBar.jsx';
+import NumValue from '@react-comp-misc/mobx/component/button/NumValue.jsx';
 import { DocEditBlockFloatContext } from '@react-doc/main/comp-doc/edit/DocEditDocContext.js';
 import { DocPanelStandalone } from '@react-doc/main/comp-doc/popup/DocPanelStandalone.jsx';
 import { DiagramERView } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CardDiagram.jsx';

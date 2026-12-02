@@ -91,4 +91,24 @@ export const JA_CORE = {
   'not caught': '捕捉されなかったエラー',
   'a promise no action waited for': 'どの操作も待っていなかった非同期処理',
   'said by the app': 'アプリが表示したエラー',
+  // the tutorial: a doc page outside the tool (doc/dmt_impl_tutorial.md)
+  'Tutorial': 'チュートリアル',
+  'Look again': 'もう一度探す',
+  'Open on its own': '単独で開く',
+  'Nothing is found to open.': '開けるものが見つかっていません。',
+  'Looking for the tutorial…': 'チュートリアルを探しています…',
+  'Shown from {place} ({kind})': '{place} から表示（{kind}）',
+  'a page served': '配信中のページ',
+  'a static build': '静的ビルド',
+  'an html file': 'HTML ファイル',
+  'The tutorial is not found: none of the places the settings name answers.': 'チュートリアルが見つかりません。設定で指定したどの場所も応答しませんでした。',
+  'Place': '場所',
+  'What it would be': '想定した形式',
+  'Why not': '理由',
+  'The tutorial is a doc page kept outside the tool (db-migration-doc). Serve it (launch-dev db-mig-doc), or build it where a place names (react-doc build db-migration-doc --out db-migration-doc-build), or name where it is in tutorial.sourceList of config.yaml in the data folder.':
+    'チュートリアルは、ツールの外にあるドキュメントページ（db-migration-doc）です。配信する（launch-dev db-mig-doc）か、指定した場所にビルドする（react-doc build db-migration-doc --out db-migration-doc-build）か、データフォルダーの config.yaml の tutorial.sourceList に場所を指定してください。',
+  // a list put in the person's order (store.orderMove, doc/dmt_core.md#the-order-of-a-list)
+  'It is put in order among the things of its own data folder only (your data, or its example instance): drop it beside one of them.':
+    '並べ替えは同じデータフォルダー（実データ、またはそのサンプルデータ）の中だけです。そのいずれかの隣にドロップしてください。',
+  'The last move is being kept: a moment.': '直前の並べ替えを保存しています。少しお待ちください。',
 };

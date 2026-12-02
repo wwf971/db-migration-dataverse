@@ -1,15 +1,20 @@
 // The state of the app (doc/dmt_impl_ui.md#the-store): the workspace, its resources as the
 // backend answered them last (their graph, and the lists the pages show), the path shown and where
 // the reader was before, what is being done. The backend is the truth: after a write everything is
-// read again, never patched here.
+// read again, never patched here (a thing dragged into another place of a list stands there until it
+// is: orderMove).
 import { makeAutoObservable, observable, runInAction } from 'mobx';
 import { ApiError, apiCall, backendGet } from './api.js';
-import { timeNowText } from './components/time-text.js';
+import { timeNowText } from '@wwf971/react-comp-misc/mui/time-text.js';
 import { language, t } from './i18n.js';
 import { ResourceGraph, pathNormalize, pathRead } from './resource.js';
 import { target } from './target.js';
 import { uiState } from './ui-state.js';
 import { TOOL, pathIsBase, pathIsShown, toolOfPath, toolShownOf } from './tool.js';
+import { besideOf, listPlace } from './list-place.js';
+
+// the busy key of a thing put in order (orderMove)
+const ORDER_MOVE_KEY = 'order-move';
 
 // below this width the side panel is folded by default and opens over the page
 export const NARROW_QUERY = '(max-width: 959.95px)';
@@ -359,6 +364,42 @@ export class AppStore {
       }
     }
     return out;
+  }
+
+  // **A thing of a list put in the person's order** (doc/dmt_core.md#the-order-of-a-list): dropped in a list
+  // shown (ReorderTable, ItemGallery: next, where it went, the row), kept as its rank by the api of its kind
+  // ({ ...param, id, before | after }: the neighbour of its own place, isSibling: of its data folder, its
+  // group, its type), everything read again after. listKey: the list of the store holding it, shown at once
+  // in its new order (onPlace: a list of a page's own); a drop among other things moves nothing and says
+  // why (whyNot)
+  orderMove(api, { next, to, row, isSibling = () => true, whyNot = '', param = {}, idOf = (one) => one.id, listKey = '', onPlace }) {
+    const id = idOf(row);
+    const beside = besideOf(next, to, (one) => idOf(one) !== id && isSibling(one), idOf);
+    if (!beside) {
+      this.noticeSet('info', whyNot);
+      return Promise.resolve();
+    }
+    if (listKey) this[listKey] = listPlace(this[listKey], id, beside, idOf);
+    onPlace?.(beside);
+    return this.run(ORDER_MOVE_KEY, async () => {
+      try {
+        await this.call(api, { ...param, id, ...beside });
+      } finally {
+        await this.refresh();
+      }
+    });
+  }
+
+  // a thing put in order among those of its data folder alone (your data, an example instance: orderMove),
+  // and why a drop beside a thing of another folder moves nothing
+  orderInFolderOf(row) {
+    const folder = this.folderOf(row);
+    return { isSibling: (one) => this.folderOf(one) === folder, whyNot: 'It is put in order among the things of its own data folder only (your data, or its example instance): drop it beside one of them.' };
+  }
+
+  // why the lists put in order are not dragged now ('' when they are): a move is being kept
+  get orderWhy() {
+    return this.busy[ORDER_MOVE_KEY] ? t('The last move is being kept: a moment.') : '';
   }
 
   // **An error is kept with where it came from** (doc/dmt_impl_ui.md#errors): its message, what was

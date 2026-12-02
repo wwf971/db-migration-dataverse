@@ -5,7 +5,8 @@
 //   <ScopeSection holder title? lead? />
 //
 // A scope is made at once and opened (scope-act.js); a row opens its page; what a row can do stands in
-// places of its own at its end (derive option sets, duplicate, remove).
+// places of its own at its end (derive option sets, duplicate, remove). The scopes of tables stand first,
+// those of option sets after them, each in the order a person drags them into (scope/move).
 import { useCallback, useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
@@ -19,7 +20,9 @@ import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
-import { ActionButton, DataTable, RowActions, Section, SelectField, StatusChip, TwoLine } from '../components/index.jsx';
+import { ActionButton, RowActions, Section, SelectField, StatusChip, TwoLine } from '@wwf971/react-comp-misc/mui';
+import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
+import { listPlace } from '../list-place.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { scopeDuplicate, scopeNew } from './scope-act.js';
@@ -48,8 +51,14 @@ export const ScopeSection = observer(function ScopeSection({ holder, title = 'Sc
       </>}>
       {data?.error && <Typography variant="body2" color="error" sx={{ mb: 1 }}>{data.error}</Typography>}
       <Box sx={{ maxHeight: 360, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
-        <DataTable tableId="scope" rowList={scopeList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)}
+        {/* those of tables, then those of option sets; within each, in the order a person gives them (doc/dmt_core_scope.md#in-the-app) */}
+        <ReorderTable tableId="scope" rowList={scopeList} rowKey={(row) => row.id} onRowClick={(row) => store.go(row.path)}
           empty="No scope yet: everything read is of concern."
+          onReorder={(next, { row, to }) => store.orderMove('scope/move', {
+            next, to, row, param: { holder }, isSibling: (one) => one.type === row.type,
+            whyNot: 'A scope is put in order among the scopes of its own kind only (of tables, or of option sets): drop it beside one of them.',
+            onPlace: (beside) => setData({ ...data, scopeList: listPlace(scopeList, row.id, beside) }),
+          })} disabledWhy={store.orderWhy} labelOf={(row) => row.name}
           columnList={[
             { key: 'name', title: 'Scope', render: (row) => <TwoLine main={<Typography component="span" sx={{ fontSize: 13.5, fontWeight: 500 }}>{row.name}</Typography>} sub={row.description || scopeOriginText(row, t, nameOf)} /> },
             { key: 'type', title: 'Of', isNoWrap: true, render: (row) => t(SCOPE_THING_LABEL[row.type] ?? row.type) },

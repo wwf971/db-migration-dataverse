@@ -31,20 +31,20 @@ import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
 import KeyOutlined from '@mui/icons-material/KeyOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
 import TableChartOutlined from '@mui/icons-material/TableChartOutlined';
-import { ActionButton, ActionMenu, DataTable, DetailDialog, Empty, FormDialog, KeyValue, SelectField, TwoLine } from '../components/index.jsx';
-import { PageModeSwitch } from '../components/PageModeSwitch.jsx';
+import { ActionButton, ActionMenu, DataTable, DetailDialog, Empty, FormDialog, KeyValue, SelectField, TwoLine } from '@wwf971/react-comp-misc/mui';
+import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
 import HubOutlined from '@mui/icons-material/HubOutlined';
 import ViewAgendaOutlined from '@mui/icons-material/ViewAgendaOutlined';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
 import { actionPathOf, actionProviderOf, checkPlanProviderBuild, checkPlanSceneSignatureOf } from '../graph/check-plan-scenes.js';
 import { uiState } from '../ui-state.js';
-import { ChoiceCards, StepDialog } from '../components/StepDialog.jsx';
-import { FactTile, FactTileGrid } from '../components/FactTile.jsx';
-import { CheckList } from '../components/FormFields.jsx';
-import { NumberField } from '../components/NumberField.jsx';
-import { LogicDiagram } from '../components/LogicDiagram.jsx';
-import { LogicEditor } from '../components/LogicEditor.jsx';
-import { logicEditEnd, logicEditStart, logicIsEmpty, logicProblem } from '../components/logic-expr.js';
+import { ChoiceCards, StepDialog } from '@wwf971/react-comp-misc/mui/StepDialog.jsx';
+import { FactTile, FactTileGrid } from '@wwf971/react-comp-misc/mui/FactTile.jsx';
+import { CheckList } from '@wwf971/react-comp-misc/mui/FormFields.jsx';
+import { NumberField } from '@wwf971/react-comp-misc/mui/NumberField.jsx';
+import { LogicDiagram } from '@wwf971/react-comp-misc/mui/LogicDiagram.jsx';
+import { LogicEditor } from '@wwf971/react-comp-misc/mui/LogicEditor.jsx';
+import { logicEditEnd, logicEditStart, logicIsEmpty, logicProblem } from '@wwf971/react-comp-misc/mui/logic-expr.js';
 import BoltOutlined from '@mui/icons-material/BoltOutlined';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
@@ -265,8 +265,8 @@ function ColumnOptionFields({ option, onChange, columnList }) {
 }
 
 // Adding actions, as a questionnaire (doc/dmt_core_principle.md, doc/chk_impl_ui.md#adding-actions):
-// what kind of action, one pair or several, where the pairs come from, which databases, which tables,
-// how the columns are matched, then what will be made. One question a step (StepDialog); the steps
+// the tables first (one pair or several, where the pairs come from, which databases, which tables), then
+// what is checked of them, how the columns are matched, then what will be made. One question a step (StepDialog); the steps
 // asked follow the answers (actionAddPathOf, view/check-data.js); an answer changed on going back
 // keeps the others
 const ACTION_KIND_ICON = { 'row-compare': <CompareArrowsOutlined />, 'row-count': <NumbersOutlined /> };
@@ -363,9 +363,9 @@ const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose })
     ...(target === COPY_TARGET ? { target: t('a copy of it, made for {database}', { database: targetName }), targetLogical: source }
       : { target: targetTableListOwn.find((one) => one.logical === target)?.name || target, targetLogical: target }) });
   // a row count takes no rules: its pairs never come from table maps
-  const fromMapWhy = !migPlanParamList.length ? t('The plan is given no migration plan: add one as a parameter to take rules from its table maps.')
-    : !isCompare ? t('A row count takes no rules from a table map: its pairs are the tables of concern.') : '';
-  const kindSet = (kind) => answerSet({ kind, ...(kind !== 'row-compare' && answer.from === 'table-map' ? { from: 'concern' } : {}) });
+  // (what is checked is asked after the tables: pairs from table maps are row comparisons, and skip it)
+  const fromMapWhy = !migPlanParamList.length ? t('The plan is given no migration plan: add one as a parameter to take rules from its table maps.') : '';
+  const kindSet = (kind) => answerSet({ kind });
 
   const stepOf = {
     kind: {
@@ -386,7 +386,7 @@ const CheckPlanActionAdd = observer(function CheckPlanActionAdd({ id, onClose })
     from: {
       title: t('Where do the pairs come from?'),
       isReady: answer.from === 'concern' || (answer.from === 'table-map' && !fromMapWhy), why: t('Choose where the pairs come from.'),
-      body: <ChoiceCards label={t('Where the pairs of tables come from')} value={answer.from} onChange={(next) => answerSet({ from: next })}
+      body: <ChoiceCards label={t('Where the pairs of tables come from')} value={answer.from} onChange={(next) => answerSet({ from: next, ...(next === 'table-map' ? { kind: 'row-compare' } : {}) })}
         optionList={[{ value: 'concern', label: t('The tables of concern, paired'), description: t('Every source table of concern with the target table it most likely corresponds to, by their names (also without the prefix of their publisher) and their columns.'), icon: <AutoAwesomeOutlined /> },
           { value: 'table-map', label: t('The table maps of a migration plan'), description: t('An action per table map: how its rows are found and how each column is judged are taken from the migration plan, so what the migration writes is what the check expects.'), icon: <AccountTreeOutlined />, isDisabled: Boolean(fromMapWhy), why: fromMapWhy }]} />,
     },

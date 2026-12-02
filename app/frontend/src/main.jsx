@@ -6,8 +6,10 @@ import '@fontsource-variable/geist';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { App } from './App.jsx';
+// what the components of the kit take from this app, given before anything is drawn
+import './kit-host.js';
 import { tMissingList } from './i18n.js';
-import { theme } from './theme.js';
+import { theme } from '@wwf971/react-comp-misc/mui/theme.js';
 
 // the stores of the diagrams change their state outside actions, as a doc page lets them
 configure({ enforceActions: 'never' });

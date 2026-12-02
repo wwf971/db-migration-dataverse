@@ -63,10 +63,44 @@ class MediumCase(unittest.TestCase):
         self.assertEqual(sum(1 for one in plan['compiled']['groupList'] if one['id'].startswith('associate.')), 4)
 
     def test_3_its_migration_fails_only_what_it_was_made_to_fail(self):
-        one = run_to_end(self.project, self.made['exec'])
+        # run when the instance is made, so its check meets Cloud after a migration
+        one = MigExec(self.project, self.made['exec'])
+        self.assertEqual(one.describe()['state'], 'exited')
         count = one.describe()['count']
         self.assertEqual((count['same'], count['conflict'], count['failed']), (46, 2, 10), count)
         self.assertGreater(count['created'], 6000)
+
+    def test_4_its_check_finds_a_few_rows_of_every_problem_and_a_derived_execution_only_those(self):
+        from dmt.check.check_derive import exec_derive
+        from dmt.check.check_exec import CheckExec
+        one = CheckExec(self.project, self.made['checkExec'])
+        got = one.describe()
+        self.assertEqual(got['state'], 'complete')
+        count = {key: got['count'][key] for key in ('checked', 'same', 'different', 'missing', 'ambiguous', 'failed')}
+        # what both sides went through since the migration (AFTER_*), and what the migration failed
+        self.assertEqual(count, {'checked': 5773, 'same': 5735, 'different': 13, 'missing': 18, 'ambiguous': 2, 'failed': 5})
+        summary = {receipt['source']['table'] + ('#count' if receipt['kind'] == 'row-count' else ''): receipt['summary']
+                   for receipt in one.report()['actionList'] if not receipt.get('isClean')}
+        self.assertEqual(summary['systemuser'], '24 rows checked: 21 same, 1 missing, 2 failed')
+        self.assertEqual(summary['new_facility'], '12 rows checked: 11 same, 1 ambiguous')
+        self.assertEqual(summary['new_document'], '250 rows checked: 243 same, 4 missing, 3 failed')
+        self.assertTrue(summary['new_meterreading#count'].startswith('480 rows in the source, 478 in the target'), summary)
+        # a row not judged says why, and what of it: the key its step could not make, the value a step refused
+        failed_by = {receipt['source']['table']: receipt['sampleList']['failed'][0] for receipt in one.report()['actionList'] if (receipt.get('sampleList') or {}).get('failed')}
+        user, document = failed_by['systemuser'], failed_by['new_document']
+        self.assertEqual({key: user.get(key) for key in ('cause', 'column', 'value')}, {'cause': 'key-not-made', 'column': 'domainname', 'value': 'BRANCH\\user05'})
+        self.assertEqual(user['step']['op'], 'upn')
+        self.assertEqual({key: document.get(key) for key in ('cause', 'column', 'side')}, {'cause': 'step-refused', 'column': 'new_url', 'side': 'source'})
+        self.assertEqual(document['step']['op'], 'check-length')
+        self.assertTrue(document['value'].startswith('https://files.example.com/archive/moved-by-hand/'))
+        # the rows of a problem checked again: a few dozen, not thousands
+        made = exec_derive(self.project, one.id)
+        derived = CheckExec(self.project, made['id'])
+        derived.run()
+        again = derived.describe()
+        self.assertEqual(again['count']['checked'], 38)
+        self.assertEqual(again['count']['same'], 0, 'nothing was put right in between')
+        self.assertEqual(again['progress']['batchTotal'], 14)
 
 
 class SmallCase(unittest.TestCase):

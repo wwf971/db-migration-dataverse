@@ -50,6 +50,40 @@ KEY_SEPARATOR = '\u0001'
 ID_GROUP_SIZE = 200
 # why a row of a set is not judged when the source has it no more
 REASON_ROW_GONE = 'not in the source any more: a row of the set it was given'
+# why a row is not judged (`failed`), written into its outcome as `cause` beside `reason` and what the
+# cause concerns (doc/chk_impl_action.md#a-row-not-judged)
+CAUSE_KEY_NOT_MADE = 'key-not-made'          # a step of its key refused the value: column, value, step
+CAUSE_KEY_EMPTY = 'key-empty'                # a column of its key is empty: columnList
+CAUSE_STEP_REFUSED = 'step-refused'          # a step of a compared column refused the value: column, side, value, step
+CAUSE_RECORD_NOT_FOUND = 'record-not-found'  # a lookup compared by record refers to a record not there: column, side, record, table
+CAUSE_ROW_GONE = 'row-gone'                  # a row of a set the source has no more
+
+
+class RowNotJudged(RowError):
+    """a row that cannot be judged, with what says why: written into its outcome (cause, column, ...)"""
+
+    def __init__(self, message: str, **detail):
+        super().__init__(message)
+        self.detail = detail
+
+
+def _shown_value(value: Any) -> Any:
+    """a value as an outcome keeps it: as it is, a long text cut"""
+    return value[:300] + '…' if isinstance(value, str) and len(value) > 300 else value
+
+
+def steps_apply(value: Any, step_list: List[dict], row: dict, column: str, side: str = 'source') -> Any:
+    """step_list_apply, saying which step refused which value (RowNotJudged: column, side, the value the
+    step was given, the step)"""
+    for index, step in enumerate(step_list or []):
+        try:
+            value = step_list_apply(value, [step], row)
+        except RowNotJudged:
+            raise
+        except RowError as error:
+            raise RowNotJudged(str(error), cause=CAUSE_STEP_REFUSED, column=column, side=side, value=_shown_value(value),
+                               step={'index': index, 'op': step.get('op'), **({'name': step['name']} if step.get('name') else {})}) from error
+    return value
 
 
 def count_empty() -> Dict[str, int]:
@@ -67,7 +101,8 @@ def count_add(total: Dict[str, int], more: Optional[Dict[str, int]]) -> Dict[str
 
 def column_judge(column: dict, source_row: dict, target_row: dict, record_by: Optional[Dict[Tuple[str, str], Dict[str, dict]]] = None) -> Optional[dict]:
     """one column of a pair of rows: None when it is the same (or not compared), else what differs:
-    { column, source, expected?, target, actual?, part? }. A step refusing a value raises RowError.
+    { column, source, expected?, target, actual?, part? }. A step refusing a value, or a record a lookup
+    refers to not there, raises RowNotJudged (what says why).
     record_by: for a lookup compared by the records it refers to, those records read, by (column id,
     side) and id"""
     if column.get('judge') == 'ignore':
@@ -81,9 +116,9 @@ def column_judge(column: dict, source_row: dict, target_row: dict, record_by: Op
         actual = target_row.get(lookup_name_key(column['target']))
         return None if value_equal(expected, actual) else {'column': name, 'part': 'name', 'source': expected, 'target': actual}
     raw = source_row.get(column['source']) if column.get('source') else None
-    expected = step_list_apply(raw, column.get('stepList') or [], source_row)
+    expected = steps_apply(raw, column.get('stepList') or [], source_row, column.get('source') or name)
     actual_raw = target_row.get(column['target'])
-    actual = step_list_apply(actual_raw, column['targetStepList'], target_row) if column.get('targetStepList') else actual_raw
+    actual = steps_apply(actual_raw, column['targetStepList'], target_row, column['target'], 'target') if column.get('targetStepList') else actual_raw
     if not value_equal(expected, actual, column.get('kind') or ''):
         out = {'column': name, 'source': raw, 'target': actual_raw}
         if column.get('stepList'):
@@ -110,7 +145,8 @@ def _record_judge(column: dict, lookup: dict, name: str, source_row: dict, targe
     for side, rid in (('source', source_id), ('target', target_id)):
         record[side] = (record_by.get((column['id'], side)) or {}).get(str(rid).lower())
         if record[side] is None:
-            raise RowError(f'{name}: the record {rid} the {side} refers to is not in {lookup[f"{side}Table"]["logical"]}')
+            table = lookup[f'{side}Table']['logical']
+            raise RowNotJudged(f'the record {rid} the {side} refers to is not in {table}', cause=CAUSE_RECORD_NOT_FOUND, column=name, side=side, record=rid, table=table)
     trace = logic_trace(lookup['match'], lambda leaf: value_equal(record['source'].get(leaf['source']), record['target'].get(leaf['target']), leaf.get('kind') or ''))
     if trace['result']:
         return None
@@ -144,7 +180,13 @@ def row_judge(spec: dict, source_row: dict, target_row: dict, record_by: Optiona
     """every column of a pair of rows that differs"""
     out = []
     for column in spec['columnList']:
-        found = column_judge(column, source_row, target_row, record_by)
+        try:
+            found = column_judge(column, source_row, target_row, record_by)
+        except RowNotJudged:
+            raise
+        except RowError as error:
+            name = column.get('target') or column.get('source')
+            raise RowNotJudged(str(error), cause=CAUSE_STEP_REFUSED, column=name, side='source', value=_shown_value(source_row.get(column.get('source')))) from error
         if found:
             out.append(found)
     return out
@@ -209,7 +251,7 @@ class RowCompare(ActionKind):
         for row_list, gone_list in source_pages(spec, batch, source, page_size, row_max, cancel_check):
             # a row of a set the source has no more: asked for, and not judged
             count['read'] += len(row_list) + len(gone_list)
-            outcome_list.extend({'id': rid, 'outcome': 'failed', 'reason': REASON_ROW_GONE} for rid in gone_list)
+            outcome_list.extend({'id': rid, 'outcome': 'failed', 'reason': REASON_ROW_GONE, 'cause': CAUSE_ROW_GONE} for rid in gone_list)
             kept_list = [row for row in row_list if filter_eval(spec.get('filter'), row, spec.get('filterTypeByColumn'))]
             count['filtered'] += len(row_list) - len(kept_list)
             # the target row of each: by its id, or through the keys of the target
@@ -240,8 +282,8 @@ class RowCompare(ActionKind):
             for row, rid, tid, target_row in judged:
                 try:
                     diff = row_judge(spec, row, target_row, record_by)
-                except RowError as error:
-                    outcome_list.append({'id': rid, 'outcome': 'failed', 'targetId': tid, 'reason': str(error)})
+                except RowNotJudged as error:
+                    outcome_list.append({'id': rid, 'outcome': 'failed', 'targetId': tid, 'reason': f'{error.detail.get("column")}: {error}', **error.detail})
                     continue
                 if diff:
                     outcome_list.append({'id': rid, 'outcome': 'different', 'targetId': tid, 'diff': diff})
@@ -305,13 +347,14 @@ def identify_by_key(spec: dict, row: dict, key_index: Dict[str, List[str]]) -> d
     """the row of the target a source row is, by its key: { targetId }, or { outcome: missing |
     ambiguous | failed, ... } when it has none, several, or no key"""
     try:
-        value_list = [step_list_apply(row.get(one['source']), one.get('stepList') or [], row) for one in spec['identify']['columnList']]
-    except RowError as error:
-        return {'outcome': 'failed', 'reason': f'its key could not be made: {error}'}
+        value_list = [steps_apply(row.get(one['source']), one.get('stepList') or [], row, one['source']) for one in spec['identify']['columnList']]
+    except RowNotJudged as error:
+        detail = {key: value for key, value in error.detail.items() if key != 'side'}
+        return {'outcome': 'failed', 'reason': f'its key could not be made: {error}', **detail, 'cause': CAUSE_KEY_NOT_MADE}
     key = key_text_of(value_list)
     if key is None:
         empty = [one['source'] for one, value in zip(spec['identify']['columnList'], value_list) if is_empty(value)]
-        return {'outcome': 'failed', 'reason': f'its key is empty: {", ".join(empty)}'}
+        return {'outcome': 'failed', 'reason': f'its key is empty: {", ".join(empty)}', 'cause': CAUSE_KEY_EMPTY, 'columnList': empty}
     id_list = key_index.get(key) or []
     if not id_list:
         return {'outcome': 'missing', 'key': key_shown(key)}

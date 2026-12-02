@@ -1,16 +1,6 @@
-// The Japanese of the general components (components/: StepDialog, the reason of a control that cannot
-// be used): words any page using them shows. Keyed by the English text, like every part of the
-// dictionary (i18n-ja.js).
-export const JA_COMPONENTS = {
-  // many things shown as icons or as a list (ItemGallery)
-  Icons: 'アイコン',
-  List: '一覧',
-  'Each as an icon': 'それぞれをアイコンで表示',
-  'One a row, in columns': '1件1行、列に分けて表示',
-  Next: '次へ',
-  'Step {at} of {count}': '手順 {at}/{count}',
-  'This is the first question: nothing before it to go back to.': '最初の質問です：戻る先はありません。',
-  // why a control cannot be used, across the pages (doc/dmt_core_principle.md#leading-a-person)
+// The Japanese of the reasons a control of this app cannot be used, across its pages (doc/dmt_core_principle.md#leading-a-person):
+// handed to a component of the kit (ActionButton disabledWhy, FormDialog actionWhy), which draws them through t().
+export const JA_WHY = {
   'An example is being made or removed: wait until it is done.': 'サンプルを作成または削除しています：終わるまでお待ちください。',
   'It is being made: wait until it is done.': '作成中です：終わるまでお待ちください。',
   'It is being made again: wait until it is done.': '作り直しています：終わるまでお待ちください。',
@@ -30,7 +20,6 @@ export const JA_COMPONENTS = {
   'It takes its text from that one already.': 'すでにそのテキストから取り込んでいます。',
   'Its way of signing in takes no secret.': 'このサインイン方法ではシークレットを使いません。',
   'No entry is stale.': '古いエントリはありません。',
-  'None is shown.': '表示中のものがありません。',
   'Nothing changed yet.': 'まだ何も変更していません。',
   'Pause it first.': '先に一時停止してください。',
   'The database is reached by no connection yet: bind one on its page.': 'データベースにまだ接続がありません：データベースのページで接続を割り当ててください。',
@@ -55,10 +44,6 @@ export const JA_COMPONENTS = {
   'It cannot be derived: see the error.': '導出できません：エラーを参照してください。',
   'The columns are not matched: none is left out.': '列を対応付けないので、除外する列はありません。',
   'These are the defaults already.': 'すでに既定のとおりです。',
-  'It cannot be changed now.': '今は変更できません。',
-  'Wait until it is done.': '終わるまでお待ちください。',
   'This version of the app makes no example of its type: it can only be removed.': 'このバージョンのアプリはこの種類のサンプルを作成しません：削除のみできます。',
   'It is being read: wait until it is done.': '読み取り中です：終わるまでお待ちください。',
-  // one Japanese per English word, fitting every place it is used (a heading says what it is, never a verb)
-  'Steps': 'ステップ',
 };

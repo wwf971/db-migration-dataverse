@@ -39,6 +39,17 @@ def text_write_atomic(path: str, text: str, mode: Optional[int] = None) -> None:
     os.replace(tmp, path)
 
 
+def bytes_write_atomic(path: str, data: bytes) -> None:
+    """bytes written whole or not at all (a file of an item of the asset layer: an image, a document)"""
+    dir_make(os.path.dirname(os.path.abspath(path)))
+    tmp = f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'
+    with open(tmp, 'wb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
 def text_read(path: str) -> str:
     with open(path, 'r', encoding='utf-8') as f:
         return f.read()

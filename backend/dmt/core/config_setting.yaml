@@ -15,3 +15,14 @@ reactDoc:
     # kept as `{name}/main`)
     default: [../react-doc, ../../react-doc]
     description: the folders where react-doc's checkout may be, tried in order; relative ones from the repository
+tutorial:
+  sourceList:
+    type: source-list
+    # the doc page db-migration-doc served beside the tool (launch-dev db-mig-doc), then a static build of it
+    # beside this repository's folder (react-doc build db-migration-doc --out ../db-migration-doc-build)
+    default: [http://localhost:45182, ../db-migration-doc-build]
+    description: where the tutorial (a doc page) may be, tried in order; a url of a page served, a folder of a static build, or its html file; relative ones from the repository
+  portal:
+    type: text
+    default: tutorial
+    description: the portal of the tutorial's doc page that is shown, by its name (or its id)

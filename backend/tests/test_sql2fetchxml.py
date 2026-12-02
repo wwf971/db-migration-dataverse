@@ -355,6 +355,24 @@ class TestQueryStore(unittest.TestCase):
         call(self.project, 'sql2fetchxml/group/remove', id=g['id'])
         self.assertEqual(tree(), ['b', 'c'])
 
+    def test_the_list_of_the_queries_is_their_tree_read_top_to_bottom(self):
+        """a flat list of the queries of a conversion (its page) stands as its tree does, so a row dragged
+        there is put where the tree shows it: the groups and the queries in no group by rank, a group's
+        queries where it stands"""
+        key_of = lambda item, kind='query': f'{kind}:{item["id"]}'  # noqa: E731
+        made = {name: call(self.project, 'sql2fetchxml/query/create', sql=f'SELECT {index} FROM account', name=name) for index, name in enumerate(('u', 'x', 'y', 'z'), 1)}
+        first, second = (call(self.project, 'sql2fetchxml/group/create', name=name) for name in ('first', 'second'))
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(made['x']), parent=key_of(second, 'group'))
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(made['z']), parent=key_of(second, 'group'), before=key_of(made['x']))
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(made['y']), parent=key_of(first, 'group'))
+        # second, u, first: whatever the ids of the groups
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(second, 'group'), before=key_of(made['u']))
+        listed = call(self.project, 'sql2fetchxml/query/list')
+        self.assertEqual([one['name'] for one in listed['queryList']], ['z', 'x', 'u', 'y'])
+        self.assertEqual([one['name'] for one in listed['groupList']], ['second', 'first'])
+        call(self.project, 'sql2fetchxml/tree/move', key=key_of(made['u']), before=key_of(second, 'group'))
+        self.assertEqual([one['name'] for one in call(self.project, 'sql2fetchxml/query/list')['queryList']], ['u', 'z', 'x', 'y'])
+
     def test_what_is_wrong_is_refused(self):
         ctx = ApiContext(self.project.root)
         self.assertEqual(api_call('sql2fetchxml/query/create', {'sql': 'SELECT 1', 'metadata': ['a']}, ctx)['code'], -1)

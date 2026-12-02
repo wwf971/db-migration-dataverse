@@ -157,6 +157,11 @@ export const JA_S2F_TSQL = {
   // ---------- the landing page
   'What hangs together': 'つながり',
   'T-SQL texts, what they are written as, what that runs on': 'T-SQLテキスト、その変換、変換結果の実行環境',
+  // a row of a list of a tree dragged (sqlStore.rowMove)
+  'A query is put in order among those of its own group only: drop it beside one of them, or put it into another group in the tree of the side panel.':
+    'クエリの並べ替えは同じグループの中だけです。そのいずれかの隣にドロップするか、サイドパネルのツリーで別のグループに移してください。',
+  'A T-SQL text is put in order among those of its own group only: drop it beside one of them, or put it into another group in the tree of the side panel.':
+    'T-SQLテキストの並べ替えは同じグループの中だけです。そのいずれかの隣にドロップするか、サイドパネルのツリーで別のグループに移してください。',
 };
 
 // what the backend words with a number or a name (resource_graph.py), before the last pattern of JA_PATTERN_LIST

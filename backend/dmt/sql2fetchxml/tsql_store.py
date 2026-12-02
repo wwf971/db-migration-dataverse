@@ -41,11 +41,14 @@ class TsqlStore(QueryStore):
         return out
 
     def tsql_list(self) -> List[dict]:
-        """the T-SQL texts, in the order of their tree"""
+        """the T-SQL texts, in the order of their tree read top to bottom (the groups and the texts in no
+        group by rank, a group's texts where it stands)"""
         use_by_version = self._use_by_version()
         group_target_by_id = self._group_target_by_id()
-        out = [self._tsql_view(tsql_id, info, use_by_version, group_target_by_id) for tsql_id, info in self._tsql_by_id().items()]
-        return sorted(out, key=lambda one: (one['group'] or '', one['rank'] or '~', one['timeCreated'] or '', one['id']))
+        tsql_by_id = self._tsql_by_id()
+        index = self._tree_index(TSQL, tsql_by_id=tsql_by_id)
+        out = [self._tsql_view(tsql_id, info, use_by_version, group_target_by_id) for tsql_id, info in tsql_by_id.items()]
+        return sorted(out, key=lambda one: (index.get(f'tsql:{one["id"]}', len(out)), one['id']))
 
     def _tsql_view(self, tsql_id: str, info: dict, use_by_version: Optional[dict] = None, group_target_by_id: Optional[dict] = None) -> dict:
         use_by_version = self._use_by_version() if use_by_version is None else use_by_version

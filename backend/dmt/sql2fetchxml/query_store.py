@@ -206,6 +206,19 @@ class QueryStore:
             out.extend((f'group:{group_id}', info) for group_id, info in group_by_id.items() if group_target_by_id.get(group_id) == place)
         return sorted(out, key=lambda one: (one[1].get('rank') or '~', one[1].get('timeCreated') or '', one[0]))
 
+    def _tree_index(self, place: str, query_by_id: Optional[dict] = None, group_by_id: Optional[dict] = None, tsql_by_id: Optional[dict] = None) -> Dict[str, int]:
+        """where each thing of a place stands in its tree read top to bottom, a group opened where it
+        stands: { query:{id} | tsql:{id} | group:{id}: index }. A flat list of the place follows it, so what
+        a person drags there is what the tree shows"""
+        out: Dict[str, int] = {}
+        for key, _ in self._sibling_list(place, None, query_by_id, group_by_id, tsql_by_id):
+            out[key] = len(out)
+            kind, _, group_id = key.partition(':')
+            if kind == 'group':
+                for inside, _ in self._sibling_list(place, group_id, query_by_id, group_by_id, tsql_by_id):
+                    out[inside] = len(out)
+        return out
+
     def _rank_last(self, place: str, group: Optional[str], query_by_id: dict, group_by_id: dict, key: str = '', tsql_by_id: Optional[dict] = None) -> str:
         """a rank after everything standing at a place (but the thing itself)"""
         rank_list = rank_list_fill(info.get('rank') for one, info in self._sibling_list(place, group, query_by_id, group_by_id, tsql_by_id) if one != key)
@@ -266,11 +279,13 @@ class QueryStore:
 
     # ---------- queries
     def query_list(self) -> List[dict]:
-        """the queries, in the order of the tree: of each conversion, those in no group and those of each group"""
+        """the queries, in the order of the trees: of each conversion, as its tree reads top to bottom (the
+        groups and the queries in no group by rank, a group's queries where it stands)"""
         group_target_by_id = self._group_target_by_id()
-        tsql_by_id = self._tsql_by_id()
-        view_list = [self._query_view(query_id, info, group_target_by_id, tsql_by_id) for query_id, info in self._query_by_id().items()]
-        return sorted(view_list, key=lambda one: (TARGET_LIST.index(one['target']), one['group'] or '', one['rank'] or '~', one['timeCreated'] or '', one['id']))
+        query_by_id, group_by_id, tsql_by_id = self._query_by_id(), self._group_by_id(), self._tsql_by_id()
+        index_by = {place: self._tree_index(place, query_by_id, group_by_id, tsql_by_id) for place in TARGET_LIST}
+        view_list = [self._query_view(query_id, info, group_target_by_id, tsql_by_id) for query_id, info in query_by_id.items()]
+        return sorted(view_list, key=lambda one: (TARGET_LIST.index(one['target']), index_by[one['target']].get(f'query:{one["id"]}', len(view_list)), one['id']))
 
     def _query_view(self, query_id: str, info: dict, group_target_by_id: Optional[dict] = None, tsql_by_id: Optional[dict] = None) -> dict:
         from dmt.sql2fetchxml.runtime import runtime_of
