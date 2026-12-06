@@ -33,6 +33,7 @@ import { migExecDialogs } from './MigExec.jsx';
 import { migPlanDialogs } from './MigPlan.jsx';
 import { migReportDialogs } from './MigReport.jsx';
 import { checkDialogs } from './Check.jsx';
+import { checkInputDialogs } from './CheckInput.jsx';
 import { scopeDialogs } from '../scope/ScopeDialog.jsx';
 import { tableOrderDialogs } from './MigTableOrder.jsx';
 import { fileDialogs } from '../file/FileDialog.jsx';
@@ -654,7 +655,7 @@ const DIALOG_BY_ID = {
   'canvas-create': CanvasCreate, 'canvas-remove': CanvasRemove, 'canvas-change': CanvasChange, 'item-version': ItemDetail, 'table-detail': TableDetail, 'choice-detail': ChoiceDetail,
   'pool-create': PoolCreate, 'pool-edit': PoolEdit, 'pool-account-add': PoolAccountAdd,
   'app-config': AppConfigDialog, tutorial: TutorialDialog,
-  ...migPlanDialogs, ...migExecDialogs, ...migReportDialogs, ...diagramDialogs, ...checkDialogs, ...scopeDialogs, ...tableOrderDialogs,
+  ...migPlanDialogs, ...migExecDialogs, ...migReportDialogs, ...diagramDialogs, ...checkDialogs, ...checkInputDialogs, ...scopeDialogs, ...tableOrderDialogs,
 };
 
 export const DialogHost = observer(function DialogHost() {

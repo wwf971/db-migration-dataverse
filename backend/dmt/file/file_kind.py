@@ -51,9 +51,14 @@ from dmt.core.resource import SECRET_KEY_LIST
 TOOL_MIGRATION = 'migration'
 TOOL_CHECK = 'check'
 TOOL_SQL2FETCHXML = 'sql2fetchxml'
-TOOL_LIST = [TOOL_MIGRATION, TOOL_CHECK, TOOL_SQL2FETCHXML]
-TOOL_LABEL = {TOOL_MIGRATION: 'Migration', TOOL_CHECK: 'Migration check', TOOL_SQL2FETCHXML: 'SQL to FetchXML'}
-TOOL_BASE_LIST = [TOOL_MIGRATION, TOOL_CHECK]
+# Migration check input (doc/chk_impl_input.md): it works in a workspace of its own, and takes there the
+# files of the base resources it finds tables through (a connection, a pool, a database with what was read
+# of it, a scope of a database). Its own resources are no kinds of this list: they are files of a format of
+# their own, sent as packs (dmt/check_input/input_pack.py)
+TOOL_CHECK_INPUT = 'check-input'
+TOOL_LIST = [TOOL_MIGRATION, TOOL_CHECK, TOOL_CHECK_INPUT, TOOL_SQL2FETCHXML]
+TOOL_LABEL = {TOOL_MIGRATION: 'Migration', TOOL_CHECK: 'Migration check', TOOL_CHECK_INPUT: 'Migration check input', TOOL_SQL2FETCHXML: 'SQL to FetchXML'}
+TOOL_BASE_LIST = [TOOL_MIGRATION, TOOL_CHECK, TOOL_CHECK_INPUT]
 
 CONTAINER_LIST = ['yaml', 'zip']
 EXTENSION_BY_CONTAINER = {'yaml': '.yaml', 'zip': '.zip'}

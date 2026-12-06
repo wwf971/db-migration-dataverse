@@ -34,6 +34,7 @@ a report read again (External or imported): read only, says where it came from, 
 | **derived migration check execution** (派生した移行検証実行) | an execution made once of another: **the rows of some outcomes it found, checked again**, gathered across its batches into a set of rows per action, in the plan it froze narrowed to them; an execution like any other, saying where it came from and following none of it | [below](#a-derived-execution) |
 | **migration check execution report** (移行検証実行レポート) | what an execution found, at any moment of it: the receipt of every action, its runs, the log of what they did, every error met; an item under the execution once it is complete | [below](#the-report) |
 | **report file** | a report written as a file of its own, with the plan as frozen and the execution as it was each as asked; read again as a resource of its own, read only | [below](#a-report-as-a-file) |
+| **input pack** | what other people wrote with **Migration check input** (plans, actions as resources of their own, scopes, option set mappings, in a format of its own, fixed), read here: a new plan per plan of the pack, or its actions into a plan | [chk_impl_input.md](chk_impl_input.md#read-by-the-migration-check) |
 
 **It is independent of the migration and built on its model.** A migration check plan needs no migration plan: two databases with a reading of their tables are enough, and its rules are its own. Given a migration plan (a `mig-plan` parameter), an action takes its rules from a table map by reference, so *what the migration writes* and *what the check expects* are said once. Nor is it the preflight of a migration (the actions a migration plan runs before its records: whether a connection answers, whether the tables are as the plan says) or its *Counts after* ([How it runs](dmt_core_mig_plan.md#how-it-runs)): those are a migration's own, and none of them is called a check. It is also not the comparison a migration execution makes of its own records ([dmt_core_mig_exec.md](dmt_core_mig_exec.md#a-record): created, the same, a conflict): that one judges what a run wrote, as it writes; the migration check reads both sides afterwards, whoever wrote them (a migration of this tool, another tool, a person), and works between any two databases read.
 
@@ -222,7 +223,7 @@ What an action needs beyond its two tables it **takes from a parameter by refere
 
 ## The execution
 
-**An execution freezes its plan into a resource of its own** (`plan_freeze`, the item `{id}.frozen`, format `dmt.check-plan-frozen/2`), which depends on nothing of the plan:
+**An execution freezes its plan into a resource of its own** (`plan_freeze`, the item `{id}.frozen`, format `dmt.check-plan-frozen/3`: `FROZEN_FORMAT` of `check_plan.py`), which depends on nothing of the plan:
 
 | | |
 | --- | --- |
@@ -262,6 +263,8 @@ run/{partition}/{id}/      journal.jsonl, run.lock, control.json, run.log     th
 | `complete` | every batch done; `isClean` when every action is clean. Its report is written |
 
 **Every batch can be done twice**: it only reads, and its outcomes are one file written whole when it ends, so a batch a killed run left half done is done again and counted once. An execution is never run again from the start: another check of the same plan is another execution.
+
+**An execution made by an earlier version of the tool** (its item of the shape before, `{ name, note, plan: { key, name, hash }, timeCreated }`, or its plan frozen in another format than `FROZEN_FORMAT`) **is said so, never run**: `isEarlierVersion` beside `problem` in `check/exec/get` and the list, *made by an earlier version* in the side panel, and every call that would run it answers it (conflict) instead of saying its plan changed or was lost (`exec_version_problem` of `dmt/run/instance.py`, asked first by `CheckExec.frozen`). It is looked at, its state replayed from its journal; another check of its plan is a new execution. The integrity messages stay for an execution of the current shape: its plan as frozen gone (*lost the plan it froze*), or changed since (*changed since*).
 
 ### Workers
 
@@ -388,6 +391,7 @@ An execution and what is under it lie in the partition of its plan, a plan made 
 | option set mappings | `check/plan/choice/get { id, param, choice }`, `/choice/propose`, `/choice/set`, `/choice/import { param, key, name }` (a mapping of a migration plan parameter copied into the plan under a name of its own, an alias; it keeps `from: { param, key }`), `/choice/remove` |
 | executions | `check/exec/list`, `/get` (with `runList`, `logList`, `errorList`), `/create { plan, name? }`, `/derive { id, outcomeList?, actionList?, name?, isPreview? }` ([A derived execution](#a-derived-execution)), `/update`, `/run { id, isDetached? }`, `/pause`, `/frozen` (the plan as frozen, with its `view` and `document`), `/receipt { id, action }`, `/outcome/list`, `/report`, `/remove` |
 | a report as a file | `check/exec/export { id, isPlan?, isExec?, container?, path?, fileName? }` (to `path`, else into `export/resource/` for `file/download`), `check/exec/export/size { id }`; read again: `check/report/list`, `/get { key }`, `/plan`, `/exec`, `/receipt { key, action }`, `/outcome/list { key, action, outcome?, batch? }`, `/remove` ([A report as a file](#a-report-as-a-file)) |
+| a pack of the input tool | `check/input/inspect { path \| content + name }`, `check/input/import { …, mode: plan \| into, into?, pickList?, paramBySide? }` ([chk_impl_input.md](chk_impl_input.md#read-by-the-migration-check)) |
 | the graph | `check/graph` |
 
 Every answer is `{ code, message, data }` ([Answers](dmt_impl_api.md#answers)). From the command line ([dmt_impl_cli.md](dmt_impl_cli.md)):

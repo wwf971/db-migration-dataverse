@@ -131,6 +131,7 @@ export const JA_FILE_PATTERN_LIST = [
   [/^a check report is read only: nothing of it is changed here, so there is nothing to save into (.+); save it as another file to write a copy$/, '検証レポートは読み取り専用です。ここでは何も変更しないため、$1 に保存するものはありません。コピーを書き出すには別のファイルとして保存してください'],
   [/^(.+) carries (\d+) files of its run \(every row's outcome\): a YAML file holds none, so it is written as a zip$/, '$1 は実行のファイル $2 個（全行の結果）を含みます。YAML ファイルには含められないため、zip として書き出します'],
   [/^the execution (.+) lost the plan it froze \((.*)\): write the report without it$/, '検証実行 $1 は固定した計画を失っています（$2）：計画なしでレポートを書き出してください'],
+  [/^the execution (.+) was made by an earlier version of the tool: write the report without its plan$/, '実行 $1 は以前のバージョンのツールで作成されました：計画なしでレポートを書き出してください'],
   [/^(.+): (.+) is no path of a file it may carry$/, '$1：$2 は含めることのできるファイルのパスではありません'],
   // a held kind (a scope: dmt/file/file_kind.py heldUnder, dmt/scope/scope_store.py)
   [/^a (.+) is imported into what holds it: name it \(holder: (.+)\)$/, '$1 は属する先へ取り込みます。取り込み先を指定してください（holder：$2）'],

@@ -76,6 +76,9 @@ def api_home_workspace(ctx):
             project = Project(root)
         except Exception:
             continue
+        # the workspace of Migration check input is that tool's alone (check-input/workspace), never this one
+        if project.data.get('role'):
+            continue
         recent_add(project.root)
         return project.describe()
     project = project_init(home_project_dir_new('workspace'), 'Workspace', '')
@@ -108,6 +111,8 @@ def api_resource_rename(ctx, path: str, name: str):
 @api('project/open', 'a project opened: checked, and put first among the recent ones', is_project=False)
 def api_project_open(ctx, dir: str):
     project = Project(os.path.abspath(os.path.expanduser(dir)))
+    from dmt.check_input.input_home import project_role_refuse
+    project_role_refuse(project)
     recent_add(project.root)
     return project.describe()
 
@@ -178,9 +183,9 @@ def api_data_folder_list(ctx):
     return data_folder_list(ctx.project)
 
 
-@api('instance/state', 'the windows working on the data folder now: this one (its id, its target), whether it holds the lease (may write), the others. target, name: what this window is, said by it', is_project=False)
+@api('instance/state', 'the windows working on the area of the workspace this window shows now (project: the workspaces of the tools, or the workspace of Migration check input): this one (its id, its target), whether it holds the lease of that area (may write), the others showing it. target, name: what this window is, said by it', is_project=False)
 def api_instance_state(ctx, target: str = '', name: str = ''):
-    from dmt.core.app_instance import instance_get
+    from dmt.core.app_instance import area_of_root, instance_get
     instance = instance_get()
     if instance is None:
         # not a backend serving a window (the command line, stdio): nothing to share with
@@ -188,14 +193,15 @@ def api_instance_state(ctx, target: str = '', name: str = ''):
     if target and (target != instance.target or name != instance.name):
         instance.target, instance.name = target, name
         instance.beat()
-    return instance.state()
+    return instance.state(area_of_root(ctx.project_root))
 
 
-@api('instance/take', 'this window takes the lease of the data folder: it writes, and the others are covered until one of them takes it back', is_project=False)
+@api('instance/take', 'this window takes the lease of the area of the workspace it shows (project): it writes there, and the others showing it are covered until one of them takes it back', is_project=False)
 def api_instance_take(ctx):
-    from dmt.core.app_instance import instance_get
+    from dmt.core.app_instance import area_of_root, instance_get
     instance = instance_get()
     if instance is not None:
-        instance.take()
-        return instance.state()
+        area = area_of_root(ctx.project_root)
+        instance.take(area)
+        return instance.state(area)
     return {'id': '', 'isHolder': True, 'otherList': [], 'isAlone': True}

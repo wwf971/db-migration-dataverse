@@ -6,9 +6,10 @@ One source is built into **several executables**. Each executable is a **build t
 
 ```text
 app/app-target.yaml            the build targets
-  DbMigrationTool                the migration tool, with the migration check and the SQL to FetchXML tool inside it
-  MigrationCheck                       the migration check alone
-  Sql2FetchXml                    the SQL to FetchXML tool alone
+  DbMigrationTool                the migration tool, with the migration check, its input tool and the SQL to FetchXML tool inside it
+  MigrationCheck                 the migration check, with its input tool
+  Sql2FetchXml                   the SQL to FetchXML tool alone
+  MigrationCheckInput            Migration check input alone: for the people writing what a check runs
         │
         │  node script-build/run-build.js <package>... [--target <id>,...]
         ▼
@@ -27,9 +28,12 @@ app/build/mac/                 one app per target
 
 | target (`id`) | executable | tools ([The tools](dmt_impl_ui.md#the-tools)) |
 | --- | --- | --- |
-| `db-migration-tool` | `DbMigrationTool` | the migration, the migration check and SQL to FetchXML: the header line switches between them |
-| `migration-check` | `MigrationCheck` | the migration check alone, with the base resources it works on (databases, connections, pools): no switch |
+| `db-migration-tool` | `DbMigrationTool` | the migration, the migration check and SQL to FetchXML: the header line switches between them; and, in the input mode, Migration check input |
+| `migration-check` | `MigrationCheck` | the migration check, with the base resources it works on (databases, connections, pools); and, in the input mode, Migration check input |
 | `sql2fetchxml` | `Sql2FetchXml` | SQL to FetchXML alone: no switch |
+| `migrationcheck-input` | `MigrationCheckInput` | Migration check input alone ([chk_impl_input.md](chk_impl_input.md)): no switch. It works in the input workspace only, and never makes the workspace of the other tools |
+
+A tool is of a **mode** ([Modes](dmt_impl_ui.md#modes): `main`, or `input`, a workspace of its own): a target holding tools of both has the switch between the modes in its header line, and opens in the one the setting `app.modeDefault` names.
 
 The targets are declared once, in `app/app-target.yaml`:
 
@@ -66,7 +70,7 @@ The main process tells the page (`window.dmtApp.target`); the page then takes it
 
 | | |
 | --- | --- |
-| shared | the data folder ([The data folder](dmt_impl_ui.md#the-data-folder)): the workspace, its resources, the queries kept, `config.yaml`, the python found |
+| shared | the data folder ([The data folder](dmt_impl_ui.md#the-data-folder)): the workspace, its resources, the queries kept, `config.yaml`, the python found; and, beside it, the input workspace of every target holding the input tool (`{data folder}-input`) |
 | of each target | what its browser keeps: the size of its window, the language chosen, what was folded. The first target keeps the folder it always had; another one has a folder named after its executable |
 
 **A new target** is a block of `app-target.yaml` and an icon folder ([The icons](#the-icons)). **A new tool** is added to the renderer (`frontend/src/tool.js`) and to the tools a target may name (`TOOL_ID_LIST` of `app-target.js`).
@@ -143,6 +147,7 @@ One folder per target and per version, `app/icon/{target}/{YYYYMMDD}/`: the icon
 | `db-migration-tool` | a source database (outlined), a target database (filled), the right-angled line of a migration between them |
 | `migration-check` | a source database (outlined) and a target database (filled) side by side, and over them the mark of a check that found them the same |
 | `sql2fetchxml` | the letters SQL (outlined), the same right-angled line, the angle brackets of the FetchXML it becomes |
+| `migrationcheck-input` | the two databases of the migration check, and over them a pencil: what is checked between them is written here |
 
 ## Delivering a build to a test machine
 
@@ -157,11 +162,13 @@ The app is tried on a Windows machine other than the one it is built on. A build
   single/                      the portable files      python3 ../copy_to_dest-single.py    (after a win-single build)
   data/                        the data folder of every executable there: written on that machine
     project/example/           with --example: an example project, when none is there
+  data-input/                  the input workspace of Migration check input, made by the tool the first time
+                               it is opened there: beside data/, as every executable finds it
 ```
 
 The rules:
 
-1. **The data stands beside the builds, never inside one.** The executables of `multi/` and `single/` all find it as `{folder of the executable}/../data`, so every target and both packages work on the same workspace, and replacing a build cannot touch it.
+1. **The data stands beside the builds, never inside one.** The executables of `multi/` and `single/` all find it as `{folder of the executable}/../data` (the input workspace as `../data-input`, beside it), so every target and both packages work on the same workspaces, and replacing a build cannot touch them.
 2. **`multi/` is a mirror of the build, and only what changed is sent.** A file is copied when the machine does not have it, or when it is newer in the build than its copy there, by the time each was modified; a file with the same time and the same size is left alone, and the copy is never read back to compare. What the build no longer has is removed there, so a file of an older build never lingers. A data folder is skipped wherever one stands. A portable file is sent by the same rule.
    - *The same time* allows for what a file system keeps of it: a share keeps less of a time than the disk of the build machine, so two times closer than two seconds are one. Compared exactly, an unchanged file would look newer than its copy forever.
    - Since a build keeps the time of a file it did not change ([The build command](#the-build-command)), a delivery after a small change sends the few files that changed, not Electron again.

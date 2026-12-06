@@ -43,6 +43,7 @@ A type is one both readers check (`TYPE_CHECK` in each): `boolean`, `text`, `pat
 | `reactDoc.pathCandidateList` | path-list | `[../react-doc, ../../react-doc]` ([Where react-doc is](#where-react-doc-is)) |
 | `tutorial.sourceList` | source-list | `[http://localhost:45182, ../db-migration-doc-build]`: where the tutorial is, tried in order ([dmt_impl_tutorial.md](dmt_impl_tutorial.md#where-it-is)) |
 | `tutorial.portal` | text | `tutorial`: the portal of its doc page shown, by its name ([dmt_impl_tutorial.md](dmt_impl_tutorial.md#where-it-is)) |
+| `app.modeDefault` | text | `main`: the mode an executable holding tools of both modes opens in, `main` or `input` ([Modes](dmt_impl_ui.md#modes)); another word is taken as none said, and an executable of one mode has no choice |
 
 ### Network trust
 
@@ -161,23 +162,26 @@ Before the data folder kept the shape, the browser of the app did (`localStorage
 
 ### What it is now
 
-**One window writes at a time: the one holding the lease of the data folder** (`dmt/core/app_instance.py`, `view/InstanceCover.jsx`). Another solution may take its place later (a lock per workspace, writes merged instead of refused); what is required stays.
+**One window writes an area at a time: the one holding the lease of that area** (`dmt/core/app_instance.py`, `view/InstanceCover.jsx`). **The areas are the workspaces of the tools (`data`) and the workspace of Migration check input (`input`)**, which share no file ([chk_impl_input.md](chk_impl_input.md#the-input-workspace)): a window of the input tool and a window of the tools work at once, neither covered (the user, 2026-12-07: the input tool works independently). Another solution may take its place later (a lock per workspace, writes merged instead of refused); what is required stays.
 
 ```text
-{data}/instance/{id}.json     a backend serving a window: { id, pid, target, name, timeStart, timeBeat },
-                              beaten every 3 s; gone when it ends, stale when its process is gone or it has
-                              not beaten for 15 s (removed by whoever finds it so)
-{data}/instance/lease.json    { id, time }: the backend that may write
+{data}/instance/{id}.json           a backend serving a window: { id, pid, target, name, area, timeStart, timeBeat },
+                                    beaten every 3 s; gone when it ends, stale when its process is gone or it
+                                    has not beaten for 15 s (removed by whoever finds it so)
+{data}/instance/lease.json          { id, time }: the backend that may write the workspaces of the tools
+{data}/instance/lease-input.json    { id, time }: the backend that may write the input workspace
 ```
+
+**The area of a window is that of the workspace it shows**: the project of its calls (`area_of_root`: the input workspace is `input`, any other `data`), so the window of an executable holding both modes moves to the other area when it changes its mode, and the input tool alone is always in `input`. A window asks only once its workspace is known (`store.projectRoot`), and again when it changes.
 
 | | |
 | --- | --- |
-| a backend starts (`dmt serve`) | it registers; nobody alive holds the lease: it takes it |
-| the window asks (`instance/state { target, name }`, every 2 s and when the window is looked at again) | whether it holds the lease, and the other windows open; the window says what it is (its target, its name) |
-| a window without the lease, others open | **covered**: a cover over the whole window, half transparent, saying which windows are open too, the page still seen under it |
-| a click on the cover (`instance/take`) | it takes the lease, and reads everything again (the other window may have changed it); the window that had it is covered at its next question |
-| the window holding it closes (or dies) | its file goes (or turns stale): the next question of another window finds nobody holding it, and that window takes it |
-| a write of a backend without the lease | **refused** (`-3`): every write of a frontend object asks first (`WRITE_GUARD` of `dmt/schema/frontend_object_write.py`: the items, their lists, the entry, a partition emptied), whatever asked for it |
+| a backend starts (`dmt serve`) | it registers; it takes no lease yet (it does not know which workspace its window shows) |
+| the window asks (`instance/state { target, name }` with the project it shows, every 2 s, when the window is looked at again and when its workspace changes) | the area it shows now is written in its registration; nobody alive holding the lease of that area (or the one holding it showing another area now): it takes it. Answers whether it holds it, and the other windows showing that area |
+| a window without the lease of its area, others showing it | **covered**: a cover over the whole window, half transparent, saying which windows show that area too, the page still seen under it |
+| a click on the cover (`instance/take`, with the project it shows) | it takes the lease of its area, and reads everything again (the other window may have changed it); the window that had it is covered at its next question |
+| the window holding it closes (or dies), or turns to the other area | its file goes (or turns stale), or says another area: the next question of another window finds nobody holding it, and that window takes it |
+| a write of a backend without the lease of the area written | **refused** (`-3`): every write of a frontend object and of an input resource asks first (`WRITE_GUARD` of `dmt/schema/frontend_object_write.py`: the items, their lists, the entry, a partition emptied, an input file), whatever asked for it; the area is that of the workspace of the api call (`WRITE_ROOT`, set by `api_call`) |
 
 - The cover is what a person sees; the refusal is what keeps the files. A request sent just before the cover came is refused, and says why.
 - What is guarded: the frontend objects (every resource, the config layers, the queries kept). Not guarded: `ui-state.json`, which is written per build target (two windows of one executable share it: the last shape written wins, which loses no data); the message log, appended a line at a time.

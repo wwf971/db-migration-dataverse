@@ -296,3 +296,22 @@ def state_replay(event_list: List[dict], lock: Optional[RunLock] = None) -> Inst
             state.status = {'completed': STATUS_COMPLETED, 'paused': STATUS_PAUSED, 'scope': STATUS_PAUSED, 'breakpoint': STATUS_PAUSED,
                             'stopped': STATUS_STOPPED, 'failed': STATUS_FAILED, 'interrupted': STATUS_INTERRUPTED}.get(last['reason'], STATUS_PAUSED)
     return state
+
+
+# what the side panel says of an execution made by an earlier version (dmt/core/graph.py, dmt/check/check_graph.py)
+EARLIER_VERSION_TEXT = 'made by an earlier version'
+
+
+def exec_version_problem(name: str, data: dict, frozen: Optional[dict], format_now: str) -> str:
+    """'' for an execution of the shape the engine runs now; else why it cannot be run: it was made by an
+    earlier version of the tool (doc/chk_impl.md#the-execution, doc/dmt_core_mig_exec.md#its-plan-frozen).
+    Of both kinds of execution: its item `data` (the shape before held `plan`, no `hash`), its plan as frozen
+    `frozen` (None when there is none: a migration execution of the shape before had no such item) and the
+    format the engine runs (FROZEN_FORMAT of the kind's plan). Asked before the integrity of the frozen plan,
+    so such an execution is never said to be a plan changed or lost"""
+    is_shape_before = 'hash' not in data and isinstance(data.get('plan'), dict)
+    format_said = (frozen or {}).get('format')
+    if not is_shape_before and not (format_said and format_said != format_now):
+        return ''
+    return (f'the execution {name} was made by an earlier version of the tool' + (f' (its plan frozen as {format_said})' if format_said else '')
+            + ': it can be looked at, not run. Make a new execution from its plan')

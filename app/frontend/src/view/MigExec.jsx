@@ -37,7 +37,7 @@ import { DiagramAttachedSection } from './Diagram.jsx';
 import { PlanScenes, shownCountText, useSideTableScope } from './MigPlan.jsx';
 import { ErrorSection, LogSection, PrintedSection } from './CheckRunLog.jsx';
 import { ReportExportDialog } from './CheckReport.jsx';
-import { planFromText } from './check-data.js';
+import { earlierVersionText, planFromText } from './check-data.js';
 import { exportOfPathRegister } from '../file/file-act.js';
 import { pathSegmentList } from '../resource.js';
 import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
@@ -186,7 +186,9 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
   const actionMap = new Map((plan?.actionList || []).map((one) => [one.id, one]));
   const manualWaiting = (data.manualWaitingList || []).map((actionId) => actionMap.get(actionId) ?? { id: actionId, label: actionId, param: {} });
   const isOver = data.state === 'exited';
-  const canRun = !isOngoing && !isOver && !isStarting;
+  // made by an earlier version of the tool: looked at, never run (its message where the state is said)
+  const isEarlierVersion = Boolean(data.isEarlierVersion);
+  const canRun = !isOngoing && !isOver && !isStarting && !isEarlierVersion;
   const run = () => store.run('exec-run', async () => {
     await store.call('mig-exec/run', { id });
     setIsStarting(Date.now());
@@ -202,11 +204,11 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
           onClick={() => store.dialogOpen('mig-plan-read', { execId: id })} />
         {data.from?.plan && store.graph.get(`/mig-plan/${data.from.plan}`) && <Typography variant="caption" color="text.secondary">{t('The plan may have changed since: what runs is the plan as frozen.')}</Typography>}
       </Stack>}
-      lead={stateSentence(data, manualWaiting[0]?.label)}
+      lead={isEarlierVersion ? earlierVersionText(t) : stateSentence(data, manualWaiting[0]?.label)}
       action={<>
-        <ActionButton icon={data.state === 'before' ? <PlayArrowOutlined /> : <ReplayOutlined />} variant="contained" busyKey="exec-run" disabled={!canRun} disabledWhy={t(isOver ? 'It has exited: make a new execution to run the plan again.' : isOngoing ? 'It is going already.' : 'It is starting.')} onClick={run}>{data.state === 'before' ? t('Run') : t('Run again')}</ActionButton>
-        <ActionButton icon={<PauseOutlined />} busyKey="exec-pause" disabled={!isOngoing} disabledWhy={t('It is not going: nothing to pause.')} onClick={() => store.run('exec-pause', () => store.call('mig-exec/pause', { id }), 'Pausing: the actions going end at their next page.')}>{t('Pause')}</ActionButton>
-        <ActionButton icon={<ExitToAppOutlined />} disabled={isOngoing || isOver} disabledWhy={t(isOngoing ? 'Pause it first.' : 'It has exited already.')} onClick={() => store.dialogOpen('mig-exec-exit', { id, name: data.name })}>{t('Exit…')}</ActionButton>
+        <ActionButton icon={data.state === 'before' ? <PlayArrowOutlined /> : <ReplayOutlined />} variant="contained" busyKey="exec-run" disabled={!canRun} disabledWhy={isEarlierVersion ? earlierVersionText(t) : t(isOver ? 'It has exited: make a new execution to run the plan again.' : isOngoing ? 'It is going already.' : 'It is starting.')} onClick={run}>{data.state === 'before' ? t('Run') : t('Run again')}</ActionButton>
+        <ActionButton icon={<PauseOutlined />} busyKey="exec-pause" disabled={!isOngoing || isEarlierVersion} disabledWhy={isEarlierVersion ? earlierVersionText(t) : t('It is not going: nothing to pause.')} onClick={() => store.run('exec-pause', () => store.call('mig-exec/pause', { id }), 'Pausing: the actions going end at their next page.')}>{t('Pause')}</ActionButton>
+        <ActionButton icon={<ExitToAppOutlined />} disabled={isOngoing || isOver || isEarlierVersion} disabledWhy={isEarlierVersion ? earlierVersionText(t) : t(isOngoing ? 'Pause it first.' : 'It has exited already.')} onClick={() => store.dialogOpen('mig-exec-exit', { id, name: data.name })}>{t('Exit…')}</ActionButton>
         <ActionButton icon={<SaveAltOutlined />} onClick={() => store.dialogOpen('mig-report-export', { id, name: data.name })}>{t('Export a report…')}</ActionButton>
         {isApp() && <ActionButton icon={<FolderOpenOutlined />} onClick={() => window.dmtApp.pathOpen(`${store.projectRoot}/${data.dir}`)}>{t('Folder')}</ActionButton>}
       </>}>
@@ -231,7 +233,7 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
         {OUTCOME_LIST.map((key) => <Figure key={key} label={OUTCOME_LABEL[key]} value={count[key] ?? 0} color={count[key] ? OUTCOME_COLOR[key] : undefined} />)}
       </Box>
       <Section title={t('Accounts')} lead={t('What works each side, from the next run on: a pool (every account of it a worker) or one connection. Changed whenever no run goes; each run keeps the accounts it ran with.')}
-        action={<ActionButton icon={<SupervisorAccountOutlined />} disabled={isOngoing || isOver} disabledWhy={t(isOngoing ? 'Pause it first: the accounts change between runs' : 'It has exited already.')}
+        action={<ActionButton icon={<SupervisorAccountOutlined />} disabled={isOngoing || isOver || isEarlierVersion} disabledWhy={isEarlierVersion ? earlierVersionText(t) : t(isOngoing ? 'Pause it first: the accounts change between runs' : 'It has exited already.')}
           onClick={() => store.dialogOpen('mig-exec-bind', { id })}>{t('Bind accounts…')}</ActionButton>}>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
           {['source', 'target'].map((side) => {

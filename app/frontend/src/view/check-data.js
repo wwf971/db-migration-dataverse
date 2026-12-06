@@ -434,6 +434,10 @@ export function derivedFromText(derivedFrom, word) {
 export const rowIdListOf = (text) => String(text ?? '').split(/[\s,;]+/).map((one) => one.trim().replace(/^\{|\}$/g, '').toLowerCase()).filter(Boolean);
 export const ROW_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+// an execution made by an earlier version of the tool (isEarlierVersion, dmt/run/instance.py exec_version_problem): a
+// state, never an error. Said in the head of its page, in the place of its state, and by every control that would run it
+export const earlierVersionText = (word) => wordOf(word)('Made by an earlier version of the tool: it can be looked at, not run. Make a new execution from its plan.');
+
 export function planFromText(from, word) {
   const say = wordOf(word);
   if (!from?.plan) return '';

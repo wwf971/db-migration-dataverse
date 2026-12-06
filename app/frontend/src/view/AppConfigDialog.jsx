@@ -28,6 +28,8 @@ import ListItemText from '@mui/material/ListItemText';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
@@ -48,7 +50,7 @@ import { NumberField } from '@wwf971/react-comp-misc/mui/NumberField.jsx';
 import { isApp } from '../api.js';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
-import { TOOL } from '../tool.js';
+import { MODE, TOOL } from '../tool.js';
 import { CARD_ICON_BY_NAME } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CompactCard.jsx';
 
 const PARTITION_TEXT = { shared: 'shared, kept by git', local: 'local, this checkout only' };
@@ -302,7 +304,9 @@ const DataSection = observer(function DataSection({ section, folder, onSection }
   return (
     <Box>
       <SectionHead section={section}>
-        <ActionButton icon={<SwapHorizOutlined />} onClick={() => store.dialogOpen('workspace-open')}>Use another workspace…</ActionButton>
+        {/* the input mode works in its own folder alone (doc/chk_impl_input.md#the-input-workspace) */}
+        <ActionButton icon={<SwapHorizOutlined />} disabled={store.mode !== 'main'} disabledWhy={t('Migration check input keeps everything in its own folder: another workspace is opened in the main mode.')}
+          onClick={() => store.dialogOpen('workspace-open')}>Use another workspace…</ActionButton>
       </SectionHead>
       {!folder ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography> : (
         <Stack spacing={1.5}>
@@ -400,6 +404,30 @@ const LayerSection = observer(function LayerSection({ section, layer, setLayer }
 });
 
 // section: the one shown first (the menu opens Data folders directly)
+// **The mode the app opens in** (doc/dmt_impl_ui.md#modes), in an executable holding tools of both: a setting of
+// the machine (config.yaml, app.modeDefault), above any workspace, so it is no key of the layers. A state: both
+// modes are said and the one set is marked; it is read at the next start
+const ModeDefaultSetting = observer(function ModeDefaultSetting() {
+  const [value, setValue] = useState(null);
+  useEffect(() => { store.call('config/get', {}, { isProjectless: true }).then((out) => setValue(store.modeList.includes(out.app?.modeDefault) ? out.app.modeDefault : store.modeList[0])).catch(() => {}); }, []);
+  if (store.modeList.length < 2 || value === null) return null;
+  const set = (mode) => store.run('mode-default', async () => {
+    const out = await store.call('config/update', { patch: { app: { modeDefault: mode } } }, { isProjectless: true });
+    setValue(out.app.modeDefault);
+  }, 'Saved: the app opens in this mode from its next start.');
+  return (
+    <Box sx={{ mt: 3 }}>
+      <Typography variant="subtitle2">{t('Mode the app opens in')}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, mb: 1, maxWidth: 720 }}>
+        {t('Main: the tools that run something. Input: Migration check input, whose data is a folder of its own. The header line switches between the two at any time; this is where the app starts. A setting of this machine.')}
+      </Typography>
+      <ToggleButtonGroup exclusive size="small" value={value} aria-label={t('Mode the app opens in')} onChange={(event, next) => { if (next) set(next); }}>
+        {store.modeList.map((id) => <ToggleButton key={id} value={id} sx={{ textTransform: 'none', px: 1.75 }}>{t(MODE[id].label)}</ToggleButton>)}
+      </ToggleButtonGroup>
+    </Box>
+  );
+});
+
 export const AppConfigDialog = observer(function AppConfigDialog({ section: sectionGiven = 'general', onClose }) {
   const config = store.appConfig;
   const layerList = config?.layerList ?? [];
@@ -454,6 +482,7 @@ export const AppConfigDialog = observer(function AppConfigDialog({ section: sect
                     <SectionHead section={section} />
                     <KeyTable groupId={section.toolId ?? section.id} layer={layer} onLayerFirst={() => setLayer('local.main')} />
                     {keyLayerLine}
+                    {section.id === 'general' && <ModeDefaultSetting />}
                   </Box>
                 )}
         </Box>

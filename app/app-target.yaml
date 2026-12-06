@@ -9,7 +9,10 @@
 #   appId      its identity for the system (the taskbar of Windows groups windows by it)
 #   icon       the folder of its icon under icon/ (icon/README.md)
 #   toolList   the tools it holds (frontend/src/tool.js), in the order of the switch of the header
-#              line. It opens on the first; with one tool it has no switch
+#              line. It opens on the first; with one tool it has no switch. A tool is of a mode
+#              (main, or input: Migration check input, in a workspace of its own): a target holding
+#              tools of both has the switch between the modes, and opens in the one the
+#              configuration names (app.modeDefault)
 #
 # The first target is the host of a folder build of several: the others stand beside it and use its files.
 targetList:
@@ -18,7 +21,7 @@ targetList:
     exeName: DbMigrationTool
     appId: com.wwf971.db-migration-tool
     icon: db-migration-tool/20261111
-    toolList: [migration, check, sql2fetchxml]
+    toolList: [migration, check, sql2fetchxml, check-input]
   - id: sql2fetchxml
     name: SQL to FetchXML
     exeName: Sql2FetchXml
@@ -30,4 +33,12 @@ targetList:
     exeName: MigrationCheck
     appId: com.wwf971.migration-check
     icon: migration-check/20261118
-    toolList: [check]
+    toolList: [check, check-input]
+  # Migration check input alone (doc/chk_impl_input.md): for the people writing what a check runs. It
+  # holds the input mode only: it never opens, nor makes, the workspace of the other tools
+  - id: migrationcheck-input
+    name: Migration Check Input
+    exeName: MigrationCheckInput
+    appId: com.wwf971.migrationcheck-input
+    icon: migrationcheck-input/20261206
+    toolList: [check-input]

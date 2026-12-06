@@ -1,0 +1,153 @@
+<!-- The fixed format of the resources of Migration check input: dmt.check-input/1. What a file of each kind (a migration check plan, a check action, a scope, an option set mapping) may hold, key by key; how a resource names another; a pack (dmt.check-input-pack/1); the rules a change of the format keeps, so a file written once is read by every version after it. The tool writing them: chk_impl_input.md. Parent document: chk_impl.md -->
+
+# The Input Format: `dmt.check-input/1`
+
+**This is the format other people write the resources of a migration check in, and it is fixed.** The tools behind it are refactored from time to time; a file of this format is not. It is declared in one module that imports nothing of those tools (`backend/dmt/check_input/input_format.py`), and translated into what the Migration check keeps today in one other (`backend/dmt/check/check_input_import.py`). When a plan, an action or a rule of the tool changes shape, the second module follows; the first, and every file written, stay.
+
+| | |
+| --- | --- |
+| a resource | one YAML file: `{kind}/{id}.yaml`, in the input workspace (`input/`) and in a pack alike: **the same text** |
+| kinds | `plan` · `action` · `scope` · `choice-map` |
+| a pack | a zip of resource files and a manifest, `pack.yaml` ([A pack](#a-pack)) |
+| checked by | `resource_check` (a resource put in its form, refused where no list of the format holds what it says), `pack_read` (`input_pack.py`) |
+
+## How the format changes
+
+**A file written by any version is read by every later one.**
+
+- **A key added** is optional, and its absence means what it meant before: still `/1`. A reader meeting a key it does not know leaves it out and says so (a note of the import: a file of a later tool, or a slip of the hand).
+- **Anything else** (a key renamed, a meaning changed, a value taken out of a list) is a new number, `dmt.check-input/2`, and `resource_upgrade` reads `/1` into it. A reader meeting a number later than its own refuses the file, saying to update the tool; it never guesses.
+- **The lists below are part of the format.** `backend/tests/test_check_input_import.py` holds each against the tool's own (the operators of a step with their parameters, the conditions of a filter, the ways a column is compared, a row found, a lookup and an option set compared, the kinds of action, `onMissing`): a change of the tool that the format does not say fails there, and is decided: translated in `check_input_import.py`, or the format given a new number.
+- A file saying no `format` is read as this one (a file written by hand from this document).
+
+## Every resource
+
+```yaml
+format: dmt.check-input/1
+kind: action                 # plan | action | scope | choice-map
+id: hotl94n1rs               # given by the tool, never typed: lowercase letters, digits, "-"
+name: Members                # a person's; may be empty (an action is then shown by its two tables)
+description: ''              # optional
+note: ''                     # optional
+timeCreated: '2026-12-06T17:12:06.110+09:00'
+timeUpdated: '2026-12-06T17:20:41.007+09:00'
+# … then the keys of its kind, in the order written below
+```
+
+**A resource names another by its id, with the name it had**: `{ id, name }` (an option set mapping a rule goes through: `{ ref, name }`). The id finds it; the name is what is said when it is not found. What is not found is never an error of the file: it is said, what needs it is left out, the rest goes on (the principle: [dmt_core_principle.md](dmt_core_principle.md#the-model), *Depend by name*).
+
+## A check action: `action`
+
+One check of one pair of tables. **It carries its two tables**: each a description copied in once, so an action is read with nothing beside it.
+
+```yaml
+check: row-compare           # row-compare (the default) | row-count
+source:                      # the table read from; {} while none is chosen
+  table:
+    logical: new_memberbasic
+    name: 会員基本情報
+    entitySet: new_memberbasics   # optional, as are primaryId, primaryName
+    primaryId: new_memberbasicid
+    primaryName: new_name
+    columnList:
+      - { logical: new_name, name: 名前, type: String }
+      - { logical: new_contactmethod, name: 連絡方法, type: Picklist, choice: new_contactmethod }
+      - { logical: new_areaid, name: エリア, type: Lookup, targetList: [new_area] }
+  referredList: [ {table}, … ]    # optional: the tables its lookups compared by their records refer to
+  choiceList:                     # optional: the option sets its columns use, copied with it
+    - { name: new_contactmethod, displayName: 連絡方法, isGlobal: false, optionList: [{ value: 1, label: 電話 }] }
+  from: { kind: database, databaseName: Legacy, time: '…' }   # where it was copied from: said, never followed
+target: { table: …, referredList: …, choiceList: …, from: … }
+rowSet: { idList: [3f2a…, 9c1e…] }     # row-compare, optional: the source rows read, by their ids; absent: every row
+filter: {condition or group}            # optional: which source rows are checked (counted, of a row count)
+targetFilter: {condition or group}      # optional: which target rows they are checked against (counted)
+identify: { by: guid }                  # row-compare: how a source row finds its row in the target
+columnList: [ {rule}, … ]               # row-compare: how each column of the pair is judged the same
+batchSize: 500                          # row-compare, optional: its own batch size (1 to 100000)
+isDisabled: true                        # optional: left out when a plan runs
+```
+
+| part | form |
+| --- | --- |
+| a column | `{ logical, name?, type?, choice?, targetList?, isRequired?, maxLength?, isValidForRead? }`. `type`: an attribute type as Dataverse names it; those the tools know: `Uniqueidentifier String Memo Integer BigInt Decimal Double Money Boolean DateTime Picklist MultiSelectPicklist State Status Lookup Customer Owner EntityName Virtual PartyList CalendarRules ManagedProperty`; another one is kept as it is said. `isValidForRead` is written only when false |
+| `from` | `{ kind: database \| typed \| file, databaseName?, file?, time? }` |
+| a condition | `{ column, op, value? }`, `op` one of `eq ne gt ge lt le contains starts-with ends-with in is-empty is-not-empty`; `in` takes a list, `is-empty` and `is-not-empty` no value |
+| a group | `{ op: and \| or \| not, itemList: [condition or group] }`, nested 12 deep at most; `not`: none of its items holds. A group of no items is nothing: every row |
+| `identify` | `{ by: guid }`, or `{ by: key, columnList: [{ source, target, stepList? }] }`: the row holding the same values in these columns, the source value through its steps first |
+| a rule | `{ source?, target?, compare, … }`, one of the two columns at least; `compare` one of the five below; `note?` on any |
+| `same` | nothing more: the two values the same as their type means it |
+| `pipeline` | `stepList?`, `targetStepList?`: the target holds what the source value becomes through its steps (no `source`: a constant expected in the target) |
+| `lookup` | `lookup: { by: id, isNameChecked? }` · `{ by: name }` · `{ by: record, table?: { source?, target? }, match }`, `match` a group whose leaves are `{ source, target }`: columns of the two records referred to |
+| `choice` | `choice: { by: value }` · `{ by: label }` · `{ by: map, map }`, `map` an option set mapping kept as a resource, `{ ref, name }`, or its own, `{ optionList: [{ source, target }], onMissing }` |
+| `ignore` | `reason?`: the column is not compared |
+| a step | `{ op, …its parameters }` (a parameter marked `!` is needed): `trim` · `collapse-space` · `lower` · `upper` · `half-width` (`isKana`) · `full-width` (`isAscii`) · `nfkc` · `digits` · `replace` (`pattern!`, `with`, `isRegex`) · `truncate` (`length!`) · `format` (`template`) · `upn` (`domain`, `domainMap`) · `round` (`digits`) · `date-only` (`zone`) · `string` · `number` · `integer` · `null-if-empty` · `default` (`value!`) · `const` (`value!`) · `check-length` (`max!`) · `check-required` |
+
+What each of these means when it runs is the Migration check's to say ([chk_impl_action.md](chk_impl_action.md), [dmt_impl_etl_ops.md](dmt_impl_etl_ops.md)); the format fixes how it is written.
+
+## A migration check plan: `plan`
+
+```yaml
+source: { name: Legacy, note: '' }       # what each side is called: words only
+target: { name: Cloud }
+option: { batchSize: 1000, pageSize: 500, maxConcurrency: 4, sampleMax: 100, retryMax: 3 }   # each optional
+actionList:                              # in the order they run: actions kept as resources of their own
+  - { id: hotl94nio5, name: エリアの件数 }
+  - { id: hotl94n1rs, name: 会員基本情報 → 会員情報 }
+scope:                                   # optional: what is of concern on each side
+  source: { table: { id: hotl94onqv, name: 会員まわり }, choice: { id: …, name: … } }
+  target: { table: { id: …, name: … } }
+```
+
+- **A plan holds no database**: its two sides are names. Whoever runs the check binds each to a database there.
+- **Its actions are not in it**: it names them, so one action stands in several plans. An action it names twice is refused.
+- Options: `batchSize` 1 to 100000, `pageSize` 1 to 5000, `maxConcurrency` 1 to 64, `sampleMax` 0 to 5000, `retryMax` 1 to 10; one left out is decided by the tool running the plan.
+
+## A scope: `scope`
+
+```yaml
+type: table                  # table | choice (option sets)
+itemList:
+  - { logical: new_building, name: 建物, groupList: [g1] }   # by logical name, the display name beside it
+  - { name: 設備 }                                            # by display name alone
+groupList:
+  - { id: g1, name: Masters, description: '' }
+```
+
+An item names a logical name, a display name, or both. A group is a subset: what an item is in is kept on the item; the name of a group is its own in its scope, never `all`, and holds none of `: { } ,` (the model: [dmt_core_scope.md](dmt_core_scope.md)).
+
+## An option set mapping: `choice-map`
+
+```yaml
+source: { choice: new_contactmethod, displayName: 連絡方法, table: new_memberbasic, column: new_contactmethod,
+          optionList: [{ value: 1, label: 電話 }, { value: 2, label: メール }] }     # all but `choice` optional
+target: { choice: new_preferredcontact, optionList: [{ value: 10, label: 電話 }] }
+optionList:                  # value of the source → value of the target; null: written as nothing
+  - { source: 1, target: 10 }
+  - { source: 3, target: null }
+onMissing: fail              # a source value the list lacks: fail (the row cannot be judged) | null | keep
+```
+
+`table` and `column` say where an option set was copied from, for a reader; nothing follows them.
+
+## A pack
+
+**Resources chosen, written as one zip a person sends** (`dmt.check-input-pack/1`, `input_pack.py`):
+
+```text
+{name}.zip
+  pack.yaml               { format: dmt.check-input-pack/1, name, description,
+                            written: { time, by, version }, resourceList: [{ kind, id, name, file }] }
+  plan/{id}.yaml          each resource as its file in the input workspace
+  action/{id}.yaml
+  scope/{id}.yaml
+  choice-map/{id}.yaml
+```
+
+- **The files are the truth, the manifest a table of contents**: a resource the manifest names and the zip lacks (or the reverse) is a note, never a refusal.
+- **Read entry by entry**: a file the format refuses is said with why and the others are read; an entry that is no resource is a note.
+- **Refused whole**: no zip, no `pack.yaml`, a manifest of another format or of a later number, an entry naming a place outside the pack.
+- What a resource of a pack names and the pack lacks is said by whoever reads it, and nothing is refused for it.
+
+## Tests
+
+`backend/tests/test_check_input.py` (`TestFormat`: a resource put in its form and staying so when read and written again, what no list holds refused, a later format said, the other kinds; `TestPack`: what a pack may not be) and `backend/tests/test_check_input_import.py` (the lists of the format held against the tool's).

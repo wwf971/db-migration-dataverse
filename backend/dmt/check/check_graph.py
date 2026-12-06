@@ -31,6 +31,7 @@ from __future__ import annotations
 from typing import List
 
 from dmt.check.check_exec import STATE_COMPLETE, STATE_ONGOING, STATE_PAUSED, exec_list
+from dmt.run.instance import EARLIER_VERSION_TEXT
 from dmt.check.check_plan import ROOT_PATH, plan_list
 from dmt.check.check_report import report_node_list
 from dmt.core.graph import _count, base_graph, example_mark, scope_node_list
@@ -90,8 +91,9 @@ def check_graph(project: Project) -> dict:
     for one in executions:
         path = f'{EXEC_PATH}/{one["id"]}'
         progress = one.get('progress') or {}
-        text = one.get('problem') or (('derived · ' if one.get('derivedFrom') else '') + f'{progress.get("actionDone", 0)} of {progress.get("actionTotal", 0)} actions' if progress else '')
-        node_list.append({'path': path, 'parent': EXEC_PATH, 'kind': 'check-exec', 'label': one.get('name') or one['id'], 'text': text, 'status': 'failed' if one.get('problem') else exec_status_of(one),
+        # made by an earlier version of the tool: said in short, in its state as its journal says (no failure)
+        text = EARLIER_VERSION_TEXT if one.get('isEarlierVersion') else one.get('problem') or (('derived · ' if one.get('derivedFrom') else '') + f'{progress.get("actionDone", 0)} of {progress.get("actionTotal", 0)} actions' if progress else '')
+        node_list.append({'path': path, 'parent': EXEC_PATH, 'kind': 'check-exec', 'label': one.get('name') or one['id'], 'text': text, 'status': 'failed' if one.get('problem') and not one.get('isEarlierVersion') else exec_status_of(one),
                           'state': one.get('state'), **({'derivedFrom': {key: one['derivedFrom'].get(key) for key in ('exec', 'execName')}} if one.get('derivedFrom') else {}), **example_mark(one)})
         if one.get('hasReport'):
             node_list.append({'path': f'{path}/report', 'parent': path, 'kind': 'check-report', 'label': 'Report', 'text': 'clean' if one.get('isClean') else 'with differences',

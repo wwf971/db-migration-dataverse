@@ -29,6 +29,7 @@ from dmt.mig.diagram import diagram_list
 from dmt.mig.mig_exec import exec_list
 from dmt.mig.mig_plan import plan_list
 from dmt.mig.mig_report import report_node_list as mig_report_node_list
+from dmt.run.instance import EARLIER_VERSION_TEXT
 from dmt.schema.database_object import KIND_TABLE_LIST, DatabaseObject
 from dmt.schema.mig_table_order import TableOrderStore
 
@@ -161,7 +162,7 @@ def project_graph(project) -> dict:
     node('/mig-exec', 'mig-exec', 'Migration executions', _count(len(executions), 'execution'), isCollection=True)
     for one in executions:
         progress = one.get('progress') or {}
-        text = f'{progress.get("actionDone", 0)} of {progress.get("actionTotal", 0)} actions' if progress else (one.get('problem') or '')
+        text = EARLIER_VERSION_TEXT if one.get('isEarlierVersion') else f'{progress.get("actionDone", 0)} of {progress.get("actionTotal", 0)} actions' if progress else (one.get('problem') or '')
         status = EXEC_STATUS.get((one.get('state'), one.get('reason') or ''), 'paused' if one.get('state') == 'paused' else '')
         if one.get('state') == 'paused' and one.get('reason') in ('failed', 'abnormal', 'crash'):
             status = 'interrupted' if one['reason'] == 'crash' else 'failed'

@@ -40,6 +40,7 @@ import SchoolOutlined from '@mui/icons-material/SchoolOutlined';
 import FileOpenOutlined from '@mui/icons-material/FileOpenOutlined';
 import FileUploadOutlined from '@mui/icons-material/FileUploadOutlined';
 import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
+import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import { CARD_ICON_BY_NAME } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CompactCard.jsx';
 import { ResourceIcon } from '@wwf971/react-comp-misc/mui';
@@ -48,8 +49,9 @@ import { KIND } from '../resource.js';
 import { sqlStore } from '../sql2fetchxml-store.js';
 import { store } from '../store.js';
 import { target, targetIconUrl } from '../target.js';
-import { TOOL } from '../tool.js';
+import { MODE, TOOL } from '../tool.js';
 import { checkPlanNew } from './check-act.js';
+import { inputPackImportPick, inputResourceNew } from './check-input-act.js';
 
 // the height, the drag regions and the room of the window's buttons: view/window-chrome.js
 import { DRAG, HEADER_HEIGHT, NO_DRAG, PAD_LEFT, PAD_RIGHT } from './window-chrome.js';
@@ -129,10 +131,36 @@ const NEW_LIST_BY_TOOL = {
   // the migration check: what it stands on, as the migration makes it; a migration check plan made at once, or from a migration plan
   check: [['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create'], ['pool', 'Connection pool', 'pool-create'], ['canvas', 'Canvas of a database', 'canvas-create'],
     ['check-plan', 'Migration check plan', () => checkPlanNew()], ['check-plan', 'Migration check plan, from a migration plan', 'check-plan-from-mig-plan']],
+  // Migration check input: each made at once and shown on its page; then what tables are found through
+  'check-input': [['input-plan', 'Migration check plan', () => inputResourceNew('plan')], ['input-action', 'Check action', () => inputResourceNew('action')],
+    ['input-scope', 'Scope', () => store.dialogOpen('check-input-scope-new')], ['input-choice-map', 'Option set mapping', () => inputResourceNew('choice-map')],
+    ['connection', 'Connection', 'connection-create'], ['database', 'Database', 'database-create']],
   // made at once, with no form: each is shown on its page
   'sql2fetchxml': [['tsql-text', 'T-SQL text', () => sqlStore.tsqlNew()], ['sql-query', 'FetchXML query', () => sqlStore.queryNew('fetchxml')], ['tsql2csharp', 'C# program from T-SQL', () => sqlStore.queryNew('csharp')],
     ['tsql2javascript', 'JavaScript program from T-SQL', () => sqlStore.queryNew('javascript')], ['sql-group', 'Group of queries', () => sqlStore.groupNew()]],
 };
+
+// The modes of the app, when the executable holds tools of both (doc/dmt_impl_ui.md#modes): a state, so both are
+// said and the one the app is in is marked; choosing the other reads its workspace and shows its tools
+const HeaderMode = observer(function HeaderMode() {
+  if (store.modeList.length < 2) return null;
+  return (
+    <Box role="radiogroup" aria-label={t('Mode')} sx={{ ...NO_DRAG, display: 'flex', alignItems: 'center', height: 26, p: '2px', mr: 0.75, borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.default' }}>
+      <Typography component="span" sx={{ display: { xs: 'none', lg: 'inline' }, px: 0.75, fontSize: 11.5, color: 'text.secondary' }}>{t('Mode')}</Typography>
+      {store.modeList.map((id) => {
+        const isOn = store.mode === id;
+        return (
+          <Tooltip key={id} title={t(MODE[id].what)} disableInteractive>
+            <ButtonBase role="radio" aria-checked={isOn} aria-label={t('{mode} mode', { mode: t(MODE[id].label) })} disabled={Boolean(store.busy.mode)} onClick={() => store.modeGo(id)}
+              sx={{ px: 1, height: '100%', borderRadius: 1, fontSize: 12.5, whiteSpace: 'nowrap', color: isOn ? 'text.primary' : 'text.secondary', bgcolor: isOn ? 'action.selected' : 'transparent', '&:hover': { color: 'text.primary', bgcolor: isOn ? 'action.selected' : 'action.hover' } }}>
+              <SteadyText isBold={isOn} sx={{ justifyItems: 'center' }}>{t(MODE[id].label)}</SteadyText>
+            </ButtonBase>
+          </Tooltip>
+        );
+      })}
+    </Box>
+  );
+});
 
 // the tools of the app, when it holds several: one is shown at a time, each where the reader left it
 const HeaderTool = observer(function HeaderTool() {
@@ -220,6 +248,9 @@ const HeaderMenus = observer(function HeaderMenus() {
         {workspace && <FileMenuItem icon={<FileOpenOutlined sx={{ fontSize: 18 }} />} label={t('Open a file as External…')} onClick={fileOpenPick}
           why={isApp() ? '' : t('A browser gives no path of a file: import it instead, or drop it on the window')} />}
         {workspace && <FileMenuItem icon={<FileUploadOutlined sx={{ fontSize: 18 }} />} label={t('Import a file…')} onClick={fileImportPick} />}
+        {/* a pack of Migration check input: taken into its workspace here; read by the migration check from its own pages */}
+        {workspace && store.tool === 'check-input' && <FileMenuItem icon={<Inventory2Outlined sx={{ fontSize: 18 }} />} label={t('Import a pack…')} onClick={() => inputPackImportPick()} />}
+        {workspace && store.tool === 'check-input' && <FileMenuItem icon={<Inventory2Outlined sx={{ fontSize: 18 }} />} label={t('Export a pack…')} onClick={() => store.dialogOpen('check-input-pack-export')} />}
         {workspace && <FileMenuItem icon={<SaveAltOutlined sx={{ fontSize: 18 }} />} label={shownKind ? t('Export {name}…', { name: shownName }) : otherExport ? otherExport.label : t('Export…')}
           why={shownKind || otherExport ? '' : t('Shown on the page of a resource kept as a file (a database, a connection, a pool, a migration plan, a migration check plan, a diagram, a report), or of an execution: a report of it')}
           onClick={() => (shownKind ? store.dialogOpen('file-export', { resourceKey: shownKind.key, name: shownName, container: shownKind.container, path: shownPath }) : otherExport.onClick())} />}
@@ -272,6 +303,7 @@ export const Header = observer(function Header() {
         <Tooltip title={t(target.name)} disableInteractive>
           <ButtonBase onClick={() => store.go(store.root)} aria-label={t(store.graph.get(store.root)?.label ?? 'Overview')} sx={{ ...NO_DRAG, borderRadius: 1, p: 0.5, mr: 0.5 }}><Box component="img" src={targetIconUrl} alt="" sx={{ width: 20, height: 20, display: 'block' }} /></ButtonBase>
         </Tooltip>
+        <HeaderMode />
         <HeaderTool />
         <HeaderButton title={store.isSideShown ? t('Hide the side panel') : t('Show the side panel')} isOn={store.isSideShown} onClick={store.sideToggle}><ViewSidebarOutlined sx={{ fontSize: 17, transform: 'scaleX(-1)' }} /></HeaderButton>
         <Box sx={{ width: 6 }} />

@@ -248,6 +248,53 @@ class OneWindowCase(unittest.TestCase):
             first.stop()
             second.stop()
 
+    def test_the_input_workspace_has_a_lease_of_its_own(self):
+        # Migration check input works in a workspace of its own: its window and a window of the tools work at once
+        # (the user, 2026-12-07); a window turning to the other area is covered there, and leaves its lease free
+        input_root = os.path.join(self.home + '-input-test')
+        env_before = os.environ.get('DMT_INPUT_DATA_DIR')
+        os.environ['DMT_INPUT_DATA_DIR'] = input_root
+        tools, check_input, third = AppInstance(self.home), AppInstance(self.home), AppInstance(self.home)
+        check_input.id = f'{check_input.id}-b'
+        third.id = f'{third.id}-c'
+        tools.start()
+        check_input.start()
+        try:
+            self.assertEqual(app_instance.area_of_root(input_root), app_instance.AREA_INPUT)
+            self.assertEqual(app_instance.area_of_root(self.home), app_instance.AREA_DATA)
+            self.assertTrue(tools.state(app_instance.AREA_DATA)['isHolder'])
+            state = check_input.state(app_instance.AREA_INPUT)
+            self.assertTrue(state['isHolder'])
+            self.assertEqual(state['otherList'], [])
+            state = tools.state(app_instance.AREA_DATA)
+            self.assertTrue(state['isHolder'])
+            self.assertEqual(state['otherList'], [])
+            # each writes its own area, by the workspace of the call
+            token = app_instance.WRITE_ROOT.set(input_root)
+            try:
+                check_input.write_check()
+                with self.assertRaises(DmtError):
+                    tools.write_check()
+            finally:
+                app_instance.WRITE_ROOT.reset(token)
+            tools.write_check()
+            with self.assertRaises(DmtError):
+                check_input.write_check()
+            # the window of the tools turns to the input workspace: covered there by the input tool
+            state = tools.state(app_instance.AREA_INPUT)
+            self.assertFalse(state['isHolder'])
+            self.assertEqual([one['id'] for one in state['otherList']], [check_input.id])
+            # meanwhile a third window shows the workspaces of the tools: their lease is free, held by a window gone elsewhere
+            third.start()
+            self.assertTrue(third.state(app_instance.AREA_DATA)['isHolder'])
+        finally:
+            for one in (tools, check_input, third):
+                one.stop()
+            if env_before is None:
+                os.environ.pop('DMT_INPUT_DATA_DIR', None)
+            else:
+                os.environ['DMT_INPUT_DATA_DIR'] = env_before
+
     def test_a_write_of_a_frontend_object_asks_for_the_lease(self):
         root = tempfile.mkdtemp(prefix='dmt-test-guard-')
         try:

@@ -28,7 +28,8 @@ class TestConfig(unittest.TestCase):
     def test_every_declared_setting_has_its_default(self):
         out = api_call('config/get')['data']
         self.assertEqual(out, {'network': {'trustWindowsCertificates': False}, 'reactDoc': {'pathCandidateList': ['../react-doc', '../../react-doc']},
-                               'tutorial': {'sourceList': ['http://localhost:45182', '../db-migration-doc-build'], 'portal': 'tutorial'}})
+                               'tutorial': {'sourceList': ['http://localhost:45182', '../db-migration-doc-build'], 'portal': 'tutorial'},
+                               'app': {'modeDefault': 'main'}})
         self.assertEqual(set(out), set(SETTING_BY_SECTION))
         self.assertFalse(os.path.exists(config_file()))
 
@@ -36,7 +37,10 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(api_call('config/update', {'patch': {'network': {'trustWindowsCertificates': True}}})['code'], 0)
         answer = api_call('config/update', {'patch': {'reactDoc': {'pathCandidateList': ['~/react-doc']}}})
         self.assertEqual(answer['code'], 0, answer['message'])
-        self.assertEqual(answer['data'], {'network': {'trustWindowsCertificates': True}, 'reactDoc': {'pathCandidateList': ['~/react-doc']}, 'tutorial': {'sourceList': ['http://localhost:45182', '../db-migration-doc-build'], 'portal': 'tutorial'}})
+        self.assertEqual(answer['data'], {'network': {'trustWindowsCertificates': True}, 'reactDoc': {'pathCandidateList': ['~/react-doc']}, 'tutorial': {'sourceList': ['http://localhost:45182', '../db-migration-doc-build'], 'portal': 'tutorial'},
+                                          'app': {'modeDefault': 'main'}})
+        # the mode an executable holding both opens in (doc/dmt_impl_ui.md#modes)
+        self.assertEqual(api_call('config/update', {'patch': {'app': {'modeDefault': 'input'}}})['data']['app'], {'modeDefault': 'input'})
         for value in ('../react-doc', [''], [1], None, {}):
             with self.subTest(value=value):
                 answer = api_call('config/update', {'patch': {'reactDoc': {'pathCandidateList': value}}})

@@ -69,6 +69,20 @@ entryList:
     valueList: [icon, list]
     default: icon
     description: how the check plans are shown on their page - each as an icon (a document) or one a row of a list (ItemGallery)
+  - key: check-input-list.mode
+    type: enum
+    valueList: [icon, list]
+    default: list
+    description: how the resources of a kind are shown in Migration check input - each as an icon or one a row of a list (ItemGallery)
+  - key: check-input.databaseBySide
+    type: string-map
+    default: {}
+    description: the database of the input workspace a table of each side of an action was last looked for in (source, target) - offered first the next time
+  - key: check-input.excelLanguage
+    type: enum
+    valueList: [ja, en]
+    default: ja
+    description: the language of the Excel workbooks Migration check input writes
   - key: check-plan-action.mode
     type: enum
     valueList: [form, visual]
@@ -111,7 +125,7 @@ entryList:
 
   - key: table.width.{id}
     type: number-map
-    idList: [check-exec, check-plan, check-plan-action, connection, database, database-scan, execution, plan, scope, scope-item, sql-group, sql-group-query, sql-playground, sql-query, table-order, table-order-table]
+    idList: [check-exec, check-input-action, check-input-choice-map, check-input-column, check-input-database, check-input-item, check-input-pair, check-input-plan, check-input-plan-action, check-input-rule, check-input-scope, check-plan, check-plan-action, connection, database, database-scan, execution, plan, scope, scope-item, sql-group, sql-group-query, sql-playground, sql-query, table-order, table-order-table]
     default: null
     description: the widths a reader gave the columns of a table, by column; a table of the app keeps them by its tableId
 

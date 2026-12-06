@@ -1,8 +1,11 @@
-// One window changes the data folder at a time (doc/dmt_impl_config.md#several-windows-on-one-data-folder):
+// One window changes an area of the data folder at a time (doc/dmt_impl_config.md#several-windows-on-one-data-folder):
 // every executable of the app (and every window of one) has a backend of its own on the same data
-// folder, and the one holding its lease writes. A window that does not hold it is covered, half
-// transparent, saying which windows are open too; a click on the cover takes the lease, everything is
-// read again (the other window may have changed it), and the window that had the lease is covered in
+// folder, and the one holding the lease of an area writes there. The areas are the workspaces of the
+// tools and the workspace of Migration check input, worked on apart: a window is asked about the area of
+// the workspace it shows (the project of its calls), so it asks only once that workspace is known, and
+// again when the mode changes it. A window that does not hold the lease of its area is covered, half
+// transparent, saying which windows show that area too; a click on the cover takes the lease, everything
+// is read again (the other window may have changed it), and the window that had the lease is covered in
 // turn. The backend asks for the lease before every write as well (dmt/core/app_instance.py): the cover
 // is what a person sees, the refusal what keeps the files whole.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -25,7 +28,8 @@ export const InstanceCover = observer(function InstanceCover() {
   const [isTaking, setIsTaking] = useState(false);
   const wasHolder = useRef(true);
   const ask = useCallback(async () => {
-    if (!store.isBackendUp) return;
+    // the area is that of the workspace shown: none asked before it is known
+    if (!store.isBackendUp || !store.projectRoot) return;
     const next = await store.call('instance/state', { target: target.id, name: target.name }).catch(() => null);
     if (!next) return;
     // the lease came back from another window (it ended, or it was taken here): what it changed is read
@@ -38,7 +42,7 @@ export const InstanceCover = observer(function InstanceCover() {
     const timer = setInterval(ask, POLL_MS);
     window.addEventListener('focus', ask);
     return () => { clearInterval(timer); window.removeEventListener('focus', ask); };
-  }, [ask, store.isBackendUp]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ask, store.isBackendUp, store.projectRoot]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!state || state.isHolder || !(state.otherList ?? []).length) return null;
   const take = async () => {
     if (isTaking) return;

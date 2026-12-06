@@ -93,6 +93,16 @@ export function fileImport({ path, content, name, holder, newName }) {
   }, (out) => t('{name} imported', { name: out.name }));
 }
 
+// A file a tool takes before it is read as a resource file: a file of another format the tool shown reads itself
+// (a pack of Migration check input, in that tool). Each registered function answers whether it took the file
+// ({ path } | { content, name }), having shown what it does with it
+const fileTakerList = [];
+export const fileTakerRegister = (taker) => { fileTakerList.push(taker); };
+async function fileTaken(source) {
+  for (const taker of fileTakerList) if (await taker(source)) return true;
+  return false;
+}
+
 // files dropped on the window: in the app each is opened where it is; a browser gives no path, so what
 // the first holds is shown, to import (file/inspect says whether this tool takes it)
 export async function fileDropped(fileList) {
@@ -101,6 +111,7 @@ export async function fileDropped(fileList) {
   for (const file of list) {
     const path = window.dmtApp?.pathOfFile?.(file) ?? '';
     if (path) {
+      if (await fileTaken({ path })) return;
       // a kind never opened where it is (a scope: a part of what holds it) is imported, into a holder chosen
       const seen = await store.call('file/inspect', { path, tool: store.tool }).catch(() => null);
       if (seen && !seen.isExternalKind) {
@@ -115,6 +126,7 @@ export async function fileDropped(fileList) {
       store.noticeSet('error', t('{file} could not be read', { file: file.name }));
       continue;
     }
+    if (await fileTaken({ content, name: file.name })) return;
     await store.run('file-inspect', async () => {
       const seen = await store.call('file/inspect', { content, name: file.name, tool: store.tool });
       store.dialogOpen('file-import', { seen, content, name: file.name });
@@ -134,6 +146,7 @@ export async function fileImportPick() {
   if (isApp()) {
     const picked = (await window.dmtApp.fileOpenPick({ title: t('Import a file'), filterList: filterOpenList() })).data?.path;
     if (!picked) return;
+    if (await fileTaken({ path: picked })) return;
     await store.run('file-inspect', async () => {
       const seen = await store.call('file/inspect', { path: picked, tool: store.tool });
       store.dialogOpen('file-import', { seen, path: picked });

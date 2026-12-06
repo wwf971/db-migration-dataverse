@@ -91,6 +91,9 @@ def api_call(name: str, param: Optional[dict] = None, ctx: Optional[ApiContext] 
     missing = [p.name for p in entry.param_list if p.default is inspect.Parameter.empty and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL) and p.name not in param]
     if missing:
         return {'code': CODE_INVALID, 'data': None, 'message': f'{name} needs {", ".join(missing)}'}
+    # a write asks the lease of the area of the workspace of this call (dmt/core/app_instance.py)
+    from dmt.core.app_instance import WRITE_ROOT
+    root_token = WRITE_ROOT.set(ctx.project_root or '')
     try:
         from dmt.schema.frontend_object_write import write_count
         count_before = write_count()
@@ -104,6 +107,8 @@ def api_call(name: str, param: Optional[dict] = None, ctx: Optional[ApiContext] 
         return {'code': CODE_INVALID, 'data': None, 'message': f'{type(error).__name__}: {error}'}
     except Exception as error:
         return {'code': -1, 'data': {'trace': traceback.format_exc()[-3000:]}, 'message': f'{type(error).__name__}: {error}'}
+    finally:
+        WRITE_ROOT.reset(root_token)
 
 
 def _external_sync(project) -> None:
@@ -139,6 +144,6 @@ def _load() -> None:
 
 
 def _load_now() -> None:
-    from dmt.api import api_canvas, api_check, api_config, api_file, api_message, api_mig, api_pool, api_project, api_resource, api_scope, api_sql2fetchxml, api_tutorial  # noqa: F401 (registers)
+    from dmt.api import api_canvas, api_check, api_check_input, api_config, api_file, api_message, api_mig, api_pool, api_project, api_resource, api_scope, api_sql2fetchxml, api_tutorial  # noqa: F401 (registers)
     from dmt.plugins import register
     register()

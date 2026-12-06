@@ -547,7 +547,7 @@ const ROWS_READ_LIST = [
 // what they read as, and the expression drawn. note: what the side it filters means for the rows.
 // rowSet given (isRowSetOffered: the source of a row comparison): which rows are read is asked first, the
 // ids of a set typed and checked as they are typed; onSave(filter, rowSet: null for every row)
-function FilterDialog({ title, lead, note = '', value, table, choiceList, rowSet = null, isRowSetOffered = false, onSave, onClose }) {
+export function FilterDialog({ title, lead, note = '', value, table, choiceList, rowSet = null, isRowSetOffered = false, onSave, onClose }) {
   const [node, setNode] = useState(() => filterEditStart(value));
   const [rowsRead, setRowsRead] = useState(rowSet ? 'set' : 'table');
   const [idText, setIdText] = useState(() => (rowSet?.idList ?? []).join('\n'));
@@ -608,7 +608,7 @@ function FilterDialog({ title, lead, note = '', value, table, choiceList, rowSet
 }
 
 // how a row of the source finds its row of the target: the same id, or a key of columns
-function IdentifyFields({ value, onChange, sourceTable, targetTable }) {
+export function IdentifyFields({ value, onChange, sourceTable, targetTable }) {
   const columnList = value.columnList ?? [];
   const set = (index, patch) => onChange({ ...value, columnList: columnList.map((one, at) => (at === index ? { ...one, ...patch } : one)) });
   return (
@@ -644,7 +644,7 @@ function IdentifyFields({ value, onChange, sourceTable, targetTable }) {
 }
 
 // the identify of an action as written: without what only the form keeps
-const identifyClean = (identify) => (identify.by === 'key'
+export const identifyClean = (identify) => (identify.by === 'key'
   ? { from: 'inline', by: 'key', columnList: (identify.columnList ?? []).filter((one) => one.source && one.target).map((one) => ({ source: one.source, target: one.target, ...(one.stepList?.length ? { stepList: one.stepList } : {}) })) }
   : { from: 'inline', by: 'guid' });
 
@@ -1130,16 +1130,19 @@ const recordPairProblem = (leaf) => (leaf.source && leaf.target ? '' : 'a pair n
 export const lookupRecordProblem = (lookup) => (logicIsEmpty(lookup?.match) ? 'no pair of columns yet' : logicProblem(lookup.match, recordPairProblem));
 
 // The table of the records a lookup refers to, read when it is needed (it may be out of the tables of
-// concern): { [logical]: table | null while it is read | { error } }
-function useRecordTable(planId, param, logical) {
+// concern): { [logical]: table | null while it is read | { error } }. read(param, logical): how whoever
+// holds the rule reads it (detail.recordTableRead: a rule written outside a plan, by Migration check input);
+// not given: as the plan knows the tables of the parameter
+function useRecordTable(planId, param, logical, read) {
   const [found, setFound] = useState(null);
   useEffect(() => {
     if (!param || !logical) { setFound(null); return undefined; }
     let isCurrent = true;
     setFound(null);
-    store.call('check/plan/table/get', { id: planId, param, table: logical }).then((out) => { if (isCurrent) setFound(out.table); }).catch((error) => { if (isCurrent) setFound({ error: error.message }); });
+    (read ? read(param, logical) : store.call('check/plan/table/get', { id: planId, param, table: logical }))
+      .then((out) => { if (isCurrent) setFound(out.table); }).catch((error) => { if (isCurrent) setFound({ error: error.message }); });
     return () => { isCurrent = false; };
-  }, [planId, param, logical]);
+  }, [planId, param, logical]); // eslint-disable-line react-hooks/exhaustive-deps
   return found;
 }
 
@@ -1151,7 +1154,7 @@ function LookupRecordFields({ plan, detail, rule, sourceColumn, targetColumn, on
   const lookup = rule.lookup ?? {};
   const tableNameOf = (side, column) => lookup.table?.[side] || column?.targetList?.[0] || '';
   const tableName = { source: tableNameOf('source', sourceColumn), target: tableNameOf('target', targetColumn) };
-  const table = { source: useRecordTable(plan.id, detail.action?.source?.param, tableName.source), target: useRecordTable(plan.id, detail.action?.target?.param, tableName.target) };
+  const table = { source: useRecordTable(plan.id, detail.action?.source?.param, tableName.source, detail.recordTableRead), target: useRecordTable(plan.id, detail.action?.target?.param, tableName.target, detail.recordTableRead) };
   const isRead = table.source && !table.source.error && table.target && !table.target.error;
   const match = logicEditStart(lookup.match);
   const set = (patch) => onChange({ ...rule, lookup: { ...lookup, by: 'record', ...patch } });
@@ -1198,7 +1201,7 @@ function LookupRecordFields({ plan, detail, rule, sourceColumn, targetColumn, on
 }
 
 // the form of one rule, in the action dialog. row: { index, rule, sourceColumn, targetColumn, isConst }
-function RuleEditor({ plan, detail, row, onSave, onRemove, onClose }) {
+export function RuleEditor({ plan, detail, row, onSave, onRemove, onClose }) {
   const [rule, setRule] = useState(() => ({ ...row.rule, compare: row.isImplicit ? '' : row.rule.compare ?? 'same' }));
   const [isTargetStepShown, setIsTargetStepShown] = useState(Boolean(row.rule.targetStepList?.length));
   const sourceTable = detail.table.source;

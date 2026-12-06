@@ -24,10 +24,13 @@ const one = (id, exeName, more = '') => `  - { id: ${id}, name: ${id}, exeName: 
 
 test('the declared targets: the first holds every tool, each has its own executable, identity and icon', () => {
   const targetList = appTargetListRead();
-  assert.deepEqual(targetList.map((target) => target.id), ['db-migration-tool', 'sql2fetchxml', 'migration-check']);
-  assert.deepEqual(targetList[0].toolList, ['migration', 'check', 'sql2fetchxml']);
+  assert.deepEqual(targetList.map((target) => target.id), ['db-migration-tool', 'sql2fetchxml', 'migration-check', 'migrationcheck-input']);
+  assert.deepEqual(targetList[0].toolList, ['migration', 'check', 'sql2fetchxml', 'check-input']);
   assert.deepEqual(targetList[1].toolList, ['sql2fetchxml']);
-  assert.deepEqual(targetList[2].toolList, ['check']);
+  // the migration check holds the input tool too (the input mode); the input tool alone is a target of its own
+  assert.deepEqual(targetList[2].toolList, ['check', 'check-input']);
+  assert.deepEqual(targetList[3].toolList, ['check-input']);
+  assert.equal(targetList[3].exeName, 'MigrationCheckInput');
   assert.equal(new Set(targetList.map((target) => target.exeName.toLowerCase())).size, targetList.length);
   for (const target of targetList) {
     for (const file of ['icon.svg', 'icon.ico', 'icon.icns', 'splash.bmp']) assert.ok(fs.existsSync(path.join(target.iconDir, file)), `${target.id}: ${file}`);

@@ -26,6 +26,12 @@ export const KIND = {
   'check-table': { icon: 'table', tone: 'slate', one: 'Table of the plan', many: 'Tables of the plan', what: 'A table a plan holds of its own: copied into it once, kept in versions, assumed to be in one of its databases.' },
   'check-exec': { icon: 'check', tone: 'green', one: 'Migration check execution', many: 'Migration check executions', what: 'A migration check plan frozen and run, batch by batch; complete, it holds its report.' },
   'check-report': { icon: 'file-check', tone: 'green', one: 'Migration check execution report', many: 'Migration check execution reports', what: 'What an execution found, at any moment of it: the receipt of every action, the runs, the log, the errors met. Written as a file, read again here.' },
+  // the tool Migration check input (doc/chk_impl_input.md): its root, and what is written with it, each a file of the fixed format
+  'check-input': { icon: 'file', tone: 'violet', one: 'Migration check input' },
+  'input-plan': { icon: 'list-todo', tone: 'violet', one: 'Migration check plan', many: 'Migration check plans', what: 'What a migration check runs: its two sides by their names, its options, its actions in the order they run.' },
+  'input-action': { icon: 'table-properties', tone: 'teal', one: 'Check action', many: 'Check actions', what: 'One check of one pair of tables: a row count, or a row comparison (which rows, how a row finds its row, how each column is judged the same). A resource of its own, put into plans.' },
+  'input-scope': { icon: 'filter', tone: 'blue', one: 'Scope', many: 'Scopes', what: 'A set of tables, or a set of option sets: what is of concern, named by logical name, display name, or both.' },
+  'input-choice-map': { icon: 'arrow-right-left', tone: 'amber', one: 'Option set mapping', many: 'Option set mappings', what: 'The values of an option set of the source written as those of the target: what a column compared through a mapping goes through.' },
   // the tool SQL to FetchXML (tool.js): its root, the queries kept, their groups
   'sql2fetchxml': { icon: 'arrow-right-left', tone: 'blue', one: 'SQL to FetchXML' },
   // a playground, first under its conversion; the overview of the playgrounds, pointing at each
@@ -57,6 +63,8 @@ export const DATABASE_HELD_LIST = ['canvas', 'scope', 'order'];
 export const pathIsRenamable = (path) => {
   const [kind, id, sub, subId, held, heldId] = pathSegmentList(path);
   if (kind === 'sql2fetchxml') return (id === 'query' || id === 'group' || id === 'tsql') && Boolean(sub) && !subId;
+  // a resource of the input tool: /check-input/{kind}/{id}
+  if (kind === 'check-input') return ['plan', 'action', 'scope', 'choice-map'].includes(id) && Boolean(sub) && !subId;
   // a plan, an execution, a scope and a table of a plan (/check/plan/{id}/scope/{id}, /check/plan/{id}/table/{id})
   if (kind === 'check') return (id === 'plan' || id === 'exec') && Boolean(sub) && (!subId || (id === 'plan' && (subId === 'scope' || subId === 'table') && Boolean(held) && !heldId));
   if (!id || kind === 'api') return false;

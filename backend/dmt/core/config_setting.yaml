@@ -26,3 +26,10 @@ tutorial:
     type: text
     default: tutorial
     description: the portal of the tutorial's doc page that is shown, by its name (or its id)
+app:
+  modeDefault:
+    type: text
+    # an executable holding the tools that run something and Migration check input opens in one of the two
+    # modes (doc/dmt_impl_ui.md#modes): main, or input. One holding the tools of one mode alone has no choice
+    default: main
+    description: the mode an executable holding both opens in; main (the tools that run something) or input (Migration check input)

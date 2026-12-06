@@ -18,13 +18,14 @@ from dmt.api.registry import ApiContext, api_call
 from dmt.check import check_action
 from dmt.check.check_action import RowCompare
 from dmt.check.check_derive import derive_preview, exec_derive
-from dmt.check.check_exec import KIND_REPORT, CheckExec, exec_create, exec_list, exec_remove, key_frozen, key_report
+from dmt.check.check_exec import KIND_EXEC, KIND_FROZEN, KIND_REPORT, CheckExec, exec_create, exec_list, exec_remove, key_frozen, key_report
 from dmt.check.check_graph import check_graph
 from dmt.check.check_plan import plan_action_add, plan_action_get, plan_action_set, plan_create, plan_freeze, plan_get, plan_param_set, plan_update
 from dmt.driver.local import local_store_open
 from dmt.example.small import example_check_create
 from dmt.schema.database_object import DatabaseObject
 from dmt.schema.snapshot_format import REASON_NOT_VALID_FOR_READ
+from dmt.util.fileio import hash_data
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -275,6 +276,57 @@ class TestExecution(CheckCase):
         self.assertEqual(receipt['sampleList']['different'][0]['diff'], [{'column': 'new_name', 'source': '本町エリア', 'target': '本町エリア（改称）'}])
         # a complete execution is not run again: a new one checks again
         self.assertNotEqual(api_call('check/exec/run', {'id': after.id, 'isDetached': False}, self.ctx)['code'], 0)
+
+    def exec_of_shape_before(self) -> str:
+        """an execution as an earlier version of the tool left it: its item { name, note, plan: { key, name, hash },
+        timeCreated }, its plan frozen as dmt.check-plan-frozen/1, whose hash is the one the item kept"""
+        pid = self.plan_of_pair('new_unit', 'new_room')
+        made = exec_create(self.project, pid, 'before')
+        frozen = {key: value for key, value in self.project.workspace.data(key_frozen(made['id'])).items() if key not in ('time', 'hash')}
+        frozen['format'] = 'dmt.check-plan-frozen/1'
+        hash_before = hash_data(frozen)
+        self.project.workspace.put(KIND_FROZEN, key_frozen(made['id']), {**frozen, 'time': made['timeCreated'], 'hash': hash_before}, lang='json', note='frozen')
+        self.project.workspace.put(KIND_EXEC, made['id'], {'name': 'before', 'note': '', 'plan': {'key': pid, 'name': 'the plan', 'hash': hash_before}, 'timeCreated': made['timeCreated']}, note='made')
+        return made['id']
+
+    def test_an_execution_made_by_an_earlier_version_is_said_so_and_never_run(self):
+        eid = self.exec_of_shape_before()
+        answer = api_call('check/exec/run', {'id': eid, 'isDetached': False}, self.ctx)
+        self.assertEqual(answer['code'], -3, answer)
+        self.assertIn('earlier version', answer['message'])
+        self.assertIn('dmt.check-plan-frozen/1', answer['message'])
+        self.assertNotIn('changed since', answer['message'])
+        # looked at: its name, its state from its journal, the message as a state of its own
+        got = self.call('check/exec/get', id=eid)
+        self.assertEqual((got['name'], got['state'], got['isEarlierVersion']), ('before', 'before', True))
+        self.assertIn('earlier version', got['problem'])
+        listed = next(one for one in self.call('check/exec/list')['execList'] if one['id'] == eid)
+        self.assertTrue(listed['isEarlierVersion'])
+        self.assertIn('earlier version', listed['problem'])
+        node = next(one for one in check_graph(self.project)['nodeList'] if one['path'] == f'/check/exec/{eid}')
+        self.assertEqual(node['text'], 'made by an earlier version')
+        self.assertNotEqual(node['status'], 'failed')
+        # its report is written without its plan, which is not said lost
+        out = os.path.join(self.example.root, 'report-before.yaml')
+        refused = api_call('check/exec/export', {'id': eid, 'isPlan': True, 'path': out}, self.ctx)
+        self.assertIn('earlier version', refused['message'])
+        self.assertNotIn('lost the plan', refused['message'])
+        self.assertEqual(self.call('check/exec/export', id=eid, path=out)['state'], 'before')
+        # the same said of an item of the current shape whose plan was frozen in another format
+        self.project.workspace.put(KIND_EXEC, eid, {'name': 'before', 'note': '', 'from': {}, 'hash': 'whatever', 'timeCreated': got['timeCreated']}, note='made')
+        self.assertIn('frozen as dmt.check-plan-frozen/1', api_call('check/exec/run', {'id': eid, 'isDetached': False}, self.ctx)['message'])
+
+    def test_a_plan_frozen_and_changed_since_is_still_said_changed(self):
+        one = CheckExec(self.project, exec_create(self.project, self.plan_of_pair('new_unit', 'new_room'))['id'])
+        frozen = dict(self.project.workspace.data(key_frozen(one.id)))
+        frozen['option'] = {**(frozen.get('option') or {}), 'batchSize': 7}
+        self.project.workspace.put(KIND_FROZEN, key_frozen(one.id), frozen, lang='json', note='changed')
+        answer = api_call('check/exec/run', {'id': one.id, 'isDetached': False}, self.ctx)
+        self.assertEqual(answer['code'], -3, answer)
+        self.assertIn('changed since', answer['message'])
+        got = self.call('check/exec/get', id=one.id)
+        self.assertIn('changed since', got['problem'])
+        self.assertNotIn('isEarlierVersion', got)
 
     def test_batches_are_cut_when_the_table_is_about_to_be_checked(self):
         pid = self.plan_of_pair('new_unit', 'new_room')

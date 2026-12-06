@@ -50,13 +50,13 @@ from typing import Any, Dict, List, Optional, Union
 
 from dmt.check.check_action import (ACTION_KIND_BY_ID, COUNT_KEY_LIST, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, count_add, count_empty, receipt_build)
 from dmt.check.check_log import journal_log, process_log_of, row_error_list
-from dmt.check.check_plan import ROOT_PATH, CheckPlan, plan_freeze
+from dmt.check.check_plan import FROZEN_FORMAT, ROOT_PATH, CheckPlan, plan_freeze
 from dmt.core.error import DmtError, conflict, invalid, not_found
 from dmt.core.resource import folder_describe
 from dmt.driver.base import DriverError
 from dmt.run.engine import LEASE_NONE, Engine, StepHandler, TaskContext, TaskFatal
 from dmt.run.worker import Worker, WorkerPool
-from dmt.run.instance import (RUN_LOG_FILE, STATUS_COMPLETED, STATUS_CREATED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_RUNNING, Instance)
+from dmt.run.instance import (RUN_LOG_FILE, STATUS_COMPLETED, STATUS_CREATED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_RUNNING, Instance, exec_version_problem)
 from dmt.util.fileio import Journal, hash_data, json_read, json_write_atomic, jsonl_iter, jsonl_write_atomic
 from dmt.util.ids import id_new, name_default, time_now
 from dmt.util.process import detached_kwargs
@@ -398,11 +398,21 @@ class CheckExec:
     # ----- what it runs
     def frozen(self) -> dict:
         frozen = self.project.workspace.data(key_frozen(self.id))
+        why = self.version_problem(frozen)
+        if why:
+            raise conflict(why)
         if not frozen:
             raise not_found(f'the check execution {self.id} lost the plan it froze')
         if hash_data({key: value for key, value in frozen.items() if key not in ('time', 'hash')}) != self.data.get('hash'):
             raise conflict(f'the plan the execution {self.id} froze changed since: an execution never runs another plan')
         return frozen
+
+    def version_problem(self, frozen: Optional[dict] = None) -> str:
+        """'' for an execution of the current shape; else why it cannot be run: made by an earlier version of
+        the tool (dmt/run/instance.py exec_version_problem). frozen: its plan as frozen, when read already"""
+        if frozen is None:
+            frozen = self.project.workspace.data(key_frozen(self.id))
+        return exec_version_problem(self.data.get('name') or self.id, self.data, frozen, FROZEN_FORMAT)
 
     # ----- its state
     def state(self):
@@ -483,6 +493,9 @@ class CheckExec:
             frozen = self.frozen()
         except Exception as error:
             out = {**out, 'problem': str(getattr(error, 'message', error)), 'count': count_empty(), 'progress': {'actionDone': 0, 'actionTotal': 0, 'batchDone': 0, 'batchTotal': 0}, 'actionList': []}
+            # made by an earlier version of the tool: a state, looked at and never run, not an error
+            if self.version_problem():
+                out['isEarlierVersion'] = True
             # what its runs did is told by its journal, whatever became of its plan
             return {**out, **self.journal_log(None)} if is_detailed else out
         action_list = [self._action_state(spec, st, is_ongoing) for spec in frozen['actionList']]

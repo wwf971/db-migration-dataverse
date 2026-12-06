@@ -25,6 +25,9 @@ test('every declared setting has its default when the file says nothing', () => 
   assert.deepEqual(appConfigRead({ dataDir }), {
     network: { trustWindowsCertificates: false },
     reactDoc: { pathCandidateList: ['../react-doc', '../../react-doc'] },
+    tutorial: { sourceList: ['http://localhost:45182', '../db-migration-doc-build'], portal: 'tutorial' },
+    // the mode an executable holding both opens in (doc/dmt_impl_ui.md#modes)
+    app: { modeDefault: 'main' },
   });
 }));
 

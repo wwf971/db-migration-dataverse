@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- migrationcheck-input: the source database (outlined) and the target database (filled) of the
+       migration check side by side, and over them a pencil: what is checked between them is written here -->
+  <rect x="14" y="14" width="228" height="228" rx="54" fill="#171717"/>
+  <g fill="none" stroke="#fafafa" stroke-width="10" stroke-linejoin="round">
+    <path d="M44 136v44c0 8.3 16.1 15 36 15s36-6.700 36-15v-44"/>
+    <ellipse cx="80" cy="136" rx="36" ry="15"/>
+  </g>
+  <path d="M140 140v40c0 8.300 16.100 15 36 15s36-6.700 36-15v-40c0 8.300-16.100 15-36 15s-36-6.700-36-15z" fill="#fafafa"/>
+  <ellipse cx="176" cy="136" rx="36" ry="15" fill="#fafafa" stroke="#171717" stroke-width="6"/>
+  <g fill="none" stroke="#4c8dff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M156 36l21 21-51 51-27 6 6-27z"/>
+    <path d="M142 50l21 21"/>
+  </g>
+</svg>

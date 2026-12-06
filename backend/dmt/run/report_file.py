@@ -59,7 +59,7 @@ class ReportSpec:
         return '/'.join([f'{self.REPORT_PATH}/{key}', *part])
 
     def exec_of(self, project, eid: str):
-        """the execution: .report_build(), .frozen(), .describe(is_detailed), .dir, .partition, .data"""
+        """the execution: .report_build(), .frozen(), .version_problem(), .describe(is_detailed), .dir, .partition, .data"""
         raise NotImplementedError
 
     def row_count(self, view: dict) -> int:
@@ -96,6 +96,9 @@ def report_pack_build(spec: ReportSpec, project, eid: str, is_plan: bool = False
         try:
             frozen = one.frozen()
         except Exception as error:
+            # made by an earlier version of the tool: it lost nothing, its plan is frozen in a shape not read now
+            if one.version_problem():
+                raise invalid(f'the execution {name} was made by an earlier version of the tool: write the report without its plan')
             raise invalid(f'the execution {name} lost the plan it froze ({getattr(error, "message", error)}): write the report without it')
         item_list.append({'part': PART_PLAN, 'kind': spec.KIND_PLAN, 'name': f'{name}: the plan as frozen', 'lang': 'json', 'pathList': [], 'data': frozen})
     if is_exec:

@@ -10,7 +10,7 @@ import { language, t } from './i18n.js';
 import { ResourceGraph, pathNormalize, pathRead } from './resource.js';
 import { target } from './target.js';
 import { uiState } from './ui-state.js';
-import { TOOL, pathIsBase, pathIsShown, toolOfPath, toolShownOf } from './tool.js';
+import { MODE, TOOL, modeListOf, modeOfTool, pathIsBase, pathIsShown, toolListOfMode, toolOfPath, toolShownOf } from './tool.js';
 import { besideOf, listPlace } from './list-place.js';
 
 // the busy key of a thing put in order (orderMove)
@@ -40,7 +40,18 @@ const ERROR_KEPT = 30;
 // the types of example data (backend dmt/example/build.py EXAMPLE_TYPE_LIST): how a person names them
 export const EXAMPLE_TYPE_LABEL = { small: 'Small', medium: 'Medium' };
 // the graph of each tool an executable may hold, by the api answering it (each of the form of project/graph)
-const GRAPH_API_BY_TOOL = { migration: 'project/graph', check: 'check/graph', 'sql2fetchxml': 'sql2fetchxml/graph' };
+const GRAPH_API_BY_TOOL = { migration: 'project/graph', check: 'check/graph', 'sql2fetchxml': 'sql2fetchxml/graph', 'check-input': 'check-input/graph' };
+
+// The mode the app starts in (tool.js MODE, doc/dmt_impl_ui.md#modes), among those the executable holds: the one
+// of the tool the address names, when it names a page of a tool's own; else the one the configuration names
+// (app.modeDefault); else the first. A base resource (a database) says no mode: it is of the workspace shown
+function modeStartOf(modeList, configured) {
+  const hash = pathNormalize(window.location.hash.replace(/^#/, ''));
+  const isNamed = window.location.hash.replace(/^#\/?/, '') !== '' && !pathIsBase(hash) && pathIsShown(hash, target.toolList);
+  const named = isNamed ? modeOfTool(toolOfPath(hash)) : '';
+  if (modeList.includes(named)) return named;
+  return modeList.includes(configured) ? configured : modeList[0];
+}
 
 // a text of the backend counting something ("6 connections", "1 pool") with another count, the word
 // in the number it takes
@@ -73,12 +84,20 @@ export class AppStore {
   path = hashPathGet();
   historyList = [];
   forwardList = [];
-  // the tools this executable holds (target.js), and where the reader was in each when it was left
-  toolList = target.toolList;
+  // The modes this executable holds (tool.js MODE, doc/dmt_impl_ui.md#modes) and the one it is in: a mode is a
+  // workspace of its own (workspace, projectRoot: those of the mode shown) with the tools working in it. Where the
+  // reader was in each mode when it was left; the workspace of each as its api answered it
+  modeList = modeListOf(target.toolList);
+  mode = modeStartOf(this.modeList, '');
+  modePathLast = {};
+  workspaceByMode = {};
+  // where the reader was in each tool when it was left
   toolPathLast = {};
   // the tool a base resource (a database, a connection) is shown in: the one the reader was in last
   // among those showing them. A path of the tool's own says its tool itself (tool.js)
-  toolBase = toolShownOf('/database', toolOfPath(this.path), target.toolList);
+  toolBase = toolShownOf('/database', toolOfPath(this.path), toolListOfMode(target.toolList, this.mode));
+  // the resources of Migration check input, as check-input/resource/list answered them last (view/CheckInput*.jsx)
+  inputResourceList = [];
   // the graph of each tool, as its api answered it last, and all of them as one for whoever looks a
   // path up (a resource of another tool named on a page)
   graphByTool = {};
@@ -135,6 +154,11 @@ export class AppStore {
 
   get route() {
     return pathRead(this.path);
+  }
+
+  // the tools shown: those of the mode the app is in, among those this executable holds (target.js)
+  get toolList() {
+    return toolListOfMode(target.toolList, this.mode);
   }
 
   // the tool shown: the one the path is of; a base resource is shown in the tool the reader is in (tool.js)
@@ -327,14 +351,61 @@ export class AppStore {
     // nobody starts by choosing where to work: the backend answers the workspace worked in last,
     // or makes one in the data folder
     try {
-      const [methodInfo, workspace] = await Promise.all([apiCall('connection/method/list').catch(() => null), apiCall('home/workspace')]);
-      runInAction(() => { this.methodInfo = methodInfo; this.workspace = workspace; this.projectRoot = workspace.root; });
+      // the mode it opens in: what the address names, else what the configuration of the machine says (config.yaml,
+      // app.modeDefault); an executable of one mode has no choice
+      const setting = this.modeList.length > 1 ? await apiCall('config/get').catch(() => null) : null;
+      const mode = modeStartOf(this.modeList, setting?.app?.modeDefault ?? '');
+      if (mode !== this.mode || !this.toolList.includes(toolOfPath(this.path)) && !pathIsBase(this.path)) {
+        runInAction(() => { this.mode = mode; });
+        if (!pathIsBase(this.path) && modeOfTool(toolOfPath(this.path)) !== mode) this.pathReplace(TOOL[this.toolList[0]].root);
+        runInAction(() => { this.toolBase = toolShownOf('/database', toolOfPath(this.path), this.toolList); });
+      }
+      const [methodInfo, workspace] = await Promise.all([apiCall('connection/method/list').catch(() => null), apiCall(MODE[this.mode].workspaceApi)]);
+      runInAction(() => { this.methodInfo = methodInfo; this.workspacePut(workspace); });
       await this.refresh();
     } catch (error) {
       // nothing to show without the resources: the page says why, with a button to try again
       runInAction(() => { this.isBackendUp = false; this.backendError = `The backend runs, but the resources could not be read: ${error.message}`; });
     }
     runInAction(() => { this.isReady = true; });
+  }
+
+  // the workspace of the mode shown, as its api answered it
+  workspacePut(workspace) {
+    this.workspace = workspace;
+    this.projectRoot = workspace.root;
+    this.workspaceByMode = { ...this.workspaceByMode, [this.mode]: workspace };
+  }
+
+  // **Another mode of the app** (doc/dmt_impl_ui.md#modes): its workspace, its tools, where the reader left it.
+  // Nothing of the mode left stays shown (its resources are of another workspace): everything is read again
+  modeGo(mode) {
+    if (mode === this.mode || !this.modeList.includes(mode)) return Promise.resolve();
+    return this.run('mode', async () => {
+      const workspace = this.workspaceByMode[mode] ?? await apiCall(MODE[mode].workspaceApi);
+      const toolList = toolListOfMode(target.toolList, mode);
+      runInAction(() => {
+        this.modePathLast = { ...this.modePathLast, [this.mode]: this.path };
+        this.mode = mode;
+        this.workspace = workspace;
+        this.projectRoot = workspace.root;
+        this.workspaceByMode = { ...this.workspaceByMode, [mode]: workspace };
+        this.historyList = [];
+        this.forwardList = [];
+        this.dialog = null;
+        this.messagePanel = null;
+        // what was read of the mode left is gone at once: a page never draws another workspace's resources
+        this.graphByTool = {};
+        this.graph = new ResourceGraph();
+        this.databaseList = []; this.connectionList = []; this.poolList = []; this.planList = []; this.execList = []; this.migReportList = []; this.diagramList = [];
+        this.checkPlanList = []; this.checkExecList = []; this.fileList = []; this.sqlQueryList = []; this.sqlGroupList = []; this.sqlTsqlList = []; this.inputResourceList = [];
+        this.messageList = [];
+        this.toolBase = toolShownOf('/database', toolList[0], toolList);
+        this.path = this.modePathLast[mode] ?? TOOL[toolList[0]].root;
+      });
+      window.location.hash = `#${this.path}`;
+      await this.refresh();
+    });
   }
 
   // an api of the workspace
@@ -509,10 +580,12 @@ export class AppStore {
   // starts from; another folder can be worked in from the menu of the header
 
   async workspaceOpen(dir) {
+    // the input mode works in the input workspace alone: another folder is never opened as it
+    if (this.mode !== 'main') throw new Error(t('Migration check input keeps everything in its own folder: another workspace is opened in the main mode.'));
     // a folder that is not a workspace yet becomes one
     const workspace = await apiCall('project/open', { dir }).catch(async () => (await apiCall('project/init', { dir, name: dir.split(/[\\/]/).filter(Boolean).pop() })).project);
     const root = this.root;
-    runInAction(() => { this.workspace = workspace; this.projectRoot = workspace.root; this.historyList = []; this.forwardList = []; this.toolPathLast = {}; });
+    runInAction(() => { this.workspacePut(workspace); this.historyList = []; this.forwardList = []; this.toolPathLast = {}; });
     this.go(root);
     await this.refresh();
   }
@@ -555,7 +628,7 @@ export class AppStore {
     const has = (tool) => this.toolList.includes(tool);
     const isBase = this.toolList.some((tool) => TOOL[tool].isBaseShown);
     const listOf = (isAsked, name, empty) => (isAsked ? this.call(name).catch(() => empty) : Promise.resolve(empty));
-    const [graphList, database, appConfig, message, connection, pool, api, plan, exec, migReport, diagram, sqlQuery, checkPlan, checkExec, file] = await Promise.all([
+    const [graphList, database, appConfig, message, connection, pool, api, plan, exec, migReport, diagram, sqlQuery, checkPlan, checkExec, file, inputResource] = await Promise.all([
       Promise.all(this.toolList.map((tool) => this.call(GRAPH_API_BY_TOOL[tool]).catch(() => GRAPH_EMPTY))),
       this.call('database/list').catch(() => ({ databaseList: [] })),
       this.call('app-config/get').catch(() => null),
@@ -573,6 +646,8 @@ export class AppStore {
       listOf(has('check'), 'check/exec/list', { execList: [] }),
       // the files opened as External (doc/dmt_impl_file.md#in-the-app): what each is, whether it has changes not saved
       this.call('file/list').catch(() => ({ fileList: [] })),
+      // the resources of Migration check input (the input mode alone holds them)
+      listOf(has('check-input'), 'check-input/resource/list', { resourceList: [] }),
     ]);
     runInAction(() => {
       // a graph per tool, each with a root of its own; and all of them as one, a path found in the first tool holding it
@@ -597,6 +672,7 @@ export class AppStore {
       this.checkPlanList = checkPlan.planList;
       this.checkExecList = checkExec.execList;
       this.fileList = file.fileList ?? [];
+      this.inputResourceList = inputResource.resourceList ?? [];
       this.appConfigPut(appConfig);
       // the requests still running here are not in the log yet
       this.messageList = [...message.messageList, ...this.messageList.filter((one) => one.isPending)];

@@ -39,7 +39,7 @@ Grouped by layer; the design documents point here. When an item is built, remove
 - **Example instances on the overview, apart**: two instances reached through the same built-in API system (*local database*) are drawn as one group of the linked view, since an API system joins what speaks it; drawn apart, a group per instance, the overview would say what the rule of isolation says.
 - **More types of example**: a large one (hundreds of tables and option sets, tables of 100–200 columns, as production databases have), polymorphic lookups (a customer of account or contact, an owner of user or team) once a migration plan writes each to the table it names rather than to the first mapped one.
 - **An account dragged from Accounts onto a pool** joins it (two trees of the side panel: a drag across them); pools put in order by a rank of their own.
-- **Several windows, further**: a lease per workspace rather than per data folder (two windows on two workspaces need not cover each other); what the other window changed shown when the lease comes back, beyond reading everything again; the command line told when a window holds the lease.
+- **Several windows, further**: a lease per workspace rather than per area (today the workspaces of the tools are one area, the input workspace another: two windows on two workspaces of the tools still cover each other); what the other window changed shown when the lease comes back, beyond reading everything again; the command line told when a window holds the lease.
 
 ## migration check
 
@@ -58,6 +58,16 @@ Grouped by layer; the design documents point here. When an item is built, remove
 - **A report shown elsewhere**: as a mode of its item in the doc page of the workspace, as an Excel file beside its YAML, two reports of one plan held against each other (what was missing and is there now).
 - **A report file** ([chk_impl.md](chk_impl.md#a-report-as-a-file)): the plan it holds taken in as a migration check plan of its own (a copy, its tables with it), so a plan a colleague ran can be run here; its run folder read from the zip where it lies instead of placed (a very large execution); what the runs printed carried whole, not its end.
 - The scenes of a plan drawing a `row-count` action, and the batches of an execution on its lines as a migration plan draws its heatmaps; the words of the problems of a plan in the language of the app.
+
+## migration check input
+
+- **A workbook read back** ([chk_impl_input.md](chk_impl_input.md#a-resource-as-excel)): today a resource is written as Excel for people to read and review, and nothing reads one; an action or a mapping filled in in Excel and taken in would need a sheet a person can fill without breaking it (fixed places, lists of values), which the sheets of the design document are not yet.
+- **The order of a list** a person gives it by dragging (a rank, as the plans of the migration check: [The order of a list](dmt_core.md#the-order-of-a-list)); today the resources of a kind stand by when they were made, and only the actions of a plan are put in order.
+- **Commands of the command line** (`dmt check-input …`): today every api is reached with `dmt call`.
+- **The comments of a file written by hand kept** when the tool writes it again (`yaml_text_write`, [dmt_impl_yaml_text.md](dmt_impl_yaml_text.md)); today a resource file is the tool's own dump under a comment saying what it is.
+- **The column of the target proposed in the form of a rule** (the likeliest first, as the Migration check ranks them: `suggest/column/rank` takes a plan today).
+- **The format, further** ([chk_impl_input_format.md](chk_impl_input_format.md)): what a migration check plan may also take from a migration plan (rules and option set mappings by reference) has no place in it, on purpose so far: an input plan stands alone.
+- **Drawn for whoever uses it**: the kinds of the input tool and how a pack travels, in the guide and among the figures of the tutorial.
 
 ## sql2fetchxml
 

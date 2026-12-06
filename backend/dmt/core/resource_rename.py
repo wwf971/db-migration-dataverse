@@ -69,6 +69,12 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
         # a table of a plan's own: the name its latest version says (the versions before keep theirs)
         from dmt.check.check_plan import plan_table_set
         plan_table_set(project, part[2], part[4], {'name': name})
+    elif len(part) == 3 and kind == 'check-input':
+        # a resource of the input tool: its name in its file, and where the others name it
+        from dmt.check_input.input_format import name_shown
+        from dmt.check_input.input_store import InputStore
+        store = InputStore(project)
+        store.name_follow(part[1], part[2], name_shown(store.update(part[1], part[2], {'name': name})))
     elif kind == 'api':
         raise invalid('an API system is built in: it keeps its name')
     else:

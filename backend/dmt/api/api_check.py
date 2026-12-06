@@ -438,3 +438,20 @@ def api_check_exec_remove(ctx, id: str):
     from dmt.check.check_exec import exec_remove
     exec_remove(ctx.project, id)
     return {'id': id}
+
+
+# ---------- a pack of Migration check input (doc/chk_impl_input.md#read-by-the-migration-check)
+
+@api('check/input/inspect', 'what a pack of Migration check input holds, nothing written: its resources with their problems counted, what its format refused, what it names and lacks, its plans, and the actions no plan of it names')
+def api_check_input_inspect(ctx, path: Optional[str] = None, content: Optional[str] = None, name: Optional[str] = None):
+    from dmt.check.check_input_import import input_inspect, pack_source_read
+    data, file_name = pack_source_read(path, content, name)
+    return input_inspect(data, file_name)
+
+
+@api('check/input/import', 'a pack of Migration check input made resources of the Migration check: mode plan, a new migration check plan per plan of the pack (its two databases bound to nothing yet); mode into, its actions added to the plan named (into), with the option set mappings they go through. pickList: only these of the pack; paramBySide: the database parameter of that plan each side is assumed to be in')
+def api_check_input_import(ctx, path: Optional[str] = None, content: Optional[str] = None, name: Optional[str] = None, mode: str = 'plan', into: str = '', pickList: Optional[List[dict]] = None,
+                           paramBySide: Optional[dict] = None):
+    from dmt.check.check_input_import import input_import, pack_source_read
+    data, file_name = pack_source_read(path, content, name)
+    return input_import(ctx.project, data, file_name, mode, into, pickList, paramBySide)

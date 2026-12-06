@@ -34,7 +34,7 @@ import { BlockMap, BlockMapGroup } from '@wwf971/react-comp-misc/mui/BlockMap.js
 import { WORKER_STATE_LIST, workerBlockMap, workerWaitList } from '../blockmap/block-data.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, BATCH_STATE_LIST, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_SHORT, OUTCOME_WHAT, checkBlockMap, checkExecStateColor, checkExecStateWord, checkExecStatusOf, countText, outcomeListText, planFromText } from './check-data.js';
+import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, BATCH_STATE_LIST, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_SHORT, OUTCOME_WHAT, checkBlockMap, checkExecStateColor, checkExecStateWord, checkExecStatusOf, countText, earlierVersionText, outcomeListText, planFromText } from './check-data.js';
 import { ParamScopeChip, paramScopeHolderList, useScopeListByHolder } from './CheckPlan.jsx';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import CallSplitOutlined from '@mui/icons-material/CallSplitOutlined';
@@ -70,6 +70,7 @@ export function DerivedFromChip({ derivedFrom }) {
 
 // why an execution cannot be derived from now, or '' (doc/chk_impl.md#a-derived-execution)
 export function deriveWhy(exec) {
+  if (exec.isEarlierVersion) return earlierVersionText(t);
   if (exec.problem) return t('It holds no plan as frozen, so nothing can be derived from it.');
   if (exec.state === 'ongoing') return t('It is going: what it finds changes while it goes. Pause it first, or let it end.');
   if (!exec.progress?.batchDone) return t('It has checked nothing yet: run it first.');
@@ -226,17 +227,19 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
   if (!data) return <Page kind="check-exec" title={store.graph.get(path)?.label ?? ''} lead={t('Reading…')} />;
   if (data.error) return <Page kind="check-exec" title={id} lead={data.error} />;
   const isComplete = data.state === 'complete';
-  const canRun = !isOngoing && !isComplete && !isStarting;
+  // made by an earlier version of the tool: looked at, never run (its message where the state is said)
+  const isEarlierVersion = Boolean(data.isEarlierVersion);
+  const canRun = !isOngoing && !isComplete && !isStarting && !isEarlierVersion;
   const run = () => store.run('check-exec-run', async () => {
     await store.call('check/exec/run', { id });
     setIsStarting(Date.now());
     setTimeout(load, 400);
   });
   return (
-    <Page kind="check-exec" path={path} status={checkExecStatusOf(data)} title={data.name} isExample={data.isExample} badge={<CheckExecStateChip exec={data} />} lead={stateSentence(data)}
+    <Page kind="check-exec" path={path} status={checkExecStatusOf(data)} title={data.name} isExample={data.isExample} badge={<CheckExecStateChip exec={data} />} lead={isEarlierVersion ? earlierVersionText(t) : stateSentence(data)}
       action={<>
-        <ActionButton icon={data.state === 'paused' ? <ReplayOutlined /> : <PlayArrowOutlined />} variant="contained" busyKey="check-exec-run" disabled={!canRun} disabledWhy={t(isComplete ? 'It is complete: make a new execution of its plan to check again.' : isOngoing ? 'It is going already.' : 'It is starting.')} onClick={run}>{data.state === 'paused' ? 'Resume' : 'Run'}</ActionButton>
-        <ActionButton icon={<PauseOutlined />} busyKey="check-exec-pause" disabled={!isOngoing} disabledWhy={t('It is not going: nothing to pause.')} onClick={() => store.run('check-exec-pause', () => store.call('check/exec/pause', { id }), 'Pausing: the batches going are given up and done again by the next run.')}>Pause</ActionButton>
+        <ActionButton icon={data.state === 'paused' ? <ReplayOutlined /> : <PlayArrowOutlined />} variant="contained" busyKey="check-exec-run" disabled={!canRun} disabledWhy={isEarlierVersion ? earlierVersionText(t) : t(isComplete ? 'It is complete: make a new execution of its plan to check again.' : isOngoing ? 'It is going already.' : 'It is starting.')} onClick={run}>{data.state === 'paused' ? 'Resume' : 'Run'}</ActionButton>
+        <ActionButton icon={<PauseOutlined />} busyKey="check-exec-pause" disabled={!isOngoing || isEarlierVersion} disabledWhy={isEarlierVersion ? earlierVersionText(t) : t('It is not going: nothing to pause.')} onClick={() => store.run('check-exec-pause', () => store.call('check/exec/pause', { id }), 'Pausing: the batches going are given up and done again by the next run.')}>Pause</ActionButton>
         <ReportExportButton id={id} name={data.name} />
         <ActionButton icon={<CallSplitOutlined />} disabled={Boolean(deriveWhy(data))} disabledWhy={deriveWhy(data)} onClick={() => store.dialogOpen('check-exec-derive', { id, name: data.name })}>Derive an execution…</ActionButton>
         {isApp() && <ActionButton icon={<FolderOpenOutlined />} onClick={() => window.dmtApp.pathOpen(`${store.projectRoot}/${data.dir}`)}>Folder</ActionButton>}
@@ -261,7 +264,7 @@ export function ExecBody({ data, id, reportKey, planWhy = '', isOngoing = false 
   const batchSectionList = checkBlockMap(data.actionList.filter((one) => !shownSet || shownSet.has(one.id)), t);
   return (
     <>
-      {data.problem && <Alert severity="error" sx={{ mt: 2 }}>{data.problem}</Alert>}
+      {data.problem && !data.isEarlierVersion && <Alert severity="error" sx={{ mt: 2 }}>{data.problem}</Alert>}
       {data.state === 'paused' && data.detail && <Alert severity={data.reason === 'crash' ? 'warning' : 'error'} sx={{ mt: 2, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{data.detail}</Alert>}
       <FigureRow actionText={`${progress.actionDone ?? 0} / ${progress.actionTotal ?? 0}`} actionNote={isComplete ? t('{count} of them clean', { count: data.actionCleanCount ?? 0 }) : ''}
         batchDone={progress.batchDone ?? 0} batchTotal={progress.batchTotal ?? 0} count={data.count} />

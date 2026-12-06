@@ -186,6 +186,32 @@ class TestExec(unittest.TestCase):
             one.compiled()
         self.assertIn('changed since', str(caught.exception))
 
+    def test_an_execution_made_by_an_earlier_version_is_said_so_and_never_run(self):
+        project = self.example.project
+        ctx = ApiContext(project.root)
+        made = exec_create(project, self.plan['id'], 'before')
+        # as an earlier version of the tool left it: it ran a version of a plan of the model before, and froze no {id}.frozen
+        project.workspace.remove(key_frozen(made['id']))
+        project.workspace.put('mig-exec', made['id'], {'name': 'before', 'note': '', 'binding': {}, 'plan': {'key': self.plan['id'], 'name': 'the plan', 'versionId': 'v1', 'hash': 'h'},
+                                                      'timeCreated': made['timeCreated']}, note='made')
+        answer = api_call('mig-exec/run', {'id': made['id'], 'isDetached': False}, ctx)
+        self.assertEqual(answer['code'], -3, answer)
+        self.assertIn('earlier version', answer['message'])
+        self.assertNotIn('lost the plan', answer['message'])
+        got = api_call('mig-exec/get', {'id': made['id']}, ctx)['data']
+        self.assertEqual((got['name'], got['state'], got['isEarlierVersion']), ('before', 'before', True))
+        self.assertIn('earlier version', got['problem'])
+        listed = next(one for one in api_call('mig-exec/list', {}, ctx)['data']['execList'] if one['id'] == made['id'])
+        self.assertTrue(listed['isEarlierVersion'])
+        node = next(one for one in api_call('project/graph', {}, ctx)['data']['nodeList'] if one['path'] == f'/mig-exec/{made["id"]}')
+        self.assertEqual(node['text'], 'made by an earlier version')
+        # one of the current shape whose plan as frozen is gone has lost it, said so
+        later = exec_create(project, self.plan['id'], 'later')
+        project.workspace.remove(key_frozen(later['id']))
+        answer = api_call('mig-exec/run', {'id': later['id'], 'isDetached': False}, ctx)
+        self.assertIn('lost the plan it froze', answer['message'])
+        self.assertNotIn('isEarlierVersion', api_call('mig-exec/get', {'id': later['id']}, ctx)['data'])
+
     def test_paused_in_the_middle_goes_on_from_its_checkpoint_and_exits(self):
         one = MigExec(self.example.project, exec_create(self.example.project, self.plan['id'])['id'])
         self.assertEqual(one.state_of()['state'], 'before')

@@ -17,6 +17,7 @@ app/frontend/src/graph/diagram-picture.js  a diagram the app draws, as a picture
 | option sets as Excel ([dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md)) | `plugins/option_set_excel.py` | `plugins/option-set-excel.jsx` | `head_write`, `cell_write`, `lines_wrap`, `width_unwrapped`; the export file |
 | a migration order as Excel ([dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md)) | `plugins/mig_table_order_excel.py` | `plugins/mig-table-order-excel.jsx` | `SheetWriter`, `cell_write`, `word_of`; its views as pictures (`drawing_add`); the export file |
 | the ER diagram as HTML ([dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md)) | `plugins/er_diagram_html.py` | `plugins/er-diagram-html.jsx` | the export file (`.html`) |
+| a resource of Migration check input as Excel ([chk_impl_input.md](chk_impl_input.md#a-resource-as-excel)) | `check_input/input_excel.py` | `view/CheckInputPack.jsx` | `workbook_new`, the font by language, every cell a text, `text_width`; **laid out as the sheets of the design document** (a title, `■` sections, filled headings, edged cells, merged spans, the tables of values beside), not as a list to filter; the export file |
 
 ## The export file
 

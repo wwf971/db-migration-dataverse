@@ -20,6 +20,7 @@ import { target } from './target.js';
 import { ApiDetail, ApiList } from './view/Api.jsx';
 import { CanvasDetail } from './view/Canvas.jsx';
 import { CheckView } from './view/Check.jsx';
+import { CheckInputView } from './view/CheckInput.jsx';
 import { ConnectionDetail, ConnectionList } from './view/Connection.jsx';
 import { DatabaseDetail, DatabaseList } from './view/Database.jsx';
 import { DialogHost } from './view/Dialog.jsx';
@@ -58,6 +59,8 @@ const Content = observer(function Content() {
   // another tool of the app has its pages under its own root (tool.js)
   if (store.tool === 'sql2fetchxml') return <Sql2FetchXmlView />;
   if (kind === 'check') return <CheckView />;
+  // Migration check input (doc/chk_impl_input_ui.md): its pages under /check-input, in the input mode
+  if (kind === 'check-input') return <CheckInputView />;
   if (kind === 'api') return id ? <ApiDetail id={id} /> : <ApiList />;
   if (kind === 'database' && id && sub === 'canvas' && subId) return <CanvasDetail database={id} id={subId} />;
   // what a database holds beside its canvases: its scopes, the migration orders computed for it

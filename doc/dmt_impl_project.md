@@ -25,6 +25,7 @@ A **project** is the folder of one workspace of migrations; the app calls it the
   doc-server.lock, .log   the react-doc server of the doc page while it runs (dmt_impl_doc_page.md#serving-it)
 ```
 
+- A project may say a **role** (`role: check-input`): the input workspace of Migration check input, a project of its own in a folder of its own, opened by that tool alone and never as the workspace of the others ([chk_impl_input.md](chk_impl_input.md#the-input-workspace)).
 - A project is found the way git finds a repository: the folder named (`--project`, the `project` parameter of an api), else the current folder or the nearest one above holding `dmt-project.yaml`.
 - The doc page is a folder of the project (`docPage`, `./doc` by default), not the project itself: the project holds run data written many times a second (journals, outcomes), which the file watcher of react-doc has no reason to see.
 

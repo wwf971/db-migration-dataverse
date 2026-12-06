@@ -29,8 +29,8 @@ from dmt.core.error import conflict, invalid, not_found
 from dmt.core.resource import folder_describe
 from dmt.mig.mig_compile import action_expand
 from dmt.mig.mig_exec_handler import HANDLER_BY_KIND, OUTCOME_LIST, manual_file, outcome_read
-from dmt.mig.mig_plan import MigPlan, plan_freeze
-from dmt.run.instance import (RUN_LOG_FILE, STATUS_COMPLETED, STATUS_CREATED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_RUNNING, Instance)
+from dmt.mig.mig_plan import FROZEN_FORMAT, MigPlan, plan_freeze
+from dmt.run.instance import (RUN_LOG_FILE, STATUS_COMPLETED, STATUS_CREATED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_RUNNING, Instance, exec_version_problem)
 from dmt.util.fileio import Journal, hash_data, json_read, json_write_atomic
 from dmt.util.ids import id_new, name_default, time_now
 from dmt.util.process import detached_kwargs
@@ -74,11 +74,22 @@ class MigExec:
     # ---------- the plan it runs: frozen into a resource of its own
     def frozen(self) -> dict:
         found = self.project.workspace.data(key_frozen(self.id)) if self.project.workspace.has(key_frozen(self.id)) else None
+        why = self.version_problem(found)
+        if why:
+            raise conflict(why)
         if not found:
             raise not_found(f'the execution {self.data.get("name") or self.id} lost the plan it froze ({key_frozen(self.id)})')
         if hash_data({key: value for key, value in found.items() if key not in ('time', 'hash')}) != self.data.get('hash'):
             raise conflict(f'the plan the execution {self.data.get("name") or self.id} froze changed since: an execution never runs another plan')
         return found
+
+    def version_problem(self, found: Optional[dict] = None) -> str:
+        """'' for an execution of the current shape; else why it cannot be run: made by an earlier version of
+        the tool, which ran a version of a plan of the model before and froze no {id}.frozen (dmt/run/instance.py
+        exec_version_problem). found: its plan as frozen, when read already"""
+        if found is None and self.project.workspace.has(key_frozen(self.id)):
+            found = self.project.workspace.data(key_frozen(self.id))
+        return exec_version_problem(self.data.get('name') or self.id, self.data, found, FROZEN_FORMAT)
 
     def compiled(self) -> dict:
         """what the engine runs: the operator nodes, actions, groups, tables of the plan as frozen"""
@@ -192,6 +203,9 @@ class MigExec:
         except Exception as error:
             kind_by = {}
             state['problem'] = str(getattr(error, 'message', error))
+            # made by an earlier version of the tool: a state, looked at and never run, not an error
+            if self.version_problem():
+                state['isEarlierVersion'] = True
         for action_id, one in action_by_id.items():
             if kind_by.get(action_id) in ('batch-migrate', 'batch-associate'):
                 for key in OUTCOME_LIST:

@@ -18,6 +18,8 @@ A **migration execution** (移行実行, `/mig-exec/{id}`) is **a migration plan
 
 A plan with an error is not frozen, nor one with nothing to run. **The version it was made from is kept as it was from then on** (locked): the plan changed afterwards is saved as a new version, and the execution says it came from that version still. Made from changes not saved, it says so (`isUnsaved`) and locks nothing; the app asks first whether to save them. The plan removed, checked out at another version, or changed, changes nothing of an execution: it runs, and is read, as it was frozen.
 
+**An execution made by an earlier version of the tool is said so, never run**: its item of the shape before (`{ name, note, binding, plan: { key, name, versionId, hash }, timeCreated }`, no `{id}.frozen`: it ran a version of a plan of the model before), or its plan frozen in another format than `dmt.mig-plan-frozen/1` (`FROZEN_FORMAT` of `mig_plan.py`). `mig-exec/get` and the list say `isEarlierVersion` beside `problem`, the side panel *made by an earlier version*, and a run is refused with that reason (`exec_version_problem` of `dmt/run/instance.py`, asked first by `MigExec.frozen`), never with *lost the plan it froze* or *changed since*, which stay for an execution of the current shape. It is looked at; to migrate with its plan, a new execution is made.
+
 ## Its states
 
 ```text

@@ -20,6 +20,7 @@ import { JA_LOGIC } from './i18n-ja-logic.js';
 import { JA_COMPONENTS } from '@wwf971/react-comp-misc/mui/i18n-ja.js';
 import { JA_WHY } from './i18n-ja-why.js';
 import { JA_FILE, JA_FILE_PATTERN_LIST } from './i18n-ja-file.js';
+import { JA_CHECK_INPUT, JA_CHECK_INPUT_PATTERN_LIST } from './i18n-ja-check-input.js';
 
 const JA_BASE = {
   'All types': 'すべての種類',
@@ -399,6 +400,9 @@ const JA_BASE = {
   Derive: '導出',
   To: '移行先',
   'The plan this execution owns: its own copy, made when the execution was made, and never changed since.': 'この実行が所有する計画です。実行の作成時に作られた専用のコピーで、以後変更されません。',
+  // an execution made by an earlier version of the tool, a check or a migration (view/check-data.js earlierVersionText; the side panel)
+  'Made by an earlier version of the tool: it can be looked at, not run. Make a new execution from its plan.': '以前のバージョンのツールで作成された実行です。参照はできますが実行できません。計画から新しい実行を作成してください。',
+  'made by an earlier version': '以前のバージョンで作成',
   '{source} → {target}, from /{category} of {object}. Derived {time}.': '{source} → {target}（{object} の /{category} から）。導出：{time}',
   Problems: '問題点',
   'None.': 'ありません。',
@@ -1266,7 +1270,7 @@ const JA_BASE = {
   'The tables the migration plans of the workspace hold of this database, and those their lookups refer to.': 'ワークスペースの移行計画がこのデータベースについて持つテーブルと、それらのルックアップが参照するテーブル。',
 };
 
-export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_PLAN, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_WHY, ...JA_FILE };
+export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_PLAN, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_WHY, ...JA_FILE, ...JA_CHECK_INPUT };
 
 export const JA_PATTERN_LIST = [
   [/^(\d+) connections?$/, '接続 $1 件'],
@@ -1290,6 +1294,11 @@ export const JA_PATTERN_LIST = [
   [/^(\d+) of (\d+) actions$/, '$2 件中 $1 件完了'],
   // an execution derived from another (check_graph.py)
   [/^derived · (\d+) of (\d+) actions$/, '派生 · $2 件中 $1 件完了'],
+  // an execution made by an earlier version of the tool (dmt/run/instance.py exec_version_problem)
+  [/^the execution (.+) was made by an earlier version of the tool \(its plan frozen as (\S+)\): it can be looked at, not run\. Make a new execution from its plan$/,
+    '実行 $1 は以前のバージョンのツールで作成されました（計画の固定形式：$2）。参照はできますが実行できません。計画から新しい実行を作成してください'],
+  [/^the execution (.+) was made by an earlier version of the tool: it can be looked at, not run\. Make a new execution from its plan$/,
+    '実行 $1 は以前のバージョンのツールで作成されました。参照はできますが実行できません。計画から新しい実行を作成してください'],
   [/^(\d+) tables?$/, '$1 テーブル'],
   [/^(\d+) option sets?$/, '選択肢セット $1 個'],
   [/^(\d+) API systems?$/, 'API システム $1 件'],
@@ -1311,5 +1320,6 @@ export const JA_PATTERN_LIST = [
   ...JA_S2F_TSQL_PATTERN_LIST,
   ...JA_SCOPE_PATTERN_LIST,
   ...JA_FILE_PATTERN_LIST,
+  ...JA_CHECK_INPUT_PATTERN_LIST,
   [/^(.+) · (.+)$/, '$1 · $2'],
 ];
