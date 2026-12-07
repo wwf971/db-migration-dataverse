@@ -71,6 +71,9 @@ class DriverPool(Driver):
     def row_get_many(self, table, rid_list, column_list):
         return self.member().row_get_many(table, rid_list, column_list)
 
+    def fetch_page(self, fetch_xml, page=1, page_size=500, cookie=None):
+        return self.member().fetch_page(fetch_xml, page, page_size, cookie)
+
     def write(self, op_list):
         return self.member().write(op_list)
 

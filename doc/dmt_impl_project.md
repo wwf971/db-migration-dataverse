@@ -16,6 +16,7 @@ A **project** is the folder of one workspace of migrations; the app calls it the
                           run/example/{instance}/ (dmt_impl_execution.md)
   message/message.jsonl   what was asked of the tool and what it answered (dmt_impl_message.md)
   export/                 the files actions made (an ER diagram, an Excel list, a resource written as a file for a browser)
+  plugin/{tool}/{instance}/   what each plugin a tool holds keeps, a folder an instance (dmt_core_plugin.md#an-instance)
   external/{id}.yaml      a file opened as External here: where it is, what it holds, the file and its temp as last
                           read or written (dmt_impl_file.md#external)
   local-db/{db}/          local databases of a rehearsal, when the project has any (dmt_impl_connection.md#the-local-database)
@@ -129,6 +130,7 @@ The `.gitignore` written by `project/init`:
 | `**/.doc-page/object-frontend/*/item/real/`, `…/item/local/` | the partition `real` of the workspace object (what a person made: real names, real readings) and the local config layers |
 | `run/real/` | the runs of real executions: real records, real conflicts |
 | `.legacy/`, `export/` | what the layout before left, the files actions made |
+| `plugin/` | what the plugins keep: a person's queries, comparisons and results |
 | `**/.doc-page/object-frontend/*/item/external/`, `external/` | the items of the files opened as External and which are open: the files are the truth, wherever they lie (a workspace made before has the lines added by hand) |
 
 Everything else (the example instances, the shared config layers, the doc page) is meant to be kept. The partition `real` holds its items and the item list naming them, so a clone without it has a workspace that simply lacks them.

@@ -26,6 +26,7 @@ import { KIND } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { pluginDialogs } from '../plugins/index.jsx';
+import { pluginPanelDialogs } from '../plugins/plugin-host.jsx';
 import { act } from './dialog-act.js';
 import { AppConfigDialog } from './AppConfigDialog.jsx';
 import { diagramDialogs } from './Diagram.jsx';
@@ -646,6 +647,7 @@ function ChoiceDetail({ database, name, onClose }) {
 
 const DIALOG_BY_ID = {
   ...pluginDialogs,
+  ...pluginPanelDialogs,
   ...fileDialogs,
   ...sql2FetchXmlDialogs,
   'ui-state': UiStateDetail, 'message-clear': MessageClear,

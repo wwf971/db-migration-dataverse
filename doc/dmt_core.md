@@ -47,6 +47,8 @@ Each resource is a kind of data item of the type `db-migration.workspace` (`reac
 | migration check execution (移行検証実行), its report (移行検証実行レポート) | `/check/exec/{id}`, `…/report`, `/check/report/{key}` | a migration check plan frozen into a resource of its own and run in batches; at any moment, the receipts of its actions as a report, written as a file. **One may be derived from another**: the rows of some outcomes it found checked again, in the plan it froze narrowed to them ([A derived execution](chk_impl.md#a-derived-execution)) | [chk_impl.md](chk_impl.md#the-execution) |
 | config | (the header's menu) | the semantic settings of the app, as stacked layers | [dmt_core_config.md](dmt_core_config.md) |
 
+**Beside the resources, a tool may hold plugins**: small tools of their own (a database asked directly, two tables compared), each instance keeping what it keeps in a folder of its own of the workspace (`plugin/{tool}/{instance}/`), no item of the workspace object and no resource of the model; what a plugin needs of the tool (a database) it names and tolerates when it is gone. Their model is a document of its own: [dmt_core_plugin.md](dmt_core_plugin.md).
+
 ## Where it is kept
 
 **Every resource is data items of a frontend object** (react-doc `main/doc_page_impl_obj_frontend.md`), in the doc page of the workspace (`{workspace}/doc`), written by the tool itself in the files of react-doc's asset layer, so react-doc reads them as any object and no react-doc has to run ([dmt_impl_project.md](dmt_impl_project.md#the-workspace-object)):

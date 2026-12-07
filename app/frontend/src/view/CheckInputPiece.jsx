@@ -108,7 +108,9 @@ const SEARCH_DELAY_MS = 220;
 // A table of a database found by a part of its name: the field, and under it a line saying what the search
 // found (there in every state, so nothing under it moves). value: { logical, name } | null. An autocomplete
 // and nothing more: what is chosen is a name, the database is never kept with it
-export function TableSearchField({ database, value, onChange, label = 'Table: type a part of its name' }) {
+// search(database, text, limit): who is asked (none: the databases of the input workspace, check-input/table/search)
+const inputTableSearch = (database, text, limit) => store.call('check-input/table/search', { database, text, limit });
+export function TableSearchField({ database, value, onChange, label = 'Table: type a part of its name', search = inputTableSearch }) {
   // what the field shows (the name of the table chosen, or what is being typed) and the words searched by:
   // a table chosen shows its name, and the list under it stays the whole list until something is typed again
   const [shown, setShown] = useState('');
@@ -121,7 +123,7 @@ export function TableSearchField({ database, value, onChange, label = 'Table: ty
     let isCurrent = true;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      store.call('check-input/table/search', { database, text, limit: 60 }).then((out) => { if (isCurrent) setFound(out); }).catch((error) => { if (isCurrent) setFound({ error: error.message, tableList: [] }); });
+      search(database, text, 60).then((out) => { if (isCurrent) setFound(out); }).catch((error) => { if (isCurrent) setFound({ error: error.message, tableList: [] }); });
     }, SEARCH_DELAY_MS);
     return () => { isCurrent = false; clearTimeout(timer.current); };
   }, [database, text]);

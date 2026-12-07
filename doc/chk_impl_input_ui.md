@@ -56,6 +56,14 @@ Every page of a resource has *Excel…*, *Export a pack…* (itself ticked to st
 
 So the format never takes a key of the tool, and a way of comparing added to the tool's form is here too (once the format says it: [How the format changes](chk_impl_input_format.md#how-the-format-changes)).
 
+### An action whoever holds it
+
+**The sections and the forms of an action work on an action of the format wherever it is kept** (`view/CheckInputAction.jsx`): they are given an *action holder*, which says how the action is read, how a patch of it is saved and where its tables are found. The input tool's own holder reads and writes a resource (`check-input/resource/*`); another one is registered by its key (`actionHolderRegister(key, make)`, found by `actionHolderOf(param)`), draws the same sections (`ActionRowSection`, `ActionIdentifySection`, `ActionRuleSection`, `ActionColumnButtons`) and opens the same forms. The plugin Table comparison does so for the action a comparison holds ([dmt_impl_plugin_table_compare.md](dmt_impl_plugin_table_compare.md)): which rows are checked, how a row finds its row and how a column is compared are said one way, in the check and in a comparison. A section or a form of an action added here takes the holder, never the store of the input resources directly.
+
+## Plugins
+
+**Under *Plugins* in the side panel stand the plugins the tool holds, and a click on one shows its panel** ([Plugins](chk_impl_input.md#plugins); the mechanism in the app: [dmt_core_plugin.md](dmt_core_plugin.md#in-the-app)): `/check-input/plugin` lists them as tiles, `/check-input/plugin/query` and `/check-input/plugin/table-compare` are the panels of *Query* and *Table comparison*, each a folder of the app of its own (`src/plugins/query/`, `src/plugins/table-compare/`) with nothing of this tool in it. The tool has no code for them: the route, the path bar and the side panel follow its graph.
+
 ## Packs and Excel
 
 - **Export a pack…** is a questionnaire of two questions (`StepDialog`): *What goes into the pack?* (every resource ticked under a search, narrowed by kind; *what they name goes with them*), then *What the pack will hold* (how many of each kind, what goes with what was chosen, what is named and not here, what is not complete yet) and its name. In the app it is written where the system's dialog says; in a browser it is downloaded.

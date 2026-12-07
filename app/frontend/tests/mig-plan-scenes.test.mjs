@@ -92,3 +92,25 @@ test('a group opens on its actions, an action on the chain of its operator nodes
   // what colours the scenes is the state of each action, not its counts
   assert.equal(scene.actionStateSignature({ x: { status: 'running', count: { created: 1 } } }), scene.actionStateSignature({ x: { status: 'running', count: { created: 9 } } }));
 });
+
+test('the status of a group of an execution: its records, the good and the bad apart, its actions done', () => {
+  const plan = planMake();
+  const group = (id) => plan.groupList.find((one) => one.id === id);
+  const text = (partList) => partList.map((part) => part.text).join('');
+  // nothing ran: how many of its actions are done
+  assert.equal(text(scene.groupStatusPartList(plan, group('migrate.a'), {})), '0 / 4 actions');
+  const actionById = {
+    'migrate.a.0': { status: 'done', count: { created: 1200, same: 30 } }, 'migrate.a.1': { status: 'done', count: { created: 800, conflict: 3, failed: 1 } }, 'migrate.a.2': { status: 'running', count: { created: 10 } },
+    'preflight-connection.source': { status: 'done' }, 'preflight-account.target': { status: 'failed' },
+  };
+  const partList = scene.groupStatusPartList(plan, group('migrate.a'), actionById);
+  assert.equal(text(partList), '2,044 (2,040 / 4) · 2 / 4 actions');
+  // the good in green, the bad in red; a count of none has no colour
+  assert.deepEqual(partList.filter((part) => part.tone).map((part) => [part.text, part.tone]), [['2,040', 'green'], ['4', 'red']]);
+  assert.equal(scene.groupStatusPartList(plan, group('migrate.a'), { 'migrate.a.0': { status: 'done', count: { created: 5 } } }).filter((part) => part.tone).length, 1);
+  // a group migrating no record: its actions done, and those that failed
+  const preflight = scene.groupStatusPartList(plan, group('preflight'), actionById);
+  assert.equal(text(preflight), '1 / 2 actions · 1 failed');
+  assert.equal(preflight.at(-1).tone, 'red');
+  assert.equal(scene.groupStateOf({ ...group('migrate.a'), actionList: plan.actionList }, actionById), 'running');
+});

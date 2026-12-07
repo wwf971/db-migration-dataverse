@@ -137,8 +137,15 @@ export const JA_MIG_RUN = {
   'the workers of the pool': 'プールのワーカー数',
   'said by the plan': '計画の指定',
   'Pause it to change them.': '変更するには一時停止してください。',
-  'A block per action, by group, in its state now; a block opens what the action did. Below, the same actions as the scenes of the plan it runs.':
-    'アクションごとのブロックをグループ別に、現在の状態で表示します。ブロックを開くとアクションが行ったことを表示します。下は同じアクションを、動かしている計画の図で表したものです。',
+  'A row per group of actions: its status (where it is, then what its actions did so far) and a block per action in its state now; a block opens what the action did. Below, the same actions as the scenes of the plan it runs.':
+    'アクションのグループごとに 1 行で、状態（現在の状況と、これまでにアクションが行ったこと）と、アクションごとのブロックを現在の状態で表示します。ブロックを開くとアクションが行ったことを表示します。下は同じアクションを、動かしている計画の図で表したものです。',
+  // the status of a group in the table of the actions (MigExec.jsx groupStatusPartList)
+  'Group of actions': 'アクションのグループ',
+  '{done} / {total} actions': '{done} / {total} アクション',
+  'Actions done, of those of the group': 'グループ内で完了したアクション数',
+  'Records done so far': 'これまでに処理したレコード数',
+  'Created in the target, or the same there already': '移行先に作成、または既に同じ内容で存在',
+  'In conflict, or failed': '競合、または失敗',
   'By table': 'テーブル別',
   'Ranges done': '完了した範囲',
   'Conflicts and failures': '競合と失敗',

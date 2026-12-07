@@ -39,8 +39,9 @@ export function fileNameOf(text, fallback) {
   return out && !FILE_NAME_RESERVED.test(out.split('.')[0].trim()) ? out : fallback;
 }
 
-export async function exportFileDownload(api, exportId) {
-  const file = await store.call(api, { exportId });
+// param: what the download api takes beside the id (the instance of a plugin)
+export async function exportFileDownload(api, exportId, param = {}) {
+  const file = await store.call(api, { ...param, exportId });
   const bytes = Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], { type: file.mimeType }));
   const link = document.createElement('a');

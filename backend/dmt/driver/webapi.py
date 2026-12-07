@@ -391,6 +391,26 @@ class WebApiDriver(Driver):
         path = f'{table["entitySet"]}?$select={self._select_of(table, column_list)}&$filter=' + quote(' and '.join(cond))
         return [self._row_of(table, record, column_list) for record in self.get_all(path, self._read_header(column_list))]
 
+    # ---------- a FetchXML query (dmt/driver/fetchxml.py)
+    def entity_set_of(self, logical: str) -> str:
+        """the name of the set of a table in the Web API, asked once per table"""
+        known = self.__dict__.setdefault('_entity_set_by', {})
+        if logical not in known:
+            data = self.get_json(f"EntityDefinitions(LogicalName='{quote(logical)}')?$select=EntitySetName") or {}
+            if not data.get('EntitySetName'):
+                raise DriverError(f'no table {logical} in this database', status=404)
+            known[logical] = data['EntitySetName']
+        return known[logical]
+
+    def fetch_page(self, fetch_xml: str, page: int = 1, page_size: int = 500, cookie=None) -> dict:
+        from dmt.driver.fetchxml import MORE_RECORDS, PAGING_COOKIE, cookie_of, fetch_entity, fetch_paged, record_row
+        entity_set = self.entity_set_of(fetch_entity(fetch_xml))
+        text = fetch_paged(fetch_xml, page, page_size, cookie)
+        data = self.get_json(f'{entity_set}?fetchXml={quote(text, safe="")}', {'Prefer': 'odata.include-annotations="*"'}) or {}
+        record_list = data.get('value') or []
+        self.stat.add('rowRead', len(record_list))
+        return {'rowList': [record_row(record) for record in record_list], 'isMore': data.get(MORE_RECORDS) is True, 'cookie': cookie_of(data.get(PAGING_COOKIE))}
+
     # ---------- writes
     def _op_request(self, op: dict):
         """the method, the path and the body of one write"""

@@ -204,6 +204,31 @@ export function groupStateOf(group, stateById) {
   return STATE_RANK.find((state) => state !== 'done' && state !== 'pending' && stateList.includes(state)) ?? 'running';
 }
 
+// a number as a table of counts shows it
+const countShown = (value) => Number(value ?? 0).toLocaleString('en-US');
+
+// What the actions of a group did so far, the second line of its row (BlockMap: group.statusPartList), a part
+// in a tone where its colour says something:
+//   a group migrating records   {records} ({created or the same} / {in conflict or failed}) · {done} / {count} actions
+//                               the first in green, the second in red
+//   any other group             {done} / {count} actions, then how many failed, in red
+export function groupStatusPartList(plan, group, actionById) {
+  const actionList = (group.actionIdList || []).map((actionId) => (plan.actionList || []).find((one) => one.id === actionId)).filter(Boolean);
+  const stateList = actionList.map((action) => actionStateOf(actionById?.[action.id], action) ?? 'pending');
+  const done = stateList.filter((state) => state === 'done' || state === 'partial').length;
+  const failed = stateList.filter((state) => state === 'failed').length;
+  const actionPart = { text: t('{done} / {total} actions', { done: countShown(done), total: countShown(actionList.length) }), title: t('Actions done, of those of the group') };
+  if (BATCH_GROUP_KIND_SET.has(group.kind)) {
+    const sum = (keyList) => actionList.reduce((total, action) => total + keyList.reduce((part, key) => part + Number(actionById?.[action.id]?.count?.[key] || 0), 0), 0);
+    const good = sum(['created', 'same']);
+    const bad = sum(['conflict', 'failed']);
+    if (good + bad === 0) return [actionPart];
+    return [{ text: countShown(good + bad), title: t('Records done so far') }, { text: ' (' }, { text: countShown(good), tone: good ? 'green' : undefined, title: t('Created in the target, or the same there already') }, { text: ' / ' },
+      { text: countShown(bad), tone: bad ? 'red' : undefined, title: t('In conflict, or failed') }, { text: ') · ' }, actionPart];
+  }
+  return failed ? [actionPart, { text: ' · ' }, { text: t('{count} failed', { count: countShown(failed) }), tone: 'red' }] : [actionPart];
+}
+
 // a group of a few actions as a note: what its actions are, and, of an execution, how many are in each state
 function groupNoteBuild(plan, group, actionById, stateById) {
   const actionList = (group.actionIdList || []).map((id) => actionById.get(id)).filter(Boolean);

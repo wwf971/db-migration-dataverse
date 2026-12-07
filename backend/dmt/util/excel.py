@@ -16,6 +16,7 @@ Excel is needed on the machine. An export file is written and downloaded by dmt/
     workbook_new(description, language)   a workbook in the font of its language (font_of): Calibri,
                                    Yu Gothic UI in Japanese; workbook_bytes(book)
     file_name_check(name)          the name of an Excel file a person chose, with .xlsx
+    time_text(value)               a time as a person reads it, with its zone: 2026-12-07 10:21:05 +09:00
 
 Start reading at SheetWriter.
 """
@@ -164,6 +165,15 @@ class SheetWriter:
         from openpyxl.utils import get_column_letter
         for index, width in enumerate(self.width, 1):
             self.sheet.column_dimensions[get_column_letter(index)].width = width
+
+
+def time_text(value) -> str:
+    """a time as a person reads it, with its zone: 2026-12-07 10:21:05 +09:00"""
+    found = re.match(r'^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$', str(value or ''))
+    if not found:
+        return str(value or '')
+    zone = found.group(3) or ''
+    return f'{found.group(1)} {found.group(2)}{" " + ("+00:00" if zone == "Z" else zone) if zone else ""}'
 
 
 def workbook_new(description: str = '', language: str = 'en'):

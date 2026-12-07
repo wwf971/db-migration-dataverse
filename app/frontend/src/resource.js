@@ -50,6 +50,14 @@ export const KIND = {
   runtime: { icon: 'package', tone: 'slate', one: 'Runtime', many: 'Runtimes', what: 'A language, what runs it and the API of Dataverse it reads through, with their versions. Built in.' },
 };
 
+// The kinds of the plugins (doc/dmt_core_plugin.md#in-the-app): Plugins, a plugin of a build that has no panel
+// for it; each plugin adds its own (kindRegister: plugin.{id}, plugin.{id}.{what})
+Object.assign(KIND, {
+  'plugin-list': { icon: 'package', tone: 'slate', one: 'Plugins', many: 'Plugins', what: 'Small tools of their own held by this tool: each keeps what it keeps in a folder of its own.' },
+  plugin: { icon: 'package', tone: 'slate', one: 'Plugin', many: 'Plugins' },
+});
+export const kindRegister = (kindBy) => { Object.assign(KIND, kindBy); };
+
 // the state of a thing as the tone of a dot
 const STATUS_TONE = { running: 'blue', waiting: 'violet', completed: 'green', done: 'green', paused: 'amber', stopped: 'amber', warning: 'amber', created: 'slate', interrupted: 'red', failed: 'red', pending: 'slate' };
 export const statusToneOf = (status) => (status ? STATUS_TONE[status] ?? '' : '');
@@ -60,7 +68,15 @@ export const pathSegmentList = (path) => pathNormalize(path).split('/').filter(B
 // the kinds a person names: an API system is built in, the plan of an execution frozen
 // what a database holds under a path of its own: /database/{id}/{held}/{id}
 export const DATABASE_HELD_LIST = ['canvas', 'scope', 'order'];
+// who else says whether a path can be renamed: a function answering true or false for a path of its own,
+// undefined for any other (the plugins: plugins/plugin-host.jsx)
+const renamableHookList = [];
+export const renamableRegister = (hook) => { renamableHookList.push(hook); };
 export const pathIsRenamable = (path) => {
+  for (const hook of renamableHookList) {
+    const said = hook(path);
+    if (said !== undefined) return said;
+  }
   const [kind, id, sub, subId, held, heldId] = pathSegmentList(path);
   if (kind === 'sql2fetchxml') return (id === 'query' || id === 'group' || id === 'tsql') && Boolean(sub) && !subId;
   // a resource of the input tool: /check-input/{kind}/{id}

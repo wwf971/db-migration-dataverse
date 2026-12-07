@@ -15,6 +15,9 @@ the TDS endpoint) is a new driver, registered by its name; nothing above changes
               lookups: { logical: { table, entitySet, navigation, id } } }
             { op: associate, table, id, navigation, target: table, targetId }
     result  { ok, id?, status, code?, error?, isTransient, isExisting? }
+
+Beside the reads by table, a driver answers a whole FetchXML query page by page (fetch_page: rows of
+keys the query names itself, dmt/driver/fetchxml.py): what a person asks of a database directly.
 """
 from __future__ import annotations
 
@@ -126,6 +129,12 @@ class Driver:
             if row:
                 out[str(rid).lower()] = row
         return out
+
+    def fetch_page(self, fetch_xml: str, page: int = 1, page_size: int = 500, cookie: Optional[str] = None) -> dict:
+        """one page of the rows a FetchXML query answers (dmt/driver/fetchxml.py): { rowList: [{ value,
+        text }], isMore, cookie }. A query with top answers its rows at once, whatever the page.
+        cookie: what the page before answered, given back as it is"""
+        raise DriverError(f'the method {self.method or "of this connection"} reads no FetchXML query', status=400)
 
     def write(self, op_list: List[dict]) -> List[dict]:
         raise NotImplementedError

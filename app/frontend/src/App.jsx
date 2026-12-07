@@ -41,6 +41,8 @@ import { TableOrderDetail } from './view/MigTableOrder.jsx';
 import { Sql2FetchXmlView } from './view/Sql2FetchXml.jsx';
 import { CsharpWindow } from './view/Tsql2CsharpWindow.jsx';
 import { ExternalBar } from './file/ExternalBar.jsx';
+import { pluginRouteOf } from './plugins/plugin-act.js';
+import { PluginView } from './plugins/plugin-host.jsx';
 import { FileDrop } from './file/FileDrop.jsx';
 import { language, t } from './i18n.js';
 
@@ -56,6 +58,8 @@ const Content = observer(function Content() {
   }
   if (!store.isReady) return null;
   if (!store.workspace) return null;
+  // a plugin a tool holds (doc/dmt_core_plugin.md#in-the-app): its panel, under {root of the tool}/plugin
+  if (pluginRouteOf(store.path)) return <PluginView />;
   // another tool of the app has its pages under its own root (tool.js)
   if (store.tool === 'sql2fetchxml') return <Sql2FetchXmlView />;
   if (kind === 'check') return <CheckView />;

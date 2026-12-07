@@ -125,6 +125,7 @@ write([{ op: upsert | create | update, table, id?, values, lookups },
        { op: associate, table, id, navigation, target, targetId }])
   -> [{ ok, id, status, code, error, isTransient, isExisting }]
 partition_bound_list(count)                 the bounds dividing every id into count ranges
+fetch_page(fetchXml, page, pageSize, cookie)       one page of the rows a FetchXML query answers (FetchXML, below)
 ```
 
 A driver owns its transport: the requests in flight (`maxConcurrency`), retrying what fails for a reason that passes (429 waits `Retry-After`, 5xx and the network back off), grouping writes. A result that means "it is there already" (a second association, a create of an existing id: `0x80040237`) is a success with `isExisting`, since a write done again after an interruption meets exactly that.
@@ -132,6 +133,27 @@ A driver owns its transport: the requests in flight (`maxConcurrency`), retrying
 **Ids are ordered as SQL Server orders a uniqueidentifier**: the last group of the text first (`guid_sort_key`). A keyset scan (`id gt {last}` with `$orderby` on the id) is consistent in that order, and so is a partition of the ids by bounds varying only the first two digits of the last group (`00000000-0000-0000-0000-80…`, up to 256 ranges): each range is read side by side, with no row read twice or missed.
 
 A new method is a new driver registered by its name (`driver_register`): SQL Server's filtered views for reading Legacy, the SOAP organization service, the TDS endpoint ([TODO](dmt_impl_TODO.md#drivers)). Nothing above changes.
+
+### FetchXML
+
+<a id="fetchxml"></a>**Beside the reads by table, a driver answers a whole FetchXML query, page by page** (`Driver.fetch_page`; what the drivers share of it: `dmt/driver/fetchxml.py`): what a person asks of a database directly ([the plugin Query](dmt_impl_plugin_query.md)). The layers above hand the query as text and get rows whose keys the query names itself:
+
+```text
+fetch_page(fetchXml, page, pageSize, cookie) -> { rowList: [{ value, text }], isMore, cookie }
+  key      a column of the first table by its logical name; of a linked table `alias.column`; an aggregate,
+           or an attribute given an alias, by that alias
+  value    as the database holds it          text    what it shows for a value that is not what it holds:
+                                                      the label of an option, the primary name of what a lookup refers to
+```
+
+| | |
+| --- | --- |
+| paging | `count`, `page` and `paging-cookie` are set on `<fetch>` by the driver (`fetch_paged`); a query with `top` answers its rows at once, unchanged. `isMore` says a page follows; `cookie` is what the page answered, given back as it is with the next |
+| `webapi` | `GET {set}?fetchXml=…` with `Prefer: odata.include-annotations="*"`: the set of the first table asked of the metadata once per table (`EntityDefinitions(LogicalName=…)`), a lookup of the first table read from `_{column}_value`, `text` from the formatted values, `isMore` from `@Microsoft.Dynamics.CRM.morerecords`, the cookie from `@Microsoft.Dynamics.CRM.fetchxmlpagingcookie` (decoded twice, as Dataverse encodes it) |
+| `local` | answered by the local database itself (`dmt/local/fetchxml.py`, below) |
+| a pool | by one of its accounts |
+
+A method that reads no FetchXML refuses it in words. What the database refuses (a column the table lacks, an operator) is a `DriverError` with what it said.
 
 ### webapi
 
@@ -145,9 +167,13 @@ A new method is a new driver registered by its name (`driver_register`): SQL Ser
 
 A folder holding a schema in the neutral form (`schema.json`) and its rows (`data.sqlite`), behaving as a Dataverse database does where a migration meets it (`dmt/local/store.py`): it refuses a column the table does not have, a required column left empty, a text longer than its maximum, a value its option set lacks, a lookup to a row that does not exist, a column not valid for create or update, an association made twice; `overriddencreatedon` sets `createdon` on create. It is the database of the method `local`, made of the tables of a database of the workspace as read (its active reading: `dmt local create DIR --from-database DB`), and what the mock Web API serves.
 
+**It answers a FetchXML query too** (`dmt/local/fetchxml.py`, `fetch_run`), as Dataverse answers one where a reader meets it: attributes with their aliases, `all-attributes`, filters of `and` / `or` nested, `link-entity` (`inner`, `outer`, and the links that only keep or drop rows: `in`, `exists`, `any`, `not any`), `order`, `top`, `count` and `page`, `distinct`, aggregates (`count`, `countcolumn`, `sum`, `avg`, `min`, `max`) with `groupby`; the operators of a condition are its `OPERATOR` table (comparisons, `like`, `in`, `between`, `null`, the beginnings and ends of a text, the user, a few of the days). A text is compared without case, a number as a number. What it has no rule for is refused in words (a 400), never answered wrongly.
+
 ### The mock Web API
 
 `dmt local serve {folder} --port N` serves a local database as the Web API: `WhoAmI`, `RetrieveVersion`, the metadata above (`GlobalOptionSetDefinitions` too), keyset reads with `$select`, `$filter` (`eq ne gt ge lt le and or`, parentheses), `$orderby` on the primary id, `$top`, the writes above and `$batch`, in the shapes and with the error codes Dataverse answers. So the driver is tested over HTTP as it will run, and a whole rehearsal runs against two mocks. **Faults**, for what an execution must survive: `--throttle-every N` (every n-th request answers 429 with `Retry-After`), `--fail-rate` (a share answers 503), `--latency-ms`, `--token` (a bearer token required).
+
+`GET {set}?fetchXml=…` is served by the same function, in the shapes of the Web API: a lookup of the first table as `_{column}_value`, the formatted values when asked for, `morerecords` and the paging cookie of a page that is not the last.
 
 ## The apis
 

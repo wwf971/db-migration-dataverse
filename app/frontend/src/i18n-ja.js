@@ -21,6 +21,7 @@ import { JA_COMPONENTS } from '@wwf971/react-comp-misc/mui/i18n-ja.js';
 import { JA_WHY } from './i18n-ja-why.js';
 import { JA_FILE, JA_FILE_PATTERN_LIST } from './i18n-ja-file.js';
 import { JA_CHECK_INPUT, JA_CHECK_INPUT_PATTERN_LIST } from './i18n-ja-check-input.js';
+import { JA_PLUGIN, JA_PLUGIN_PATTERN_LIST } from './plugins/i18n-ja.js';
 
 const JA_BASE = {
   'All types': 'すべての種類',
@@ -1270,7 +1271,7 @@ const JA_BASE = {
   'The tables the migration plans of the workspace hold of this database, and those their lookups refer to.': 'ワークスペースの移行計画がこのデータベースについて持つテーブルと、それらのルックアップが参照するテーブル。',
 };
 
-export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_PLAN, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_WHY, ...JA_FILE, ...JA_CHECK_INPUT };
+export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_PLAN, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_WHY, ...JA_FILE, ...JA_CHECK_INPUT, ...JA_PLUGIN };
 
 export const JA_PATTERN_LIST = [
   [/^(\d+) connections?$/, '接続 $1 件'],
@@ -1321,5 +1322,6 @@ export const JA_PATTERN_LIST = [
   ...JA_SCOPE_PATTERN_LIST,
   ...JA_FILE_PATTERN_LIST,
   ...JA_CHECK_INPUT_PATTERN_LIST,
+  ...JA_PLUGIN_PATTERN_LIST,
   [/^(.+) · (.+)$/, '$1 · $2'],
 ];

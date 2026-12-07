@@ -27,39 +27,13 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from dmt.check_input.input_format import (CHECK_ROW_COMPARE, KIND_ACTION, KIND_CHOICE_MAP, KIND_PLAN, KIND_SCOPE, LOGIC_OP_LIST, SIDE_LIST, action_name_default, name_shown)
 from dmt.core.error import invalid
-from dmt.util.excel import cell_write, language_check, lines_wrap, text_width, workbook_bytes, workbook_new
+from dmt.util.excel import language_check, workbook_bytes, workbook_new
+from dmt.util.excel_sheet import SHEET_NAME_FORBIDDEN, SHEET_NAME_MAX, UP, cell, sheet_name_safe, sheet_spec, sheet_write  # noqa: F401 (what others import of here)
 
 EXTENSION = '.xlsx'
-SHEET_NAME_MAX = 31                 # Excel's longest name of a sheet
-# what a name of a sheet may not hold: Excel refuses these, and a Japanese Excel their full-width forms too
-SHEET_NAME_FORBIDDEN = re.compile(r'[\\/*?:\[\]：￥／？＊［］]')
-TEXT_PT = 10
-TITLE_PT = 16
-HEAD_FILL = 'DCE6F1'
-NOTE_TITLE_FILL = 'F2F2F2'
-LINK_COLOR = '0563C1'
-LINE_PT = 15                        # a line of words, for a row that wraps (10pt)
-WIDTH_MIN, WIDTH_CAP, WIDTH_SPAN_CAP = 6, 44, 90
-NOTE_GAP_COLUMNS = 2                # between the right of a sheet's cells and the tables of values
-GAP_WIDTH = 3
 # the columns of an action's sheet, shared by its parts (one sheet of Excel has one set of columns): No (対象), the
 # source's column and its type, the target's and its type, how they are compared, a setting and its value, a note
 ACTION_COLUMN_COUNT = 9
-
-
-class _Up:
-    """in a row of a table: the cell above runs down into this row"""
-
-    def __repr__(self):
-        return 'UP'
-
-
-UP = _Up()
-
-
-def cell(words: Any, span: int = 1, align: Optional[str] = None, bold: bool = False, link: Optional[str] = None) -> dict:
-    """a cell of a table: its words, the columns it takes, how it is aligned; link: the sheet it leads to"""
-    return {'w': '' if words is None else str(words), 'span': span, 'align': align, 'bold': bold, 'link': link}
 
 
 # ---------- the words
@@ -355,18 +329,6 @@ def option_text(value: Any, option_list: Optional[List[dict]], word: Callable[..
 
 # ---------- the names of the sheets
 
-def sheet_name_safe(name: str, taken: Optional[List[str]] = None) -> str:
-    """a name Excel takes for a sheet: none of the characters it refuses (their full-width forms neither),
-    no apostrophe at its ends, at most 31 characters; one the workbook has not yet (taken: without case)"""
-    text = SHEET_NAME_FORBIDDEN.sub('_', str(name or '')).strip().strip("'") or '_'
-    text = text[:SHEET_NAME_MAX]
-    lowered = {one.lower() for one in taken or []}
-    out, count = text, 2
-    while out.lower() in lowered:
-        tail = f' ({count})'
-        out, count = text[:SHEET_NAME_MAX - len(tail)] + tail, count + 1
-    return out
-
 
 def action_tab(number: int, action: dict, word: Callable[..., str]) -> str:
     """the name of the sheet of an action: アクション2_source→target, its two names cut to fit Excel's length
@@ -384,11 +346,6 @@ def action_tab(number: int, action: dict, word: Callable[..., str]) -> str:
 
 
 # ---------- the sheets, as rows
-
-def sheet_spec(name: str, column_count: int, row_list: list, note_list: Optional[list] = None, note_at: Optional[int] = None) -> dict:
-    """a sheet as rows: ('title' | 'section' | 'text', words), ('head' | 'body', [cell | words | UP]), None (an
-    empty row). note_list: the tables of values beside it, from the row note_at (of row_list; none: its first heading)"""
-    return {'name': name, 'columnCount': column_count, 'rowList': row_list, 'noteList': list(note_list or []), 'noteAt': note_at}
 
 
 def basics_sheet(plan: dict, name: str, scope_tab_of: Callable[[str], Optional[str]], resource_find, word: Callable[..., str], note_by: dict) -> dict:
@@ -598,154 +555,6 @@ def scope_sheet(scope: dict, name: str, word: Callable[..., str]) -> dict:
 
 
 # ---------- a sheet written
-
-def cell_place_list(spec: dict) -> List[dict]:
-    """the cells of the tables of a sheet, each where it stands: { w, span, align, bold, link, row (of
-    rowList), col (from 0), down (the rows it takes: the rows under it saying UP), kind }"""
-    placed: List[dict] = []
-    at: Dict[Tuple[int, int], dict] = {}
-    for r, row in enumerate(spec['rowList']):
-        if not row or row[0] not in ('head', 'body'):
-            continue
-        kind, cell_list = row
-        col = 0
-        for value in cell_list:
-            if value is UP:
-                above = at.get((r - 1, col))
-                if above is None:
-                    raise ValueError(f'row {r} of the sheet {spec["name"]} runs a cell down from nothing')
-                above['down'] += 1
-                at[(r, col)] = above
-                col += above['span']
-                continue
-            one = dict(value) if isinstance(value, dict) else cell(value)
-            one.update(row=r, col=col, down=1, kind=kind)
-            placed.append(one)
-            at[(r, col)] = one
-            col += one['span']
-        if col > spec['columnCount']:
-            raise ValueError(f'row {r} of the sheet {spec["name"]} takes {col} columns of {spec["columnCount"]}')
-    return placed
-
-
-def note_group_list(item_list: List[Tuple[str, str]]) -> List[Tuple[int, int, str]]:
-    """the rows of the first column of a table of values, a value written once over the rows repeating it: [(first row, rows, value)]"""
-    out: List[Tuple[int, int, str]] = []
-    for index, (value, _meaning) in enumerate(item_list):
-        if out and (not value or value == out[-1][2]):
-            out[-1] = (out[-1][0], out[-1][1] + 1, out[-1][2])
-        else:
-            out.append((index, 1, value))
-    return out
-
-
-def _edged(sheet, row_from: int, column_from: int, row_to: int, column_to: int) -> None:
-    """every cell of a range edged: a merged cell draws its edge from each cell it covers"""
-    from openpyxl.styles import Border, Side
-    thin = Side(style='thin', color='000000')
-    for row in range(row_from, row_to + 1):
-        for column in range(column_from, column_to + 1):
-            sheet.cell(row, column).border = Border(left=thin, right=thin, top=thin, bottom=thin)
-
-
-def _table_cell(sheet, row: int, column: int, words: str, row_to: Optional[int] = None, column_to: Optional[int] = None, is_head: bool = False, fill: Optional[str] = None,
-                align: Optional[str] = None, bold: bool = False, link: Optional[str] = None):
-    """a cell of a table: its words as text, edged, merged over the rows and columns it takes"""
-    from openpyxl.styles import Alignment, Font
-    row_to, column_to = row_to or row, column_to or column
-    written = cell_write(sheet, row, column, words, bold=bold or is_head, fill=fill, size=TEXT_PT)
-    written.alignment = Alignment(horizontal='center' if is_head else align, vertical='center' if is_head or (row_to == row and '\n' not in words) else 'top', wrap_text=True)
-    _edged(sheet, row, column, row_to, column_to)
-    if row_to > row or column_to > column:
-        sheet.merge_cells(start_row=row, start_column=column, end_row=row_to, end_column=column_to)
-    if link:
-        # a cell leading to a sheet of the workbook: a link to its first cell, looking like one
-        from openpyxl.worksheet.hyperlink import Hyperlink
-        written.hyperlink = Hyperlink(ref=written.coordinate, location="'" + link.replace("'", "''") + "'!A1", display=words)
-        written.font = Font(name=written.font.name, size=TEXT_PT, bold=written.font.bold, color=LINK_COLOR, underline='single')
-    return written
-
-
-def sheet_write(sheet, spec: dict) -> None:
-    """A sheet said as rows, written into a worksheet: its title large, its sections bold, its tables edged
-    with their headings filled, the tables of values beside it; each column as wide as what it holds (a
-    cell over several columns widening the last of them), a row whose words wrap as high as its lines"""
-    from openpyxl.styles import Alignment
-    from openpyxl.utils import get_column_letter
-    count = spec['columnCount']
-    placed = cell_place_list(spec)
-    # ----- the widths: a column as wide as its longest cell of one column, then the cells over several
-    width = [WIDTH_MIN] * count
-    # room for its longest line and a little more, in whole characters: what lines_wrap then takes as not wrapping
-    need = lambda words, bold=False: math.ceil(max((text_width(line) for line in words.split('\n')), default=0) * (1.08 if bold else 1)) + 4
-    for one in placed:
-        if one['span'] == 1:
-            width[one['col']] = max(width[one['col']], min(WIDTH_CAP, need(one['w'], one['bold'] or one['kind'] == 'head')))
-    for one in placed:
-        if one['span'] > 1:
-            have = sum(width[one['col']:one['col'] + one['span']])
-            lack = min(WIDTH_SPAN_CAP, need(one['w'], one['bold'] or one['kind'] == 'head')) - have
-            if lack > 0:
-                width[one['col'] + one['span'] - 1] += lack
-    note_list = spec['noteList']
-    note_column = count + NOTE_GAP_COLUMNS + 1
-    note_width = [WIDTH_MIN, WIDTH_MIN]
-    for title, item_list, head in note_list:
-        note_width[0] = max(note_width[0], need(head[0], True), *(need(value) for value, _ in item_list))
-        note_width[1] = max(note_width[1], need(head[1], True), need(title, True) - note_width[0], *(need(meaning) for _, meaning in item_list))
-    for index, one in enumerate(width):
-        sheet.column_dimensions[get_column_letter(index + 1)].width = math.ceil(one)
-    if note_list:
-        for index in range(NOTE_GAP_COLUMNS):
-            sheet.column_dimensions[get_column_letter(count + 1 + index)].width = GAP_WIDTH
-        for index, one in enumerate(note_width):
-            sheet.column_dimensions[get_column_letter(note_column + index)].width = math.ceil(one)
-    # ----- the rows
-    line_count: Dict[int, int] = {}
-    total = sum(width)
-    for r, row in enumerate(spec['rowList']):
-        if not row:
-            continue
-        kind, said = row
-        excel_row = r + 1
-        if kind == 'title':
-            written = cell_write(sheet, excel_row, 1, said, bold=True, wrap=False, size=TITLE_PT)
-            written.alignment = Alignment(vertical='center', wrap_text=False)
-            sheet.row_dimensions[excel_row].height = TITLE_PT * 1.6
-        elif kind == 'section':
-            cell_write(sheet, excel_row, 1, said, bold=True, wrap=False, size=TEXT_PT).alignment = Alignment(vertical='center', wrap_text=False)
-        elif kind == 'text':
-            # words running on: over the columns of the sheet, wrapping at its right (never under the tables beside it)
-            written = cell_write(sheet, excel_row, 1, said, size=TEXT_PT)
-            written.alignment = Alignment(vertical='top', wrap_text=True)
-            if count > 1:
-                sheet.merge_cells(start_row=excel_row, start_column=1, end_row=excel_row, end_column=count)
-            line_count[r] = len(lines_wrap(said, int(total)))
-    for one in placed:
-        row, column = one['row'] + 1, one['col'] + 1
-        _table_cell(sheet, row, column, one['w'], row + one['down'] - 1, column + one['span'] - 1, is_head=one['kind'] == 'head', fill=HEAD_FILL if one['kind'] == 'head' else None,
-                    align=one['align'], bold=one['bold'], link=one['link'])
-        # the lines its words take in the columns it has, shared by the rows it runs down
-        lines = len(lines_wrap(one['w'], max(4, int(sum(width[one['col']:one['col'] + one['span']])))))
-        per_row = -(-lines // one['down'])
-        for r in range(one['row'], one['row'] + one['down']):
-            line_count[r] = max(line_count.get(r, 1), per_row)
-    # ----- the tables of values beside it: its title a row across it, its heading, a row a value
-    note_row = (spec['noteAt'] if spec['noteAt'] is not None else next((r for r, row in enumerate(spec['rowList']) if row and row[0] == 'head'), 0)) + 1
-    for title, item_list, head in note_list:
-        _table_cell(sheet, note_row, note_column, title, column_to=note_column + 1, fill=NOTE_TITLE_FILL, bold=True)
-        _table_cell(sheet, note_row + 1, note_column, head[0], is_head=True, fill=HEAD_FILL)
-        _table_cell(sheet, note_row + 1, note_column + 1, head[1], is_head=True, fill=HEAD_FILL)
-        for first, rows, value in note_group_list(item_list):
-            _table_cell(sheet, note_row + 2 + first, note_column, value, row_to=note_row + 2 + first + rows - 1)
-        for index, (_value, meaning) in enumerate(item_list):
-            _table_cell(sheet, note_row + 2 + index, note_column + 1, meaning)
-        note_row += 2 + len(item_list) + 1
-    # a row whose words wrap is as high as its lines: Excel fits no row to a merged cell by itself
-    for r, lines in line_count.items():
-        if lines > 1:
-            sheet.row_dimensions[r + 1].height = lines * LINE_PT
-    sheet.sheet_view.showGridLines = False
 
 
 # ---------- the workbook

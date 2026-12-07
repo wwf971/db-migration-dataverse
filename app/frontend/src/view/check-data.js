@@ -275,14 +275,55 @@ export function batchStateOf(batch) {
   return problemCountOf(count) > 0 ? 'problem' : 'clean';
 }
 
-// the blocks of the map of an execution: a group per action, a block per batch
+// a number as a table of counts shows it
+const countShown = (value) => Number(value ?? 0).toLocaleString('en-US');
+
+// The status of an action of an execution, the first line of its row (BlockMap: group.status): where it is,
+// in a word and a tone; done, whether every row is the same
+const ACTION_STATE_TONE = { pending: 'slate', preparing: 'blue', running: 'blue', paused: 'violet', failed: 'red' };
+export function actionStatusOf(action) {
+  if (action.state === 'done') return action.isClean ? { label: 'clean', tone: 'green' } : { label: 'not clean', tone: 'amber' };
+  return { label: ACTION_STATE_LABEL[action.state] ?? action.state, tone: ACTION_STATE_TONE[action.state] ?? 'slate' };
+}
+
+// What an action has done so far, the second line of its row (BlockMap: group.statusPartList), a part in a
+// tone where its colour says something:
+//   a row comparison   {rows read} ({the same} / {not the same}) / {rows of the source table}
+//                      the same in green, not the same (different, missing, ambiguous, not judged) in red
+//   a row count        source {count} · target {count}: the target in green when the two are equal, else red
+// Nothing while there is nothing to say (not started, its batches not cut yet)
+export function actionStatusPartList(action, word = (text) => text) {
+  const count = action.count ?? {};
+  if (action.kind === 'row-count') {
+    if (count.sourceCount === undefined || count.sourceCount === null) return [];
+    const isEqual = count.sourceCount === count.targetCount;
+    return [{ text: word('source {count}', { count: countShown(count.sourceCount) }), title: word('Rows counted in the source') }, { text: ' · ' },
+      { text: word('target {count}', { count: countShown(count.targetCount) }), tone: isEqual ? 'green' : 'red', title: word(isEqual ? 'Rows counted in the target: as many' : 'Rows counted in the target: not as many') }];
+  }
+  const read = Number(count.read ?? 0);
+  const total = action.rowCount;
+  if (!read && (total === undefined || total === null)) return [];
+  const same = Number(count.same ?? 0);
+  const bad = problemCountOf(count);
+  return [{ text: countShown(read), title: word('Rows read so far') }, { text: ' (' },
+    { text: countShown(same), tone: same ? 'green' : undefined, title: word('The same') }, { text: ' / ' },
+    { text: countShown(bad), tone: bad ? 'red' : undefined, title: word('Not the same: different, missing, ambiguous or not judged') }, { text: ')' },
+    ...(total === undefined || total === null ? [] : [{ text: ' / ' }, { text: countShown(total), title: word('Rows of the source table') }])];
+}
+
+// the blocks of the map of an execution, as a table (BlockMap columnTitle): a row an action (its name over
+// its two tables, its status, a block per batch). A row count has no batches by nature: said in their place
+export const CHECK_BLOCK_COLUMN = { name: 'Check action', status: 'Status', block: 'Batches' };
 export function checkBlockMap(actionList, word = (text) => text) {
   return [{
     id: 'batches',
     groupList: (actionList ?? []).map((action) => ({
-      id: action.id, label: action.name, note: action.summary ? undefined : word(ACTION_STATE_LABEL[action.state] ?? action.state),
+      id: action.id, label: action.name, note: action.source?.table && action.target?.table ? `${action.source.table} → ${action.target.table}` : undefined,
+      status: actionStatusOf(action), statusPartList: actionStatusPartList(action, word),
+      blockText: action.kind === 'row-count' ? 'counted in one pass: no batches' : undefined,
       emptyText: action.state === 'failed' ? 'failed before its batches were cut' : action.state === 'preparing' ? 'cutting its batches' : 'not started',
-      blockList: (action.batchList ?? []).map((batch) => {
+      // (the one pass of a row count is no batch of rows: it is not drawn as a block, nor counted in the legend)
+      blockList: (action.kind === 'row-count' ? [] : action.batchList ?? []).map((batch) => {
         const count = batch.count ?? batch.result?.count ?? {};
         return {
           id: String(batch.index), state: batchStateOf(batch), title: word('Batch {index} of {count}', { index: batch.index + 1, count: action.batchList.length }),

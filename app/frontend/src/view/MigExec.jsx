@@ -32,7 +32,7 @@ import { ActionButton, Bar, DataTable, DetailDialog, Empty, FormDialog, KeyValue
 import { BlockMap } from '@wwf971/react-comp-misc/mui/BlockMap.jsx';
 import { NameField, nameDefault } from '@wwf971/react-comp-misc/mui/FormFields.jsx';
 import { NumberField } from '@wwf971/react-comp-misc/mui/NumberField.jsx';
-import { ACTION_KIND_LABEL, ACTION_STATE_LIST, actionCountText, actionLabelOf, actionStateOf, groupLabelOf, migPlanScoped } from '../graph/mig-plan-scenes.js';
+import { ACTION_KIND_LABEL, ACTION_STATE_LIST, actionCountText, actionLabelOf, actionStateOf, groupLabelOf, groupStateOf, groupStatusPartList, migPlanScoped } from '../graph/mig-plan-scenes.js';
 import { DiagramAttachedSection } from './Diagram.jsx';
 import { PlanScenes, shownCountText, useSideTableScope } from './MigPlan.jsx';
 import { ErrorSection, LogSection, PrintedSection } from './CheckRunLog.jsx';
@@ -246,13 +246,13 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
           {isOngoing && <Typography variant="caption" color="text.secondary">{t('Pause it to change them.')}</Typography>}
         </Stack>
       </Section>
-      <Section title={t('Actions')} lead={t('A block per action, by group, in its state now; a block opens what the action did. Below, the same actions as the scenes of the plan it runs.')}
+      <Section title={t('Actions')} lead={t('A row per group of actions: its status (where it is, then what its actions did so far) and a block per action in its state now; a block opens what the action did. Below, the same actions as the scenes of the plan it runs.')}
         action={scoped && sideScope.chipsOf({ source: shownCountText(scoped.count.table), target: shownCountText(scoped.count.table) })}>
         <Card><CardContent>
           {scoped && !sideScope.isLoading && (scoped.plan.tableList || []).length === 0 && (sideScope.selected.source || sideScope.selected.target)
             ? <Typography variant="body2" color="text.secondary">{t('No table of the plan is in the scopes chosen.')}</Typography>
             : scoped
-              ? <BlockMap stateList={ACTION_STATE_LIST} sectionList={actionBlockMap(scoped.plan, data.actionById)} onBlockClick={(block) => store.dialogOpen('mig-exec-action', { id, action: block.id })} />
+              ? <BlockMap stateList={ACTION_STATE_LIST} sectionList={actionBlockMap(scoped.plan, data.actionById)} columnTitle={ACTION_BLOCK_COLUMN} onBlockClick={(block) => store.dialogOpen('mig-exec-action', { id, action: block.id })} />
               : <Typography variant="body2" color="text.secondary">{plan?.error ?? t('Reading…')}</Typography>}
         </CardContent></Card>
         {scoped && !(!sideScope.isLoading && (scoped.plan.tableList || []).length === 0 && (sideScope.selected.source || sideScope.selected.target)) && <Box sx={{ mt: 1.5 }}><PlanScenes plan={scoped.plan} actionById={data.actionById}
@@ -303,12 +303,18 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
   );
 });
 
-// the blocks of the map of actions: a group per group of the plan, a block per action
+const STATE_BY_ID = Object.fromEntries(ACTION_STATE_LIST.map((one) => [one.id, one]));
+
+// the blocks of the map of actions, as a table (BlockMap columnTitle): a row per group of the plan (its name,
+// its status, a block per action)
+const ACTION_BLOCK_COLUMN = { name: 'Group of actions', status: 'Status', block: 'Actions' };
 export function actionBlockMap(plan, actionById) {
   return [{
     id: 'actions',
     groupList: (plan.groupList || []).filter((group) => !group.isOutside).map((group) => ({
       id: group.id, label: groupLabelOf(plan, group),
+      status: (({ label, tone }) => ({ label, tone }))(STATE_BY_ID[groupStateOf({ ...group, actionList: (group.actionIdList || []).map((actionId) => (plan.actionList || []).find((one) => one.id === actionId)).filter(Boolean) }, actionById ?? {}) ?? 'pending']),
+      statusPartList: groupStatusPartList(plan, group, actionById),
       blockList: (group.actionIdList || []).map((actionId) => {
         const action = (plan.actionList || []).find((one) => one.id === actionId);
         const info = actionById?.[actionId];

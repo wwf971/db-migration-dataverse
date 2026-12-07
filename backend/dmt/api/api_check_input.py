@@ -20,6 +20,7 @@ import os
 from typing import List, Optional
 
 from dmt.api.registry import api
+from dmt.check_input import input_plugin  # noqa: F401 (declares the tool as a host of plugins: doc/dmt_core_plugin.md)
 from dmt.core.error import invalid, not_found
 from dmt.util.export_file import export_read, export_write, file_name_check
 

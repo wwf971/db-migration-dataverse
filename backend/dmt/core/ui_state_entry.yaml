@@ -83,6 +83,23 @@ entryList:
     valueList: [ja, en]
     default: ja
     description: the language of the Excel workbooks Migration check input writes
+  - key: plugin.excelLanguage
+    type: enum
+    valueList: [ja, en]
+    default: ja
+    description: the language of the Excel workbooks the plugins write (a result of a query, of a table comparison)
+  - key: plugin.query.textHeight
+    type: number
+    min: 120
+    max: 900
+    default: 220
+    description: the height of the text of a query on its page, in the plugin Query, dragged at its lower edge
+  - key: plugin.pageLimit
+    type: number
+    min: 10
+    max: 500
+    default: 100
+    description: the rows a page of a result holds, in the plugins (PagerBar)
   - key: check-plan-action.mode
     type: enum
     valueList: [form, visual]
@@ -125,7 +142,7 @@ entryList:
 
   - key: table.width.{id}
     type: number-map
-    idList: [check-exec, check-input-action, check-input-choice-map, check-input-column, check-input-database, check-input-item, check-input-pair, check-input-plan, check-input-plan-action, check-input-rule, check-input-scope, check-plan, check-plan-action, connection, database, database-scan, execution, plan, scope, scope-item, sql-group, sql-group-query, sql-playground, sql-query, table-order, table-order-table]
+    idList: [plugin-query, plugin-query-result, plugin-table-compare, plugin-table-compare-result, plugin-table-compare-rule, check-exec, check-input-action, check-input-choice-map, check-input-column, check-input-database, check-input-item, check-input-pair, check-input-plan, check-input-plan-action, check-input-rule, check-input-scope, check-plan, check-plan-action, connection, database, database-scan, execution, plan, scope, scope-item, sql-group, sql-group-query, sql-playground, sql-query, table-order, table-order-table]
     default: null
     description: the widths a reader gave the columns of a table, by column; a table of the app keeps them by its tableId
 

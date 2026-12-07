@@ -9,8 +9,8 @@ import unittest
 
 from openpyxl import load_workbook
 
-from dmt.check_input.input_excel import (EXTENSION, HEAD_FILL, UP, action_tab, cell_place_list, sheet_name_safe, sheet_spec_list, word_of_language, workbook_bytes_of,
-                                         workbook_file_name)
+from dmt.check_input.input_excel import EXTENSION, action_tab, sheet_spec_list, word_of_language, workbook_bytes_of, workbook_file_name
+from dmt.util.excel_sheet import HEAD_FILL, UP, cell_place_list, sheet_name_safe
 from dmt.check_input.input_format import FORMAT, resource_check
 
 

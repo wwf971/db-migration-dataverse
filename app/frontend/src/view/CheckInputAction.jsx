@@ -7,6 +7,13 @@
 // (check-input/table/search, /take): an autocomplete, nothing kept of where a name came from but a line
 // saying so. The forms of a filter, a key and a rule are those of the Migration check (CheckPlanDialog.jsx),
 // given the action in the shape they read (check-input-data.js actionDetailOf).
+//
+// **The sections and the forms work on an action whoever holds it** (an action holder, below): a resource of
+// the input tool here, or an action of the same format kept elsewhere (a comparison of the plugin Table
+// comparison, plugins/table-compare/), which registers how its action is read and written
+// (actionHolderRegister) and draws the same sections (ActionRowSection, ActionIdentifySection,
+// ActionRuleSection, ActionColumnButtons) and opens the same forms. One way to say which rows are checked, how
+// a row finds its row and how a column is compared, wherever it is said.
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useState } from 'react';
 import Alert from '@mui/material/Alert';
@@ -50,37 +57,75 @@ const CHECK_ICON = { 'row-compare': <CompareArrowsOutlined />, 'row-count': <Num
 // no database: the table is written by hand
 const BY_HAND = ':hand';
 
-const mappingListOf = () => store.inputResourceList.filter((one) => one.kind === 'choice-map');
-const mappingNameOf = (id) => { const found = store.inputResourceList.find((one) => one.kind === 'choice-map' && one.id === id); return found ? inputNameOf(found, t) : ''; };
-// where a table of a side was copied from, in a line
-const fromText = (side) => (side?.from?.kind === 'database' ? t('copied from {database}', { database: side.from.databaseName ?? '' }) : side?.table ? t('written by hand') : '');
-
-// the table a lookup refers to, read from the database the side was last looked for in: what the form of a
-// rule compared by the records referred to asks (CheckPlanDialog.jsx LookupRecordFields)
-const recordTableRead = (param, logical) => {
-  const database = (uiState.get('check-input.databaseBySide') ?? {})[param] || store.databaseList[0]?.id;
-  if (!database) return Promise.reject(new Error(t('No database to read {table} from: import one on the landing page of this tool.', { table: logical })));
-  return store.call('check-input/table/referred', { database, table: logical });
+// ---------- who holds the action
+//
+// An action holder: what the sections and the forms of an action ask of whoever keeps it.
+//
+//   param                    what its forms are opened with (store.dialogOpen(name, { ...param, … })): it names the holder again
+//   read()                   the action as it is kept now (a promise)
+//   write(patch, more)       keys of the action written, everything read again; more.databaseBySide: the database a
+//                            table of a side was found in (what the holder does with it is its own)
+//   tableSearch(database, text, limit), tableTake(database, table, isLive), tableReferred(side, logical),
+//   rulePropose(source, target), columnTypeList()      the conveniences of writing an action, each a promise
+//   databaseStart(side)      the database a table of a side is looked for in to start with ('' when none)
+//   isByHandOffered          a table may be written by hand, with no database
+//   isRowSetOffered          the rows of the source may be a set given by their ids
+//   mappingList()            the option set mappings a rule may go through, as resources ([{ id, name, choiceBySide }])
+//   mappingNameOf(id)
+//   word                     { tableTitle, tableLead, databaseLabel }: the words of the form of its tables
+const INPUT_WORD = {
+  tableTitle: 'The tables of the action', databaseLabel: 'Looked for in',
+  tableLead: 'Type a part of a name to find a table in a database of this tool, and its columns are copied into the action, once. Nothing follows the database afterwards: it is only where the names came from.',
 };
+
+// the holder of a resource of the input tool: its file, through check-input/*
+const inputHolderOf = ({ id }) => ({
+  param: { id },
+  read: () => store.call('check-input/resource/get', { kind: 'action', id }).then((out) => out.resource),
+  write: async (patch, more = {}) => {
+    const out = await store.call('check-input/resource/update', { kind: 'action', id, patch });
+    if (more.databaseBySide) uiState.set('check-input.databaseBySide', { ...(uiState.get('check-input.databaseBySide') ?? {}), ...more.databaseBySide });
+    await store.refresh();
+    return out;
+  },
+  tableSearch: (database, text, limit) => store.call('check-input/table/search', { database, text, limit }),
+  tableTake: (database, table, isLive) => store.call('check-input/table/take', { database, table, isLive }),
+  // the table a lookup refers to, read from the database the side was last looked for in
+  tableReferred: (side, logical) => {
+    const database = (uiState.get('check-input.databaseBySide') ?? {})[side] || store.databaseList[0]?.id;
+    if (!database) return Promise.reject(new Error(t('No database to read {table} from: import one on the landing page of this tool.', { table: logical })));
+    return store.call('check-input/table/referred', { database, table: logical });
+  },
+  rulePropose: (source, target) => store.call('check-input/rule/propose', { source, target }, { isProjectless: true }),
+  columnTypeList: () => store.call('check-input/format', {}, { isProjectless: true }).then((out) => out.columnTypeList),
+  databaseStart: (side) => (uiState.get('check-input.databaseBySide') ?? {})[side] ?? '',
+  isByHandOffered: true,
+  isRowSetOffered: true,
+  mappingList: () => store.inputResourceList.filter((one) => one.kind === 'choice-map'),
+  mappingNameOf: (id) => { const found = store.inputResourceList.find((one) => one.kind === 'choice-map' && one.id === id); return found ? inputNameOf(found, t) : ''; },
+  word: INPUT_WORD,
+});
+
+// the holders of another kind, by the name a form is opened with (param.holder): each a function of the param of the form
+const ACTION_HOLDER_BY_KEY = {};
+export const actionHolderRegister = (key, make) => { ACTION_HOLDER_BY_KEY[key] = make; };
+export const actionHolderOf = (param) => (param?.holder ? ACTION_HOLDER_BY_KEY[param.holder](param) : inputHolderOf(param));
+// the holder of a form, the same while the form is of the same action
+const useHolder = (param) => useMemo(() => actionHolderOf(param), [param.holder, param.host, param.instance, param.id]); // eslint-disable-line react-hooks/exhaustive-deps
+// what a form saves, once: busy while it is written, the form closed, said
+const holderUpdate = (holder, patch, { more = {}, success = 'Saved.' } = {}) => store.run(INPUT_SAVE_KEY, async () => {
+  const out = await holder.write(patch, more);
+  store.dialogClose();
+  return out;
+}, success);
+// where a table of a side was copied from, in a line
+export const actionFromText = (side) => (side?.from?.kind === 'database' ? t('copied from {database}', { database: side.from.databaseName ?? '' }) : side?.table ? t('written by hand') : '');
 
 // ---------- the page
 
-export const CheckInputActionDetail = observer(function CheckInputActionDetail({ id }) {
-  const detail = useInputDetail('action', id);
-  const [find, setFind] = useState('');
-  if (!detail || detail.error) return <InputPageState kind="action" id={id} detail={detail} />;
-  const action = detail.resource;
-  const { problemList } = detail;
-  const isCompare = action.check === 'row-compare';
-  const open = (name, param = {}) => store.dialogOpen(name, { id, ...param });
-  const tableTile = (side) => {
-    const said = action[side] ?? {};
-    return (
-      <FactTile key={side} caption={t(side === 'source' ? 'Source table' : 'Target table')} icon={<TableChartOutlined />} tone={side === 'source' ? 'info.main' : 'success.main'}
-        main={said.table ? tableLabel(said.table) : t('Not chosen yet')} sub={said.table ? [t('{count} columns', { count: said.table.columnList?.length ?? 0 }), fromText(said)].filter(Boolean).join(' · ') : t('Choose it, and read its columns')}
-        onClick={() => open('check-input-action-table', { side })} actionLabel={t('Choose the table')} />
-    );
-  };
+// which rows of each side are checked: a tile a side, each opening the form of its conditions
+export function ActionRowSection({ action, problemList, holder, isCompare = true }) {
+  const open = (name, param = {}) => store.dialogOpen(name, { ...holder.param, ...param });
   const rowTile = (side) => {
     const key = side === 'source' ? 'filter' : 'targetFilter';
     const words = filterWords(action[key], t);
@@ -91,8 +136,50 @@ export const CheckInputActionDetail = observer(function CheckInputActionDetail({
         onClick={() => open('check-input-action-filter', { side })} actionLabel={t('Change the rows checked')} />
     );
   };
+  return (
+    <Section title={t(isCompare ? 'Rows checked' : 'Rows counted')}
+      lead={t(isCompare ? 'Which rows of the source are read, and which of them are checked; and which rows of the target they are checked against. A source row with no row in the target is missing, whatever the conditions.'
+        : 'The rows of each side its conditions keep are counted, and the two counts held together.')}>
+      <ProblemLines problemList={problemListOfPart(problemList, 'row')} />
+      <FactTileGrid columnCount={2}>{SIDE_LIST.map(rowTile)}</FactTileGrid>
+    </Section>
+  );
+}
+
+// how a row of the source finds its row of the target
+export function ActionIdentifySection({ action, problemList, holder }) {
+  return (
+    <Section title={t('How a row finds its row')} lead={t('For every row of the source checked, the row of the target it is compared with.')}>
+      <ProblemLines problemList={problemListOfPart(problemList, 'identify')} />
+      <FactTileGrid columnCount={1}>
+        <FactTile caption={t('Rows found by')} icon={<KeyOutlined />} main={inputIdentifyText(action.identify, t)} sub={action.identify?.by === 'key' ? t('the same values in these columns') : t('the row of the target with the id of the source row')}
+          onClick={() => store.dialogOpen('check-input-action-identify', { ...holder.param })} actionLabel={t('Change how rows are found')} />
+      </FactTileGrid>
+    </Section>
+  );
+}
+
+// the columns of each table, written by hand: a button a side
+export function ActionColumnButtons({ action, holder }) {
+  return (
+    <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+      {SIDE_LIST.map((side) => (
+        <ActionButton key={side} size="small" icon={<ViewColumnOutlined />} disabled={!action[side]?.table} disabledWhy={t('Choose the table first.')} onClick={() => store.dialogOpen('check-input-action-column', { ...holder.param, side })}>
+          {side === 'source' ? 'Columns of the source…' : 'Columns of the target…'}
+        </ActionButton>
+      ))}
+    </Stack>
+  );
+}
+
+// the column rules: every rule, then the columns of the source no rule names; found by words; a click opens the rule.
+// tableId: the widths of its table are remembered under it
+export function ActionRuleSection({ action, problemList, holder, tableId = 'check-input-rule' }) {
+  const [find, setFind] = useState('');
+  const open = (name, param = {}) => store.dialogOpen(name, { ...holder.param, ...param });
+  const { mappingNameOf } = holder;
   // the rules, then the columns of the source no rule names; narrowed by the words typed
-  const rowList = isCompare ? ruleRowList((action.columnList ?? []).map(ruleToTool), action.source?.table, action.target?.table) : [];
+  const rowList = ruleRowList((action.columnList ?? []).map(ruleToTool), action.source?.table, action.target?.table);
   const wordList = wordListOf(find);
   const rowShownList = wordList.length ? rowList.filter((row) => {
     const hay = [row.rule.source, row.rule.target, row.sourceColumn?.name, row.targetColumn?.name, row.rule.note, row.rule.reason].filter(Boolean).join(' ').toLowerCase();
@@ -100,6 +187,52 @@ export const CheckInputActionDetail = observer(function CheckInputActionDetail({
   }) : rowList;
   const hasBothTables = Boolean(action.source?.table && action.target?.table);
   const columnOf = (column, logical) => (column ? <TwoLine main={column.name || column.logical} sub={`${column.logical} · ${t(typeLabelOf(column.type))}`} /> : logical ? <TwoLine main={logical} sub={t('not in the table')} /> : <Typography component="span" color="text.disabled">—</Typography>);
+  return (
+    <Section title={t('Column rules')} lead={t('How each column of the pair is judged the same. A column of the source without a rule is not compared.')}
+      action={<>
+        <SearchField value={find} onChange={setFind} placeholder={t('Find a column')} fullWidth={false} sx={{ width: 200 }} />
+        <ActionButton icon={<AutoFixHighOutlined />} disabled={!hasBothTables} disabledWhy={t('Choose the two tables first.')} onClick={() => open('check-input-action-propose')}>{t('Propose from the columns…')}</ActionButton>
+        <ActionButton icon={<AddOutlined />} disabled={!action.target?.table} disabledWhy={t('Choose the target table first.')} onClick={() => open('check-input-action-rule', { isConstNew: true })}>{t('Constant column…')}</ActionButton>
+      </>}>
+      <ProblemLines problemList={problemListOfPart(problemList, 'rule').concat(problemListOfPart(problemList, 'reference'))} />
+      {/* a table of many columns keeps one height: it scrolls inside, the page staying where it is */}
+      <Box sx={{ maxHeight: 620, overflowY: 'auto', overscrollBehaviorY: 'contain', border: 1, borderColor: 'divider', borderRadius: 1.5 }}>
+        <DataTable tableId={tableId} rowList={rowShownList} rowKey={(row) => (row.index === null ? `implicit:${row.rule.source}` : `rule:${row.index}`)}
+          onRowClick={(row) => open('check-input-action-rule', row.index === null ? { source: row.rule.source } : { index: row.index })}
+          empty={hasBothTables ? 'No column of the source to compare, and no rule yet.' : 'Choose the two tables: their columns are listed here.'}
+          columnList={[
+            { key: 'no', title: 'No.', isNum: true, isTight: true, render: (row) => (row.index === null ? '' : row.index + 1) },
+            { key: 'source', title: 'Column of the source', render: (row) => columnOf(row.sourceColumn, row.rule.source) },
+            { key: 'target', title: 'Column of the target', render: (row) => (row.isImplicit ? <Typography component="span" color="text.disabled">—</Typography> : columnOf(row.targetColumn, row.rule.target)) },
+            { key: 'compare', title: 'How compared', isNoWrap: true, render: (row) => (row.isImplicit ? <StatusChip label="No rule" /> : <CompareChip compare={row.rule.compare ?? 'same'} />) },
+            { key: 'text', title: 'Setting', render: (row) => (row.isImplicit ? t('not compared: no rule yet') : inputRuleText(ruleToFormat(row.rule, mappingNameOf), t, mappingNameOf)) },
+            { key: 'note', title: 'Note', render: (row) => row.rule.note ?? '' },
+          ]} />
+      </Box>
+      <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.75, fontVariantNumeric: 'tabular-nums' }}>
+        {t('{compared} compared, {ignored} not compared, {none} without a rule', { compared: rowList.filter((row) => !row.isImplicit && row.rule.compare !== 'ignore').length,
+          ignored: rowList.filter((row) => !row.isImplicit && row.rule.compare === 'ignore').length, none: rowList.filter((row) => row.isImplicit).length })}
+      </Typography>
+    </Section>
+  );
+}
+
+export const CheckInputActionDetail = observer(function CheckInputActionDetail({ id }) {
+  const detail = useInputDetail('action', id);
+  const holder = useHolder({ id });
+  if (!detail || detail.error) return <InputPageState kind="action" id={id} detail={detail} />;
+  const action = detail.resource;
+  const { problemList } = detail;
+  const isCompare = action.check === 'row-compare';
+  const open = (name, param = {}) => store.dialogOpen(name, { id, ...param });
+  const tableTile = (side) => {
+    const said = action[side] ?? {};
+    return (
+      <FactTile key={side} caption={t(side === 'source' ? 'Source table' : 'Target table')} icon={<TableChartOutlined />} tone={side === 'source' ? 'info.main' : 'success.main'}
+        main={said.table ? tableLabel(said.table) : t('Not chosen yet')} sub={said.table ? [t('{count} columns', { count: said.table.columnList?.length ?? 0 }), actionFromText(said)].filter(Boolean).join(' · ') : t('Choose it, and read its columns')}
+        onClick={() => open('check-input-action-table', { side })} actionLabel={t('Choose the table')} />
+    );
+  };
   return (
     <Page kind="input-action" path={inputPath('action', id)} title={inputNameOf({ ...action, nameShown: detail.nameShown }, t)} status={problemList.some((one) => one.level === 'error') ? 'failed' : ''}
       badge={<Stack direction="row" spacing={0.75}><StatusChip label={CHECK_LABEL[action.check]} />{action.isDisabled && <StatusChip status="warning" label="Switched off" />}</Stack>}
@@ -113,57 +246,11 @@ export const CheckInputActionDetail = observer(function CheckInputActionDetail({
             sub={[action.batchSize ? t('{count} rows per batch', { count: action.batchSize }) : '', action.note].filter(Boolean).join(' · ')}
             onClick={() => open('check-input-action-edit')} actionLabel={t('Change')} />
         </FactTileGrid>
-        <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-          {SIDE_LIST.map((side) => (
-            <ActionButton key={side} size="small" icon={<ViewColumnOutlined />} disabled={!action[side]?.table} disabledWhy={t('Choose the table first.')} onClick={() => open('check-input-action-column', { side })}>
-              {side === 'source' ? 'Columns of the source…' : 'Columns of the target…'}
-            </ActionButton>
-          ))}
-        </Stack>
+        <ActionColumnButtons action={action} holder={holder} />
       </Section>
-      <Section title={t(isCompare ? 'Rows checked' : 'Rows counted')}
-        lead={t(isCompare ? 'Which rows of the source are read, and which of them are checked; and which rows of the target they are checked against. A source row with no row in the target is missing, whatever the conditions.'
-          : 'The rows of each side its conditions keep are counted, and the two counts held together.')}>
-        <ProblemLines problemList={problemListOfPart(problemList, 'row')} />
-        <FactTileGrid columnCount={2}>{SIDE_LIST.map(rowTile)}</FactTileGrid>
-      </Section>
-      {isCompare && (
-        <Section title={t('How a row finds its row')} lead={t('For every row of the source checked, the row of the target it is compared with.')}>
-          <ProblemLines problemList={problemListOfPart(problemList, 'identify')} />
-          <FactTileGrid columnCount={1}>
-            <FactTile caption={t('Rows found by')} icon={<KeyOutlined />} main={inputIdentifyText(action.identify, t)} sub={action.identify?.by === 'key' ? t('the same values in these columns') : t('the row of the target with the id of the source row')}
-              onClick={() => open('check-input-action-identify')} actionLabel={t('Change how rows are found')} />
-          </FactTileGrid>
-        </Section>
-      )}
-      {isCompare && (
-        <Section title={t('Column rules')} lead={t('How each column of the pair is judged the same. A column of the source without a rule is not compared.')}
-          action={<>
-            <SearchField value={find} onChange={setFind} placeholder={t('Find a column')} fullWidth={false} sx={{ width: 200 }} />
-            <ActionButton icon={<AutoFixHighOutlined />} disabled={!hasBothTables} disabledWhy={t('Choose the two tables first.')} onClick={() => open('check-input-action-propose')}>{t('Propose from the columns…')}</ActionButton>
-            <ActionButton icon={<AddOutlined />} disabled={!action.target?.table} disabledWhy={t('Choose the target table first.')} onClick={() => open('check-input-action-rule', { isConstNew: true })}>{t('Constant column…')}</ActionButton>
-          </>}>
-          <ProblemLines problemList={problemListOfPart(problemList, 'rule').concat(problemListOfPart(problemList, 'reference'))} />
-          {/* a table of many columns keeps one height: it scrolls inside, the page staying where it is */}
-          <Box sx={{ maxHeight: 620, overflowY: 'auto', overscrollBehaviorY: 'contain', border: 1, borderColor: 'divider', borderRadius: 1.5 }}>
-            <DataTable tableId="check-input-rule" rowList={rowShownList} rowKey={(row) => (row.index === null ? `implicit:${row.rule.source}` : `rule:${row.index}`)}
-              onRowClick={(row) => open('check-input-action-rule', row.index === null ? { source: row.rule.source } : { index: row.index })}
-              empty={hasBothTables ? 'No column of the source to compare, and no rule yet.' : 'Choose the two tables: their columns are listed here.'}
-              columnList={[
-                { key: 'no', title: 'No.', isNum: true, isTight: true, render: (row) => (row.index === null ? '' : row.index + 1) },
-                { key: 'source', title: 'Column of the source', render: (row) => columnOf(row.sourceColumn, row.rule.source) },
-                { key: 'target', title: 'Column of the target', render: (row) => (row.isImplicit ? <Typography component="span" color="text.disabled">—</Typography> : columnOf(row.targetColumn, row.rule.target)) },
-                { key: 'compare', title: 'How compared', isNoWrap: true, render: (row) => (row.isImplicit ? <StatusChip label="No rule" /> : <CompareChip compare={row.rule.compare ?? 'same'} />) },
-                { key: 'text', title: 'Setting', render: (row) => (row.isImplicit ? t('not compared: no rule yet') : inputRuleText(ruleToFormat(row.rule, mappingNameOf), t, mappingNameOf)) },
-                { key: 'note', title: 'Note', render: (row) => row.rule.note ?? '' },
-              ]} />
-          </Box>
-          <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.75, fontVariantNumeric: 'tabular-nums' }}>
-            {t('{compared} compared, {ignored} not compared, {none} without a rule', { compared: rowList.filter((row) => !row.isImplicit && row.rule.compare !== 'ignore').length,
-              ignored: rowList.filter((row) => !row.isImplicit && row.rule.compare === 'ignore').length, none: rowList.filter((row) => row.isImplicit).length })}
-          </Typography>
-        </Section>
-      )}
+      <ActionRowSection action={action} problemList={problemList} holder={holder} isCompare={isCompare} />
+      {isCompare && <ActionIdentifySection action={action} problemList={problemList} holder={holder} />}
+      {isCompare && <ActionRuleSection action={action} problemList={problemList} holder={holder} />}
       <UsedBySection usedByList={detail.usedByList} />
     </Page>
   );
@@ -172,15 +259,16 @@ export const CheckInputActionDetail = observer(function CheckInputActionDetail({
 // ---------- forms
 
 // the action a form is of, read once when the form opens: what it starts from
-function useAction(id) {
+function useAction(holder) {
   const [action, setAction] = useState(null);
-  useEffect(() => { store.call('check-input/resource/get', { kind: 'action', id }).then((out) => setAction(out.resource)).catch((error) => { store.errorNote(error, { action: 'check-input-action-read' }); store.dialogClose(); }); }, [id]);
+  useEffect(() => { holder.read().then(setAction).catch((error) => { store.errorNote(error, { action: 'check-input-action-read' }); store.dialogClose(); }); }, [holder]);
   return action;
 }
 
 // what it checks, its name, its settings
 function ActionEdit({ id, onClose }) {
-  const action = useAction(id);
+  const holder = useHolder({ id });
+  const action = useAction(holder);
   const [form, setForm] = useState(null);
   useEffect(() => { if (action && !form) setForm({ check: action.check, name: action.name ?? '', description: action.description ?? '', batchSize: action.batchSize ?? null, isDisabled: Boolean(action.isDisabled), note: action.note ?? '' }); }, [action, form]);
   if (!form) return null;
@@ -205,39 +293,40 @@ function ActionEdit({ id, onClose }) {
 
 // A table of a side found by words: the databases of the input workspace to look in (or none: by hand), then
 // the tables whose names hold what is typed. value: { database, table: { logical, name } | null, logical, name }
-const TableSideFields = observer(function TableSideFields({ side, current, value, onChange }) {
+const TableSideFields = observer(function TableSideFields({ side, current, value, onChange, holder }) {
   const databaseList = store.listShown(store.databaseList);
   const isByHand = value.database === BY_HAND;
   return (
     <Stack spacing={1.25} sx={{ flex: 1, minWidth: 0 }}>
       <Typography variant="subtitle2">{t(side === 'source' ? 'Source table' : 'Target table')}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ minHeight: 20, overflowWrap: 'anywhere' }}>{current?.table ? t('Now: {table}', { table: tableLabel(current.table) }) : t('Not chosen yet')}</Typography>
-      <SelectField label={t('Looked for in')} value={value.database} onChange={(database) => onChange({ ...value, database, table: null })}
-        optionList={[...databaseList.map((one) => ({ value: one.id, label: one.name })), { value: BY_HAND, label: t('No database: written by hand') }]} />
+      <SelectField label={t(holder.word.databaseLabel)} value={value.database} onChange={(database) => onChange({ ...value, database, table: null })}
+        optionList={[...databaseList.map((one) => ({ value: one.id, label: one.name })), ...(holder.isByHandOffered ? [{ value: BY_HAND, label: t('No database: written by hand') }] : [])]} />
       {isByHand ? (
         <>
           <TextField label={t('Logical name')} value={value.logical} onChange={(event) => onChange({ ...value, logical: event.target.value.trim() })} placeholder="new_member" slotProps={{ inputLabel: { shrink: true }, htmlInput: { spellCheck: false } }} />
           <TextField label={t('Display name')} value={value.name} onChange={(event) => onChange({ ...value, name: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <Typography variant="body2" color="text.secondary">{t('Its columns are written on the page of the action (Columns…).')}</Typography>
         </>
-      ) : <TableSearchField database={value.database} value={value.table} onChange={(table) => onChange({ ...value, table })} />}
+      ) : <TableSearchField database={value.database} value={value.table} onChange={(table) => onChange({ ...value, table })} search={holder.tableSearch} />}
     </Stack>
   );
 });
 
-const tableChoiceStart = (side) => {
-  const remembered = (uiState.get('check-input.databaseBySide') ?? {})[side];
+const tableChoiceStart = (holder, side) => {
+  const remembered = holder.databaseStart(side);
   const databaseList = store.listShown(store.databaseList);
-  const database = databaseList.some((one) => one.id === remembered) ? remembered : databaseList[side === 'target' ? Math.min(1, databaseList.length - 1) : 0]?.id ?? BY_HAND;
+  const database = databaseList.some((one) => one.id === remembered) ? remembered : databaseList[side === 'target' ? Math.min(1, databaseList.length - 1) : 0]?.id ?? (holder.isByHandOffered ? BY_HAND : '');
   return { database, table: null, logical: '', name: '' };
 };
 
 // The two tables of an action, chosen together: each found in a database by words (its columns and the option
 // sets they use copied in once), or written by hand. With both there and no rule yet, the rules are proposed
 // from the columns
-function ActionTable({ id, onClose }) {
-  const action = useAction(id);
-  const [choice, setChoice] = useState(() => ({ source: tableChoiceStart('source'), target: tableChoiceStart('target') }));
+function ActionTable({ onClose, ...param }) {
+  const holder = useHolder(param);
+  const action = useAction(holder);
+  const [choice, setChoice] = useState(() => ({ source: tableChoiceStart(holder, 'source'), target: tableChoiceStart(holder, 'target') }));
   const [isLive, setIsLive] = useState(false);
   const [isProposed, setIsProposed] = useState(true);
   // The source table chosen, the target table of the same name is looked for in the database of the target
@@ -248,10 +337,10 @@ function ActionTable({ id, onClose }) {
     if (!table || action?.target?.table) return;
     setChoice((before) => {
       const database = before.target.database;
-      if (database === BY_HAND || before.target.table) return before;
-      store.call('check-input/table/search', { database, text: table.logical, limit: 20 })
+      if (!database || database === BY_HAND || before.target.table) return before;
+      holder.tableSearch(database, table.logical, 20)
         .then(async (out) => out.tableList.find((one) => one.logical === table.logical)
-          ?? (table.name ? (await store.call('check-input/table/search', { database, text: table.name, limit: 20 })).tableList.find((one) => one.name === table.name) : null))
+          ?? (table.name ? (await holder.tableSearch(database, table.name, 20)).tableList.find((one) => one.name === table.name) : null))
         .then((same) => { if (same) setChoice((now) => (now.target.database === database && !now.target.table ? { ...now, target: { ...now.target, table: same } } : now)); })
         .catch(() => {});
       return before;
@@ -262,6 +351,7 @@ function ActionTable({ id, onClose }) {
   const hasRule = (action.columnList ?? []).length > 0;
   const save = () => store.run(INPUT_SAVE_KEY, async () => {
     const patch = {};
+    const databaseBySide = {};
     for (const side of SIDE_LIST) {
       const said = choice[side];
       if (!isChosen(side)) continue;
@@ -270,27 +360,26 @@ function ActionTable({ id, onClose }) {
         const before = action[side]?.table;
         patch[side] = { table: { logical: said.logical, name: said.name, columnList: before?.logical === said.logical ? before.columnList : [] }, ...(before?.logical === said.logical && action[side].choiceList ? { choiceList: action[side].choiceList } : {}), from: { kind: 'typed' } };
       } else {
-        patch[side] = (await store.call('check-input/table/take', { database: said.database, table: said.table.logical, isLive })).side;
-        uiState.set('check-input.databaseBySide', { ...(uiState.get('check-input.databaseBySide') ?? {}), [side]: said.database });
+        patch[side] = (await holder.tableTake(said.database, said.table.logical, isLive)).side;
+        databaseBySide[side] = said.database;
       }
     }
     const source = patch.source?.table ?? action.source?.table;
     const target = patch.target?.table ?? action.target?.table;
     let proposed = null;
     if (isProposed && !hasRule && action.check === 'row-compare' && source?.columnList?.length && target?.columnList?.length) {
-      proposed = await store.call('check-input/rule/propose', { source, target }, { isProjectless: true });
+      proposed = await holder.rulePropose(source, target);
       patch.columnList = proposed.ruleList;
     }
-    const out = await store.call('check-input/resource/update', { kind: 'action', id, patch });
-    await store.refresh();
+    const out = await holder.write(patch, { databaseBySide });
     store.dialogClose();
     return { ...out, proposed };
   }, (out) => (out.proposed ? t('Saved. {compared} columns compared, {ignored} left out: change them under Column rules.', { compared: out.proposed.comparedCount, ignored: out.proposed.ignoredCount }) : t('Saved.')));
   return (
-    <FormDialog title={t('The tables of the action')} width="md" actionLabel={t('Save')} busyKey={INPUT_SAVE_KEY} isDisabled={!SIDE_LIST.some(isChosen)} actionWhy={t('Choose a table of at least one side.')} onAction={save} onClose={onClose}
-      lead={t('Type a part of a name to find a table in a database of this tool, and its columns are copied into the action, once. Nothing follows the database afterwards: it is only where the names came from.')}>
+    <FormDialog title={t(holder.word.tableTitle)} width="md" actionLabel={t('Save')} busyKey={INPUT_SAVE_KEY} isDisabled={!SIDE_LIST.some(isChosen)} actionWhy={t('Choose a table of at least one side.')} onAction={save} onClose={onClose}
+      lead={t(holder.word.tableLead)}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={3}>
-        {SIDE_LIST.map((side) => <TableSideFields key={side} side={side} current={action[side]} value={choice[side]} onChange={(next) => (side === 'source' ? sourceSet(next) : setChoice((before) => ({ ...before, target: next })))} />)}
+        {SIDE_LIST.map((side) => <TableSideFields key={side} side={side} holder={holder} current={action[side]} value={choice[side]} onChange={(next) => (side === 'source' ? sourceSet(next) : setChoice((before) => ({ ...before, target: next })))} />)}
       </Stack>
       <FormControlLabel control={<Checkbox size="small" checked={isLive} onChange={(event) => setIsLive(event.target.checked)} />}
         label={<Typography sx={{ fontSize: 13.5 }}>{t('Read the columns from the database again now, even when they were read before')}</Typography>} />
@@ -303,12 +392,13 @@ function ActionTable({ id, onClose }) {
 }
 
 // the columns of a table of a side, written by hand: what a table not found in a database is made of, and what is put right in one that was
-function ActionColumn({ id, side, onClose }) {
-  const action = useAction(id);
+function ActionColumn({ side, onClose, ...param }) {
+  const holder = useHolder(param);
+  const action = useAction(holder);
   const [columnList, setColumnList] = useState(null);
   const [typeList, setTypeList] = useState([]);
   useEffect(() => { if (action && !columnList) setColumnList((action[side]?.table?.columnList ?? []).map((one) => ({ ...one }))); }, [action, columnList, side]);
-  useEffect(() => { store.call('check-input/format', {}, { isProjectless: true }).then((out) => setTypeList(out.columnTypeList)).catch(() => {}); }, []);
+  useEffect(() => { holder.columnTypeList().then(setTypeList).catch(() => {}); }, [holder]);
   if (!columnList) return null;
   const set = (index, patch) => setColumnList(columnList.map((one, at) => (at === index ? { ...one, ...patch } : one)));
   const logicalList = columnList.map((one) => one.logical);
@@ -317,7 +407,7 @@ function ActionColumn({ id, side, onClose }) {
   return (
     <FormDialog title={t(side === 'source' ? 'Columns of the source table' : 'Columns of the target table')} width="md" actionLabel={t('Save')} busyKey={INPUT_SAVE_KEY} isDisabled={Boolean(problem)} actionWhy={problem} onClose={onClose}
       lead={`${tableLabel(action[side].table)} · ${t('{count} columns', { count: columnList.length })}`}
-      onAction={() => inputUpdate('action', id, { [side]: { ...action[side], table: { ...action[side].table, columnList: columnList.map((one) => ({ ...one, type: one.type || undefined, choice: one.choice || undefined })) } } })}>
+      onAction={() => holderUpdate(holder, { [side]: { ...action[side], table: { ...action[side].table, columnList: columnList.map((one) => ({ ...one, type: one.type || undefined, choice: one.choice || undefined })) } } })}>
       <Box sx={{ maxHeight: 440, overflowY: 'auto', overscrollBehaviorY: 'contain', pr: 0.5 }}>
         <Stack spacing={0.75} sx={{ pt: 0.75 }}>
           {columnList.length === 0 && <Typography variant="body2" color="text.secondary">{t('No column yet.')}</Typography>}
@@ -343,21 +433,23 @@ const SOURCE_FILTER_LEAD = 'Conditions on the columns of the table, joined by gr
 const TARGET_FILTER_NOTE = 'A row of the source whose row in the target these conditions leave out is not checked. A row of the source with no row in the target at all is still missing.';
 
 // the rows of a side that are checked: the form of the Migration check, given the table of the side
-function ActionFilter({ id, side, onClose }) {
-  const action = useAction(id);
+function ActionFilter({ side, onClose, ...param }) {
+  const holder = useHolder(param);
+  const action = useAction(holder);
   if (!action) return null;
   const key = side === 'source' ? 'filter' : 'targetFilter';
   const isCompare = action.check === 'row-compare';
   return (
     <FilterDialog title={t(side === 'source' ? 'Which rows of the source' : 'Which rows of the target')} lead={t(SOURCE_FILTER_LEAD)} note={side === 'target' && isCompare ? TARGET_FILTER_NOTE : ''}
-      value={action[key]} table={action[side]?.table} choiceList={action[side]?.choiceList ?? []} rowSet={side === 'source' ? action.rowSet ?? null : null} isRowSetOffered={side === 'source' && isCompare}
-      onSave={(filter, rowSet) => inputUpdate('action', id, { [key]: filter ?? null, ...(side === 'source' && isCompare ? { rowSet: rowSet ? { idList: rowSet.idList } : null } : {}) })} onClose={onClose} />
+      value={action[key]} table={action[side]?.table} choiceList={action[side]?.choiceList ?? []} rowSet={side === 'source' ? action.rowSet ?? null : null} isRowSetOffered={side === 'source' && isCompare && holder.isRowSetOffered}
+      onSave={(filter, rowSet) => holderUpdate(holder, { [key]: filter ?? null, ...(side === 'source' && isCompare && holder.isRowSetOffered ? { rowSet: rowSet ? { idList: rowSet.idList } : null } : {}) })} onClose={onClose} />
   );
 }
 
 // how a row of the source finds its row of the target: the fields of the Migration check
-function ActionIdentify({ id, onClose }) {
-  const action = useAction(id);
+function ActionIdentify({ onClose, ...param }) {
+  const holder = useHolder(param);
+  const action = useAction(holder);
   const [value, setValue] = useState(null);
   useEffect(() => { if (action && !value) setValue({ by: action.identify?.by ?? 'guid', columnList: (action.identify?.columnList ?? []).map((one) => ({ ...one })) }); }, [action, value]);
   if (!value) return null;
@@ -366,7 +458,7 @@ function ActionIdentify({ id, onClose }) {
   return (
     <FormDialog title={t('Rows found by')} width="md" actionLabel={t('Save')} busyKey={INPUT_SAVE_KEY} isDisabled={isKeyOpen} actionWhy={why} onClose={onClose}
       lead={t('Every row of the source checked is looked for in the target: by its id, the same on both sides after a migration that keeps ids, or by a key, the columns whose values together name one row.')}
-      onAction={() => { const { from, ...identify } = identifyClean(value); return inputUpdate('action', id, { identify }); }}>
+      onAction={() => { const { from, ...identify } = identifyClean(value); return holderUpdate(holder, { identify }); }}>
       <IdentifyFields value={value} onChange={setValue} sourceTable={action.source?.table} targetTable={action.target?.table} />
       <Typography variant="body2" color="warning.main" sx={{ minHeight: 20 }}>{isKeyOpen ? why : ''}</Typography>
     </FormDialog>
@@ -375,9 +467,14 @@ function ActionIdentify({ id, onClose }) {
 
 // One column rule: the form of the Migration check, given the action in the shape it reads. index: the rule
 // changed; source: a column of the source without a rule yet; isConstNew: a column of the target held against a constant
-const ActionRule = observer(function ActionRule({ id, index = null, source = '', isConstNew = false, onClose }) {
-  const action = useAction(id);
-  const mappingList = mappingListOf();
+const ActionRule = observer(function ActionRule({ index = null, source = '', isConstNew = false, onClose, ...param }) {
+  const holder = useHolder(param);
+  const action = useAction(holder);
+  const mappingList = holder.mappingList();
+  const { mappingNameOf } = holder;
+  // the table a lookup refers to, read where the holder reads the side from: what the form of a rule compared by
+  // the records referred to asks (CheckPlanDialog.jsx LookupRecordFields)
+  const recordTableRead = holder.tableReferred;
   const context = useMemo(() => (action ? actionDetailOf(action, mappingList, recordTableRead) : null), [action, mappingList.length]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!action) return null;
   const ruleList = action.columnList ?? [];
@@ -385,7 +482,7 @@ const ActionRule = observer(function ActionRule({ id, index = null, source = '',
   const said = index !== null ? ruleToTool(ruleList[index]) : isConstNew ? { compare: 'pipeline', target: '', stepList: [{ op: 'const', value: '' }] } : { source, compare: 'ignore' };
   if (!said) return null;
   const row = { index, rule: said, sourceColumn: said.source ? columnOf('source', said.source) : null, targetColumn: said.target ? columnOf('target', said.target) : null, isConst: isConstNew || (index !== null && !said.source), isImplicit: index === null && !isConstNew };
-  const write = (next, more = {}) => inputUpdate('action', id, { columnList: next, ...more });
+  const write = (next, more = {}) => holderUpdate(holder, { columnList: next, ...more });
   // A lookup compared by the records it refers to: the tables referred to go with the action (referredList of
   // each side, copied once like its own table), so whoever reads the action reads them with it
   const referredOf = async (rule) => {
@@ -408,18 +505,19 @@ const ActionRule = observer(function ActionRule({ id, index = null, source = '',
 });
 
 // the rules proposed from the columns of the two tables: what would be written, said before it replaces what is there
-function ActionPropose({ id, onClose }) {
-  const action = useAction(id);
+function ActionPropose({ onClose, ...param }) {
+  const holder = useHolder(param);
+  const action = useAction(holder);
   const [proposed, setProposed] = useState(null);
   useEffect(() => {
     if (!action) return;
-    store.call('check-input/rule/propose', { source: action.source.table, target: action.target.table }, { isProjectless: true }).then(setProposed).catch((error) => setProposed({ error: error.message }));
-  }, [action]);
+    holder.rulePropose(action.source.table, action.target.table).then(setProposed).catch((error) => setProposed({ error: error.message }));
+  }, [action, holder]);
   if (!action) return null;
   const count = (action.columnList ?? []).length;
   return (
     <FormDialog title={t('Propose the column rules')} actionLabel={t(count ? 'Replace the rules' : 'Write the rules')} actionIcon={<AutoFixHighOutlined />} busyKey={INPUT_SAVE_KEY} isDisabled={!proposed || Boolean(proposed.error)}
-      actionWhy={proposed?.error ?? t('Reading…')} onAction={() => inputUpdate('action', id, { columnList: proposed.ruleList })} onClose={onClose}
+      actionWhy={proposed?.error ?? t('Reading…')} onAction={() => holderUpdate(holder, { columnList: proposed.ruleList })} onClose={onClose}
       lead={t('The columns of the two tables are matched by their names and types, and each pair compared the way its types call for: a lookup by its id, an option set by its value, anything else as the same value. What the platform writes itself is left out, with why.')}>
       <Typography variant="body2" sx={{ minHeight: 20, fontVariantNumeric: 'tabular-nums' }}>
         {proposed?.error ? proposed.error : !proposed ? t('Reading…') : t('{compared} columns would be compared, {ignored} left out.', { compared: proposed.comparedCount, ignored: proposed.ignoredCount })}

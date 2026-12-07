@@ -34,7 +34,7 @@ import { BlockMap, BlockMapGroup } from '@wwf971/react-comp-misc/mui/BlockMap.js
 import { WORKER_STATE_LIST, workerBlockMap, workerWaitList } from '../blockmap/block-data.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, BATCH_STATE_LIST, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_SHORT, OUTCOME_WHAT, checkBlockMap, checkExecStateColor, checkExecStateWord, checkExecStatusOf, countText, earlierVersionText, outcomeListText, planFromText } from './check-data.js';
+import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, BATCH_STATE_LIST, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_SHORT, OUTCOME_WHAT, CHECK_BLOCK_COLUMN, checkBlockMap, checkExecStateColor, checkExecStateWord, checkExecStatusOf, countText, earlierVersionText, outcomeListText, planFromText } from './check-data.js';
 import { ParamScopeChip, paramScopeHolderList, useScopeListByHolder } from './CheckPlan.jsx';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import CallSplitOutlined from '@mui/icons-material/CallSplitOutlined';
@@ -294,10 +294,10 @@ export function ExecBody({ data, id, reportKey, planWhy = '', isOngoing = false 
       </Section>
       <BlockMapGroup sectionListList={[workerSectionList, batchSectionList]}>
       <WorkerSection data={data} sectionList={workerSectionList} isOngoing={isOngoing} isHeld={Boolean(reportKey)} />
-      <Section title={t('Batches')} lead={t('A block per batch, by action, in its state now: a table is cut into batches of ids when it is about to be checked. A block opens the rows of its batch.')} action={scopeChips}>
+      <Section title={t('Batches')} lead={t('A row per action: its status (where it is, then the rows read, the same and not the same of those of its table) and a block per batch in its state now. A table is cut into batches of ids when it is about to be checked; a block opens the rows of its batch.')} action={scopeChips}>
         <ScopeShownNote shownSet={shownSet} total={data.actionList.length} />
         <Card><CardContent>
-          <BlockMap stateList={BATCH_STATE_LIST} sectionList={batchSectionList} onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', dialogOf({ id, action: group.id, batch: Number(block.id), name: group.label }))} />
+          <BlockMap stateList={BATCH_STATE_LIST} sectionList={batchSectionList} columnTitle={CHECK_BLOCK_COLUMN} onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', dialogOf({ id, action: group.id, batch: Number(block.id), name: group.label }))} />
         </CardContent></Card>
       </Section>
       </BlockMapGroup>

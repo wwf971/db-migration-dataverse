@@ -436,6 +436,13 @@ Every option set is a card of its own in both, local ones too. A table of a canv
                                                 | pulse (at work now)
     sectionList   [{ id, label?, groupList: [{ id, label, note?, blockList: [{ id, state, title?, fieldList? }] }] }]
   <BlockMapGroup sectionListList> … the maps shown together … </BlockMapGroup>
+  columnTitle?  { name, status, block }: **the map as a table**, a row a group under a heading row, a line
+                between the rows: the name of the group at the left, its blocks at the right, and between
+                them its status in two lines, as wide whatever it says (a run updates it; nothing moves):
+                  group.status           { label, tone }   a word in the tone of its state
+                  group.statusPartList   [{ text, tone?, title? }]   its numbers, a part in a tone where
+                                         the colour says something (passed in green, not passed in red)
+                  group.blockText        said in place of blocks, of a group that has none by nature
   a legend of the states in use with their counts; the groups, each a label and its blocks; what is
   said of a block when the pointer is on it. One listener and one tooltip serve every block; the
   blocks shrink as they become many (blockSideOf of @wwf971/react-comp-misc/mui/block-map-data.js: 14, 11, 8 px)
@@ -445,6 +452,15 @@ src/blockmap/block-data.js   what the maps of the app show: the layer reading th
 ```
 
 A new map is a list of states and a function making sections of blocks; nothing of `BlockMap` changes.
+
+**The actions of an execution are a table of this kind** (`columnTitle`): what runs at the left, its blocks at the right, its status between them, the first line where it is and the second what it did so far, the numbers that passed in green and those that did not in red.
+
+| execution | a row | status, first line | status, second line | blocks |
+| --- | --- | --- | --- | --- |
+| migration (`actionBlockMap` of `view/MigExec.jsx`, `groupStatusPartList` of `graph/mig-plan-scenes.js`) | a group of actions of the plan | the most telling state of its actions (`groupStateOf`) | a group migrating records: `{records} ({created or the same} / {in conflict or failed}) · {done} / {count} actions`; any other: `{done} / {count} actions`, then how many failed | an action each |
+| migration check (`checkBlockMap`, `actionStatusOf`, `actionStatusPartList` of `view/check-data.js`) | a check action, its two tables under its name | where it is; done: *clean* or *not clean* | a row comparison: `{rows read} ({the same} / {not the same}) / {rows of the source table}`; a row count: `source {count} · target {count}`, the target green when the two are equal | a batch each; a row count has none by nature: *counted in one pass: no batches* |
+
+What a part counts is said when the pointer rests on it (`title`). A new kind of action gets its line in the function of its execution, never a column of its own.
 
 **A block has one size wherever it is drawn, and no page chooses it.** `BlockMap` takes no size: the side of its blocks follows how many there are (`blockSideOf`), so the accounts of a pool, the workers of a run, the batches of a check and the actions of a migration all look alike. **Maps shown together stand in one `BlockMapGroup`**, given the sections of each (the workers and the batches of a migration check execution: `ExecBody` of `view/CheckExec.jsx`): they take one side, that of the largest, so a block of one is never larger than a block of the other however many each holds. A new page drawing several maps puts them in a group; a block of another size is a defect.
 
@@ -495,7 +511,7 @@ A new language: a dictionary like `i18n-ja.js`, named in `LANGUAGE_LIST`, `DICTI
 
 ## The forms
 
-Built-in frontend plugins are registered in `src/plugins/index.jsx`: each supplies actions for a slot of a page (`PluginActionMenu`), dialogs and message-result components; core views only render registered contributions. Shared `ActionMenu` renders the actions of a slot in a dropdown from an icon-only button, placed beside a heading by `Section.titleAction` without changing existing right-aligned actions; the page of a database has a download button beside *Option sets*. Its sole item now, Export as Excel, and its panel are described in [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md). Beside *Scans and canvases* is the download menu of the slot `database` / `canvas`: Export the ER diagram as HTML ([dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md)), whose file is drawn by the viewer bundle, a second entry of the renderer (`frontend/viewer/`). The page of a migration order has the menu of the slot `table-order` / `order`: Download the migration order as Excel ([dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md)).
+**A plugin of the mechanism has a panel of its own** under `{root of the tool}/plugin/{instance}` (`src/plugins/plugin-host.jsx`: the route, the panels by plugin, the page listing the plugins; [dmt_core_plugin.md](dmt_core_plugin.md#in-the-app)); the side panel lists the plugins of a tool under *Plugins*. The earlier slot actions: built-in frontend plugins are registered in `src/plugins/index.jsx`: each supplies actions for a slot of a page (`PluginActionMenu`), dialogs and message-result components; core views only render registered contributions. Shared `ActionMenu` renders the actions of a slot in a dropdown from an icon-only button, placed beside a heading by `Section.titleAction` without changing existing right-aligned actions; the page of a database has a download button beside *Option sets*. Its sole item now, Export as Excel, and its panel are described in [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md). Beside *Scans and canvases* is the download menu of the slot `database` / `canvas`: Export the ER diagram as HTML ([dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md)), whose file is drawn by the viewer bundle, a second entry of the renderer (`frontend/viewer/`). The page of a migration order has the menu of the slot `table-order` / `order`: Download the migration order as Excel ([dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md)).
 
 **A dialog keeps its size while it is open**: what is done inside it (a row chosen, a field shown or hidden, a text loaded) never makes it jump (`FormDialog` of `@wwf971/react-comp-misc/mui/index.jsx`).
 

@@ -237,6 +237,8 @@ class MockWebApi:
                 if row is None:
                     raise MockError(404, f'{table["logical"]} With Id = {rid} Does Not Exist', '0x80040217')
                 return 200, {}, self.row_answer(table, row, query.get('$select'), self.is_annotated(header))
+            if query.get('fetchXml'):
+                return 200, {}, self.fetch_query(table, query['fetchXml'], self.is_annotated(header))
             return 200, {}, self.rows_query(table, query, self.is_annotated(header))
         if method in ('PATCH', 'POST'):
             values = self.body_values(table, json.loads(body or b'{}'))
@@ -345,6 +347,33 @@ class MockWebApi:
                 if len(out) >= top:
                     break
         return {'@odata.context': f'$metadata#{table["entitySet"]}', 'value': out}
+
+    def fetch_query(self, table: dict, fetch_xml: str, is_annotated: bool = False) -> dict:
+        """GET {set}?fetchXml=…: a page of the rows the query answers (dmt/local/fetchxml.py), as the Web API
+        writes them: a lookup of the first table as _{column}_value, what is shown of a value as its
+        formatted value (asked for), whether more rows follow and the cookie of the page"""
+        from urllib.parse import quote
+        from dmt.local.fetchxml import fetch_run
+        found = fetch_run(self.store, fetch_xml)
+        if found['table'] != table['logical']:
+            raise MockError(400, f"the query reads {found['table']}, asked of the set of {table['logical']}")
+        lookup_key_set = set(found['lookupKeyList'])
+        out = []
+        for row in found['rowList']:
+            record = {}
+            for key, value in row['value'].items():
+                name = f'_{key}_value' if key in lookup_key_set else key
+                record[name] = value
+                if is_annotated and key in row['text']:
+                    record[f'{name}@OData.Community.Display.V1.FormattedValue'] = row['text'][key]
+            out.append(record)
+        answer = {'@odata.context': f'$metadata#{table["entitySet"]}', 'value': out}
+        if found['isMore']:
+            page = int(re.search(r'<fetch\b[^>]*\bpage="(\d+)"', fetch_xml).group(1)) if re.search(r'<fetch\b[^>]*\bpage="(\d+)"', fetch_xml) else 1
+            answer['@Microsoft.Dynamics.CRM.morerecords'] = True
+            cookie = quote(quote(f'<cookie page="{page}" />', safe=''), safe='')
+            answer['@Microsoft.Dynamics.CRM.fetchxmlpagingcookie'] = f'<cookie pagenumber="{page + 1}" pagingcookie="{cookie}" istracking="False" />'
+        return answer
 
     # ---------- metadata
     def metadata(self, rest: str, query: Dict[str, str]) -> Tuple[int, dict, Any]:

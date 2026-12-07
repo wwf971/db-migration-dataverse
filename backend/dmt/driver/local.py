@@ -128,6 +128,18 @@ class LocalDriver(Driver):
                     out.append(self._project(row, column_list, table['primaryId'], table))
             return out
 
+    def fetch_page(self, fetch_xml: str, page: int = 1, page_size: int = 500, cookie=None) -> dict:
+        from dmt.driver.fetchxml import fetch_paged
+        from dmt.local.fetchxml import fetch_run
+        with self.concurrency:
+            self.stat.add('request')
+            try:
+                found = fetch_run(self.store, fetch_paged(fetch_xml, page, page_size))
+            except LocalError as error:
+                raise _error_of(error)
+        self.stat.add('rowRead', len(found['rowList']))
+        return {'rowList': found['rowList'], 'isMore': found['isMore'], 'cookie': None}
+
     def write(self, op_list: List[dict]) -> List[dict]:
         result_list = []
         for op in op_list:

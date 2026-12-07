@@ -69,6 +69,14 @@ Grouped by layer; the design documents point here. When an item is built, remove
 - **The format, further** ([chk_impl_input_format.md](chk_impl_input_format.md)): what a migration check plan may also take from a migration plan (rules and option set mappings by reference) has no place in it, on purpose so far: an input plan stands alone.
 - **Drawn for whoever uses it**: the kinds of the input tool and how a pack travels, in the guide and among the figures of the tutorial.
 
+## plugins
+
+- **A tool of the main mode holding plugins** ([dmt_core_plugin.md](dmt_core_plugin.md#a-host)): the Migration check and SQL to FetchXML could hold Query as Migration check input does (a `host_declare` and a call of `plugin_graph` each). A host of several instances of one plugin (`isSingle` false) is built and tested, and no tool is one yet: its page would list, make, name and remove instances.
+- **Query** ([dmt_impl_plugin_query.md](dmt_impl_plugin_query.md)): the queries in folders, and put in order by dragging; a query taken from, and given to, the queries kept by SQL to FetchXML (as a file: the two never share a store); a column sorted and narrowed in the rows shown (today they stand as the query orders them); a result compared with another of the same query; reading on from where a run stopped (*more rows follow*) without running again; the paging of a real Dataverse tried on one (the cookie and the formatted values are tested on the mock alone).
+- **A FetchXML query answered by the local database** ([FetchXML](dmt_impl_connection.md#fetchxml)): the operators of dates beyond the few it has, `dategrouping`, the links by a hierarchy; refused in words until then.
+- **The earlier slot actions** (`option_set_excel.py`, `er_diagram_html.py`, `mig_table_order_excel.py`) are still called plugins and stand beside the mechanism in `dmt/plugins/` and `src/plugins/`: a name of their own (slot actions) and a folder of their own.
+- **A plugin's results as files**: a result kept is a folder of its instance; written as one file to send and read back elsewhere (as a report of an execution is: [dmt_impl_file.md](dmt_impl_file.md)) it would travel without Excel.
+
 ## sql2fetchxml
 
 - **Running a query**: the FetchXML sent through a connection of a database of the workspace, its rows shown, page after page; the Web API request (`{entity set}?fetchXml=…`) to copy.

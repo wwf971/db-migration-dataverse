@@ -330,6 +330,39 @@ class _Translation:
 
 # ---------- a plan of the pack made a migration check plan
 
+class _ActionTranslation(_Translation):
+    """the translation of one action that goes into no plan: nothing is written anywhere"""
+
+    def __init__(self, table_id: Dict[Tuple[str, str], str], note_list: List[str], param_by_side: Optional[Dict[str, str]] = None):
+        self.note_list = note_list
+        self.table_id = table_id
+        self.param_by_side = dict(param_by_side or {side: side for side in SIDE_LIST})
+
+    def map_take(self, map_id: str) -> Optional[str]:
+        # no plan holds a mapping kept as a resource: the rule naming one is kept as not compared, and said
+        return None
+
+
+def table_definition_of(table: dict) -> dict:
+    """a table of the format as a table of a plan describes one (its names, its columns): what whoever runs
+    an action outside a plan makes its tables of"""
+    return _definition_of(table)
+
+
+def action_translate(action: dict, table_id: Dict[Tuple[str, str], str], note_list: List[str], param_by_side: Optional[Dict[str, str]] = None) -> Optional[dict]:
+    """**One action of the format as the action the Migration check runs, for no plan** (a table comparison
+    run as a function: dmt/plugins/table_compare/compare_run.py): its rules, its key, its conditions
+    translated as those of a pack are, here and nowhere else.
+
+        table_id        { (side, logical name): the id of the table the caller made for it }
+        param_by_side   the parameter each side is read through (none: `source`, `target`)
+
+    A rule going through a mapping kept as a resource is kept as not compared (the caller copies such a
+    mapping into the rule first, when it has it). What was left out or decided is added to note_list;
+    None: the action has no table"""
+    return _ActionTranslation(table_id, note_list, param_by_side)._action_of(action)
+
+
 def _option_of(option: Optional[dict], note_list: List[str], label: str) -> dict:
     """the options of a plan of the format as the tool takes them: one beyond what the tool allows is brought to its bound, said"""
     out = {}

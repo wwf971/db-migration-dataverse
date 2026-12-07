@@ -39,6 +39,7 @@ the Migration check (main mode)                    Migration check input (input 
 | tables found in a database, rules proposed | `input_table.py` |
 | a resource as an Excel workbook | `input_excel.py` |
 | the graph | `input_graph.py` |
+| the plugins it holds | `input_plugin.py` ([Plugins](#plugins)) |
 | the apis | `backend/dmt/api/api_check_input.py` |
 | a pack read by the Migration check | `backend/dmt/check/check_input_import.py`, apis in `api_check.py` |
 | the app | `app/frontend/src/view/CheckInput*.jsx`, `check-input-data.js`, `check-input-act.js` ([chk_impl_input_ui.md](chk_impl_input_ui.md)) |
@@ -54,6 +55,7 @@ the Migration check (main mode)                    Migration check input (input 
   input/{kind}/{id}.yaml       the resources of the input tool: plan/, action/, scope/, choice-map/
   doc/, secret/, message/, …   what any workspace keeps for its base resources: the databases and
                                connections imported to find tables by, what was read of them
+  plugin/check-input/{plugin}/ what each plugin of the tool keeps, a folder each (Plugins, below)
   export/                      packs and workbooks written for a browser to download
 ```
 
@@ -124,6 +126,20 @@ The database may be removed the moment after: an action is as it was (`test_a_ta
 
 Beside a sheet stand the tables of the values it may hold (種類, 行の特定方法, 比べる行, 条件, 比べ方, 変換, 対応がない値). In Japanese or English (`language`). It is written for people to read and review: nothing reads a workbook back.
 
+## Plugins
+
+**The tool holds plugins: small tools of their own beside its four kinds** ([dmt_core_plugin.md](dmt_core_plugin.md); declared in `input_plugin.py`). They are for the people writing a check to look at the data they write it about, without leaving the tool:
+
+| plugin | what it is for | |
+| --- | --- | --- |
+| **Query** | a database of the input workspace asked directly, in SQL or in FetchXML; queries kept, what one answered kept and written as Excel | [dmt_impl_plugin_query.md](dmt_impl_plugin_query.md) |
+| **Table comparison** | two tables compared row by row, as a row comparison of a check does: rows in one alone, the same, different; comparisons kept, what one found kept and written as Excel | [dmt_impl_plugin_table_compare.md](dmt_impl_plugin_table_compare.md) |
+
+- **One instance of each**, made for the tool: a person sees the plugin, never an instance (`isSingle`). Each keeps everything it keeps in its own folder of the input workspace, `plugin/check-input/{plugin}/`, apart from the resources of the tool and from the other plugin.
+- **What a plugin asks for is a database of the input workspace**, named by id with the name it had: one removed leaves the plugin as it was, saying its database is not here any more.
+- **A plugin is no resource of the format**: nothing of it goes into a pack, and the Migration check reads none of it.
+- They stand in the graph under `/check-input/plugin`, so the side panel lists them under *Plugins* and a click shows the panel of one.
+
 ## Read by the Migration check
 
 **One module translates the format into what the Migration check keeps today** (`dmt/check/check_input_import.py`), and it is the only place the two meet. Its apis work on the workspace of the tools:
@@ -137,6 +153,7 @@ Beside a sheet stand the tables of the values it may hold (種類, 行の特定�
 - **A plan of the pack becomes a plan with two database parameters bound to nothing** (`source`, `target`, labelled by the side names): a person binds them on its page. Bound to nothing is an abnormality, never an error ([Dependencies](chk_impl.md#dependencies)).
 - **Its tables are the plan's own** ([The tables of a plan](chk_impl.md#the-tables-of-a-plan)): per parameter one table a logical name, the descriptions of every action naming it merged (the first wins a column, later ones add what it lacks; two actions describing one table differently is said), saying they came from a file.
 - **A mapping named by a rule becomes a mapping of the plan**; a rule's own stays its own. Its two option sets are put among the plan's, built from what the mapping says of them.
+- **One action is translated for no plan too** (`action_translate(action, tableId, noteList)`, `table_definition_of`): what the plugin Table comparison runs a comparison through ([dmt_impl_plugin_table_compare.md](dmt_impl_plugin_table_compare.md)), so an action of the format is made what the Migration check runs in this module and nowhere else.
 - **Nothing half written stops the rest**: a rule not complete is kept as not compared with why; a mapping, an action or a scope the pack lacks is left out; each is a line of `noteList`, shown when the import is done.
 - **Into a plan here**, a table of the logical name the plan already assumes in the parameter is reused: what differs then shows as the plan's abnormalities, which is the model's way.
 
@@ -147,6 +164,7 @@ Beside a sheet stand the tables of the values it may hold (種類, 行の特定�
 | `check-input` | `/check-input`: the landing page |
 | `input-plan`, `input-action`, `input-scope`, `input-choice-map` | `/check-input/{kind}`, `/check-input/{kind}/{id}` (`plan`, `action`, `scope`, `choice-map`) |
 | the base resources of the input workspace | `/connection`, `/pool`, `/database/…`, as in every tool working on databases; the API systems are left out of this tool's drawing |
+| `plugin-list`, `plugin.{plugin}`, `plugin.{plugin}.{what}` | `/check-input/plugin`, `/check-input/plugin/{plugin}`, what a plugin holds under it ([In the graph of its host](dmt_core_plugin.md#in-the-graph-of-its-host)) |
 
 `check-input/graph` (`input_graph`) answers them in the form of `project/graph`. Edges: a plan to its actions (`runs`) and its scopes (`narrowed by`), an action to the mappings its rules go through (`through`); a reference that finds nothing has no edge. A node says its worst problem as its status.
 

@@ -7,6 +7,7 @@
 ```text
 backend/dmt/util/export_file.py      the file: its name checked, written into the export folder, downloaded
 backend/dmt/util/excel.py            an Excel workbook: its words and its font by language, its heading rows, its cells, its widths
+backend/dmt/util/excel_sheet.py      a sheet laid out as a document a person reads: a title, sections, edged tables, many rows of one table
 backend/dmt/util/excel_drawing.py    pictures drawn in a sheet as shapes of Excel: boxes with words, lines through points
 app/frontend/src/plugins/export-file.jsx   the same rules of a name in the app, the download, the fields of a panel
 app/frontend/src/graph/diagram-picture.js  a diagram the app draws, as a picture of boxes and lines for a file
@@ -17,7 +18,9 @@ app/frontend/src/graph/diagram-picture.js  a diagram the app draws, as a picture
 | option sets as Excel ([dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md)) | `plugins/option_set_excel.py` | `plugins/option-set-excel.jsx` | `head_write`, `cell_write`, `lines_wrap`, `width_unwrapped`; the export file |
 | a migration order as Excel ([dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md)) | `plugins/mig_table_order_excel.py` | `plugins/mig-table-order-excel.jsx` | `SheetWriter`, `cell_write`, `word_of`; its views as pictures (`drawing_add`); the export file |
 | the ER diagram as HTML ([dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md)) | `plugins/er_diagram_html.py` | `plugins/er-diagram-html.jsx` | the export file (`.html`) |
-| a resource of Migration check input as Excel ([chk_impl_input.md](chk_impl_input.md#a-resource-as-excel)) | `check_input/input_excel.py` | `view/CheckInputPack.jsx` | `workbook_new`, the font by language, every cell a text, `text_width`; **laid out as the sheets of the design document** (a title, `■` sections, filled headings, edged cells, merged spans, the tables of values beside), not as a list to filter; the export file |
+| a resource of Migration check input as Excel ([chk_impl_input.md](chk_impl_input.md#a-resource-as-excel)) | `check_input/input_excel.py` | `view/CheckInputPack.jsx` | `workbook_new`, the font by language, every cell a text; **laid out as the sheets of the design document** ([A sheet as a document](#a-sheet-as-a-document): a title, `■` sections, filled headings, edged cells, merged spans, the tables of values beside), not as a list to filter; the export file |
+
+| a result of the plugin Query, of the plugin Table comparison ([dmt_impl_plugin_query.md](dmt_impl_plugin_query.md#a-result-as-excel), [dmt_impl_plugin_table_compare.md](dmt_impl_plugin_table_compare.md)) | `plugins/query/query_excel.py`, `plugins/table_compare/` | `plugins/query/`, `plugins/table-compare/` | `workbook_new`; **a sheet as a document** (`sheet_spec`, `sheet_write`, `rows_sheet_write` of `excel_sheet.py`); the export file |
 
 ## The export file
 
@@ -57,6 +60,19 @@ The bytes of a file never travel in a reply: the reply of an export says its id,
 | a table of rows | `SheetWriter(sheet, headings)`: rows written one after the other, a block of rows (a thing and a row per part of it) with its first cells merged down it, so a filter on another column keeps whole rows; each column as wide as its longest text, at most 60 characters |
 | bands | `BAND_FILL` (light blue, white) for groups of rows told apart; `NOTE_FILL` (amber) for what is to be looked at |
 | file | `workbook_new(description)`: what it was made of in its properties; `workbook_bytes(book)`; `file_name_check(name)`: the name with `.xlsx` |
+
+## A sheet as a document
+
+<a id="a-sheet-as-a-document"></a>**A workbook that is read rather than filtered is laid out as the sheets of the design document of the migration check** (`dmt/util/excel_sheet.py`; the doc page db-migration-doc draws them so): one look for every such workbook of the tool.
+
+| | |
+| --- | --- |
+| a sheet said as rows | `sheet_spec(name, columnCount, rowList, noteList?)`: `('title', words)`, `('section', '■ …')`, `('text', words)` (running over the columns of the sheet), `('head', [cell…])`, `('body', [cell…])`, `None` (an empty row). A cell is its words, or `cell(words, span, align, bold, link)`; `UP` in a row runs the cell above down into it |
+| written | `sheet_write(sheet, spec)`: the title large, the sections bold, the headings of a table filled (`DCE6F1`), every cell of a table edged, a value over several rows or columns merged, a cell naming another sheet a link to it, each column as wide as what it holds, a row whose words wrap as high as its lines, no grid lines; beside the sheet, the tables of the values a cell may hold (`noteList`) |
+| many rows of one table | `rows_sheet_write(sheet, title, factList, headList, rowIter, alignList?, section?, lead?)`: the same look for a result of thousands of rows, written row by row with the styles made once: a title, a few facts (what, its value), the table with its heading frozen and a filter on it; a cell given as `{ w, fill?, bold?, color? }` is marked (a value that differs) |
+| the name of a sheet | `sheet_name_safe(name, taken)`: none of the characters Excel refuses (nor their full-width forms), 31 characters at most, one the workbook has not yet |
+
+Every cell is a text, in the font of the workbook. The resources of Migration check input, the results of the plugins Query and Table comparison are written with it; a workbook that is a list to filter keeps `SheetWriter`.
 
 ## Pictures
 

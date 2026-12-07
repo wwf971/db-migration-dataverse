@@ -182,7 +182,8 @@ test('the batches of an execution become blocks by action; a row that differs is
   assert.deepEqual(section.groupList.map((group) => group.blockList.map((block) => block.state)), [['problem', 'running'], []]);
   assert.equal(section.groupList[0].blockList[0].title, 'Batch {index} of {count}');
   assert.equal(section.groupList[1].emptyText, 'not started');
-  assert.equal(section.groupList[1].note, 'waiting');
+  // where an action is stands in its status, not under its name
+  assert.deepEqual([section.groupList[1].status, section.groupList[1].note], [{ label: 'waiting', tone: 'slate' }, undefined]);
   assert.deepEqual(data.diffLineList([{ column: 'name', source: 'A', target: 'B' }, { column: 'phone', source: '03-1', expected: '031', target: '0312', actual: '0312' }, { column: 'owner', part: 'name', source: null, target: 'X' }]),
     [{ column: 'name', source: 'A', target: 'B' }, { column: 'phone', source: '03-1 → 031', target: '0312 → 0312' }, { column: 'owner (name)', source: '–', target: 'X' }]);
   assert.equal(data.outcomeDetailText({ outcome: 'different', diff: [{ column: 'name', source: 'A', target: 'B' }] }), 'name: A / B');
@@ -1099,4 +1100,34 @@ test('a side of an action reads a table of the plan and a version of it, an acti
   // where a table came from, said and never followed
   assert.equal(data.tableFromText({ kind: 'reading', databaseName: 'Cloud' }), 'Cloud as read');
   assert.equal(data.tableFromText({ kind: 'table', tableName: '会員', version: 1 }), '会員 v1 of the plan');
+});
+
+test('the status of an action of an execution: where it is, then its rows, the same and not the same apart', () => {
+  const text = (partList) => partList.map((part) => part.text).join('');
+  const compare = { id: 'a1', kind: 'row-compare', name: 'Members', state: 'running', rowCount: 5000, source: { table: 'new_memberbasic' }, target: { table: 'new_member' },
+    count: { read: 1200, filtered: 10, checked: 1190, same: 1180, different: 6, missing: 3, ambiguous: 0, failed: 1 }, batchList: [{ index: 0, state: 'done', count: { same: 5 } }, { index: 1, state: 'running' }] };
+  assert.deepEqual(data.actionStatusOf(compare), { label: 'going', tone: 'blue' });
+  const partList = data.actionStatusPartList(compare);
+  assert.equal(text(partList), '1,200 (1,180 / 10) / 5,000');
+  assert.deepEqual(partList.filter((part) => part.tone).map((part) => [part.text, part.tone]), [['1,180', 'green'], ['10', 'red']]);
+  assert.ok(partList.filter((part) => part.text.trim().match(/^\d/)).every((part) => part.title));
+  // done: clean or not; nothing to say before its batches are cut; a count of none has no colour
+  assert.deepEqual(data.actionStatusOf({ ...compare, state: 'done', isClean: true }), { label: 'clean', tone: 'green' });
+  assert.deepEqual(data.actionStatusOf({ ...compare, state: 'done', isClean: false }), { label: 'not clean', tone: 'amber' });
+  assert.deepEqual(data.actionStatusPartList({ kind: 'row-compare', state: 'pending', count: {} }), []);
+  assert.equal(text(data.actionStatusPartList({ kind: 'row-compare', state: 'running', rowCount: 40, count: { read: 0 } })), '0 (0 / 0) / 40');
+  assert.equal(data.actionStatusPartList({ kind: 'row-compare', state: 'running', rowCount: 40, count: { read: 0 } }).filter((part) => part.tone).length, 0);
+  // a row count: its two counts, the target green when they are equal; it has no batches, said in their place
+  const count = { id: 'a2', kind: 'row-count', name: 'Areas', state: 'done', isClean: false, count: { sourceCount: 10, targetCount: 9 }, batchList: [{ index: 0, state: 'done', count: { sourceCount: 10, targetCount: 9 } }] };
+  const fill = (words, param = {}) => words.replace(/\{(\w+)\}/g, (found, key) => param[key] ?? found);
+  assert.equal(text(data.actionStatusPartList(count, fill)), 'source 10 · target 9');
+  assert.equal(data.actionStatusPartList(count).at(-1).tone, 'red');
+  assert.equal(data.actionStatusPartList({ ...count, count: { sourceCount: 10, targetCount: 10 } }).at(-1).tone, 'green');
+  assert.deepEqual(data.actionStatusPartList({ ...count, state: 'pending', count: {} }), []);
+  const [section] = data.checkBlockMap([compare, count]);
+  assert.deepEqual(section.groupList.map((group) => [group.label, group.note, group.status.label, group.blockText, group.blockList.length]),
+    [['Members', 'new_memberbasic → new_member', 'going', undefined, 2], ['Areas', undefined, 'not clean', 'counted in one pass: no batches', 0]]);
+  // every word of it has its Japanese
+  for (const key of [...Object.values(data.CHECK_BLOCK_COLUMN), 'counted in one pass: no batches', 'source {count}', 'target {count}', 'Rows read so far', 'Rows of the source table'])
+    assert.ok(key in ja.JA, key);
 });

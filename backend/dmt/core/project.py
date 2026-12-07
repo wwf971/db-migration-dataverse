@@ -9,6 +9,7 @@
       run/{partition}/{exec}/ what the runs of an execution did: journal, record outcomes
       message/                what was asked of the tool and what it answered
       export/                 files made by actions (an ER diagram, an Excel list)
+      plugin/{tool}/{instance}/   what each plugin a tool holds keeps (dmt/plugins/plugin_instance.py)
 
 A folder is made by its first item, never empty. The project file is the truth that the folder is a
 project; everything else is found by convention. A project of the layout before the workspace object
@@ -53,6 +54,8 @@ external/
 run/real/
 .legacy/
 export/
+# what the plugins keep: a person's queries, comparisons and what they answered
+plugin/
 """
 
 PROJECT_HEADER = """The project file of db-migration-tool (doc/dmt_impl_project.md).

@@ -14,7 +14,12 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
         raise invalid('a name is not empty')
     part = [one for one in str(path or '').split('/') if one]
     kind = part[0] if part else ''
-    if len(part) == 2 and kind in ('connection', 'database', 'pool'):
+    from dmt.plugins.plugin_core import host_of_path
+    if host_of_path(path) and len(part) > 2:
+        # a thing of a plugin, or an instance of one: the plugin's to rename (dmt/plugins/plugin_graph.py)
+        from dmt.plugins.plugin_graph import plugin_rename
+        plugin_rename(project, path, name)
+    elif len(part) == 2 and kind in ('connection', 'database', 'pool'):
         from dmt.core.resource import ConnectionStore, DatabaseStore, PoolStore
         store = {'connection': ConnectionStore, 'database': DatabaseStore, 'pool': PoolStore}[kind](project)
         store.update(part[1], {'name': name})

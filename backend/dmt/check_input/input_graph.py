@@ -9,6 +9,8 @@ of the project (dmt/core/graph.py; doc/chk_impl_input.md#as-resources):
     /check-input/action, /action/{id}    the check actions, each a resource of its own
     /check-input/scope, /scope/{id}      the scopes
     /check-input/choice-map, /…/{id}     the option set mappings
+    /check-input/plugin, /plugin/{id}    the plugins the tool holds, and what each holds (input_plugin.py,
+                                         dmt/plugins/plugin_graph.py)
 
     plan    -> an action          runs           in the order of the plan
     plan    -> a scope            narrowed by
@@ -23,6 +25,7 @@ from typing import List
 from dmt.check_input.input_format import KIND_ACTION, KIND_CHOICE_MAP, KIND_LABEL_MANY, KIND_LIST, KIND_PLAN, KIND_SCOPE, name_shown, reference_list
 from dmt.check_input.input_pack import summary_text
 from dmt.check_input.input_problem import problem_count_of, problem_list_of
+from dmt.check_input.input_plugin import HOST_ID
 from dmt.check_input.input_store import InputStore
 from dmt.core.graph import _count, base_graph
 
@@ -60,6 +63,11 @@ def input_graph(project) -> dict:
     base_node_list, base_edge_list = base_graph(project, ROOT_PATH)
     node_list.extend(node for node in base_node_list if node['kind'] != 'api')
     edge_list.extend(edge for edge in base_edge_list if not edge['target'].startswith('/api/'))
+    # the plugins of the tool (doc/dmt_core_plugin.md): each a node, with what it holds under it
+    from dmt.plugins.plugin_graph import plugin_graph
+    plugin_node_list, plugin_edge_list = plugin_graph(project, HOST_ID)
+    node_list.extend(plugin_node_list)
+    edge_list.extend(plugin_edge_list)
     seen = set()
     edge_list = [edge for edge in edge_list if (edge['source'], edge['target'], edge['label']) not in seen and not seen.add((edge['source'], edge['target'], edge['label']))]
     return {'nodeList': node_list, 'edgeList': edge_list}
