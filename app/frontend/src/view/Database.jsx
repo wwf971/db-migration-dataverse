@@ -31,6 +31,7 @@ import LayersOutlined from '@mui/icons-material/LayersOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import { ActionButton, ActionMenu, CellFill, DataTable, ExampleMark, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, ResourceLinkList, RowActions, Section, SelectField, StatusChip, TwoLine, countPad, timeShort, TimeText, useInterval } from '@wwf971/react-comp-misc/mui';
+import { ResourceExportButton, ResourceImportButton } from '../file/FileAction.jsx';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { t } from '../i18n.js';
@@ -59,7 +60,11 @@ export const DatabaseList = observer(function DatabaseList() {
   return (
     <Page kind="database" title={t('Databases')}
       lead={t('What is migrated from and to. A database speaks one API system, chosen when it is made, and is reached by one or several connections of it: a rehearsal and the production run are the same database, reached otherwise.')}
-      action={<ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('database-create')}>{t('New database')}</ActionButton>}>
+      action={<>
+        <ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('database-create')}>{t('New database')}</ActionButton>
+        <ResourceImportButton />
+        <ResourceExportButton resourceList={store.listShown(store.databaseList).map((one) => ({ kind: 'database', key: one.id, name: one.name, path: `/database/${one.id}` }))} />
+      </>}>
       <Section>
         {/* in the order a person gives them, those of each data folder among themselves (doc/dmt_core.md#the-order-of-a-list) */}
         <ReorderTable tableId="database" rowList={store.listShown(store.databaseList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/database/${row.id}`)} empty={t('No database yet.')}
@@ -221,7 +226,7 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
   const pageProp = {
     kind: 'database', path, title: detail.name, isExample: detail.isExample, isWide: true, lead: detail.description,
     badge: <Chip icon={<ResourceIcon kind="api" size={18} />} label={api?.name ?? detail.api} onClick={() => store.go(`/api/${detail.api}`)} sx={{ pl: 0.5 }} />,
-    action: <>{modeSwitch}<ActionButton icon={<DeleteOutline />} color="error" busyKey="db-remove" onClick={() => store.dialogOpen('database-remove', { id, name: detail.name })}>{t('Remove')}</ActionButton></>,
+    action: <>{modeSwitch}<ResourceExportButton kind="database" resourceKey={id} name={detail.name} path={path} /><ActionButton icon={<DeleteOutline />} color="error" busyKey="db-remove" onClick={() => store.dialogOpen('database-remove', { id, name: detail.name })}>{t('Remove')}</ActionButton></>,
   };
   if (mode === 'overview') {
     return (

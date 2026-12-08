@@ -8,7 +8,7 @@
 | --- | --- |
 | a resource | one YAML file: `{kind}/{id}.yaml`, in the input workspace (`input/`) and in a pack alike: **the same text** |
 | kinds | `plan` · `action` · `scope` · `choice-map` |
-| a pack | a zip of resource files and a manifest, `pack.yaml` ([A pack](#a-pack)) |
+| a pack | a zip of resource files and a manifest, `pack.yaml`; beside them what else the tool holds, each as its own file ([A pack](#a-pack)) |
 | checked by | `resource_check` (a resource put in its form, refused where no list of the format holds what it says), `pack_read` (`input_pack.py`) |
 
 ## How the format changes
@@ -131,23 +131,29 @@ onMissing: fail              # a source value the list lacks: fail (the row cann
 
 ## A pack
 
-**Resources chosen, written as one zip a person sends** (`dmt.check-input-pack/1`, `input_pack.py`):
+**What a person chose of the input workspace, written as one zip they send** (`dmt.check-input-pack/1`, `input_pack.py`):
 
 ```text
 {name}.zip
   pack.yaml               { format: dmt.check-input-pack/1, name, description,
-                            written: { time, by, version }, resourceList: [{ kind, id, name, file }] }
+                            written: { time, by, version },
+                            resourceList: [{ kind, id, name, file }],
+                            entryList: [{ type, kind, id, name, file }] }
   plan/{id}.yaml          each resource as its file in the input workspace
   action/{id}.yaml
   scope/{id}.yaml
   choice-map/{id}.yaml
+  resource/{kind}/{key}.yaml|.zip      a base resource: its resource file (dmt.resource/1, dmt_impl_file.md)
+  plugin/{plugin}/{what}/{id}.yaml     a thing a plugin of the tool keeps: its file (dmt_core_plugin.md)
 ```
 
 - **The files are the truth, the manifest a table of contents**: a resource the manifest names and the zip lacks (or the reverse) is a note, never a refusal.
+- **`entryList` says everything the pack holds, in the order the person put it, each under the name it was given for the pack** (`type`: `input`, a resource of the tool; `resource`, a base resource; `plugin`, a thing of a plugin: [Entries](chk_impl_input.md#entries)). `resourceList` says the resources of the tool alone, as every version wrote it. A pack without `entryList` is read in the order of its kinds.
+- **Beside the resources of the tool it may carry files of two other formats**, each read by what owns the format and never by this one: a base resource under `resource/` (a connection, a pool, a database with what was read of it, a scope of a database), a thing of a plugin under `plugin/`. They are additions of `/1`: a reader that does not know them leaves them out with a note, as it does any entry that is no resource.
 - **Read entry by entry**: a file the format refuses is said with why and the others are read; an entry that is no resource is a note.
 - **Refused whole**: no zip, no `pack.yaml`, a manifest of another format or of a later number, an entry naming a place outside the pack.
 - What a resource of a pack names and the pack lacks is said by whoever reads it, and nothing is refused for it.
 
 ## Tests
 
-`backend/tests/test_check_input.py` (`TestFormat`: a resource put in its form and staying so when read and written again, what no list holds refused, a later format said, the other kinds; `TestPack`: what a pack may not be) and `backend/tests/test_check_input_import.py` (the lists of the format held against the tool's).
+`backend/tests/test_check_input.py` (`TestFormat`: a resource put in its form and staying so when read and written again, what no list holds refused, a later format said, the other kinds; `TestPack`: what a pack may not be; `TestEntry`: a pack carrying base resources and things of plugins) and `backend/tests/test_check_input_import.py` (the lists of the format held against the tool's).

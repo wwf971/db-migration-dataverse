@@ -18,14 +18,17 @@ dmt/check/check_action.py. Nothing of how a row is found or a column compared is
 A plugin of the mechanism (doc/dmt_core_plugin.md): everything it keeps lies in the folder of its
 instance, and what it asks of its host is the two databases, named and tolerated when one is gone.
 """
-from dmt.plugins.plugin_core import PluginDeclare, plugin_register
-from dmt.plugins.table_compare.compare_store import compare_graph, compare_rename, compare_summary
+from dmt.plugins.plugin_core import PluginDeclare, PluginItemKind, plugin_register
+from dmt.plugins.table_compare.compare_store import (compare_graph, compare_rename, compare_summary, comparison_folder, comparison_item_need, comparison_item_summary,
+                                                     comparison_remove)
 
 PLUGIN_ID = 'table-compare'
 
 TABLE_COMPARE_PLUGIN = plugin_register(PluginDeclare(
     PLUGIN_ID, 'Table comparison', 'Compare two tables row by row: which rows are in one alone, which are the same, which differ. A comparison is kept to run again; what a run found can be kept with it and written as an Excel workbook.',
     icon='arrow-right-left', version=1, need_list=[{'type': 'database', 'what': 'the database each of the two tables is read from'}],
-    graph=compare_graph, rename=compare_rename, summary=compare_summary))
+    graph=compare_graph, rename=compare_rename, summary=compare_summary,
+    item_list=[PluginItemKind('comparison', 'Table comparison', 'Comparisons', comparison_folder, remove=comparison_remove, summary=comparison_item_summary, need=comparison_item_need,
+                              label_new='New comparison')]))
 
 from dmt.plugins.table_compare import compare_api  # noqa: E402,F401 (registers its apis)

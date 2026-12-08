@@ -197,6 +197,35 @@ def compare_graph(instance: PluginInstance, path: str) -> Tuple[List[dict], List
     return node_list, edge_list
 
 
+# ---------- a comparison as a thing the host lists, removes and carries as a file (plugin_core.PluginItemKind)
+
+def comparison_folder(instance: PluginInstance):
+    return CompareStore(instance).comparison
+
+
+def comparison_remove(instance: PluginInstance, rid: str) -> dict:
+    """a comparison removed, with the result of its last run nobody kept; the results kept stay"""
+    store = CompareStore(instance)
+    out = store.comparison.remove(rid)
+    store.result.prune(rid)
+    return out
+
+
+def comparison_item_summary(comparison: dict) -> str:
+    table = lambda side: (((comparison.get('action') or {}).get(side) or {}).get('table') or {}).get('logical') or ''  # noqa: E731
+    return f'{table("source") or "…"} → {table("target") or "…"}' if table('source') or table('target') else ''
+
+
+def comparison_item_need(comparison: dict) -> List[dict]:
+    seen, out = set(), []
+    for side in SIDE_LIST:
+        ref = (comparison.get('database') or {}).get(side)
+        if ref and ref['id'] not in seen:
+            seen.add(ref['id'])
+            out.append(ref)
+    return out
+
+
 def compare_rename(instance: PluginInstance, part_list: List[str], name: str) -> None:
     store = CompareStore(instance)
     if len(part_list) == 2 and part_list[0] == 'comparison':

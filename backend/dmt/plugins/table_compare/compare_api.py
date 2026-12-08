@@ -117,10 +117,8 @@ def api_duplicate(ctx, host: str, instance: str, id: str, name: str = ''):
 
 @api('plugin/table-compare/remove', 'a comparison removed, with the result of its last run nobody kept; the results kept stay: each holds the comparison as it was')
 def api_remove(ctx, host: str, instance: str, id: str):
-    store = _store(ctx, host, instance)
-    out = store.comparison.remove(id)
-    store.result.prune(id)
-    return out
+    from dmt.plugins.table_compare.compare_store import comparison_remove
+    return comparison_remove(_store(ctx, host, instance).instance, id)
 
 
 # ---------- tables found in a database of the host (the conveniences of the input tool, on the host's databases)

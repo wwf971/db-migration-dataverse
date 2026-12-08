@@ -52,7 +52,11 @@ from dmt.util.ids import id_new, time_now
 
 MODE_PLAN = 'plan'
 MODE_INTO = 'into'
-MODE_LIST = [MODE_PLAN, MODE_INTO]
+# nothing made of its plans and actions: the base resources it carries alone (a database, a connection)
+MODE_BASE = 'base'
+MODE_LIST = [MODE_PLAN, MODE_INTO, MODE_BASE]
+# the tool taking the pack, as the kinds of resource files name it (dmt/file/file_kind.py)
+TOOL_ID = 'check'
 MAP_KEY_REGEX = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 # the keys of a table and of a column the format says, as a table of a plan keeps them (the same names today)
 TABLE_KEY_LIST = ('logical', 'name', 'entitySet', 'primaryId', 'primaryName')
@@ -84,15 +88,34 @@ def _label(resource: dict) -> str:
     return name_shown(resource) or resource['id']
 
 
-def input_inspect(data: bytes, file_name: str = '') -> dict:
+def input_inspect(data: bytes, file_name: str = '', project=None) -> dict:
     """what a pack holds, as a person looks at it before anything is made: what pack_describe says of it
     (each resource with its problems counted, what the format refused, what it names and lacks), its plans,
-    and the actions no plan of it names (added to a plan there is, or left)"""
+    and the actions no plan of it names (added to a plan there is, or left). With a project, the base
+    resources the pack carries say what each is to that workspace (entryList: new, the same, differing; a
+    thing of a plugin is said not taken: the Migration check holds none)"""
     pack = pack_read(data, file_name)
-    out = pack_describe(pack)
+    out = pack_describe(pack, project=project, tool=TOOL_ID)
     named = {ref['id'] for one in pack['resourceList'] if one['kind'] == INPUT_KIND_PLAN for ref in one.get('actionList') or []}
     out['planList'] = [{'id': one['id'], 'name': _label(one), 'actionCount': len(one.get('actionList') or [])} for one in pack['resourceList'] if one['kind'] == INPUT_KIND_PLAN]
     out['looseActionList'] = [{'id': one['id'], 'name': _label(one)} for one in pack['resourceList'] if one['kind'] == KIND_ACTION and one['id'] not in named]
+    out['carriedList'] = [one for one in out['entryList'] if one['type'] != 'input']
+    return out
+
+
+def carried_import(project, pack: dict, carried_list: Optional[List[str]], note_list: List[str]) -> List[dict]:
+    """the base resources of a pack picked (their ids as entries) taken into the workspace of the tools,
+    each a copy as Import of its file makes one (dmt/check_input/input_entry.py): what the import of the
+    rest of the pack then finds here. A thing of a plugin is said and left: this tool holds no plugin"""
+    from dmt.check_input.input_entry import TYPE_RESOURCE, resource_entry_import
+    if not carried_list:
+        return []
+    wanted = [str(one) for one in carried_list]
+    found = [one for one in pack.get('carriedList') or [] if one['id'] in wanted]
+    for one in found:
+        if one['type'] != TYPE_RESOURCE:
+            note_list.append(f'{one["name"]} is a thing of a plugin of the input tool: the Migration check holds no plugin, so it is left')
+    out, _key_after = resource_entry_import(project, [one for one in found if one['type'] == TYPE_RESOURCE], TOOL_ID, 'copy', None, note_list)
     return out
 
 
@@ -503,12 +526,15 @@ def _into_add(project, pack: dict, into: str, picked: Optional[set], param_by_si
             'paramBySide': sides}
 
 
-def input_import(project, data: bytes, file_name: str = '', mode: str = MODE_PLAN, into: str = '', pick_list: Optional[List[dict]] = None, param_by_side: Optional[dict] = None) -> dict:
-    """The resources of a pack made resources of the Migration check: { planList, into?, noteList }.
+def input_import(project, data: bytes, file_name: str = '', mode: str = MODE_PLAN, into: str = '', pick_list: Optional[List[dict]] = None, param_by_side: Optional[dict] = None,
+                 carried_list: Optional[List[str]] = None) -> dict:
+    """The resources of a pack made resources of the Migration check: { planList, into?, carriedList, noteList }.
     mode plan: a new migration check plan per plan of the pack (those picked; none picked: all).
-    mode into: the actions picked (none picked: every action of the pack) added to the plan `into`"""
+    mode into: the actions picked (none picked: every action of the pack) added to the plan `into`.
+    mode base: nothing made of its plans and actions. carried_list: the base resources it carries taken in
+    first, in every mode (carried_import)"""
     if mode not in MODE_LIST:
-        raise invalid(f'a pack is imported as one of {", ".join(MODE_LIST)}: new plans of its plans, or its actions into a plan there is')
+        raise invalid(f'a pack is imported as one of {", ".join(MODE_LIST)}: new plans of its plans, its actions into a plan there is, or the base resources it carries alone')
     pack = pack_read(data, file_name)
     picked = None
     if pick_list is not None:
@@ -516,11 +542,16 @@ def input_import(project, data: bytes, file_name: str = '', mode: str = MODE_PLA
             raise invalid('what is picked of a pack is a list of { kind, id }')
         picked = {(str(one['kind']), str(one['id'])) for one in pick_list}
     note_list: List[str] = [f'{one["file"]} was not read: {one["why"]}' for one in pack['refusedList']] + list(pack['noteList'])
-    if mode == MODE_INTO:
-        if not into:
-            raise invalid('the actions of a pack are added to a migration check plan: name it (into)')
-        return {'planList': [], 'into': _into_add(project, pack, into, picked, param_by_side, file_name, note_list), 'noteList': note_list}
+    if mode == MODE_BASE and not carried_list:
+        raise invalid('nothing of the pack was chosen')
+    if mode == MODE_INTO and not into:
+        raise invalid('the actions of a pack are added to a migration check plan: name it (into)')
     plan_list = [one for one in pack['resourceList'] if one['kind'] == INPUT_KIND_PLAN and (picked is None or (one['kind'], one['id']) in picked)]
-    if not plan_list:
+    if mode == MODE_PLAN and not plan_list:
         raise invalid('the pack holds no plan to make a migration check plan of: add its actions to a plan there is instead (mode: into)')
-    return {'planList': [_plan_make(project, pack, one, file_name, note_list) for one in plan_list], 'noteList': note_list}
+    carried = carried_import(project, pack, carried_list, note_list)
+    if mode == MODE_BASE:
+        return {'planList': [], 'carriedList': carried, 'noteList': note_list}
+    if mode == MODE_INTO:
+        return {'planList': [], 'into': _into_add(project, pack, into, picked, param_by_side, file_name, note_list), 'carriedList': carried, 'noteList': note_list}
+    return {'planList': [_plan_make(project, pack, one, file_name, note_list) for one in plan_list], 'carriedList': carried, 'noteList': note_list}

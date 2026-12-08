@@ -1,4 +1,4 @@
-<!-- The tool Migration check input in the app: kept simple on purpose. Its landing page, the list of a kind, the page of each resource (a plan, an action, a scope, an option set mapping) and the forms it is changed in, a table found by words, packs written and read, a resource as Excel; what it reuses of the Migration check. The tool: chk_impl_input.md. The modes of the app: dmt_impl_ui.md#modes. Parent document: chk_impl_input.md -->
+<!-- The tool Migration check input in the app: kept simple on purpose. Its landing page, the list of a kind, the page of each resource (a plan, an action, a scope, an option set mapping) and the forms it is changed in, a table found by words, Export and Import on every page, the panels a pack is written and read in (things chosen out of a tree into an ordered list), the panel managing everything the tool holds, a resource as Excel; what it reuses of the Migration check. The tool: chk_impl_input.md. The modes of the app: dmt_impl_ui.md#modes. Parent document: chk_impl_input.md -->
 
 # Migration check input in the App: Design
 
@@ -12,27 +12,29 @@ app/frontend/src/
   view/CheckInputPlan.jsx        a plan
   view/CheckInputScope.jsx       a scope
   view/CheckInputChoiceMap.jsx   an option set mapping
-  view/CheckInputPack.jsx        a pack written and read, a resource as Excel
+  view/CheckInputPack.jsx        the panels a pack is written and read in, a resource as Excel
+  view/CheckInputManage.jsx      the panel managing everything the tool holds
+  view/check-input-entry.js      everything it holds as entries: their tree, what is done to one (nothing drawn)
   view/check-input-data.js       its words, and the adapters between the format and the forms it reuses
   view/check-input-act.js        what its buttons do: every one an api, then everything read again
   view/CheckInputImport.jsx      in the Migration check: a pack of the input tool read there
   i18n-ja-check-input.js         its Japanese
 ```
 
-It is built of what the app has: the header line, the path bar and the side panel are drawn from its graph ([As resources](chk_impl_input.md#as-resources)) with no code of their own; its pages are the kit's (`Page`, `Section`, `FactTile`, `DataTable`, `ReorderTable`, `ItemGallery`, `FormDialog`, `StepDialog`, `NameTickList`).
+It is built of what the app has: the header line, the path bar and the side panel are drawn from its graph ([As resources](chk_impl_input.md#as-resources)) with no code of their own; its pages are the kit's (`Page`, `Section`, `FactTile`, `DataTable`, `ReorderTable`, `ItemGallery`, `FormDialog`, `StepDialog`, `NameTickList`, `TreeView`, `TreePick`).
 
 ## Pages
 
 | path | what its page shows |
 | --- | --- |
-| `/check-input` | **the landing page**: the four kinds as tiles alike (what each is, how many, how many not complete, *New*); *Import a pack…*, *Export a pack…*; where tables are found (the databases of the input workspace, *Import a database or a connection…*); where everything is kept (the folder) |
-| `/check-input/{kind}` | the resources of a kind, as icons or a list (`ItemGallery`, remembered: uiState `check-input-list.mode`): name, what it holds, what is to put right, what names it, when it changed; ⋯ of a row: *Duplicate*, *Remove…*. *New* makes one at once and opens it (a scope is asked what it is a set of first) |
+| `/check-input` | **the landing page**: *Manage…*, *Import…*, *Export…*; the four kinds as tiles alike (what each is, how many, how many not complete, *New*); where tables are found (the databases of the input workspace, *Import a database or a connection…*); where everything is kept (the folder) |
+| `/check-input/{kind}` | the resources of a kind, as icons or a list (`ItemGallery`, remembered: uiState `check-input-list.mode`), in the order a person gave them: name, what it holds, what is to put right, what names it, when it changed; ⋯ of a row: *Duplicate*, *Remove…*. *New* makes one at once and opens it (a scope is asked what it is a set of first); *Import…*; *Export…* (every one of the kind in the pack to start with) |
 | `/check-input/plan/{id}` | **Basics** (its two sides as tiles alike, its options), **Actions** (in the order they run, dragged into place: `ReorderTable`; *Add actions…* ticks actions there, *New action in this plan* makes one and opens it; a row taken out stays an action), **Scopes** |
 | `/check-input/action/{id}` | as the sheet of an action reads: **Basics** (its two tables as tiles, what it checks), **Rows checked** (a tile a side), **How a row finds its row**, **Column rules** (every rule, then the columns of the source without one; found by words; a click opens the rule) |
 | `/check-input/scope/{id}` | its items (typed, or ticked among the names of a database), its groups |
 | `/check-input/choice-map/{id}` | its two option sets as tiles, what a value it lacks does, its pairs |
 
-Every page of a resource has *Excel…*, *Export a pack…* (itself ticked to start with) and ⋯ (*Duplicate*, *Remove…*: asked first, saying what names it), its name changed by the pencil beside it, and **what it still lacks under the title of the section it is about** (`ProblemLines`: an error in red, a thing to look at in amber), worded by its code (`problemText`).
+Every page of a resource has *Excel…*, *Export…* (the panel preparing a pack, the resource in it to start with and the pack named after it) and ⋯ (*Duplicate*, *Remove…*: asked first, saying what names it), its name changed by the pencil beside it, and **what it still lacks under the title of the section it is about** (`ProblemLines`: an error in red, a thing to look at in amber), worded by its code (`problemText`).
 
 ## How things are made and changed
 
@@ -64,16 +66,50 @@ So the format never takes a key of the tool, and a way of comparing added to the
 
 **Under *Plugins* in the side panel stand the plugins the tool holds, and a click on one shows its panel** ([Plugins](chk_impl_input.md#plugins); the mechanism in the app: [dmt_core_plugin.md](dmt_core_plugin.md#in-the-app)): `/check-input/plugin` lists them as tiles, `/check-input/plugin/query` and `/check-input/plugin/table-compare` are the panels of *Query* and *Table comparison*, each a folder of the app of its own (`src/plugins/query/`, `src/plugins/table-compare/`) with nothing of this tool in it. The tool has no code for them: the route, the path bar and the side panel follow its graph.
 
+## Export and Import, everywhere
+
+**Whatever the tool holds can be handed on as a file, and its page says so with a button: *Export…* on the page of a thing, *Import…* on the page of its kind** ([Leading a person](dmt_core_principle.md#leading-a-person), *What is handed on says so on its page*). Never only an entry of a menu.
+
+| page | *Export…* | *Import…* |
+| --- | --- | --- |
+| the landing page | everything to choose from, nothing chosen yet | a file chosen |
+| the list of a kind (`/check-input/{kind}`) | every resource of the kind chosen to start with | a file chosen |
+| a resource of the tool | that resource, with what it names | |
+| *Connections*, *Connection pools*, *Databases* (the pages every tool has for them) | every one of the kind chosen | a file chosen |
+| a connection, a pool, a database, a scope of a database | that resource | |
+| a plugin (*Query*, *Table comparison*) | | a file chosen |
+| a query, a comparison | that thing | |
+
+- **Every *Export…* opens the one panel preparing a pack**, with what the page is of in the pack to start with and, for one thing, the pack named after it. The pages of the base resources are shared with every tool and know nothing of packs: their button is `ResourceExportButton` of `file/FileAction.jsx`, and this tool says what it does while it is shown (`exportOpenerRegister`); in another tool the same button writes the resource as its own file. The pages of a plugin ask their `ctx` (`itemExport`, `itemImport`: `pluginHostActRegister`), so a plugin knows nothing of packs either.
+- **Every *Import…* takes a file and looks at what it is**: a pack opens the panel reading a pack; a resource file of a base resource (written by another tool's *Export*) opens the import of that file ([dmt_impl_file.md](dmt_impl_file.md#in-the-app)). A file dropped on the window does the same.
+
 ## Packs and Excel
 
-- **Export a pack…** is a questionnaire of two questions (`StepDialog`): *What goes into the pack?* (every resource ticked under a search, narrowed by kind; *what they name goes with them*), then *What the pack will hold* (how many of each kind, what goes with what was chosen, what is named and not here, what is not complete yet) and its name. In the app it is written where the system's dialog says; in a browser it is downloaded.
-- **Import a pack…** (the landing page, the menu of the header, or a zip dropped on the window while this tool is shown: `fileTakerRegister`) shows what it holds first: each resource with what it is to the workspace (*New here*, *The same as here*, *Here already, and different*). Only when one differs is it asked what becomes of it, as three cards (*Keep both*, chosen to start with; *Take the pack's*; *Keep mine*).
+**A pack is prepared, and read, in one panel of two panes** (`TreePick` of the kit, `view/CheckInputPack.jsx`): on the left what there is, as a tree whose folders are folded and opened; on the right what was chosen, in the order the person puts it, each under the name it is given there. Both panes keep one height and scroll inside; the tree is searched by its button.
+
+- **Export…** (*Export a pack*): on the left **everything the tool holds, as the tree of the side panel** (`check-input/entry/tree`: the four kinds, the connections, pools and databases, the scopes of databases, the things of the plugins); on the right **what goes into the pack**. A thing is ticked (a folder ticks everything under it); ticking it ticks what it names too, unless the box under the panes is cleared. A row of the right is **dragged to another place**, **named for the pack** (its pencil, F2: the name it has here stays said beside it, and nothing here changes), and taken out by its cross. What is in the pack to start with is what the page that asked is of; **the name of the pack is a field, filled in with that thing's name** and typed over. Under the panes: what the things in the pack name that is not in it (with *Add them*), and what is not complete yet and written as it is. In the app the pack is written where the system's dialog says; in a browser it is downloaded.
+- **Import…** (*Import a pack*; also a pack dropped on the window, or the menu of the header: `fileTakerRegister`): on the left **what the pack holds, a folder a kind, each thing said against the workspace** (*New here*, *The same as here*, *Here already, and different*); on the right **what is taken in**, renamed in its place when it should be called otherwise here. What is new, or here and different, is chosen to start with; what is the same cannot be chosen, and what cannot be taken says why under the pointer. **Only what is on the right is written.** When something chosen is here already and differs, what becomes of the one here is asked as two cards (*Keep both*, chosen to start with; *Take the pack's*); keeping the one here alone is taking the thing out of the right. A database, a connection or a pool here is never replaced: it is said, and taken in beside. What the import said on its way is listed when it is done (*Imported, with notes*).
 - **Excel…** asks the language of the workbook (remembered: `check-input.excelLanguage`).
+
+## Managing everything
+
+**Everything the tool holds is managed in one panel: the tree of the side panel, compact and whole** (*Manage…* on the landing page, *Manage resources…* in the menu of the header; `view/CheckInputManage.jsx`). It is the tree the panel preparing a pack shows on its left (`TreeView` with its boxes, over the same entries), with what the side panel only shows done from it:
+
+| | |
+| --- | --- |
+| made | the **+** of a kind (also a right click on it, or on the empty space): a resource of the tool, a query, a comparison is made at once and **named in its place**; a connection, a pool, a database, a scope opens the form of its kind |
+| named | its pencil, F2, its menu: typed in its place (`resource/rename`) |
+| put in order | **dragged to another place among those of its kind**: the resources of the tool (`check-input/resource/move`), the connections and the databases (their own `move`); a kind that keeps no order is not dragged |
+| removed | its bin, or several **ticked** and *Remove {count}…*: asked first, each removed by the api of its kind, one refused said with why and the others removed all the same |
+| put into a pack | several ticked and *Export {count}…*, or *Export…* of its menu: the panel preparing a pack, with them in it |
+| opened | *Open its page* of its menu |
+
+A click on a row ticks it; a folder ticks everything under it. The panel reads the tree again after everything it does.
 
 ## In the Migration check
 
-**A pack of the input tool is read from the pages of the Migration check** (`view/CheckInputImport.jsx`): *From an input pack…* on the page of the plans, *Add actions from an input pack…* in the ⋯ of a plan, or a pack dropped on the window there. What it holds is shown, then one of two things is chosen (`ChoiceCards`): **New plans** (the plans of the pack ticked) or **Actions into a plan here** (the plan, the database parameter each side is assumed to be in, the actions ticked). What was left out or decided on the way is listed when it is done (*Imported, with notes*), and the plan opened.
+**A pack of the input tool is read from the pages of the Migration check** (`view/CheckInputImport.jsx`): *From an input pack…* on the page of the plans, *Add actions from an input pack…* in the ⋯ of a plan, or a pack dropped on the window there. What it holds is shown; **the databases and connections it carries are ticked to be taken in with the rest** (those this workspace lacks, to start with; a thing of a plugin is said not taken), then one of two things is chosen (`ChoiceCards`): **New plans** (the plans of the pack ticked) or **Actions into a plan here** (the plan, the database parameter each side is assumed to be in, the actions ticked). A pack holding no plan and no action is its base resources alone. What was left out or decided on the way is listed when it is done (*Imported, with notes*), and the plan opened.
 
 ## Tests and checking
 
-`app/frontend/tests/check-input.test.mjs`; `tests/principle.test.mjs` holds its pages to the principles of the app as every page. Its look is checked in a browser against a scratch backend whose data folder is a scratch one (`DMT_DATA_DIR`; the input workspace is then beside it), `?target=migrationcheck-input` for the executable of the tool alone; an example added to the input workspace (`example/add` with its root as `project`) gives it databases to find tables in.
+`app/frontend/tests/check-input.test.mjs` (its entries too: `check-input-entry.js`); `tests/tree.test.mjs` holds what `TreePick` works out of its tree; `tests/principle.test.mjs` holds its pages to the principles of the app as every page. Its look is checked in a browser against a scratch backend whose data folder is a scratch one (`DMT_DATA_DIR`; the input workspace is then beside it), `?target=migrationcheck-input` for the executable of the tool alone; an example added to the input workspace (`example/add` with its root as `project`) gives it databases to find tables in.

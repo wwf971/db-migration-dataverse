@@ -33,7 +33,7 @@ import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { EXPORT_MENU_ID, FileImportButton, exportMenuItem, resourceExportOpen } from '../file/FileAction.jsx';
+import { ResourceExportButton, ResourceImportButton } from '../file/FileAction.jsx';
 import { CheckInputPackButton, checkInputPackPick } from './CheckInputImport.jsx';
 import { ActionButton, ActionMenu, DataTable, Empty, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, SearchField, Section, StatusChip, TwoLine, timeShort } from '@wwf971/react-comp-misc/mui';
 import { CardColumns } from '@wwf971/react-comp-misc/mui/CardColumns.jsx';
@@ -113,7 +113,7 @@ export const CheckPlanList = observer(function CheckPlanList() {
         <PageModeSwitch value={mode} onChange={(next) => uiState.set('check-plan-list.mode', next)} label="How the migration check plans are shown" modeList={CHECK_PLAN_LIST_MODE_LIST} />
         <ActionButton icon={<AddOutlined />} variant="contained" busyKey="check-plan-create" onClick={() => checkPlanNew()}>New migration check plan</ActionButton>
         <ActionButton icon={<PlaylistAddOutlined />} disabled={!store.planList.length} disabledWhy={t('There is no migration plan yet: make one in the migration tool, or start a plan with New migration check plan.')} onClick={() => store.dialogOpen('check-plan-from-mig-plan')}>From a migration plan…</ActionButton>
-        <FileImportButton />
+        <ResourceImportButton />
         {/* what other people wrote with Migration check input, sent as a pack (CheckInputImport.jsx) */}
         <CheckInputPackButton />
       </>}>
@@ -389,10 +389,10 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
         <ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} disabledWhy={noDatabaseWhy} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>
         <ActionButton icon={<PlayArrowOutlined />} variant="contained" busyKey="check-exec-create" disabled={!data.isRunnable} disabledWhy={planRunWhy(data, t)}
           onClick={() => planRun(data, load)}>Run</ActionButton>
+        <ResourceExportButton kind="check-plan" resourceKey={id} name={data.name} path={path} />
         <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'option', label: 'Options…', icon: <TuneOutlined fontSize="small" /> },
-          { id: 'input-pack', label: 'Add actions from an input pack…', icon: <Inventory2Outlined fontSize="small" /> }, exportMenuItem(), { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
-          onChoose={(item) => (item.id === EXPORT_MENU_ID ? resourceExportOpen({ kind: 'check-plan', key: id, name: data.name, path })
-            : item.id === 'input-pack' ? checkInputPackPick(id)
+          { id: 'input-pack', label: 'Add actions from an input pack…', icon: <Inventory2Outlined fontSize="small" /> }, { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
+          onChoose={(item) => (item.id === 'input-pack' ? checkInputPackPick(id)
               : store.dialogOpen(item.id === 'option' ? 'check-plan-option' : 'check-plan-remove', { id, name: data.name }))} />
       </>,
   };

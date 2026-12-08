@@ -111,6 +111,28 @@ def query_graph(instance: PluginInstance, path: str) -> Tuple[List[dict], List[d
     return node_list, edge_list
 
 
+# ---------- a query as a thing the host lists, removes and carries as a file (plugin_core.PluginItemKind)
+
+def query_folder(instance: PluginInstance):
+    return QueryStore(instance).query
+
+
+def query_remove(instance: PluginInstance, rid: str) -> dict:
+    """a query removed, with the result of its last run nobody kept; the results kept stay"""
+    store = QueryStore(instance)
+    out = store.query.remove(rid)
+    store.result.prune(rid)
+    return out
+
+
+def query_item_summary(query: dict) -> str:
+    return 'SQL' if query.get('language') == 'sql' else 'FetchXML'
+
+
+def query_item_need(query: dict) -> List[dict]:
+    return [query['database']] if query.get('database') else []
+
+
 def query_rename(instance: PluginInstance, part_list: List[str], name: str) -> None:
     store = QueryStore(instance)
     if len(part_list) == 2 and part_list[0] == 'query':

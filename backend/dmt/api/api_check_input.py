@@ -4,7 +4,9 @@ resources, packs, the tables found for an action, a resource as an Excel workboo
     check-input/workspace               the input workspace (made the first time): its folder, what it is
     check-input/format                  what the format says: its kinds and the values each list holds
     check-input/graph                   the resources of the tool as a graph of the root /check-input
-    check-input/resource/list|get|create|update|duplicate|remove
+    check-input/resource/list|get|create|update|duplicate|remove|move
+    check-input/entry/tree              everything the workspace holds that is handed on, as one tree: the
+                                        resources of the tool, the base resources, the things of its plugins
     check-input/pack/select|export|download|inspect|import
     check-input/table/search|take|referred, check-input/rule/propose, check-input/choice/take
     check-input/excel/export|download
@@ -146,6 +148,11 @@ def api_resource_remove(ctx, kind: str, id: str):
     return _store(ctx).remove(kind, id)
 
 
+@api('check-input/resource/move', 'a resource put in another place among those of its kind: right before one (before), right after one (after), or last; its rank is written beside the files (and, the first time, those of the resources it passes), nothing of any resource')
+def api_resource_move(ctx, kind: str, id: str, before: str = '', after: str = ''):
+    return _store(ctx).move(kind, id, before, after)
+
+
 # ---------- packs
 
 def _bytes_of(path: Optional[str], content: Optional[str], name: Optional[str]):
@@ -173,21 +180,22 @@ def api_pack_select(ctx, refList: List[dict], isNamedTaken: bool = True):
     return {'resourceList': [_summary(store, one, everything) for one in selected['resourceList']], 'addedList': selected['addedList'], 'missingList': selected['missingList']}
 
 
-@api('check-input/pack/export', 'the resources chosen written as one pack (a zip): to a path, or into the export folder for a browser to download (check-input/pack/download)')
-def api_pack_export(ctx, refList: List[dict], name: str = '', description: str = '', isNamedTaken: bool = True, path: Optional[str] = None, fileName: Optional[str] = None):
-    from dmt.check_input.input_pack import EXTENSION, pack_build, pack_file_name
+@api('check-input/pack/export', 'what was chosen written as one pack (a zip): to a path, or into the export folder for a browser to download (check-input/pack/download). entryList: exactly these, in this order, each under the name given for the pack ([{ type?, kind, id, name? }]: a resource of the tool, a base resource, a thing of a plugin); or refList: resources of the tool ([{ kind, id }]), with what they name (isNamedTaken)')
+def api_pack_export(ctx, refList: Optional[List[dict]] = None, name: str = '', description: str = '', isNamedTaken: bool = True, path: Optional[str] = None, fileName: Optional[str] = None,
+                    entryList: Optional[List[dict]] = None):
+    from dmt.check_input.input_pack import EXTENSION, pack_build, pack_build_entries, pack_file_name
     from dmt.file.file_pack import file_write_whole
     store = _store(ctx)
-    built = pack_build(store, refList, name, description, bool(isNamedTaken))
-    said = {'manifest': built['manifest'], 'addedList': built['addedList'], 'missingList': built['missingList'], 'problemList': built['problemList'], 'resourceCount': len(built['manifest']['resourceList'])}
+    built = pack_build_entries(store, entryList, name, description) if entryList is not None else pack_build(store, refList or [], name, description, bool(isNamedTaken))
+    listed = built['manifest'].get('entryList') or []
+    said = {'manifest': built['manifest'], 'addedList': built['addedList'], 'missingList': built['missingList'], 'problemList': built['problemList'], 'resourceCount': len(listed)}
     if path:
         target = os.path.realpath(os.path.expanduser(str(path)))
         if not os.path.splitext(target)[1]:
             target += EXTENSION
         file_write_whole(target, built['data'])
         return {**said, 'path': target, 'fileName': os.path.basename(target)}
-    resource_list = [store.get(one['kind'], one['id']) for one in built['manifest']['resourceList']]
-    file_name = file_name_check(fileName, EXTENSION, 'the file name') or pack_file_name(name, resource_list)
+    file_name = file_name_check(fileName, EXTENSION, 'the file name') or pack_file_name(name, listed)
     export_id = export_write(ctx.project, EXPORT_FOLDER_PACK, built['data'], EXTENSION, {'fileName': file_name, 'name': name, 'resourceCount': said['resourceCount']})
     return {**said, 'exportId': export_id, 'fileName': file_name}
 
@@ -206,11 +214,21 @@ def api_pack_inspect(ctx, path: Optional[str] = None, content: Optional[str] = N
     return pack_describe(pack_read(data, file_name), _store(ctx))
 
 
-@api('check-input/pack/import', 'the resources of a pack taken into the input workspace: one whose id is free added, one here holding the same left, one here holding something else taken as chosen (onConflict: copy beside it, replace it, skip it); pickList: only these of the pack')
-def api_pack_import(ctx, path: Optional[str] = None, content: Optional[str] = None, name: Optional[str] = None, onConflict: str = 'copy', pickList: Optional[List[dict]] = None):
+@api('check-input/pack/import', 'what is picked of a pack taken into the input workspace: one whose id is free added, one here holding the same left, one here holding something else taken as chosen (onConflict: copy beside it, replace it, skip it; a base resource is never replaced). pickList: only these of the pack ([{ type?, kind, id }]); nameBy: { entry id: the name it gets here }')
+def api_pack_import(ctx, path: Optional[str] = None, content: Optional[str] = None, name: Optional[str] = None, onConflict: str = 'copy', pickList: Optional[List[dict]] = None,
+                    nameBy: Optional[dict] = None):
     from dmt.check_input.input_pack import pack_import, pack_read
     data, file_name = _bytes_of(path, content, name)
-    return {**pack_import(_store(ctx), pack_read(data, file_name), onConflict, pickList), 'fileName': file_name}
+    return {**pack_import(_store(ctx), pack_read(data, file_name), onConflict, pickList, nameBy), 'fileName': file_name}
+
+
+# ---------- everything the workspace holds, as entries
+
+@api('check-input/entry/tree', 'everything the input workspace holds that a person makes, names, removes and hands on, as one tree: the kinds as folders (the resources of the tool, the base resources tables are found through, the things of its plugins), each entry with what goes with it into a pack and what it names otherwise')
+def api_entry_tree(ctx):
+    from dmt.check_input.input_entry import source_tree
+    _store(ctx)
+    return source_tree(ctx.project)
 
 
 # ---------- tables from a database

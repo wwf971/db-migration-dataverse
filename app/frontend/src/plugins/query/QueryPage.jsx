@@ -31,6 +31,7 @@ import { store } from '../../store.js';
 import { t } from '../../i18n.js';
 import { uiState } from '../../ui-state.js';
 import { pluginDatabaseOptionList } from '../plugin-act.js';
+import { PluginItemExportButton, PluginItemImportButton } from '../plugin-item.jsx';
 import { ResultView } from './QueryResult.jsx';
 import { queryDuplicate, queryNew, queryRemove, queryRun, querySave } from './query-act.js';
 import {
@@ -104,7 +105,10 @@ const QueryHome = observer(function QueryHome({ ctx }) {
   return (
     <Page kind={QUERY_KIND.plugin} title={t('Query')}
       lead={t('Ask a database directly, in SQL or in FetchXML, and read its rows. A query is kept to ask again; what one answered can be kept with the query as it was, to look at later and to hand on as an Excel workbook.')}
-      action={<ActionButton icon={<AddOutlined />} variant="contained" busyKey="plugin-query-create" disabled={!home} disabledWhy={t('Reading…')} onClick={() => queryNew(ctx, queryList)}>New query</ActionButton>}>
+      action={<>
+        <ActionButton icon={<AddOutlined />} variant="contained" busyKey="plugin-query-create" disabled={!home} disabledWhy={t('Reading…')} onClick={() => queryNew(ctx, queryList)}>New query</ActionButton>
+        <PluginItemImportButton ctx={ctx} />
+      </>}>
       {!home ? <LinearProgress sx={{ mt: 4 }} /> : (
         <>
           {home.error && <Typography color="error" variant="body2" sx={{ mt: 2 }}>{home.error}</Typography>}
@@ -196,6 +200,7 @@ const QueryDetail = observer(function QueryDetail({ ctx, id }) {
         <ActionButton icon={<PlayArrowOutlined />} variant="contained" busyKey="plugin-query-run" disabled={Boolean(runWhy)} disabledWhy={runWhy} onClick={run}>Run</ActionButton>
         <ActionButton icon={<SaveOutlined />} busyKey="plugin-query-save" disabled={!isDirty} disabledWhy={t('Nothing was changed since it was saved.')} onClick={save}>Save</ActionButton>
         <ActionButton icon={<UndoOutlined />} disabled={!isDirty} disabledWhy={t('Nothing was changed since it was saved.')} onClick={() => setDraft({ id, ...queryDraftOf(query) })}>Discard</ActionButton>
+        <PluginItemExportButton ctx={ctx} what="query" id={id} name={query.name} />
         <QueryMore ctx={ctx} query={query} />
       </>}>
       <Section>

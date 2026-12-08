@@ -29,7 +29,6 @@ import AddOutlined from '@mui/icons-material/AddOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
-import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
 import EditNoteOutlined from '@mui/icons-material/EditNoteOutlined';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import LabelOutlined from '@mui/icons-material/LabelOutlined';
@@ -48,6 +47,7 @@ import { SteadyText } from '@wwf971/react-comp-misc/mui/SteadyText.jsx';
 import { scopeDuplicate } from './scope-act.js';
 import { CHOICE_KIND_LABEL, SCOPE_COUNT_TEXT, SCOPE_STATE_COLOR, SCOPE_STATE_LABEL, SCOPE_THING_LABEL, SCOPE_TYPE_LABEL, scopeFileOriginText, scopeGroupNameList, scopeRefText } from './scope-data.js';
 import { fileKindList } from '../file/file-act.js';
+import { ResourceExportButton } from '../file/FileAction.jsx';
 
 const ROW_SHOWN_MAX = 400;
 const STATE_FILTER_LIST = [['', 'All'], ['matched', 'Found'], ['missing', 'Not found'], ['ambiguous', 'Several found']];
@@ -161,8 +161,6 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
     ...(derive ? [{ id: 'derive-again', label: 'Derive it again', icon: <RefreshOutlined fontSize="small" /> }] : []),
     { id: 'missing', label: 'Take out what is not found', icon: <PlaylistRemoveOutlined fontSize="small" />, disabled: !scope.missingCount },
     { id: 'duplicate', label: 'Duplicate', icon: <ContentCopyOutlined fontSize="small" /> },
-    // written as a file of its own, imported into any database or plan (doc/dmt_core_scope.md#a-scope-as-a-file)
-    { id: 'export', label: 'Export…', icon: <SaveAltOutlined fontSize="small" /> },
     { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> },
   ];
   const menuChoose = (item) => {
@@ -171,7 +169,6 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
     if (item.id === 'derive-again') run('scope-derive', 'scope/derive', { id: derive.scope, into: id, kind: derive.kind, database: param.database, groupList: derive.groupList ?? [] }, (out) => t(SCOPE_COUNT_TEXT.choice, { count: out.scope.itemCount }));
     if (item.id === 'missing') run('scope-missing', 'scope/missing/remove', { database: param.database }, (out) => t('{count} items taken out.', { count: out.scope.removedCount }));
     if (item.id === 'duplicate') scopeDuplicate(holder, id);
-    if (item.id === 'export') store.dialogOpen('file-export', { resourceKey: `${holder}.scope.${id}`, name: scope.name, container: 'yaml', path: scope.path });
     if (item.id === 'remove') store.dialogOpen('scope-remove', { holder, id, name: scope.name, back: data.holder.path });
   };
   const isNarrowed = Boolean(text.trim() || state || groupShown);
@@ -187,6 +184,8 @@ export const ScopeDetail = observer(function ScopeDetail({ holder, id }) {
         : 'A set of option sets: what is of concern. Each item names an option set by its name, its display name, or both; held against what was read, it finds its option set, or is said not found, and the rest goes on.')}
       action={<>
         <ActionButton icon={<PlaylistAddOutlined />} variant="contained" disabled={!against} disabledWhy={t('There is no database to take its names from yet.')} onClick={() => store.dialogOpen('scope-item-add', { ...param, type, group: groupChosen?.id ?? '' })}>{type === 'table' ? 'Add tables…' : 'Add option sets…'}</ActionButton>
+        {/* written as a file of its own, imported into any database or plan (doc/dmt_core_scope.md#a-scope-as-a-file) */}
+        <ResourceExportButton kind="scope" resourceKey={`${holder}.scope.${id}`} name={scope.name} path={scope.path} />
         <ActionMenu label="More" icon={<MoreHoriz />} itemList={menuList} onChoose={menuChoose} />
       </>}>
       <CardColumns minWidth={340} sx={{ mt: 3.5 }}>

@@ -67,8 +67,25 @@ plugin (a template)                  instance (a copy)                       hos
 | `graph(instance, path)` | what it holds, as nodes and edges under its own node |
 | `rename(instance, partList, name)` | a thing of it given another name, by the rest of its path |
 | `summary(instance)` | a few words under its name (*3 queries*) |
+| `item_list` | the kinds of thing it keeps that a person makes, names and hands on ([The things of a plugin](#the-things-of-a-plugin)) |
 
 Its code is a folder of its own on each side, `backend/dmt/plugins/{plugin}/` and `app/frontend/src/plugins/{plugin}/`, and its document is `doc/dmt_impl_plugin_{plugin}.md`.
+
+## The things of a plugin
+
+**What a plugin keeps that a person makes and names is declared, and the host then lists it, removes it and carries it as a file with no code of its own** (`PluginItemKind` of `plugin_core.py`, `plugin_item.py`): a query of *Query*, a comparison of *Table comparison*. What a run left (a result) is no such thing.
+
+| | |
+| --- | --- |
+| `what` | its word in paths and ids (`query`): one stands at `{plugin path}/{what}/{id}`, and is of the kind `{plugin}.{what}` |
+| `label`, `label_many`, `label_new` | how a person names one, many, and making one |
+| `folder(instance)` | the `YamlFolder` holding them: a thing is one YAML file, **the very text a file of it carries** |
+| `remove(instance, id)` | one removed with what goes with it (the result of its last run nobody kept); without it, its file alone |
+| `summary(data)`, `need(data)` | a few words beside its name; what it names of its host (`[{ type, id, name }]`: its database) |
+
+- **Listed** (`item_list`, `host_item_list`: `plugin/item/list { host }`), **removed** (`item_remove`: `plugin/item/remove`), **taken as a file** (`item_take`) and **read from one** (`item_put`: its id kept when it is free; one here holding the same left; one here holding something else taken in beside it under an id of its own, replacing it, or left).
+- **A host writing files of its own carries them through these**: Migration check input puts a query or a comparison into a pack as it does its own resources, and takes them out of one into its instance of the plugin ([Entries](chk_impl_input.md#entries)). The plugin knows nothing of packs: in the app its pages ask their `ctx` to export and import (`itemExport`, `itemImport`), which a host offers or not ([In the app](#in-the-app)).
+- **What it names stays a reference** (`{ type, id, name }`): carried into another workspace, the database is found there by its id or said not found, never refused; a database taken in from the same pack under another key is named by that key.
 
 ## An instance
 
@@ -159,12 +176,14 @@ What a plugin says of itself never keeps the rest of the tool from being drawn: 
 ```text
 app/frontend/src/plugins/
   plugin-host.jsx      the route ({root}/plugin…), the panels by plugin (PLUGIN_PANEL), the page listing the plugins
-  plugin-act.js        the instance shown (ctx), an api called for it, a workbook exported
+  plugin-act.js        the instance shown (ctx), an api called for it, a workbook exported, what a host does with a thing as a file
+  plugin-item.jsx      Export… and Import… of a thing a plugin keeps: buttons asking ctx
   i18n-ja.js           the Japanese of the mechanism, joined with each plugin's
   {plugin}/index.jsx   what the app has for a plugin: { id, label, what, kindBy, View, dialogs, isRenamable }
 ```
 
-- **A path of a plugin is routed before any tool** (`App.jsx`: `pluginRouteOf`), to the panel of the plugin the instance is of (the node of the graph says it). The panel is given `ctx` (`{ host, instance, path, call(api, param), pathOf(...), go(...) }`) and the rest of the path; it calls nothing but the apis of its plugin, through `ctx.call`, which adds `host` and `instance`.
+- **A path of a plugin is routed before any tool** (`App.jsx`: `pluginRouteOf`), to the panel of the plugin the instance is of (the node of the graph says it). The panel is given `ctx` (`{ host, instance, path, call(api, param), pathOf(...), go(...), itemExport?, itemImport? }`) and the rest of the path; it calls nothing but the apis of its plugin, through `ctx.call`, which adds `host` and `instance`.
+- **A thing a plugin keeps has *Export…* on its page, and the page listing them *Import…*** (`PluginItemExportButton`, `PluginItemImportButton` of `plugin-item.jsx`: [What is handed on says so on its page](dmt_core_principle.md#leading-a-person)). What they do is the host's, said once by the tool (`pluginHostActRegister(host, { itemExport(kind, id, name), itemImport() })`) and reached through `ctx`; a host offering none, the buttons are not drawn.
 - **A plugin this build has no panel for is said**, on the page listing the plugins and on its own.
 - **A panel is built as every page** ([The app](dmt_core_principle.md#the-app), [Leading a person](dmt_core_principle.md#leading-a-person)): the kit's components, its texts through `t()` with their Japanese in its own `i18n-ja.js`, forms as dialogs, a thing made at once, a draft until saved.
 - What a panel remembers is an entry of the remembered shape ([dmt_impl_config.md](dmt_impl_config.md#remembered-state)): `plugin.excelLanguage`, `plugin.pageLimit` are shared by the plugins.
@@ -173,7 +192,7 @@ app/frontend/src/plugins/
 
 | | |
 | --- | --- |
-| the mechanism | `plugin/list { host }` (the plugins offered, the instances), `plugin/instance/create { host, plugin, name? }`, `/rename { host, instance, name }`, `/remove { host, instance }`, `plugin/resource/list { host, type }`, `/resolve { host, refList }` |
+| the mechanism | `plugin/list { host }` (the plugins offered, the instances), `plugin/instance/create { host, plugin, name? }`, `/rename { host, instance, name }`, `/remove { host, instance }`, `plugin/resource/list { host, type }`, `/resolve { host, refList }`, `plugin/item/list { host }` (the things of every instance), `plugin/item/remove { host, instance, what, id }` |
 | a plugin | `plugin/{plugin}/…`, each taking `host` and `instance` (an instance of another plugin is refused); its own document lists them |
 
 Every answer is `{ code, message, data }` ([Answers](dmt_impl_api.md#answers)).

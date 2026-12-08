@@ -8,6 +8,8 @@ plugin/{plugin}/… and taking `host` and `instance` as these do.
     plugin/instance/remove { host, instance }        its folder, whole
     plugin/resource/list { host, type }          what the host has of a type, for a plugin to name
     plugin/resource/resolve { host, refList }    references held against what is there
+    plugin/item/list { host }                    the things of every instance a person makes and names (a query, a comparison)
+    plugin/item/remove { host, instance, what, id }   one removed, with what its plugin says goes with it
 """
 from __future__ import annotations
 
@@ -59,3 +61,16 @@ def api_resource_resolve(ctx, host: str, refList: Optional[List[dict]] = None):
     from dmt.plugins.plugin_resource import ref_check, resource_resolve
     host_checked(ctx.project, host)
     return {'resourceList': [resource_resolve(ctx.project, ref_check(ref)) for ref in refList or []]}
+
+
+@api('plugin/item/list', 'the things of the plugins of a tool a person makes, names and hands on as files (a query, a comparison): every one of every instance, each with what it names of the tool')
+def api_item_list(ctx, host: str):
+    from dmt.plugins.plugin_item import host_item_list
+    return {'itemList': host_item_list(ctx.project, host)}
+
+
+@api('plugin/item/remove', 'a thing of a plugin removed (a query, a comparison), with what its plugin says goes with it: the result of its last run nobody kept')
+def api_item_remove(ctx, host: str, instance: str, what: str, id: str):
+    from dmt.plugins.plugin_instance import instance_get
+    from dmt.plugins.plugin_item import item_remove
+    return item_remove(instance_get(ctx.project, host, instance), what, id)

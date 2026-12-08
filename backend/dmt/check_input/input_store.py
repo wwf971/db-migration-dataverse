@@ -5,9 +5,14 @@ the truth:
     {input workspace}/input/{kind}/{id}.yaml
 
 It is the very text a pack carries (input_pack.py), so what the tool keeps and what it sends never
-differ. Nothing is kept beside it: a list is the files of a folder read, what names a resource is found
-by reading those that may name it. An id is given by the tool (never typed), a name is a person's and
-may be empty (an action is then shown by its two tables).
+differ. Nothing of a resource is kept beside it: a list is the files of a folder read, what names a
+resource is found by reading those that may name it. An id is given by the tool (never typed), a name is a
+person's and may be empty (an action is then shown by its two tables).
+
+**The order a person gives the resources of a kind** (doc/dmt_core.md#the-order-of-a-list) is of this
+workspace, not of a resource: a rank per resource moved, in one file beside the folders of the kinds
+(input/rank.yaml), never in the file of the resource, so a pack carries none and a file of the format
+says nothing of where it stood. A kind nobody dragged has no ranks: its resources stand as they were made.
 
 A resource names another by its id, with the name it had ({ id, name }): what is not found is said
 (input_problem.py), never an error, so a resource is removed whatever names it, and a pack read without
@@ -31,6 +36,11 @@ FILE_HEADER = ('A resource of Migration check input (doc/chk_impl_input_format.m
                'Written by the tool; a change made by hand is read as it is, and refused where the format does not say it.')
 # the keys of a resource a change may not set: who it is, and when it was made
 KEY_KEPT_LIST = ('format', 'kind', 'id', 'timeCreated')
+# the order a person gave the resources of each kind: { format, rankByKind: { kind: { id: rank } } }
+RANK_FILE = 'rank.yaml'
+RANK_FORMAT = 'dmt.check-input-rank/1'
+RANK_HEADER = ('The order a person gave the resources of Migration check input, a kind at a time (doc/chk_impl_input.md#the-resources).\n'
+               'Written by the tool when a resource is dragged to another place; removing this file puts every kind back in the order its resources were made.')
 
 
 def resource_text(resource: dict) -> str:
@@ -80,9 +90,44 @@ class InputStore:
         return found
 
     def all(self, kind: str) -> List[dict]:
-        """the resources of a kind, in the order they were made"""
+        """the resources of a kind, in the order a person gave them: the ranked by rank, the others after
+        them in the order they were made"""
+        from dmt.core.resource_order import order_sorted
         found = [one for one in (self.find(kind, rid) for rid in self.id_list(kind)) if one]
-        return sorted(found, key=lambda one: (str(one.get('timeCreated') or ''), one['id']))
+        rank = self.rank_map(kind)
+        made = sorted(found, key=lambda one: (str(one.get('timeCreated') or ''), one['id']))
+        return order_sorted(made, rank_of=lambda one: rank.get(one['id']) or '', folder_of=lambda one: '') if rank else made
+
+    # ---------- the order of a kind
+    def rank_map(self, kind: Optional[str] = None) -> dict:
+        """{ id: rank } of a kind (every kind: { kind: { id: rank } }), as the rank file says it"""
+        data = yaml_read(os.path.join(self.root, RANK_FILE), {}) or {}
+        by_kind = data.get('rankByKind') if isinstance(data, dict) and isinstance(data.get('rankByKind'), dict) else {}
+        clean = {one: {str(rid): str(rank) for rid, rank in (by_kind.get(one) or {}).items()} if isinstance(by_kind.get(one), dict) else {} for one in KIND_LIST}
+        return clean if kind is None else clean[kind_check(kind)]
+
+    def _rank_write(self, by_kind: dict) -> None:
+        dir_make(self.root)
+        head = ''.join(f'# {line}\n' for line in RANK_HEADER.splitlines())
+        kept = {kind: by_kind[kind] for kind in KIND_LIST if by_kind.get(kind)}
+        text_write_atomic(os.path.join(self.root, RANK_FILE), head + yaml_dump({'format': RANK_FORMAT, 'rankByKind': kept}))
+
+    def move(self, kind: str, rid: str, before: str = '', after: str = '') -> dict:
+        """a resource put in another place among those of its kind: right before one, right after one, or
+        the last (neither). Its rank is written (and, the first time, those of the resources it passes),
+        nothing of any resource: { kind, id, rankById }"""
+        from dmt.core.resource_order import order_move
+        from dmt.schema.frontend_object_write import write_guard
+        write_guard()
+        kind = kind_check(kind)
+        by_kind = self.rank_map()
+        rank = by_kind[kind]
+        made = sorted((one for one in (self.find(kind, one_id) for one_id in self.id_list(kind)) if one), key=lambda one: (str(one.get('timeCreated') or ''), one['id']))
+        changed = order_move(made, id_check(rid), str(before or ''), str(after or ''), word=KIND_LABEL[kind].lower(), rank_of=lambda one: rank.get(one['id']) or '', folder_of=lambda one: '')
+        here = {one['id'] for one in made}
+        by_kind[kind] = {one_id: value for one_id, value in {**rank, **changed}.items() if one_id in here}
+        self._rank_write(by_kind)
+        return {'kind': kind, 'id': rid, 'rankById': changed}
 
     def everything(self) -> Dict[str, List[dict]]:
         return {kind: self.all(kind) for kind in KIND_LIST}

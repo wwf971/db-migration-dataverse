@@ -19,6 +19,7 @@ import PowerOutlined from '@mui/icons-material/PowerOutlined';
 import { BlockMap } from '@wwf971/react-comp-misc/mui/BlockMap.jsx';
 import { POOL_STATE_LIST, poolBlockMap } from '../blockmap/block-data.js';
 import { ActionButton, Empty, Page, ResourceIcon, Section, StatusChip } from '@wwf971/react-comp-misc/mui';
+import { ResourceExportButton, ResourceImportButton } from '../file/FileAction.jsx';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
 import { MessageSection } from './Message.jsx';
@@ -29,7 +30,11 @@ export const PoolList = observer(function PoolList() {
   return (
     <Page kind="pool" title={t('Connection pools')}
       lead={t('A pool is several connections reaching one database, each an account of its own. An execution bound to a pool works through all of them side by side, so it goes as fast as the accounts together are allowed to, not as one is.')}
-      action={<ActionButton icon={<AddOutlined />} variant="contained" disabled={store.databaseList.length === 0} disabledWhy={t('There is no database yet: a pool works for one database.')} onClick={() => store.dialogOpen('pool-create')}>{t('New pool')}</ActionButton>}>
+      action={<>
+        <ActionButton icon={<AddOutlined />} variant="contained" disabled={store.databaseList.length === 0} disabledWhy={t('There is no database yet: a pool works for one database.')} onClick={() => store.dialogOpen('pool-create')}>{t('New pool')}</ActionButton>
+        <ResourceImportButton />
+        <ResourceExportButton resourceList={store.listShown(store.poolList).map((one) => ({ kind: 'pool', key: one.id, name: one.name, path: `/pool/${one.id}` }))} />
+      </>}>
       <Section>
         {store.listShown(store.poolList).length === 0 && <Empty>{t('No pool yet.')}</Empty>}
         <CardColumns minWidth={300}>
@@ -77,6 +82,7 @@ export const PoolDetail = observer(function PoolDetail({ id }) {
         <ActionButton icon={<PowerOutlined />} variant="contained" busyKey="pool-test" disabled={detail.connectionList.length === 0} disabledWhy={t('The pool holds no connection yet.')} onClick={() => store.run('pool-test', () => store.messageSend('pool.test', path, {}, 'Test every connection of the pool'))}>{t('Test all')}</ActionButton>
         <ActionButton icon={<GroupAddOutlined />} onClick={() => store.dialogOpen('pool-account-add', { id })}>{t('Add accounts')}</ActionButton>
         <ActionButton icon={<EditOutlined />} onClick={() => store.dialogOpen('pool-edit', { id })}>{t('Edit')}</ActionButton>
+        <ResourceExportButton kind="pool" resourceKey={id} name={detail.name} path={path} />
         <ActionButton icon={<DeleteOutline />} color="error" busyKey="pool-remove" disabled={executionList.length > 0} disabledWhy={t('An execution uses it: it is removed once none does.')} onClick={() => store.run('pool-remove', async () => { await store.call('pool/remove', { id }); await store.refresh(); store.go('/pool'); })}>{t('Remove')}</ActionButton>
       </>}>
       <CardColumns minWidth={300} sx={{ mt: 3.5 }}>

@@ -1,8 +1,8 @@
-<!-- Migration check input: the tool other people write the resources of a migration check with (plans, check actions as resources of their own, scopes, option set mappings), kept apart from the tools that run something. The input mode and the input workspace (a folder of its own), its resources as files of a fixed format, what a resource lacks, packs, tables found in a database and copied in once, a resource as an Excel workbook, what the Migration check makes of a pack, its graph, its apis. The format itself: chk_impl_input_format.md; its pages: chk_impl_input_ui.md. Parent document: chk_impl.md -->
+<!-- Migration check input: the tool other people write the resources of a migration check with (plans, check actions as resources of their own, scopes, option set mappings), kept apart from the tools that run something. The input mode and the input workspace (a folder of its own), its resources as files of a fixed format, what a resource lacks, everything it holds said as entries (its resources, the base resources, the things of its plugins), packs of any of them, tables found in a database and copied in once, a resource as an Excel workbook, what the Migration check makes of a pack, its graph, its apis. The format itself: chk_impl_input_format.md; its pages: chk_impl_input_ui.md. Parent document: chk_impl.md -->
 
 # Migration check input: Design
 
-**Migration check input** (移行検証入力; `check-input` in ids, paths and apis, the executable `MigrationCheckInput`, build target `migrationcheck-input`) is where the people who know the tables write what a [migration check](chk_impl.md) runs. Whoever develops and runs the check gives them the tool; they write plans, actions, scopes and option set mappings in it, and send them back as a **pack**, one zip file, which the Migration check reads.
+**Migration check input** (移行検証入力; `check-input` in ids, paths and apis, the executable `MigrationCheckInput`, build target `migrationcheck-input`) is where the people who know the tables write what a [migration check](chk_impl.md) runs. Whoever develops and runs the check gives them the tool; they write plans, actions, scopes and option set mappings in it, and send them back as a **pack**, one zip file, which the Migration check reads. **Anything the tool holds goes into a pack, alone or together** (a resource written here, a database or a connection tables are found through, a query or a comparison of a plugin), and a pack is read by another input tool, or by the Migration check, **a thing at a time: whoever takes it in chooses what**.
 
 ```text
 the Migration check (main mode)                    Migration check input (input mode)
@@ -13,10 +13,11 @@ the Migration check (main mode)                    Migration check input (input 
         │                                                   │
         │                                                   │  plans · actions · scopes · mappings
         │                                                   │  each one YAML file of the fixed format
-        │◀───────────── a pack (one zip) ───────────────────│  (check-input/pack/export)
-        │  check/input/import: a new plan per plan of
-        ▼  the pack, or its actions into a plan here
-  migration check plans, run there
+        │◀───────────── a pack (one zip) ───────────────────│  (check-input/pack/export): anything of the
+        │  check/input/import: a new plan per plan of       │  tool chosen, in a person's order
+        ▼  the pack, or its actions into a plan here;       │
+  migration check plans, run there                          │◀──── a pack ────▶  another input tool
+  (the databases a pack carries taken in too)                  (check-input/pack/import: what is picked)
 ```
 
 | concept | what it is | where |
@@ -24,7 +25,8 @@ the Migration check (main mode)                    Migration check input (input 
 | **input mode** | a mode of the app: a workspace of its own with the one tool working in it | [The input workspace](#the-input-workspace), [Modes](dmt_impl_ui.md#modes) |
 | **the format** | what a resource may say, fixed: `dmt.check-input/1` | [chk_impl_input_format.md](chk_impl_input_format.md) |
 | **resource** | a plan, a check action, a scope, an option set mapping: one YAML file each | [The resources](#the-resources) |
-| **pack** | resources chosen, written as one zip, what they name going with them | [Packs](#packs) |
+| **entry** | anything the workspace holds that a person makes, names, removes and hands on: a resource of the tool, a base resource, a thing of a plugin | [Entries](#entries) |
+| **pack** | entries chosen, written as one zip in the order a person puts them, each under the name it is given there | [Packs](#packs) |
 | **the translation** | a pack made resources of the Migration check: the one place the format meets the tool | [Read by the Migration check](#read-by-the-migration-check) |
 
 **Two things this tool is for.** People who did not build the tool get something small: four kinds, each a list, each resource a page of a few sections. And **the data format stops moving**: what they write is a file of a format declared on its own, which no refactoring of the tools behind it changes.
@@ -35,6 +37,7 @@ the Migration check (main mode)                    Migration check input (input 
 | the input workspace: where it is, the project it is | `input_home.py` |
 | the resources as files: made, read, changed, copied, removed | `input_store.py` |
 | what a resource lacks | `input_problem.py` |
+| everything the workspace holds as entries: their tree, a base resource and a thing of a plugin as a file of a pack | `input_entry.py` |
 | packs | `input_pack.py` |
 | tables found in a database, rules proposed | `input_table.py` |
 | a resource as an Excel workbook | `input_excel.py` |
@@ -53,6 +56,7 @@ the Migration check (main mode)                    Migration check input (input 
 {data folder}-input/           the input workspace (data → data-input): DMT_INPUT_DATA_DIR names another place
   dmt-project.yaml             a project like any other, saying what it is for (role: check-input)
   input/{kind}/{id}.yaml       the resources of the input tool: plan/, action/, scope/, choice-map/
+  input/rank.yaml              the order a person gave the resources of each kind (of the workspace, not of a resource)
   doc/, secret/, message/, …   what any workspace keeps for its base resources: the databases and
                                connections imported to find tables by, what was read of them
   plugin/check-input/{plugin}/ what each plugin of the tool keeps, a folder each (Plugins, below)
@@ -67,7 +71,7 @@ the Migration check (main mode)                    Migration check input (input 
 
 ## The resources
 
-**A resource is one YAML file of the fixed format, and the file is the truth** (`InputStore`): `input/{kind}/{id}.yaml`. A list is the files of a folder read; nothing is kept beside them.
+**A resource is one YAML file of the fixed format, and the file is the truth** (`InputStore`): `input/{kind}/{id}.yaml`. A list is the files of a folder read; nothing of a resource is kept beside them.
 
 | kind | what a person writes | names |
 | --- | --- | --- |
@@ -81,6 +85,7 @@ the Migration check (main mode)                    Migration check input (input 
 - **Depend by name** ([dmt_core_principle.md](dmt_core_principle.md#the-model)): a reference is an id with the name the thing had. Renamed, the name follows where others name it (`name_follow`; renamed by its path like every resource: `resource/rename`). Removed, nothing is refused: what named it says so from then on.
 - **A change is a whole write**: `update` replaces keys, puts the result in the form of the format, and refuses it whole when the format does not say it; the file before stays.
 - **A file written wrongly by hand is said, not lost**: it is listed with why it is not read (`problem`), and stays until it is put right or removed.
+- **The resources of a kind stand in the order a person gives them** ([The order of a list](dmt_core.md#the-order-of-a-list)): dragged in the panel managing the workspace, kept as a rank per resource moved, the unranked after the ranked in the order they were made (`InputStore.move`, `check-input/resource/move`). **A rank is of the workspace, never of the resource**: it lies in one file beside the folders of the kinds (`input/rank.yaml`), so the file of a resource is as it was, the format says nothing of a place in a list, and a pack carries none.
 
 ### Problems
 
@@ -93,13 +98,29 @@ the Migration check (main mode)                    Migration check input (input 
 
 Each is `{ level, code, message, side?, column?, kind?, id?, name? }`; the app words it by its code. What the format itself refuses (a way of comparing no list holds) is not a problem: it is refused when written.
 
+## Entries
+
+**Everything the workspace holds that a person makes, names, removes and hands on is said one way: an entry** (`input_entry.py`). The panel a pack is prepared in, a pack itself, and the panel managing the workspace all work on entries, so none of them knows a kind by its name.
+
+| type | kind | its id | as a file |
+| --- | --- | --- | --- |
+| `input` | `plan` · `action` · `scope` · `choice-map` | its id | its file of the fixed format ([the format](chk_impl_input_format.md)) |
+| `resource` | the base resources this tool takes as files (`FILE_KIND`, its `toolList`): `connection` · `pool` · `database` · `scope` (of a database) | its key in the workspace | its resource file, `dmt.resource/1`, the very file its own Export writes ([dmt_impl_file.md](dmt_impl_file.md)): a database with what was read of it, a connection without its secrets |
+| `plugin` | `{plugin}.{what}`: the things a plugin declares (`query.query`, `table-compare.comparison`) | its id | the file its plugin keeps of it ([The things of a plugin](dmt_core_plugin.md#the-things-of-a-plugin)) |
+
+An entry is named `{ type, kind, id }`, or by its id as a text, `{type}:{kind}:{id}`; one saying no type is a resource of the tool, as a pack named them before it carried anything else.
+
+**`source_tree` answers them as one tree, in the order of the side panel** (`check-input/entry/tree`): a kind is a folder (the scopes of databases a folder a database, the things of a plugin a folder a plugin), saying what is made in it (`make`); an entry says its name, a few words of what it holds, its page, what it still lacks, **what goes with it into a pack** (`namedList`: the actions and scopes of a plan, the mappings of an action) and **what it names otherwise** (`needList`: a pool its connections and its database, a query its database; a database needs nothing: its file carries what was read of it), and whether a person puts it in order (`isOrdered`).
+
 ## Packs
 
-**A pack is the resources chosen, written as one zip** ([the format](chk_impl_input_format.md#a-pack)).
+**A pack is the entries a person chose, written as one zip** ([the format](chk_impl_input_format.md#a-pack)): **in the order they put them, each under the name it was given for the pack**.
 
-- **What a resource names goes with it** (`pack_select`): the actions and scopes of a plan, the mappings its actions go through, so a pack is read with nothing beside it. What is named and not here is said, and the pack written all the same. A resource with problems is written as it is, and said.
-- **Read, it is shown before anything is written** (`pack_describe`): each resource with its problems and what it is to the workspace: new, the same as here, or here and different.
-- **Taken in** (`pack_import`): an id that is free is added; one here holding the same is left; one here holding something else is, as the person chose, kept beside it under an id of its own (`copy`, the answer chosen to start with: what the pack names of it follows), replaced (`replace`), or left (`skip`).
+- **A pack holds exactly what was listed** (`pack_build_entries`). What a resource of the tool names and the pack lacks is said (`missingList`, with whether the workspace has it), and the pack written all the same; the panel preparing a pack adds what a thing names when it is ticked, and says what is still named and not in it. A resource with problems is written as it is, and said. A pack asked for by references alone (`refList`, `pack_select`) still takes what they name with them.
+- **A name given for the pack changes nothing here**: the resource is written under it into the pack, the other resources of the pack name it by it (`{ id, name }`), and the workspace keeps its own. A base resource and a thing of a plugin are written under it too.
+- **Read, it is shown before anything is written** (`pack_describe`): each entry, in the order of the pack, with its problems and what it is to the workspace (new, the same as here, or here and different), and **why it cannot be taken** when it cannot (a kind the tool reading it does not take; a scope whose database is not here).
+- **Taken in** (`pack_import`), **only what is picked, under the names given** (`pickList`, `nameBy`): an id that is free is added; one here holding the same is left; one here holding something else is, as the person chose, kept beside it under an id of its own (`copy`, the answer chosen to start with: what the pack names of it follows), replaced (`replace`), or left (`skip`). The resources of the tool first, then the base resources, what is named before what names it (a connection, a database, a pool), then the things of the plugins.
+- **A base resource here is never replaced by a pack**: one here and different is taken in beside it under a key of its own, which is said (a note of the import), and what is taken in after it names it by that key (a pool its connections, a query its database). A scope of a database is copied into the database that held it, when that database is here; the database itself brings its scopes with it.
 
 ## Tables from a database
 
@@ -137,7 +158,7 @@ Beside a sheet stand the tables of the values it may hold (種類, 行の特定�
 
 - **One instance of each**, made for the tool: a person sees the plugin, never an instance (`isSingle`). Each keeps everything it keeps in its own folder of the input workspace, `plugin/check-input/{plugin}/`, apart from the resources of the tool and from the other plugin.
 - **What a plugin asks for is a database of the input workspace**, named by id with the name it had: one removed leaves the plugin as it was, saying its database is not here any more.
-- **A plugin is no resource of the format**: nothing of it goes into a pack, and the Migration check reads none of it.
+- **A plugin is no resource of the format, and its things go into a pack all the same**: a query and a comparison are entries ([Entries](#entries)), each written as the file its plugin keeps of it, through the mechanism and with no code of the tool for either ([The things of a plugin](dmt_core_plugin.md#the-things-of-a-plugin)). Another input tool takes them into its own instance of the plugin; the Migration check holds no plugin and says so.
 - They stand in the graph under `/check-input/plugin`, so the side panel lists them under *Plugins* and a click shows the panel of one.
 
 ## Read by the Migration check
@@ -146,9 +167,11 @@ Beside a sheet stand the tables of the values it may hold (種類, 行の特定�
 
 | api | does |
 | --- | --- |
-| `check/input/inspect { path \| content + name }` | what a pack holds, nothing written: its resources with their problems, its plans, the actions no plan of it names |
+| `check/input/inspect { path \| content + name }` | what a pack holds, nothing written: its resources with their problems, its plans, the actions no plan of it names, and what it carries beside them (`carriedList`: each base resource with what it is to this workspace) |
 | `check/input/import { …, mode: plan, pickList? }` | **a new migration check plan per plan of the pack** |
 | `check/input/import { …, mode: into, into, pickList?, paramBySide? }` | **the actions of the pack added to a plan here**, with the mappings they go through |
+| `check/input/import { …, mode: base }` | nothing made of its plans and actions: the base resources it carries alone |
+| `… carriedList: [resource:{kind}:{key}]`, in every mode | **the base resources of the pack taken into this workspace first** (a database with what was read of it, a connection, a pool), each a copy as *Import* of its file makes one (`carried_import`, on `resource_entry_import`) |
 
 - **A plan of the pack becomes a plan with two database parameters bound to nothing** (`source`, `target`, labelled by the side names): a person binds them on its page. Bound to nothing is an abnormality, never an error ([Dependencies](chk_impl.md#dependencies)).
 - **Its tables are the plan's own** ([The tables of a plan](chk_impl.md#the-tables-of-a-plan)): per parameter one table a logical name, the descriptions of every action naming it merged (the first wins a column, later ones add what it lacks; two actions describing one table differently is said), saying they came from a file.
@@ -156,6 +179,7 @@ Beside a sheet stand the tables of the values it may hold (種類, 行の特定�
 - **One action is translated for no plan too** (`action_translate(action, tableId, noteList)`, `table_definition_of`): what the plugin Table comparison runs a comparison through ([dmt_impl_plugin_table_compare.md](dmt_impl_plugin_table_compare.md)), so an action of the format is made what the Migration check runs in this module and nowhere else.
 - **Nothing half written stops the rest**: a rule not complete is kept as not compared with why; a mapping, an action or a scope the pack lacks is left out; each is a line of `noteList`, shown when the import is done.
 - **Into a plan here**, a table of the logical name the plan already assumes in the parameter is reused: what differs then shows as the plan's abnormalities, which is the model's way.
+- **A database the pack carries is taken in as its file is**: the plan made of the pack is bound to it on its page, by a person. A thing of a plugin the pack carries is said and left (the Migration check holds no plugin).
 
 ## As resources
 
@@ -173,8 +197,9 @@ Beside a sheet stand the tables of the values it may hold (種類, 行の特定�
 | | |
 | --- | --- |
 | the workspace, the format | `check-input/workspace` (not of a project: answers the input workspace, made the first time), `check-input/format` (its kinds and the values of its lists) |
-| resources | `check-input/resource/list { kind? }`, `/get { kind, id }` (with `problemList`, `usedByList`, `namedList`), `/create { kind, name?, data? }`, `/update { kind, id, patch }`, `/duplicate`, `/remove` |
-| packs | `check-input/pack/select { refList, isNamedTaken? }` (what a pack would hold), `/export { refList, name?, description?, path? \| fileName? }`, `/download { exportId }`, `/inspect { path \| content + name }`, `/import { …, onConflict: copy \| replace \| skip, pickList? }` |
+| resources | `check-input/resource/list { kind? }`, `/get { kind, id }` (with `problemList`, `usedByList`, `namedList`), `/create { kind, name?, data? }`, `/update { kind, id, patch }`, `/duplicate`, `/remove`, `/move { kind, id, before? \| after? }` |
+| entries | `check-input/entry/tree` (everything the workspace holds, as one tree) |
+| packs | `check-input/pack/export { entryList: [{ type?, kind, id, name? }], name?, description?, path? \| fileName? }` (exactly these, in this order, under these names; or `refList`, `isNamedTaken?`: resources of the tool with what they name), `/select { refList, isNamedTaken? }`, `/download { exportId }`, `/inspect { path \| content + name }`, `/import { …, onConflict: copy \| replace \| skip, pickList?, nameBy? }` |
 | tables | `check-input/table/search { database, text }`, `/table/take { database, table, isLive? }`, `/table/referred`, `check-input/rule/propose { source, target }`, `check-input/choice/take { database, table, column }` |
 | Excel | `check-input/excel/export { kind, id, language, path? \| fileName? }`, `/excel/download { exportId }` |
 | the graph | `check-input/graph` |
@@ -184,4 +209,4 @@ Every answer is `{ code, message, data }` ([Answers](dmt_impl_api.md#answers)); 
 
 ## Tests
 
-`backend/tests/test_check_input.py`: the format (`TestFormat`); the input workspace a folder of its own that no other tool opens, and a workspace of the tools holding no input resource (`TestWorkspace`); a resource a file of the format, changed, copied, removed, what names it and a name that follows, a file written wrongly said (`TestStore`); what an action and a plan lack (`TestProblem`); what a resource names going with it, a pack read again as it was written, what a pack may not be, taken in by what each resource is to the workspace (`TestPack`); a table found by words and copied in once, the database removed and the action as it was (`TestTable`); the graph and the apis (`TestApi`). `test_check_input_excel.py`: the workbooks read back. `test_check_input_import.py`: a pack made a plan that runs once its databases are bound, tables merged, what is left out said, actions added to a plan here, and the lists of the format held against the tool's. `app/frontend/tests/check-input.test.mjs`: the modes, the adapters of a rule, the words.
+`backend/tests/test_check_input.py`: the format (`TestFormat`); the input workspace a folder of its own that no other tool opens, and a workspace of the tools holding no input resource (`TestWorkspace`); a resource a file of the format, changed, copied, removed, what names it and a name that follows, a file written wrongly said (`TestStore`); what an action and a plan lack (`TestProblem`); what a resource names going with it, a pack read again as it was written, what a pack may not be, taken in by what each resource is to the workspace (`TestPack`); a resource put in order beside its file (`TestOrder`); the tree of what there is, a pack of anything in a person's order under the names given, only what is picked taken into another workspace (a base resource never replaced, what names it following its key), a thing of a plugin through the mechanism, the Migration check taking the base resources of a pack (`TestEntry`); a table found by words and copied in once, the database removed and the action as it was (`TestTable`); the graph and the apis (`TestApi`). `test_check_input_excel.py`: the workbooks read back. `test_check_input_import.py`: a pack made a plan that runs once its databases are bound, tables merged, what is left out said, actions added to a plan here, and the lists of the format held against the tool's. `app/frontend/tests/check-input.test.mjs`: the modes, the adapters of a rule, the words.

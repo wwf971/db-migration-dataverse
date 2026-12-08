@@ -18,6 +18,7 @@ import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import ButtonBase from '@mui/material/ButtonBase';
 import { ActionButton, KeyValue, NameCell, Page, PartCard, ResourceIcon, ResourceLinkList, Section, StatusChip } from '@wwf971/react-comp-misc/mui';
 import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
+import { ResourceExportButton, ResourceImportButton } from '../file/FileAction.jsx';
 import { t } from '../i18n.js';
 import { MessageSection } from './Message.jsx';
 import { store } from '../store.js';
@@ -28,7 +29,11 @@ export const ConnectionList = observer(function ConnectionList() {
   return (
     <Page kind="connection" title={t('Connections')}
       lead={t('How a database is reached and as whom. A connection is a resource of its own, bound to a database; its secrets are never in its file: they lie in secret/ (out of git), or it names env:NAME / file:/path.')}
-      action={<ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('connection-create')}>{t('New connection')}</ActionButton>}>
+      action={<>
+        <ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('connection-create')}>{t('New connection')}</ActionButton>
+        <ResourceImportButton />
+        <ResourceExportButton resourceList={store.listShown(store.connectionList).map((one) => ({ kind: 'connection', key: one.id, name: one.name, path: `/connection/${one.id}` }))} />
+      </>}>
       <Section>
         {/* in the order a person gives them (doc/dmt_core_connection.md): dragged here or in the side panel's Accounts */}
         <ReorderTable tableId="connection" rowList={store.listShown(store.connectionList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/connection/${row.id}`)} empty={t('No connection yet.')}
@@ -57,6 +62,7 @@ export const ConnectionDetail = observer(function ConnectionDetail({ id }) {
     <Page kind="connection" path={`/connection/${id}`} title={detail.name} isExample={detail.isExample} badge={<StatusChip label={detail.method} />} lead={detail.description || (databaseList.length ? t('Reaches {names}.', { names: databaseList.map((one) => one.name).join(', ') }) : t('Reaches no database yet.'))}
       action={<>
         <ActionButton icon={<PowerOutlined />} variant="contained" busyKey="test" onClick={() => store.run('test', () => store.messageSend('connection.test', `/connection/${id}`, {}, 'Test the connection'))}>{t('Test')}</ActionButton>
+        <ResourceExportButton kind="connection" resourceKey={id} name={detail.name} path={`/connection/${id}`} />
         <ActionButton icon={<DeleteOutline />} color="error" busyKey="conn-remove" onClick={() => store.run('conn-remove', async () => { await store.call('connection/remove', { id }); await store.refresh(); store.go('/connection'); })}>{t('Remove')}</ActionButton>
       </>}>
       <CardColumns minWidth={380} sx={{ mt: 3.5 }}>

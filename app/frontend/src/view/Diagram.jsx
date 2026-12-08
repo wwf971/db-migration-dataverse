@@ -41,6 +41,7 @@ import { listPlace } from '../list-place.js';
 import { DiagramScenes, DiagramView } from '../diagram/DiagramHost.jsx';
 import { act } from './dialog-act.js';
 import { KIND } from '../resource.js';
+import { ResourceExportButton, ResourceImportButton } from '../file/FileAction.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 
@@ -133,7 +134,10 @@ export const DiagramList = observer(function DiagramList() {
   return (
     <Page kind="diagram" title={t('Diagrams')}
       lead={t('Explanations drawn as card diagrams, each attached to the resources it explains: held by the workspace, or imported from a doc page or a file, keeping what it took last so it is drawn whatever became of its source. A diagram is never needed: nothing reads it but a person.')}
-      action={<ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('diagram-create')}>{t('New diagram')}</ActionButton>}>
+      action={<>
+        <ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('diagram-create')}>{t('New diagram')}</ActionButton>
+        <ResourceImportButton />
+      </>}>
       <Section>
         {/* in the order a person gives them, those of each data folder among themselves (doc/dmt_core.md#the-order-of-a-list) */}
         <ReorderTable rowList={diagramList} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/diagram/${row.id}`)} empty="No diagram yet."
@@ -194,6 +198,7 @@ export const DiagramDetail = observer(function DiagramDetail({ id }) {
       action={<>
         {!imported && <ActionButton icon={<EditOutlined />} onClick={() => store.dialogOpen('diagram-edit', { id })}>{t('Edit…')}</ActionButton>}
         <ActionButton icon={<AddLinkOutlined />} onClick={() => store.dialogOpen('diagram-attach', { id })}>{t('Attach…')}</ActionButton>
+        <ResourceExportButton kind="diagram" resourceKey={id} name={data.name} path={path} />
         <ActionMenu label="More" icon={<MoreHoriz />} itemList={moreList} onChoose={onMore} />
       </>}>
       {imported && (

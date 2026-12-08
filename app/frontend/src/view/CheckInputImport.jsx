@@ -19,6 +19,9 @@ import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { INPUT_KIND_LABEL_MANY, INPUT_KIND_LIST } from './check-input-data.js';
 
+// what a base resource a pack carries is to this workspace
+const CARRIED_STATE_LABEL = { new: 'New here', same: 'The same as here', differs: 'Here already, and different: taken in beside it' };
+
 // what a pack holds, shown before anything is made of it. into: the plan whose page asked (its actions are added there)
 const packInspect = (source, into = '') => store.run('check-input-inspect', async () => {
   const seen = await store.call('check/input/inspect', source);
@@ -71,34 +74,54 @@ const CheckInputImport = observer(function CheckInputImport({ seen, source, into
   const targetPlan = store.checkPlanList.find((one) => one.id === target) ?? null;
   const paramList = databaseParamListOf(targetPlan);
   const [paramBySide, setParamBySide] = useState({ source: '', target: '' });
+  // the base resources the pack carries (a database with what was read of it, a connection, a pool): those
+  // this workspace lacks are taken in with the rest, ticked to start with; a thing of a plugin is said and left
+  const carriedList = (seen.carriedList ?? []).filter((one) => one.type === 'resource');
+  const pluginCarriedList = (seen.carriedList ?? []).filter((one) => one.type === 'plugin');
+  const [carriedPickList, setCarriedPickList] = useState(() => carriedList.filter((one) => !one.why && one.state === 'new').map((one) => one.id));
+  const isBaseOnly = !seen.planList.length && !actionList.length;
   const paramOf = (side) => paramBySide[side] || (paramList.includes(side) ? side : paramList[side === 'source' ? 0 : 1] ?? '');
   const written = seen.manifest?.written ?? {};
-  const why = mode === 'plan' ? (!planPickList.length ? t('Tick the plans to make.') : '')
+  const why = isBaseOnly ? (!carriedPickList.length ? t('Tick what to take in.') : '') : mode === 'plan' ? (!planPickList.length ? t('Tick the plans to make.') : '')
     : !target ? t('Choose the plan the actions are added to.') : paramList.length < 2 ? t('That plan has fewer than two database parameters: an action reads a table of each side.') : !actionPickList.length ? t('Tick the actions to add.') : '';
   const run = () => store.run('check-input-import', async () => {
-    const out = await store.call('check/input/import', mode === 'plan'
-      ? { ...source, mode: 'plan', pickList: planPickList.map((id) => ({ kind: 'plan', id })) }
-      : { ...source, mode: 'into', into: target, pickList: actionPickList.map((id) => ({ kind: 'action', id })), paramBySide: { source: paramOf('source'), target: paramOf('target') } });
+    const carried = carriedPickList.length ? { carriedList: carriedPickList } : {};
+    const out = await store.call('check/input/import', isBaseOnly ? { ...source, mode: 'base', ...carried } : mode === 'plan'
+      ? { ...source, mode: 'plan', pickList: planPickList.map((id) => ({ kind: 'plan', id })), ...carried }
+      : { ...source, mode: 'into', into: target, pickList: actionPickList.map((id) => ({ kind: 'action', id })), paramBySide: { source: paramOf('source'), target: paramOf('target') }, ...carried });
     await store.refresh();
-    const path = out.into?.path ?? out.planList[0]?.path;
+    const path = out.into?.path ?? out.planList[0]?.path ?? out.carriedList?.find((one) => one.path)?.path;
     if (out.noteList?.length) store.dialogOpen('check-input-import-note', { result: out, path });
     else store.dialogClose();
     if (path) store.go(path);
     return out;
-  }, (out) => (out.into ? t('{count} actions added to {name}', { count: out.into.addedList.length, name: out.into.name }) : t('{count} migration check plans made', { count: out.planList.length })));
+  }, (out) => (out.into ? t('{count} actions added to {name}', { count: out.into.addedList.length, name: out.into.name })
+    : out.planList.length ? t('{count} migration check plans made', { count: out.planList.length }) : t('{count} resources taken in', { count: (out.carriedList ?? []).filter((one) => one.state === 'added' || one.state === 'copied').length })));
   return (
-    <FormDialog title={t('Import a pack of the input tool')} width="md" actionLabel={t(mode === 'plan' ? 'Make the plans' : 'Add the actions')} actionIcon={<Inventory2Outlined />} busyKey="check-input-import"
+    <FormDialog title={t('Import a pack of the input tool')} width="md" actionLabel={t(isBaseOnly ? 'Import' : mode === 'plan' ? 'Make the plans' : 'Add the actions')} actionIcon={<Inventory2Outlined />} busyKey="check-input-import"
       isDisabled={Boolean(why)} actionWhy={why} onAction={run} onClose={onClose}
       lead={[seen.manifest?.name || seen.fileName, written.time ? t('written {time}', { time: timeShort(written.time) }) : '', seen.manifest?.description].filter(Boolean).join(' · ')}>
       <KeyValue item={INPUT_KIND_LIST.map((kind) => [INPUT_KIND_LABEL_MANY[kind], String(seen.countByKind?.[kind] ?? 0)])} />
       {seen.refusedList.map((one) => <Alert key={one.file} severity="warning" sx={{ py: 0 }}>{t('{file} is not read: {why}', { file: one.file, why: one.why })}</Alert>)}
-      <ChoiceCards label={t('What is made of it')} value={mode} onChange={setMode} columnCount={2} optionList={[
+      {carriedList.length > 0 && (
+        <>
+          <Typography variant="subtitle2">{t('The databases and connections the pack carries')}</Typography>
+          <NameTickList itemList={carriedList.map((one) => ({ id: one.id, name: one.name, badge: one.kindLabel, isDisabled: Boolean(one.why) || one.state === 'same',
+            note: one.why ? t(one.why) : t(CARRIED_STATE_LABEL[one.state] ?? '') }))} valueList={carriedPickList} onChange={setCarriedPickList} height={Math.min(150, 46 + carriedList.length * 30)} placeholder="Find by name" />
+        </>
+      )}
+      {pluginCarriedList.length > 0 && (
+        <Typography variant="caption" color="text.secondary" component="div">
+          {t('It also carries things of the plugins of the input tool, which this tool does not take: {names}', { names: pluginCarriedList.map((one) => one.name).join(', ') })}
+        </Typography>
+      )}
+      {!isBaseOnly && <ChoiceCards label={t('What is made of it')} value={mode} onChange={setMode} columnCount={2} optionList={[
         { value: 'plan', label: t('New plans'), description: t('A new migration check plan for each plan of the pack, with its actions, tables, option set mappings and scopes. Its two databases are bound on its page.'),
           isDisabled: !seen.planList.length, why: t('The pack holds no plan: its actions are added to a plan here.') },
         { value: 'into', label: t('Actions into a plan here'), description: t('The actions of the pack added to a migration check plan of this workspace, with the option set mappings they go through. A table the plan holds already is reused.'),
           isDisabled: !planList.length || !actionList.length, why: t(!actionList.length ? 'The pack holds no action.' : 'There is no migration check plan here yet: make the plans of the pack, or a plan first.') },
-      ]} />
-      {mode === 'plan' ? (
+      ]} />}
+      {isBaseOnly ? null : mode === 'plan' ? (
         <NameTickList itemList={seen.planList.map((one) => ({ id: one.id, name: one.name, note: t('{count} actions', { count: one.actionCount }) }))} valueList={planPickList} onChange={setPlanPickList} height={150} placeholder="Find a plan" />
       ) : (
         <Stack spacing={1.5}>

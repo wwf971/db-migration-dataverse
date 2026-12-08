@@ -72,10 +72,8 @@ def api_duplicate(ctx, host: str, instance: str, id: str, name: str = ''):
 
 @api('plugin/query/remove', 'a query removed, with the result of its last run nobody kept; the results kept stay: each holds the query as it was')
 def api_remove(ctx, host: str, instance: str, id: str):
-    store = _store(ctx, host, instance)
-    out = store.query.remove(id)
-    store.result.prune(id)
-    return out
+    from dmt.plugins.query.query_store import query_remove
+    return query_remove(_store(ctx, host, instance).instance, id)
 
 
 def _query_of(store, id: Optional[str], query: Optional[dict]) -> dict:

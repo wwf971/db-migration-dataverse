@@ -6,7 +6,7 @@
 //   inputUpdate(kind, id, patch, option) keys of a resource written: what a form saves, once
 //   inputDuplicate, inputRemove          a copy; the resource gone (what named it says so from then on)
 //   inputExcelExport(resource, language) a resource as an Excel workbook: where the system's dialog says, or downloaded
-//   inputPackExport(param)               the resources chosen as a pack (a zip): where the dialog says, or downloaded
+//   inputPackExport(param)               what was chosen as a pack (a zip): where the dialog says, or downloaded
 //   inputPackImportPick()                a pack chosen, what it holds shown before anything is written
 //   inputPackImport(source, option)      a pack taken into the workspace
 import { isApp } from '../api.js';
@@ -80,9 +80,10 @@ export const inputExcelExport = (resource, language) => store.run('check-input-e
 
 const PACK_FILTER = () => [{ name: t('A pack of Migration check input (zip)'), extensions: ['zip'] }];
 
-// refList: [{ kind, id }]; name: of the pack; isNamedTaken: what they name goes with them
-export const inputPackExport = ({ refList, name, description, isNamedTaken, fileName }) => store.run('check-input-pack-export', async () => {
-  const param = { refList, name, description, isNamedTaken };
+// entryList: exactly what goes into the pack, in its order, each under the name given for the pack
+// ([{ type, kind, id, name? }]: check-input-entry.js); name: of the pack
+export const inputPackExport = ({ entryList, name, description, fileName }) => store.run('check-input-pack-export', async () => {
+  const param = { entryList, name, description };
   if (isApp()) {
     const picked = (await window.dmtApp.fileSavePick({ title: t('Export a pack'), defaultPath: fileName, filterList: PACK_FILTER() })).data?.path;
     if (!picked) return null;
@@ -94,7 +95,7 @@ export const inputPackExport = ({ refList, name, description, isNamedTaken, file
   await exportFileDownload('check-input/pack/download', out.exportId);
   store.dialogClose();
   return out;
-}, (out) => (out ? t('{count} resources written to {file}', { count: out.resourceCount, file: out.path ?? out.fileName }) : t('Nothing was exported')));
+}, (out) => (out ? t('{count} things written to {file}', { count: out.resourceCount, file: out.path ?? out.fileName }) : t('Nothing was exported')));
 
 // a pack named by its path (the app) or given as its bytes (a browser): what it holds, shown before anything is written
 export const inputPackInspect = (source) => store.run('check-input-pack-inspect', async () => {
@@ -122,10 +123,13 @@ export async function inputPackImportPick() {
   input.click();
 }
 
-export const inputPackImport = (source, { onConflict, pickList }) => store.run('check-input-pack-import', async () => {
-  const out = await store.call('check-input/pack/import', { ...source, onConflict, ...(pickList ? { pickList } : {}) });
+// what is picked of a pack taken into the workspace, under the names given (nameBy: { entry id: name });
+// what it said on its way (left out, kept beside) is shown once it is done
+export const inputPackImport = (source, { onConflict, pickList, nameBy }) => store.run('check-input-pack-import', async () => {
+  const out = await store.call('check-input/pack/import', { ...source, onConflict, ...(pickList ? { pickList } : {}), ...(nameBy && Object.keys(nameBy).length ? { nameBy } : {}) });
   await store.refresh();
-  store.dialogClose();
+  if (out.noteList?.length) store.dialogOpen('check-input-pack-note', { result: out });
+  else store.dialogClose();
   return out;
 }, (out) => t('{added} added, {replaced} replaced, {copied} taken in beside, {same} left as they are', { added: out.count.added, replaced: out.count.replaced, copied: out.count.copied, same: out.count.same + out.count.skipped }));
 

@@ -47,10 +47,13 @@ class PluginDeclare:
         rename        rename(instance, partList, name): a thing of it given another name, by the rest of
                       its path
         summary       summary(instance) -> a few words under its name ("3 queries")
+        item_list     the kinds of thing it keeps that a person makes, names, removes and hands on as files
+                      (PluginItemKind: a query, a comparison): what the host lists, packs and takes in of it
+                      with no code of its own (plugin_item.py)
     """
 
     def __init__(self, id: str, label: str, what: str = '', icon: str = 'package', version: int = 1, need_list: Optional[List[dict]] = None,
-                 graph: Optional[Callable] = None, rename: Optional[Callable] = None, summary: Optional[Callable] = None):
+                 graph: Optional[Callable] = None, rename: Optional[Callable] = None, summary: Optional[Callable] = None, item_list: Optional[List['PluginItemKind']] = None):
         self.id = slug_check(id, 'the id of a plugin')
         self.label = label
         self.what = what
@@ -63,9 +66,41 @@ class PluginDeclare:
         self.graph = graph
         self.rename = rename
         self.summary = summary
+        self.item_list = list(item_list or [])
 
     def describe(self) -> dict:
-        return {'id': self.id, 'label': self.label, 'what': self.what, 'icon': self.icon, 'version': self.version, 'needList': self.need_list}
+        return {'id': self.id, 'label': self.label, 'what': self.what, 'icon': self.icon, 'version': self.version, 'needList': self.need_list,
+                'itemKindList': [one.describe() for one in self.item_list]}
+
+
+class PluginItemKind:
+    """A kind of thing a plugin keeps that a person makes and names (doc/dmt_core_plugin.md#the-things-of-a-plugin):
+    a query, a comparison. Declared, the host lists them, removes them and carries them as files with no
+    code of its own (plugin_item.py); what a run left (a result) is no such thing.
+
+        what          its word in paths and ids (query): one stands at {plugin path}/{what}/{id}
+        label, label_many   how a person names one, and many; label_new: what making one is called ("New query")
+        folder        folder(instance) -> the YamlFolder holding them (plugin_instance.py): a thing is one
+                      YAML file, the very text a file of it carries
+        remove        remove(instance, id): one removed with what goes with it (the result of its last run);
+                      without it, its file alone
+        summary       summary(data) -> a few words beside its name ("SQL")
+        need          need(data) -> what it names of its host: [{ type, id, name }] (a database)
+    """
+
+    def __init__(self, what: str, label: str, label_many: str, folder: Callable, remove: Optional[Callable] = None, summary: Optional[Callable] = None, need: Optional[Callable] = None,
+                 label_new: str = ''):
+        self.what = slug_check(what, 'the word of a kind of thing of a plugin')
+        self.label = label
+        self.label_many = label_many
+        self.label_new = label_new or f'New {label.lower()}'
+        self.folder = folder
+        self.remove = remove
+        self.summary = summary
+        self.need = need
+
+    def describe(self) -> dict:
+        return {'what': self.what, 'label': self.label, 'labelMany': self.label_many, 'labelNew': self.label_new}
 
 
 class PluginHost:

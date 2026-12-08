@@ -2,7 +2,11 @@
 // shown for, an api of its plugin called for that instance, a path of its own, a file it exports.
 //
 //   pluginRouteOf(path)                 { host, base, instance, partList } of a path of a plugin, else null
-//   pluginCtxOf(host, instance)         { host, instance, path, call(api, param), pathOf(...part), go(...part) }
+//   pluginCtxOf(host, instance)         { host, instance, path, call(api, param), pathOf(...part), go(...part),
+//                                         itemExport?(what, id, name), itemImport?() }
+//   pluginHostActRegister(host, act)    what a host does with a thing of a plugin as a file ({ itemExport(kind,
+//                                       id, name), itemImport() }, kind: {plugin}.{what}): a plugin asks its
+//                                       ctx and knows nothing of packs; a host offering none, ctx has neither
 //   pluginDatabaseOptionList(list, ref) the databases of the host as the options of a choice; one named
 //                                       and not here any more stays, said so
 //   pluginExcelExport(ctx, …)           a workbook written where the system's dialog says, or downloaded
@@ -28,10 +32,17 @@ export function pluginRouteOf(path) {
   return { host: tool.id, base, instance, partList };
 }
 
+const hostActBy = {};
+export const pluginHostActRegister = (host, act) => { hostActBy[host] = act; };
+
 export function pluginCtxOf(host, instance) {
   const path = `${pluginBaseOf(host)}/${instance}`;
   const pathOf = (...part) => [path, ...part.filter((one) => one !== undefined && one !== null && one !== '')].join('/');
-  return { host, instance, path, pathOf, go: (...part) => store.go(pathOf(...part)), call: (api, param = {}) => store.call(api, { host, instance, ...param }) };
+  const act = hostActBy[host];
+  // the plugin an instance is of: what its node says (a host of one instance of each: the instance itself)
+  const kindOf = (what) => `${store.graph.get(path)?.plugin ?? instance}.${what}`;
+  return { host, instance, path, pathOf, go: (...part) => store.go(pathOf(...part)), call: (api, param = {}) => store.call(api, { host, instance, ...param }),
+    ...(act ? { itemExport: (what, id, name) => act.itemExport(kindOf(what), id, name), itemImport: () => act.itemImport() } : {}) };
 }
 
 // a reference a plugin keeps of a database ({ type, id, name }) as the options of a choice: those of the

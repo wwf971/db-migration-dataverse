@@ -109,6 +109,7 @@ The rule, its implementation and the types of example: [dmt_impl_example.md](dmt
 | diagrams, the places they are imported from | `rank` of the diagram, of the source | `diagram/move`, `diagram/source/move` ([dmt_core_diagram.md](dmt_core_diagram.md)) |
 | the scopes of a holder | `rank` of the scope, among those of its type | `scope/move` ([dmt_core_scope.md](dmt_core_scope.md#in-the-app)) |
 | the items of a scope | `rank` of the item | `scope/item/move` ([dmt_core_scope.md](dmt_core_scope.md)) |
+| the resources of Migration check input, a kind at a time | a rank per resource **beside** the files of the resources (`input/rank.yaml`: the format of a resource says nothing of its place) | `check-input/resource/move` ([chk_impl_input.md](chk_impl_input.md#the-resources)) |
 | the queries, the T-SQL texts and their groups of sql2fetchxml | `rank` of each in its entry, among its place | `sql2fetchxml/tree/move` ([s2f_impl_query.md](s2f_impl_query.md#the-tree-of-a-conversion)) |
 
 **A list whose order means something keeps it, and is not dragged**: the executions and the reports (by when), a migration order (computed), the check actions of a plan (run in that order), the layers of the config (by precedence), the connections of a database (the first is its default), and what a plan holds in its versions (its table maps, its tables, its rules: a move there is a change of the plan). Every log, version and problem stands as it happened. A list shown sorted by a column, on top of the ranks, is for later (`@react-comp-misc/mui/README.md#order-todo`).

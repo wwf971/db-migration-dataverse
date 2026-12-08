@@ -34,6 +34,7 @@ import { ActionColumnButtons, ActionIdentifySection, ActionRowSection, ActionRul
 import { ProblemLines } from '../../view/CheckInputPiece.jsx';
 import { problemListOfPart } from '../../view/check-input-data.js';
 import { pluginCtxOf, pluginDatabaseOptionList } from '../plugin-act.js';
+import { PluginItemExportButton, PluginItemImportButton } from '../plugin-item.jsx';
 import { ResultView } from './CompareResult.jsx';
 import { comparisonDuplicate, comparisonNew, comparisonRemove, comparisonRun, comparisonSave } from './compare-act.js';
 import {
@@ -161,6 +162,7 @@ const CompareHome = observer(function CompareHome({ ctx }) {
       action={<>
         {actionList.length > 0 && <ActionButton icon={<FileCopyOutlined />} disabled={!home} disabledWhy={t('Reading…')} onClick={() => store.dialogOpen('plugin-compare-from-action', { ctx, comparisonList })}>From a check action…</ActionButton>}
         <ActionButton icon={<AddOutlined />} variant="contained" busyKey="plugin-compare-create" disabled={!home} disabledWhy={t('Reading…')} onClick={() => comparisonNew(ctx, comparisonList)}>New comparison</ActionButton>
+        <PluginItemImportButton ctx={ctx} />
       </>}>
       {!home ? <LinearProgress sx={{ mt: 4 }} /> : (
         <>
@@ -232,6 +234,7 @@ const ComparisonDetail = observer(function ComparisonDetail({ ctx, id }) {
       action={<>
         <ActionButton icon={<PlayArrowOutlined />} variant="contained" busyKey="plugin-compare-run" disabled={errorCount > 0} disabledWhy={t('It cannot be run yet: put right what its sections say first.')}
           onClick={() => comparisonRun(ctx, id).then((out) => { if (out?.id) setResultId(out.id); })}>Run</ActionButton>
+        <PluginItemExportButton ctx={ctx} what="comparison" id={id} name={comparisonNameOf(comparison, t)} />
         <ComparisonMore ctx={ctx} comparison={comparison} />
       </>}>
       <Section title={t('Basics')} lead={t('The two tables compared, each read from a database of this tool. A table is a description copied in once (its columns, the option sets they use); its rows are read when the comparison runs.')}

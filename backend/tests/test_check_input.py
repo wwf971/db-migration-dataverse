@@ -462,3 +462,166 @@ class TestApi(InputCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestOrder(InputCase):
+    def test_a_resource_is_put_in_order_beside_its_file(self):
+        first, second, third = (self.store.create('plan', name=name) for name in ('One', 'Two', 'Three'))
+        self.assertEqual([one['name'] for one in self.store.all('plan')], ['One', 'Two', 'Three'])
+        with open(self.store.file('plan', third['id']), encoding='utf-8') as stream:
+            text_before = stream.read()
+        self.call('check-input/resource/move', kind='plan', id=third['id'], before=first['id'])
+        self.assertEqual([one['name'] for one in self.store.all('plan')], ['Three', 'One', 'Two'])
+        # a place in a list is no change of the thing: its file is as it was, the ranks lie beside the kinds
+        with open(self.store.file('plan', third['id']), encoding='utf-8') as stream:
+            self.assertEqual(stream.read(), text_before)
+        self.assertTrue(os.path.isfile(os.path.join(self.store.root, 'rank.yaml')))
+        self.call('check-input/resource/move', kind='plan', id=first['id'])
+        self.assertEqual([one['name'] for one in self.call('check-input/resource/list', kind='plan')['resourceList']], ['Three', 'Two', 'One'])
+        # one made afterwards comes after the ranked; a pack carries no rank
+        self.store.create('plan', name='Four')
+        self.assertEqual([one['name'] for one in self.store.all('plan')], ['Three', 'Two', 'One', 'Four'])
+        self.assertNotIn('rank', yaml_read(self.store.file('plan', third['id'])))
+        # another kind is not touched, and a kind beside itself is refused
+        self.assertEqual(self.store.rank_map('action'), {})
+        out = api_call('check-input/resource/move', {'project': self.project.root, 'kind': 'plan', 'id': first['id'], 'before': first['id']})
+        self.assertNotEqual(out['code'], 0)
+
+
+class TestEntry(InputCase):
+    """everything the workspace holds said as entries: the resources of the tool, the base resources, the
+    things of its plugins; a pack of any of them together, in a person's order and under the names given"""
+
+    def setUp(self):
+        super().setUp()
+        row = seed_rows(20)
+        for db in ('legacy', 'cloud'):
+            local_database_create(self.project.path('local-db', db), example_schema_read(db), row.get(db, {}))
+            ConnectionStore(self.project).create({'id': f'{db}-local', 'name': f'{db} local', 'method': 'local', 'url': f'./local-db/{db}'})
+            DatabaseStore(self.project).create({'id': db, 'name': db.capitalize(), 'connection': f'{db}-local'})
+        DatabaseObject(self.project, 'legacy').scan_run('scan-table-list')
+        self.action = self.action_make()
+        self.plan = self.store.create('plan', {'actionList': [{'id': self.action['id'], 'name': ''}]}, 'Plan A')
+        self.query = self.call('plugin/query/create', host='check-input', instance='query', name='Members', data={'language': 'sql', 'text': 'SELECT new_name FROM new_memberbasic', 'database': {'id': 'legacy'}})
+
+    def tearDown(self):
+        from dmt.driver.local import local_store_forget
+        for db in ('legacy', 'cloud'):
+            local_store_forget(self.project.path('local-db', db))
+        super().tearDown()
+
+    def other_workspace(self):
+        """another input workspace, as another machine has one"""
+        os.environ['DMT_INPUT_DATA_DIR'] = os.path.join(self.base, 'other-input')
+        project = input_project()
+        return project, InputStore(project)
+
+    def test_the_tree_of_what_there_is(self):
+        tree = self.call('check-input/entry/tree')['itemList']
+        by_id = {one['id']: one for one in tree}
+        folder_list = [one['id'] for one in tree if one.get('isFolder') and one['parentId'] is None]
+        self.assertEqual(folder_list, ['input:plan', 'input:action', 'input:scope', 'input:choice-map', 'resource:connection', 'resource:pool', 'resource:database', 'resource:scope', 'plugin'])
+        plan = by_id[f'input:plan:{self.plan["id"]}']
+        self.assertEqual((plan['parentId'], plan['name'], plan['namedList']), ('input:plan', 'Plan A', [f'input:action:{self.action["id"]}']))
+        self.assertEqual(by_id['resource:database:legacy']['needList'], [])
+        query = by_id[f'plugin:query.query:{self.query["id"]}']
+        self.assertEqual((query['parentId'], query['name'], query['needList'], query['text']), ('plugin:query', 'Members', ['resource:database:legacy'], 'SQL'))
+        self.assertEqual(by_id['plugin:query']['make']['kind'], 'query.query')
+        self.assertTrue(by_id['resource:connection:legacy-local']['isOrdered'])
+
+    def test_a_pack_of_anything_in_a_persons_order_under_the_names_given(self):
+        entry_list = [{'type': 'plugin', 'kind': 'query.query', 'id': self.query['id'], 'name': 'Members (sent)'},
+                      {'type': 'resource', 'kind': 'database', 'id': 'legacy', 'name': 'Legacy as read'},
+                      {'kind': 'plan', 'id': self.plan['id']},
+                      {'type': 'input', 'kind': 'action', 'id': self.action['id'], 'name': 'Members compared'},
+                      {'type': 'resource', 'kind': 'connection', 'id': 'legacy-local'}]
+        path = os.path.join(self.base, 'mixed.zip')
+        out = self.call('check-input/pack/export', entryList=entry_list, name='Mixed', path=path)
+        self.assertEqual(out['resourceCount'], 5)
+        self.assertEqual([(one['type'], one['name']) for one in out['manifest']['entryList']],
+                         [('plugin', 'Members (sent)'), ('resource', 'Legacy as read'), ('input', 'Plan A'), ('input', 'Members compared'), ('resource', 'legacy local')])
+        with zipfile.ZipFile(path) as archive:
+            name_set = set(archive.namelist())
+            self.assertTrue({'pack.yaml', f'plan/{self.plan["id"]}.yaml', f'action/{self.action["id"]}.yaml', 'resource/database/legacy.zip', 'resource/connection/legacy-local.yaml',
+                             f'plugin/query/query/{self.query["id"]}.yaml'} <= name_set, name_set)
+            # the name given for the pack is the name the plan of the pack names its action by; the workspace keeps its own
+            plan = yaml_of_bytes(archive.read(f'plan/{self.plan["id"]}.yaml'))
+            self.assertEqual(plan['actionList'][0]['name'], 'Members compared')
+            # a connection file never holds a secret, in a pack either
+            self.assertNotIn('password', archive.read('resource/connection/legacy-local.yaml').decode('utf-8'))
+        self.assertEqual(self.store.get('action', self.action['id'])['name'], '')
+        self.assertEqual(DatabaseStore(self.project).get('legacy')['name'], 'Legacy')
+        # read again: everything, in the order it was put, each said against this workspace
+        seen = self.call('check-input/pack/inspect', path=path)
+        self.assertEqual([one['id'] for one in seen['entryList']], [f'plugin:query.query:{self.query["id"]}', 'resource:database:legacy', f'input:plan:{self.plan["id"]}',
+                                                                      f'input:action:{self.action["id"]}', 'resource:connection:legacy-local'])
+        state = {one['id']: one['state'] for one in seen['entryList']}
+        self.assertEqual(state['resource:connection:legacy-local'], 'same')
+        self.assertEqual(state['resource:database:legacy'], 'differs')   # under another name
+        self.assertEqual(state[f'input:action:{self.action["id"]}'], 'differs')
+        self.assertEqual(state[f'input:plan:{self.plan["id"]}'], 'differs')   # it names its action by the name given
+        # what a plan names and the pack lacks is said, and the pack written all the same
+        lone = self.call('check-input/pack/export', entryList=[{'kind': 'plan', 'id': self.plan['id']}], path=os.path.join(self.base, 'lone.zip'))
+        self.assertEqual([(one['kind'], one['isHere']) for one in lone['missingList']], [('action', True)])
+
+    def test_only_what_is_picked_is_taken_into_another_workspace(self):
+        path = os.path.join(self.base, 'all.zip')
+        self.call('check-input/pack/export', path=path, entryList=[
+            {'kind': 'plan', 'id': self.plan['id']}, {'kind': 'action', 'id': self.action['id']}, {'type': 'resource', 'kind': 'connection', 'id': 'legacy-local'},
+            {'type': 'resource', 'kind': 'database', 'id': 'legacy'}, {'type': 'resource', 'kind': 'database', 'id': 'cloud'}, {'type': 'plugin', 'kind': 'query.query', 'id': self.query['id']}])
+        project, store = self.other_workspace()
+        call = lambda name, **param: self.assertEqual((out := api_call(name, {'project': project.root, **param}))['code'], 0, out) or out['data']  # noqa: E731
+        seen = call('check-input/pack/inspect', path=path)
+        self.assertEqual({one['state'] for one in seen['entryList']}, {'new'})
+        picked = [f'input:action:{self.action["id"]}', 'resource:database:legacy', 'resource:connection:legacy-local', f'plugin:query.query:{self.query["id"]}']
+        out = call('check-input/pack/import', path=path, pickList=picked, nameBy={f'input:action:{self.action["id"]}': 'Members here', 'resource:database:legacy': 'Legacy here'})
+        self.assertEqual([(one['entryId'], one['state']) for one in out['importedList']], [(one, 'added') for one in picked])
+        self.assertEqual(store.all('plan'), [])
+        self.assertEqual(store.get('action', self.action['id'])['name'], 'Members here')
+        self.assertEqual([one['id'] for one in DatabaseStore(project).list()], ['legacy'])
+        self.assertEqual(DatabaseStore(project).get('legacy')['name'], 'Legacy here')
+        # the database came with what was read of it: its table names are found with no account
+        self.assertEqual(call('check-input/table/search', database='legacy', text='member basic')['tableList'][0]['logical'], 'new_memberbasic')
+        self.assertEqual([one['id'] for one in ConnectionStore(project).list()], ['legacy-local'])
+        query = call('plugin/query/get', host='check-input', instance='query', id=self.query['id'])
+        self.assertEqual((query['name'], query['database']['id'], query['databaseFound']['isFound']), ('Members', 'legacy', True))
+        # taken in again: what is here the same is left; a base resource here and different is taken in beside,
+        # never replaced, and a query naming it follows the key it got
+        again = call('check-input/pack/import', path=path, pickList=picked, onConflict='replace')
+        state = {one['entryId']: one for one in again['importedList']}
+        self.assertEqual(state['resource:connection:legacy-local']['state'], 'same')
+        self.assertEqual(state[f'input:action:{self.action["id"]}']['state'], 'replaced')
+        self.assertEqual(state['resource:database:legacy']['state'], 'copied')
+        self.assertEqual(len(DatabaseStore(project).list()), 2)
+        self.assertTrue(any('never replaced' in note for note in again['noteList']))
+        self.assertEqual(state[f'plugin:query.query:{self.query["id"]}']['state'], 'replaced')
+        self.assertEqual(call('plugin/query/get', host='check-input', instance='query', id=self.query['id'])['database']['id'], state['resource:database:legacy']['id'])
+
+    def test_a_thing_of_a_plugin_is_listed_and_removed_through_the_mechanism(self):
+        listed = self.call('plugin/item/list', host='check-input')['itemList']
+        self.assertEqual([(one['plugin'], one['what'], one['name']) for one in listed], [('query', 'query', 'Members')])
+        self.call('plugin/item/remove', host='check-input', instance='query', what='query', id=self.query['id'])
+        self.assertEqual(self.call('plugin/item/list', host='check-input')['itemList'], [])
+
+    def test_the_migration_check_takes_the_base_resources_of_a_pack(self):
+        path = os.path.join(self.base, 'for-check.zip')
+        self.call('check-input/pack/export', path=path, entryList=[{'kind': 'plan', 'id': self.plan['id']}, {'kind': 'action', 'id': self.action['id']},
+                                                                    {'type': 'resource', 'kind': 'database', 'id': 'legacy'}, {'type': 'plugin', 'kind': 'query.query', 'id': self.query['id']}])
+        tools = project_init(os.path.join(self.base, 'tools'))
+        call = lambda name, **param: self.assertEqual((out := api_call(name, {'project': tools.root, **param}))['code'], 0, out) or out['data']  # noqa: E731
+        seen = call('check/input/inspect', path=path)
+        carried = {one['id']: one for one in seen['carriedList']}
+        self.assertEqual(carried['resource:database:legacy']['state'], 'new')
+        self.assertIn('holds no plugin', carried[f'plugin:query.query:{self.query["id"]}']['why'])
+        out = call('check/input/import', path=path, mode='plan', carriedList=['resource:database:legacy'])
+        self.assertEqual(len(out['planList']), 1)
+        self.assertEqual([(one['id'], one['state']) for one in out['carriedList']], [('legacy', 'added')])
+        self.assertEqual([one['id'] for one in DatabaseStore(tools).list()], ['legacy'])
+        # the base resources alone
+        again = call('check/input/import', path=path, mode='base', carriedList=['resource:database:legacy'])
+        self.assertEqual((again['planList'], again['carriedList'][0]['state']), ([], 'same'))
+
+
+def yaml_of_bytes(data: bytes):
+    from dmt.util.fileio import yaml_parse
+    return yaml_parse(data.decode('utf-8'))

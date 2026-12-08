@@ -110,3 +110,41 @@ test('the words of the input tool and of the modes have their Japanese', () => {
   for (const text of ['3 scopes', '1 mapping', '2 pairs', '7 tables', '1 option set', 'row comparison · 6 columns compared', 'row count', '4 actions', '1 plan']) assert.ok(patternHit(text), text);
   for (const text of ['Migration check input', 'Check actions', 'Not named yet', 'runs', 'narrowed by', 'through']) assert.ok(ja.JA[text] !== undefined, text);
 });
+
+// ---------- everything the tool holds as entries (view/check-input-entry.js)
+
+test('an entry is named by its type, kind and id, and a pack is drawn as a tree of its kinds in its own order', async () => {
+  globalThis.window = { localStorage: { getItem: () => null, setItem: () => {} }, location: { search: '', hash: '' }, addEventListener: () => {} };
+  const entry = await server.ssrLoadModule('/src/view/check-input-entry.js');
+  assert.equal(entry.entryIdOf('resource', 'scope', 'db1.scope.s1'), 'resource:scope:db1.scope.s1');
+  assert.deepEqual(entry.entryRefOf('plugin:query.query:q1'), { type: 'plugin', kind: 'query.query', id: 'q1' });
+  assert.deepEqual(entry.entryRefOf(entry.entryIdOf('input', 'choice-map', 'm1')), { type: 'input', kind: 'choice-map', id: 'm1' });
+  const tree = entry.packTreeOf([
+    { id: 'resource:database:d1', type: 'resource', kind: 'database', key: 'd1', name: 'Legacy' },
+    { id: 'input:plan:p1', type: 'input', kind: 'plan', key: 'p1', name: 'Plan' },
+    { id: 'resource:database:d2', type: 'resource', kind: 'database', key: 'd2', name: 'Cloud' },
+    { id: 'input:action:a1', type: 'input', kind: 'action', key: 'a1', name: 'a1', isUnnamed: true },
+    { id: 'plugin:query.query:q1', type: 'plugin', kind: 'query.query', key: 'q1', name: 'Members', kindLabel: 'Query' },
+  ], word);
+  assert.deepEqual(tree.filter((one) => one.isFolder).map((one) => one.name), ['Databases', 'Migration check plans', 'Check actions', 'Query']);
+  assert.deepEqual(tree.filter((one) => one.parentId === 'kind:resource:database').map((one) => one.key), ['d1', 'd2']);
+  assert.equal(tree.find((one) => one.id === 'input:action:a1').name, '');
+  assert.equal(entry.entryNameOf(tree.find((one) => one.id === 'input:action:a1'), word), 'Not named yet');
+  assert.equal(tree.find((one) => one.id === 'plugin:query.query:q1').nodeKind, 'plugin.query.query');
+  // what the things chosen name that is not chosen, each once; what is not here is not said here
+  const itemById = new Map([
+    ['input:plan:p1', { id: 'input:plan:p1', name: 'Plan', namedList: ['input:action:a1', 'input:scope:s1'] }],
+    ['input:action:a1', { id: 'input:action:a1', name: 'Members', namedList: [] }],
+    ['input:scope:s1', { id: 'input:scope:s1', name: 'Masters', namedList: [] }],
+    ['plugin:query.query:q1', { id: 'plugin:query.query:q1', name: 'Ask', needList: ['resource:database:d1', 'resource:database:gone'] }],
+    ['resource:database:d1', { id: 'resource:database:d1', name: 'Legacy' }],
+  ]);
+  const missing = entry.needMissingOf(itemById, [{ id: 'input:plan:p1' }, { id: 'input:action:a1' }, { id: 'plugin:query.query:q1', name: 'Ask (sent)' }]);
+  assert.deepEqual(missing, [{ id: 'input:scope:s1', name: 'Masters', byName: 'Plan' }, { id: 'resource:database:d1', name: 'Legacy', byName: 'Ask (sent)' }]);
+  // what is made at once, and what through the form of its kind
+  assert.equal(entry.entryIsMadeAtOnce({ make: { type: 'input', kind: 'plan' } }), true);
+  assert.equal(entry.entryIsMadeAtOnce({ make: { type: 'input', kind: 'scope' } }), false);
+  assert.equal(entry.entryIsMadeAtOnce({ make: { type: 'plugin', kind: 'query.query' } }), true);
+  assert.equal(entry.entryMakeDialogOf({ make: { type: 'resource', kind: 'connection' } }), 'connection-create');
+  delete globalThis.window;
+});

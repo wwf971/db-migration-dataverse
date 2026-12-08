@@ -142,3 +142,31 @@ test('an icon tree: which items have a fold, by priority; folded items stand in 
   const slant = iconTreeLayout(itemList, { width: 300, isSlant: true });
   for (const branch of slant.branchList) assert.equal(branch.to.x - branch.fork.x, branch.to.y - branch.fork.y);
 });
+
+// ---------- things chosen out of a tree into a list of one's own (TreePick: tree-pick-data.js)
+
+test('a folder is ticked by what it holds, and things chosen keep their order and the names given there', async () => {
+  const pick = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/tree-pick-data.js');
+  assert.deepEqual(pick.leafListUnder(ITEM_LIST, 'g1').map((one) => one.id), ['q1', 'q2']);
+  assert.equal(pick.tickOfFolder(ITEM_LIST, 'g1', new Set()), false);
+  assert.equal(pick.tickOfFolder(ITEM_LIST, 'g1', new Set(['q1'])), 'some');
+  assert.equal(pick.tickOfFolder(ITEM_LIST, 'g1', new Set(['q1', 'q2'])), true);
+  // what cannot be chosen does not count; a folder holding nothing to choose has no box
+  assert.equal(pick.tickOfFolder(ITEM_LIST, 'g1', new Set(['q1']), (item) => item.id !== 'q2'), true);
+  assert.equal(pick.tickOfFolder(ITEM_LIST, 'g1', new Set(), () => false), null);
+  // added at the end, each followed by what goes with it, taken through; one chosen already stays where it is
+  const goesWith = (id) => ({ q1: ['q3'], q3: ['q2'] }[id] ?? []);
+  let chosen = pick.chosenAdd([{ id: 'q2' }], ['q1'], goesWith);
+  assert.deepEqual(chosen.map((one) => one.id), ['q2', 'q1', 'q3']);
+  // put right before another, right after one, or last
+  chosen = pick.chosenMove(chosen, 'q3', { beforeId: 'q2' });
+  assert.deepEqual(chosen.map((one) => one.id), ['q3', 'q2', 'q1']);
+  chosen = pick.chosenMove(chosen, 'q3', { afterId: 'q2' });
+  assert.deepEqual(chosen.map((one) => one.id), ['q2', 'q3', 'q1']);
+  assert.deepEqual(pick.chosenMove(chosen, 'q2', {}).map((one) => one.id), ['q3', 'q1', 'q2']);
+  // a name given there; its own name again takes the name away
+  chosen = pick.chosenRename(chosen, 'q3', ' Owners (sent) ', 'Owners of accounts');
+  assert.deepEqual(chosen.find((one) => one.id === 'q3'), { id: 'q3', name: 'Owners (sent)' });
+  assert.deepEqual(pick.chosenRename(chosen, 'q3', 'Owners of accounts', 'Owners of accounts').find((one) => one.id === 'q3'), { id: 'q3' });
+  assert.deepEqual(pick.chosenRemove(chosen, ['q2', 'q1']).map((one) => one.id), ['q3']);
+});

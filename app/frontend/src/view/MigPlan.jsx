@@ -35,7 +35,7 @@ import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { EXPORT_MENU_ID, FileImportButton, exportMenuItem, resourceExportOpen } from '../file/FileAction.jsx';
+import { ResourceExportButton, ResourceImportButton } from '../file/FileAction.jsx';
 import { ActionButton, ActionMenu, DataTable, Empty, KeyValue, NameCell, Page, PartCard, ResourceIcon, ResourceLink, Section, StatusChip, TwoLine, timeShort } from '@wwf971/react-comp-misc/mui';
 import { CardColumns } from '@wwf971/react-comp-misc/mui/CardColumns.jsx';
 import { ItemGallery, viewModeListOf } from '@wwf971/react-comp-misc/mui/ItemGallery.jsx';
@@ -100,7 +100,7 @@ export const MigPlanList = observer(function MigPlanList() {
       action={<>
         <PageModeSwitch value={mode} onChange={(next) => uiState.set('mig-plan-list.mode', next)} label="How the migration plans are shown" modeList={MIG_PLAN_LIST_MODE_LIST} />
         <ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('mig-plan-create')}>{t('New migration plan…')}</ActionButton>
-        <FileImportButton />
+        <ResourceImportButton />
       </>}>
       <Section>
         {/* in the order a person gives them, those of each data folder among themselves (doc/dmt_core.md#the-order-of-a-list) */}
@@ -309,8 +309,9 @@ export const MigPlanDetail = observer(function MigPlanDetail({ id }) {
       <ActionButton icon={<PlaylistAddOutlined />} onClick={() => store.dialogOpen('mig-plan-map-add', { id })}>{t('Add table maps…')}</ActionButton>
       <ActionButton icon={<PlayArrowOutlined />} variant="contained" busyKey="mig-exec-create" disabled={!data.isRunnable} disabledWhy={data.runnableWhy}
         onClick={() => planRun(data, load, 'mig-plan', migExecNew)}>{t('Execute…')}</ActionButton>
-      <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'option', label: 'Options and steps by hand…', icon: <TuneOutlined fontSize="small" /> }, exportMenuItem(), { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
-        onChoose={(item) => (item.id === EXPORT_MENU_ID ? resourceExportOpen({ kind: 'mig-plan', key: id, name: data.name, path }) : item.id === 'option' ? store.dialogOpen('mig-plan-option', { id }) : store.dialogOpen('mig-plan-remove', { id, name: data.name, execCount: execList.length }))} />
+      <ResourceExportButton kind="mig-plan" resourceKey={id} name={data.name} path={path} />
+      <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'option', label: 'Options and steps by hand…', icon: <TuneOutlined fontSize="small" /> }, { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
+        onChoose={(item) => (item.id === 'option' ? store.dialogOpen('mig-plan-option', { id }) : store.dialogOpen('mig-plan-remove', { id, name: data.name, execCount: execList.length }))} />
     </>,
   };
   // the overview: the plan on one canvas, as large as the page leaves it; edited where it is drawn

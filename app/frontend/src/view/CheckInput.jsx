@@ -3,7 +3,8 @@
 // /check-input, in the input mode (a workspace of its own); the databases and connections imported to find
 // tables by are the base resources, drawn by the pages every tool has for them (App.jsx).
 //
-//   /check-input                     the landing page: the four kinds, sending and receiving, where tables come from
+//   /check-input                     the landing page: the four kinds, managing everything, sending and receiving,
+//                                    where tables come from
 //   /check-input/plan                the migration check plans        /check-input/plan/{id}         one (CheckInputPlan.jsx)
 //   /check-input/action              the check actions                /check-input/action/{id}       one (CheckInputAction.jsx)
 //   /check-input/scope               the scopes                       /check-input/scope/{id}        one (CheckInputScope.jsx)
@@ -20,23 +21,28 @@ import AddOutlined from '@mui/icons-material/AddOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import FileUploadOutlined from '@mui/icons-material/FileUploadOutlined';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
-import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
+import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
+import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import { ActionButton, Empty, FormDialog, NameCell, Page, ResourceIcon, RowActions, Section, TimeText } from '@wwf971/react-comp-misc/mui';
 import { ItemGallery, viewModeListOf } from '@wwf971/react-comp-misc/mui/ItemGallery.jsx';
 import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
 import { isApp } from '../api.js';
 import { fileImportPick, fileTakerRegister } from '../file/file-act.js';
+import { ResourceImportButton, exportOpenerRegister } from '../file/FileAction.jsx';
+import { pluginHostActRegister } from '../plugins/plugin-act.js';
 import { pathSegmentList } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { uiState } from '../ui-state.js';
 import { CheckInputActionDetail, checkInputActionDialogs } from './CheckInputAction.jsx';
 import { CheckInputChoiceMapDetail, checkInputChoiceMapDialogs } from './CheckInputChoiceMap.jsx';
+import { checkInputManageDialogs } from './CheckInputManage.jsx';
 import { checkInputPackDialogs } from './CheckInputPack.jsx';
 import { CheckInputPlanDetail, checkInputPlanDialogs } from './CheckInputPlan.jsx';
 import { CheckInputScopeDetail, checkInputScopeDialogs } from './CheckInputScope.jsx';
 import { InputMoreMenu, InputName, ProblemChip } from './CheckInputPiece.jsx';
-import { inputPackImportPick, inputPackTry, inputRemove, inputResourceNew } from './check-input-act.js';
+import { inputPackTry, inputRemove, inputResourceNew } from './check-input-act.js';
+import { entryIdOf } from './check-input-entry.js';
 import {
   INPUT_KIND_EMPTY, INPUT_KIND_LABEL, INPUT_KIND_LABEL_MANY, INPUT_KIND_LIST, INPUT_KIND_WHAT, INPUT_NEW_LABEL, INPUT_NODE_KIND, SCOPE_TYPE_LABEL, inputNameOf, inputPath, inputSummaryText,
   problemStatusOf,
@@ -44,6 +50,20 @@ import {
 
 // a pack dropped on the window, or chosen to import, while this tool is shown: what it holds is shown, to take in
 fileTakerRegister((source) => (store.tool === 'check-input' ? inputPackTry(source) : false));
+
+// Export… on the page of a base resource (a connection, a pool, a database, a scope of one) while this tool
+// is shown: the panel preparing a pack, with that resource in it to start with and the pack named after it
+exportOpenerRegister({
+  isShown: () => store.tool === 'check-input',
+  open: (list, name) => store.dialogOpen('check-input-pack-export', { chosenList: list.map((one) => entryIdOf('resource', one.kind, one.key)), name }),
+});
+
+// Export… and Import… on the pages of the plugins this tool holds (plugins/plugin-item.jsx): a query or a
+// comparison goes into a pack as anything else of the tool does, and comes out of one
+pluginHostActRegister('check-input', {
+  itemExport: (kind, id, name) => store.dialogOpen('check-input-pack-export', { chosenList: [entryIdOf('plugin', kind, id)], name }),
+  itemImport: () => fileImportPick(),
+});
 
 // what the + of a kind does: a scope is asked what it is a set of first, the others are made at once
 export const inputNewOf = (kind) => (kind === 'scope' ? store.dialogOpen('check-input-scope-new') : inputResourceNew(kind));
@@ -95,9 +115,9 @@ const CheckInputHome = observer(function CheckInputHome() {
     <Page kind="check-input" title={t('Migration check input')}
       lead={t('Write here what a migration check runs: its plans, the actions they are made of, the scopes and the option set mappings they use. What is written is sent as a pack (one zip file) to whoever runs the check, and each resource can be written as an Excel workbook.')}
       action={<>
-        <ActionButton icon={<FileUploadOutlined />} busyKey="check-input-pack-inspect" onClick={() => inputPackImportPick()}>Import a pack…</ActionButton>
-        <ActionButton icon={<Inventory2Outlined />} variant="contained" disabled={!store.inputResourceList.length} disabledWhy={t('Nothing is written yet: make a plan or an action first.')}
-          onClick={() => store.dialogOpen('check-input-pack-export')}>Export a pack…</ActionButton>
+        <ActionButton icon={<TuneOutlined />} onClick={() => store.dialogOpen('check-input-manage')}>Manage…</ActionButton>
+        <ResourceImportButton busyKey="check-input-pack-inspect" />
+        <ActionButton icon={<SaveAltOutlined />} variant="contained" onClick={() => store.dialogOpen('check-input-pack-export')}>Export…</ActionButton>
       </>}>
       <Section title={t('What is written here')}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.5 }}>
@@ -159,8 +179,9 @@ const CheckInputList = observer(function CheckInputList({ kind }) {
       action={<>
         <PageModeSwitch value={mode} onChange={(next) => uiState.set('check-input-list.mode', next)} label="How they are shown" modeList={LIST_MODE_LIST} />
         <ActionButton icon={<AddOutlined />} variant="contained" busyKey="check-input-create" onClick={() => inputNewOf(kind)}>{INPUT_NEW_LABEL[kind]}</ActionButton>
-        <ActionButton icon={<Inventory2Outlined />} disabled={!list.length} disabledWhy={t('There is none to export yet.')}
-          onClick={() => store.dialogOpen('check-input-pack-export', { chosenList: list.map((one) => ({ kind: one.kind, id: one.id })) })}>Export a pack…</ActionButton>
+        <ResourceImportButton />
+        <ActionButton icon={<SaveAltOutlined />} disabled={!list.length} disabledWhy={t('There is none to export yet.')}
+          onClick={() => store.dialogOpen('check-input-pack-export', { chosenList: list.map((one) => ({ kind: one.kind, id: one.id })) })}>Export…</ActionButton>
       </>}>
       <Section>
         <ItemGallery mode={mode} look={kind === 'plan' ? 'document' : 'card'} itemList={list} itemKey={(row) => row.id} onOpen={(row) => store.go(inputPath(kind, row.id))} tableId={`check-input-${kind}`}
@@ -198,7 +219,7 @@ function CheckInputRemove({ kind, id, name, usedByList = [], onClose }) {
   );
 }
 
-export const checkInputDialogs = { 'check-input-remove': CheckInputRemove, ...checkInputPlanDialogs, ...checkInputActionDialogs, ...checkInputScopeDialogs, ...checkInputChoiceMapDialogs, ...checkInputPackDialogs };
+export const checkInputDialogs = { 'check-input-remove': CheckInputRemove, ...checkInputPlanDialogs, ...checkInputActionDialogs, ...checkInputScopeDialogs, ...checkInputChoiceMapDialogs, ...checkInputPackDialogs, ...checkInputManageDialogs };
 
 export const CheckInputView = observer(function CheckInputView() {
   const [, kind, id] = pathSegmentList(store.path);

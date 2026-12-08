@@ -12,8 +12,8 @@ import Stack from '@mui/material/Stack';
 import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import GridOnOutlined from '@mui/icons-material/GridOnOutlined';
-import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
+import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
 import { ActionButton, ActionMenu, Page, ResourceIcon, Section, StatusChip, TwoLine } from '@wwf971/react-comp-misc/mui';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
@@ -43,14 +43,15 @@ export function InputMoreMenu({ kind, id, name, usedByList = [] }) {
   );
 }
 
-// the buttons every page of a resource has: written as Excel, put into a pack, the rest behind ⋯
+// the buttons every page of a resource has: written as Excel, exported (the panel preparing a pack, with it in
+// the pack to start with and the pack named after it), the rest behind ⋯
 export function InputPageAction({ detail }) {
   const { resource } = detail;
   const name = inputNameOf({ ...resource, nameShown: detail.nameShown }, t);
   return (
     <>
       <ActionButton icon={<GridOnOutlined />} onClick={() => store.dialogOpen('check-input-excel', { resource: { ...resource, nameShown: detail.nameShown } })}>Excel…</ActionButton>
-      <ActionButton icon={<Inventory2Outlined />} onClick={() => store.dialogOpen('check-input-pack-export', { chosenList: [{ kind: resource.kind, id: resource.id }] })}>Export a pack…</ActionButton>
+      <ActionButton icon={<SaveAltOutlined />} onClick={() => store.dialogOpen('check-input-pack-export', { chosenList: [{ kind: resource.kind, id: resource.id }], name })}>Export…</ActionButton>
       <InputMoreMenu kind={resource.kind} id={resource.id} name={name} usedByList={detail.usedByList} />
     </>
   );

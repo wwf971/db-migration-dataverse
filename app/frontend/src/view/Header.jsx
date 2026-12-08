@@ -251,6 +251,8 @@ const HeaderMenus = observer(function HeaderMenus() {
         {/* a pack of Migration check input: taken into its workspace here; read by the migration check from its own pages */}
         {workspace && store.tool === 'check-input' && <FileMenuItem icon={<Inventory2Outlined sx={{ fontSize: 18 }} />} label={t('Import a pack…')} onClick={() => inputPackImportPick()} />}
         {workspace && store.tool === 'check-input' && <FileMenuItem icon={<Inventory2Outlined sx={{ fontSize: 18 }} />} label={t('Export a pack…')} onClick={() => store.dialogOpen('check-input-pack-export')} />}
+        {/* everything the input tool holds, managed in one panel: made, named, put in order, removed, put into a pack */}
+        {workspace && store.tool === 'check-input' && <FileMenuItem icon={<TuneOutlined sx={{ fontSize: 18 }} />} label={t('Manage resources…')} onClick={() => store.dialogOpen('check-input-manage')} />}
         {workspace && <FileMenuItem icon={<SaveAltOutlined sx={{ fontSize: 18 }} />} label={shownKind ? t('Export {name}…', { name: shownName }) : otherExport ? otherExport.label : t('Export…')}
           why={shownKind || otherExport ? '' : t('Shown on the page of a resource kept as a file (a database, a connection, a pool, a migration plan, a migration check plan, a diagram, a report), or of an execution: a report of it')}
           onClick={() => (shownKind ? store.dialogOpen('file-export', { resourceKey: shownKind.key, name: shownName, container: shownKind.container, path: shownPath }) : otherExport.onClick())} />}

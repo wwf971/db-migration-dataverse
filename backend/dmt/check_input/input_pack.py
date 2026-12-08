@@ -1,24 +1,37 @@
-"""A pack of Migration check input (doc/chk_impl_input_format.md#a-pack): resources chosen, written as one
-zip a person sends; read again by the input tool (taken into its workspace) or by the Migration check
-(its own resources made of it: dmt/check/check_input_import.py).
+"""A pack of Migration check input (doc/chk_impl_input_format.md#a-pack): what a person chose of the input
+workspace, written as one zip they send; read again by the input tool (taken into its workspace) or by the
+Migration check (its own resources made of it: dmt/check/check_input_import.py).
 
     {name}.zip
       pack.yaml                 { format: dmt.check-input-pack/1, name, description, written: { time, by,
-                                  version }, resourceList: [{ kind, id, name, file }] }
-      plan/{id}.yaml            each resource as its file in the input workspace: the same text
+                                  version }, resourceList: [{ kind, id, name, file }],
+                                  entryList: [{ type, kind, id, name, file }] }
+      plan/{id}.yaml            each resource of the tool as its file in the input workspace: the same text
       action/{id}.yaml
       scope/{id}.yaml
       choice-map/{id}.yaml
+      resource/{kind}/{key}.yaml|.zip    a base resource (a connection, a pool, a database with what was
+                                read of it, a scope of a database): its resource file (dmt/file, dmt.resource/1),
+                                the very file its own Export writes
+      plugin/{plugin}/{what}/{id}.yaml   a thing a plugin of the tool keeps (a query, a comparison): its file
 
-- **What a resource chosen names goes with it** (pack_select): the actions and scopes of a plan, the
-  option set mappings its actions go through, so a pack is read without anything beside it. What it names
-  and is not here is said (missingList), and the pack is written all the same.
+**A pack carries entries of three types** (input_entry.py): the resources of the tool (`input`), the base
+resources tables are found through (`resource`) and the things of its plugins (`plugin`). `entryList` says
+all of them **in the order the person put them**, each under **the name it was given for the pack** (its
+own, unless changed there); `resourceList` says the resources of the tool alone, as every version wrote
+it. Both are optional tables of contents: the files are the truth.
+
+- **What a resource chosen names goes with it** (pack_select, a pack made of references alone): the actions
+  and scopes of a plan, the option set mappings its actions go through, so a pack is read without anything
+  beside it. A pack made of entries (pack_build_entries) holds exactly what the person listed: what is
+  named and not in it is said (missingList), and the pack is written all the same.
 - **Read**, a pack is checked entry by entry: a file the format refuses is said with why (refusedList)
   and the others are read; an entry climbing out of its folder, or no pack at all, is refused whole.
-- **Taken into a workspace** (pack_import), a resource whose id is free is added; one whose id is here
-  holding the same is left; one here holding something else is, as the person chose, replaced (replace),
-  taken in beside it under an id of its own (copy: what the pack's resources name of it follows), or left
-  (skip).
+- **Taken into a workspace** (pack_import), only what is picked, under the names given: a resource whose id
+  is free is added; one whose id is here holding the same is left; one here holding something else is, as
+  the person chose, replaced (replace), taken in beside it under an id of its own (copy: what the pack's
+  resources name of it follows), or left (skip). A base resource here is never replaced: it is taken in
+  beside (input_entry.resource_entry_import).
 """
 from __future__ import annotations
 
@@ -32,7 +45,7 @@ from dmt import __version__
 from dmt.check_input.input_format import (KIND_ACTION, KIND_CHOICE_MAP, KIND_LABEL, KIND_LIST, KIND_PLAN, KIND_SCOPE, id_check, kind_check, name_shown, reference_list,
                                           resource_check, resource_unknown_key_list)
 from dmt.check_input.input_problem import problem_count_of, problem_list_of
-from dmt.check_input.input_store import InputStore, resource_body, resource_text
+from dmt.check_input.input_store import InputStore, _ref_name_set, resource_body, resource_text
 from dmt.core.error import invalid
 from dmt.util.fileio import yaml_dump, yaml_parse
 from dmt.util.ids import id_new, time_now
@@ -43,7 +56,12 @@ PACK_FORMAT = f'{PACK_FORMAT_PREFIX}{PACK_FORMAT_NUMBER}'
 MANIFEST_NAME = 'pack.yaml'
 EXTENSION = '.zip'
 ENTRY_REGEX = re.compile(r'^(?P<kind>[a-z][a-z-]*)/(?P<id>[a-z0-9][a-z0-9-]{0,63})\.yaml$')
+# a base resource (its resource file) and a thing of a plugin (its file): input_entry.py
+RESOURCE_ENTRY_REGEX = re.compile(r'^resource/(?P<kind>[a-z][a-z-]*)/(?P<key>[A-Za-z0-9][A-Za-z0-9_.-]{0,127})\.(?:yaml|zip)$')
+PLUGIN_ENTRY_REGEX = re.compile(r'^plugin/(?P<plugin>[a-z0-9][a-z0-9-]{0,63})/(?P<what>[a-z0-9][a-z0-9-]{0,63})/(?P<id>[a-z0-9][a-z0-9-]{0,63})\.yaml$')
 ENTRY_SIZE_MAX = 32 * 1024 * 1024
+# a database with everything read of it is a file of many tables
+RESOURCE_ENTRY_SIZE_MAX = 1024 * 1024 * 1024
 ENTRY_COUNT_MAX = 20000
 CONFLICT_LIST = ['copy', 'replace', 'skip']
 MANIFEST_HEADER = ('A pack of Migration check input (doc/chk_impl_input_format.md): resources written with the input tool,\n'
@@ -85,17 +103,22 @@ def pack_select(store: InputStore, ref_list: List[dict], is_named_taken: bool = 
     return {'resourceList': ordered, 'addedList': added, 'missingList': missing}
 
 
-def pack_bytes(resource_list: List[dict], name: str = '', description: str = '') -> Tuple[bytes, dict]:
-    """resources written as the bytes of a pack, with its manifest"""
+def pack_bytes(resource_list: List[dict], name: str = '', description: str = '', file_list: Optional[List[dict]] = None, entry_list: Optional[List[dict]] = None) -> Tuple[bytes, dict]:
+    """resources written as the bytes of a pack, with its manifest. file_list: what it carries beside them,
+    each written as it is ([{ file, data (bytes) }]: a base resource, a thing of a plugin); entry_list:
+    everything it holds in the order the person put it ([{ type, kind, id, name, file }]), else the resources"""
+    listed = [{'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id'], 'file': f'{one["kind"]}/{one["id"]}.yaml'} for one in resource_list]
     manifest = {'format': PACK_FORMAT, 'name': str(name or ''), 'description': str(description or ''),
                 'written': {'time': time_now(), 'by': 'db-migration-tool', 'version': __version__},
-                'resourceList': [{'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id'], 'file': f'{one["kind"]}/{one["id"]}.yaml'} for one in resource_list]}
+                'resourceList': listed, 'entryList': entry_list if entry_list is not None else [{'type': 'input', **one} for one in listed]}
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, 'w', zipfile.ZIP_DEFLATED) as archive:
         head = ''.join(f'# {line}\n' for line in MANIFEST_HEADER.splitlines())
         archive.writestr(MANIFEST_NAME, head + yaml_dump(manifest))
         for one in resource_list:
             archive.writestr(f'{one["kind"]}/{one["id"]}.yaml', resource_text(one))
+        for one in file_list or []:
+            archive.writestr(one['file'], one['data'])
     return stream.getvalue(), manifest
 
 
@@ -115,6 +138,69 @@ def pack_build(store: InputStore, ref_list: List[dict], name: str = '', descript
         if count['error'] or count['warning']:
             problem_list.append({'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id'], **count})
     return {'data': data, 'manifest': manifest, 'addedList': selected['addedList'], 'missingList': selected['missingList'], 'problemList': problem_list}
+
+
+def pack_build_entries(store: InputStore, entry_list: List[dict], name: str = '', description: str = '') -> dict:
+    """A pack of exactly the entries listed, in their order, each under the name given for the pack:
+    { data, manifest, entryList, missingList, problemList }.
+
+        entry_list   [{ type?, kind, id, name? }] (input_entry.ref_check): a resource of the tool, a base
+                     resource, a thing of a plugin; name: what it is called in the pack (its own without one).
+                     A resource of the tool given another name is named so by the others of the pack too
+
+    What a resource of the tool names and the pack lacks is said (missingList: isHere says whether the
+    workspace has it), and the pack written all the same; a resource the format refused is not written"""
+    from dmt.check_input import input_entry as entry
+    seen = set()
+    chosen: List[Tuple[str, str, str, str]] = []
+    for one in entry_list or []:
+        entry_type, kind, rid = entry.ref_check(one)
+        if (entry_type, kind, rid) in seen:
+            continue
+        seen.add((entry_type, kind, rid))
+        chosen.append((entry_type, kind, rid, str((one.get('name') if isinstance(one, dict) else '') or '').strip()))
+    if not chosen:
+        raise invalid('a pack holds at least one thing: choose what goes into it')
+    resource_by: Dict[Tuple[str, str], dict] = {}
+    renamed: List[Tuple[str, str, str]] = []
+    for entry_type, kind, rid, said in chosen:
+        if entry_type != entry.TYPE_INPUT:
+            continue
+        resource = copy.deepcopy(store.get(kind, rid))
+        if resource.get('problem'):
+            raise invalid(f'{name_shown(resource) or rid}: {resource["problem"]}. Put it right or leave it out, then write the pack')
+        if said and said != name_shown(resource):
+            resource['name'] = said
+            renamed.append((kind, rid, said))
+        resource_by[(kind, rid)] = resource
+    # a name given for the pack is the name the other resources of the pack name it by
+    for kind, rid, said in renamed:
+        for other in resource_by.values():
+            _ref_name_set(other, kind, rid, said)
+    project = store.project
+    file_list: List[dict] = []
+    listed: List[dict] = []
+    for entry_type, kind, rid, said in chosen:
+        if entry_type == entry.TYPE_INPUT:
+            resource = resource_by[(kind, rid)]
+            listed.append({'type': entry_type, 'kind': kind, 'id': rid, 'name': name_shown(resource) or rid, 'file': f'{kind}/{rid}.yaml'})
+            continue
+        built = entry.resource_file_build(project, kind, rid, said) if entry_type == entry.TYPE_RESOURCE else entry.plugin_file_build(project, kind, rid, said)
+        file_list.append({'file': built['file'], 'data': built['data']})
+        listed.append({'type': entry_type, 'kind': kind, 'id': rid, 'name': built['name'], 'file': built['file']})
+    resource_list = [resource_by[(one['kind'], one['id'])] for one in listed if one['type'] == entry.TYPE_INPUT]
+    data, manifest = pack_bytes(resource_list, name, description, file_list, listed)
+    missing: List[dict] = []
+    problem_list: List[dict] = []
+    for one in resource_list:
+        for ref_kind, ref_id, ref_name, where in reference_list(one):
+            if (ref_kind, ref_id) not in resource_by:
+                missing.append({'kind': ref_kind, 'id': ref_id, 'name': ref_name or ref_id, 'where': where, 'isHere': bool(store.find(ref_kind, ref_id)),
+                                'by': {'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id']}})
+        count = problem_count_of(problem_list_of(one, store.find))
+        if count['error'] or count['warning']:
+            problem_list.append({'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id'], **count})
+    return {'data': data, 'manifest': manifest, 'entryList': listed, 'addedList': [], 'missingList': missing, 'problemList': problem_list}
 
 
 def pack_is(data: bytes) -> bool:
@@ -152,6 +238,7 @@ def pack_read(data: bytes, file_name: str = '') -> dict:
         if number > PACK_FORMAT_NUMBER:
             raise invalid(f'the pack is written in the format {manifest["format"]}, which this version of the tool does not read yet (it reads up to {PACK_FORMAT}): update the tool')
         resource_list, refused_list, note_list = [], [], []
+        carried_by: Dict[str, dict] = {}
         seen = set()
         for info in info_list:
             name = info.filename
@@ -161,7 +248,14 @@ def pack_read(data: bytes, file_name: str = '') -> dict:
                 raise invalid(f'the pack names a file outside itself ({name}): it is not read')
             found = ENTRY_REGEX.match(name)
             if not found or found.group('kind') not in KIND_LIST:
-                note_list.append(f'{name} is no resource of the input tool: left out')
+                # a base resource or a thing of a plugin the pack carries: read as its own file says it
+                carried = _carried_read(archive, info, name)
+                if carried is None:
+                    note_list.append(f'{name} is no resource of the input tool: left out')
+                elif carried.get('why'):
+                    refused_list.append(carried)
+                else:
+                    carried_by[carried['id']] = carried
                 continue
             kind, rid = found.group('kind'), found.group('id')
             try:
@@ -182,7 +276,50 @@ def pack_read(data: bytes, file_name: str = '') -> dict:
             note_list.append(f'the pack says it holds {one.get("name") or one.get("id")} ({one.get("kind")}), and does not')
     resource_list.sort(key=lambda one: (KIND_LIST.index(one['kind']), str(one.get('timeCreated') or ''), one['id']))
     return {'fileName': file_name, 'manifest': {key: manifest.get(key) for key in ('format', 'name', 'description', 'written')}, 'resourceList': resource_list,
-            'refusedList': refused_list, 'noteList': note_list}
+            'refusedList': refused_list, 'noteList': note_list, 'carriedList': list(carried_by.values()),
+            'entryOrder': _entry_order(manifest, resource_list, list(carried_by.values()))}
+
+
+def _carried_read(archive: zipfile.ZipFile, info: zipfile.ZipInfo, name: str) -> Optional[dict]:
+    """a base resource (resource/{kind}/{key}.yaml|zip) or a thing of a plugin (plugin/{plugin}/{what}/{id}.yaml)
+    a pack carries, read: its entry (input_entry.py); { file, kind, id, why } when its file is not read;
+    None when the entry is neither"""
+    from dmt.check_input import input_entry as entry
+    found = RESOURCE_ENTRY_REGEX.match(name)
+    if found:
+        try:
+            if info.file_size > RESOURCE_ENTRY_SIZE_MAX:
+                raise invalid('it is larger than a file of a resource may be')
+            return entry.resource_entry_read(name, archive.read(name))
+        except Exception as error:
+            return {'file': name, 'kind': found.group('kind'), 'id': found.group('key'), 'why': str(getattr(error, 'message', None) or error)}
+    found = PLUGIN_ENTRY_REGEX.match(name)
+    if found:
+        try:
+            return entry.plugin_entry_read(name, found.group('plugin'), found.group('what'), found.group('id'), yaml_parse(_entry_text(archive, name)))
+        except Exception as error:
+            return {'file': name, 'kind': f'{found.group("plugin")}.{found.group("what")}', 'id': found.group('id'), 'why': str(getattr(error, 'message', None) or error)}
+    return None
+
+
+def _entry_order(manifest: dict, resource_list: List[dict], carried_list: List[dict]) -> List[str]:
+    """the ids of everything a pack holds, in the order its manifest lists them (entryList: the order the
+    person put them); what the manifest does not list comes after, the resources of the tool first"""
+    from dmt.check_input import input_entry as entry
+    held = [entry.entry_id(entry.TYPE_INPUT, one['kind'], one['id']) for one in resource_list] + [one['id'] for one in carried_list]
+    held_set = set(held)
+    out: List[str] = []
+    for one in manifest.get('entryList') or []:
+        if not isinstance(one, dict):
+            continue
+        try:
+            entry_type, kind, rid = entry.ref_check(one)
+        except Exception:
+            continue
+        said = entry.entry_id(entry_type, kind, rid)
+        if said in held_set and said not in out:
+            out.append(said)
+    return out + [one for one in held if one not in out]
 
 
 def _entry_text(archive: zipfile.ZipFile, name: str) -> str:
@@ -201,28 +338,58 @@ def pack_find(pack: dict):
     return lambda kind, rid: by.get((kind, rid))
 
 
-def pack_describe(pack: dict, store: Optional[InputStore] = None) -> dict:
+def pack_describe(pack: dict, store: Optional[InputStore] = None, project=None, tool: str = 'check-input') -> dict:
     """what a pack holds, for a person to look at before anything is written: each resource with what it
-    is, its problems, and (store given) what it is to the workspace: new, the same as here, or differing"""
+    is, its problems, and (store given) what it is to the workspace: new, the same as here, or differing.
+
+    entryList says everything the pack holds in its order, the base resources and the things of plugins
+    it carries too: [{ id, type, kind, key, name, summary, state?, nameHere?, why?, error, warning,
+    namedList }]. state and why (it cannot be taken, in words) are said against a workspace: the input
+    one (store), or the one of another tool reading the pack (project, tool)"""
+    from dmt.check_input import input_entry as entry
     find = pack_find(pack)
+    project = project if project is not None else (store.project if store is not None else None)
     out = []
+    by_id: Dict[str, dict] = {}
+    carried_id_set = {one['id'] for one in pack.get('carriedList') or []}
     for one in pack['resourceList']:
         count = problem_count_of(problem_list_of(one, find))
-        entry = {'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id'], 'summary': summary_text(one), **count}
+        said = {'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id'], 'summary': summary_text(one), **count}
         if store is not None:
             here = store.find(one['kind'], one['id'])
-            entry['state'] = 'new' if not here else 'same' if not here.get('problem') and resource_body(here) == resource_body(one) else 'differs'
+            said['state'] = 'new' if not here else 'same' if not here.get('problem') and resource_body(here) == resource_body(one) else 'differs'
             if here:
-                entry['nameHere'] = name_shown(here) or here['id']
-        out.append(entry)
+                said['nameHere'] = name_shown(here) or here['id']
+        out.append(said)
+        named = [entry.entry_id(entry.TYPE_INPUT, ref_kind, ref_id) for ref_kind, ref_id, _name, _where in reference_list(one) if find(ref_kind, ref_id)]
+        by_id[entry.entry_id(entry.TYPE_INPUT, one['kind'], one['id'])] = {**said, 'id': entry.entry_id(entry.TYPE_INPUT, one['kind'], one['id']), 'type': entry.TYPE_INPUT, 'key': one['id'],
+                                                                             'isUnnamed': not name_shown(one), 'namedList': list(dict.fromkeys(named)), 'canReplace': True}
+    for one in pack.get('carriedList') or []:
+        said = {'id': one['id'], 'type': one['type'], 'kind': one['kind'], 'key': one['key'], 'name': one['name'], 'file': one['file'], 'error': 0, 'warning': 0, 'namedList': [],
+                'kindLabel': entry.kind_label(one['type'], one['kind']), 'summary': ''}
+        if one['type'] == entry.TYPE_RESOURCE:
+            held = one['pack'].get('heldBy') or {}
+            if held:
+                said['heldBy'] = {'kind': held.get('kind') or '', 'key': held.get('key') or '', 'name': held.get('name') or ''}
+            said['itemCount'] = len(one['pack'].get('itemList') or [])
+            if project is not None:
+                said.update(entry.resource_entry_state(project, one, tool, carried_id_set))
+        else:
+            said.update({'plugin': one['plugin'], 'what': one['what']})
+            if project is not None:
+                said.update(entry.plugin_entry_state(project, one, tool))
+                said['canReplace'] = True
+        by_id[one['id']] = said
     missing = []
     for one in pack['resourceList']:
         for ref_kind, ref_id, ref_name, where in reference_list(one):
             if not find(ref_kind, ref_id):
                 is_here = bool(store and store.find(ref_kind, ref_id))
                 missing.append({'kind': ref_kind, 'id': ref_id, 'name': ref_name or ref_id, 'where': where, 'isHere': is_here, 'by': {'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id']}})
+    order = pack.get('entryOrder') or list(by_id)
     return {'fileName': pack.get('fileName') or '', 'manifest': pack['manifest'], 'resourceList': out, 'refusedList': pack['refusedList'], 'noteList': pack['noteList'], 'missingList': missing,
-            'countByKind': {kind: sum(1 for one in out if one['kind'] == kind) for kind in KIND_LIST}}
+            'countByKind': {kind: sum(1 for one in out if one['kind'] == kind) for kind in KIND_LIST},
+            'entryList': [by_id[one] for one in order if one in by_id]}
 
 
 def summary_text(resource: dict) -> str:
@@ -247,15 +414,41 @@ def summary_text(resource: dict) -> str:
     return ''
 
 
-def pack_import(store: InputStore, pack: dict, on_conflict: str = 'copy', pick_list: Optional[List[dict]] = None) -> dict:
-    """The resources of a pack taken into the workspace: { importedList: [{ kind, id, name, state, idBefore? }] },
-    state added | replaced | copied | same | skipped. pick_list: only these of the pack ([{ kind, id }])"""
+def pack_import(store: InputStore, pack: dict, on_conflict: str = 'copy', pick_list: Optional[List[Any]] = None, name_by: Optional[Dict[str, str]] = None) -> dict:
+    """What is picked of a pack taken into the workspace: { importedList: [{ entryId, type, kind, id, name,
+    state, idBefore?, path? }], noteList, count }, state added | replaced | copied | same | skipped.
+
+        pick_list   only these of the pack: entries ({ type?, kind, id } or their ids as texts; one saying
+                    no type is a resource of the tool). None: everything it holds
+        name_by     { entry id: the name it gets here }: its own without one. A resource of the tool given
+                    another name is named so by the others taken in with it
+
+    The resources of the tool first (what names one taken in under another id follows it), then the base
+    resources, what is named before what names it, then the things of the plugins: a base resource taken in
+    under another key is named by that key by what is taken in after it"""
+    from dmt.check_input import input_entry as entry
     if on_conflict not in CONFLICT_LIST:
         raise invalid(f'a resource already here is taken as one of {", ".join(CONFLICT_LIST)}')
-    picked = {ref_check(ref) for ref in pick_list} if pick_list is not None else None
-    taken = [copy.deepcopy(one) for one in pack['resourceList'] if picked is None or (one['kind'], one['id']) in picked]
-    if not taken:
+    name_by = {str(key): str(value).strip() for key, value in (name_by or {}).items() if str(value or '').strip()}
+    picked = None
+    if pick_list is not None:
+        picked = []
+        for ref in pick_list:
+            said = entry.entry_id(*entry.ref_check(ref))
+            if said not in picked:
+                picked.append(said)
+    input_id = lambda one: entry.entry_id(entry.TYPE_INPUT, one['kind'], one['id'])  # noqa: E731
+    taken = [copy.deepcopy(one) for one in pack['resourceList'] if picked is None or input_id(one) in picked]
+    carried = [one for one in pack.get('carriedList') or [] if picked is None or one['id'] in picked]
+    if not taken and not carried:
         raise invalid('nothing of the pack was chosen')
+    # a name given here is the name the others taken in name it by
+    for one in taken:
+        said = name_by.get(input_id(one))
+        if said and said != name_shown(one):
+            one['name'] = said
+            for other in taken:
+                _ref_name_set(other, one['kind'], one['id'], said)
     # first what each becomes, so that what names a resource taken in under another id follows it
     plan: List[Tuple[dict, str, str]] = []
     id_after: Dict[Tuple[str, str], str] = {}
@@ -273,19 +466,30 @@ def pack_import(store: InputStore, pack: dict, on_conflict: str = 'copy', pick_l
             state = 'copied'
             id_after[(one['kind'], one['id'])] = id_new()
         plan.append((one, state, id_after.get((one['kind'], one['id']), one['id'])))
-    out = []
+    done: Dict[str, dict] = {}
     for one, state, rid in plan:
         before = one['id']
+        said = {'entryId': input_id(one), 'type': entry.TYPE_INPUT, 'kind': one['kind']}
         if state in ('same', 'skipped'):
-            out.append({'kind': one['kind'], 'id': before, 'name': name_shown(one) or before, 'state': state})
+            done[said['entryId']] = {**said, 'id': before, 'name': name_shown(one) or before, 'state': state, 'path': f'/check-input/{one["kind"]}/{before}'}
             continue
         _reference_follow(one, id_after)
         one['id'] = rid
         if state == 'copied':
             one['timeCreated'] = time_now()
         written = store.write({**one, 'timeUpdated': one.get('timeUpdated') or time_now()})
-        out.append({'kind': written['kind'], 'id': written['id'], 'name': name_shown(written) or written['id'], 'state': state, **({'idBefore': before} if rid != before else {})})
-    return {'importedList': out, 'refusedList': pack['refusedList'], 'noteList': pack['noteList'],
+        done[said['entryId']] = {**said, 'id': written['id'], 'name': name_shown(written) or written['id'], 'state': state, 'path': f'/check-input/{written["kind"]}/{written["id"]}',
+                                 **({'idBefore': before} if rid != before else {})}
+    note_list = list(pack['noteList'])
+    if carried:
+        project = store.project
+        resource_out, key_after = entry.resource_entry_import(project, [one for one in carried if one['type'] == entry.TYPE_RESOURCE], entry.TOOL_ID, on_conflict, name_by, note_list)
+        plugin_out = entry.plugin_entry_import(project, [one for one in carried if one['type'] == entry.TYPE_PLUGIN], entry.TOOL_ID, on_conflict, name_by, key_after, note_list)
+        for one in resource_out + plugin_out:
+            done[one['entryId']] = one
+    order = picked if picked is not None else (pack.get('entryOrder') or list(done))
+    out = [done[one] for one in order if one in done] + [one for key, one in done.items() if key not in order]
+    return {'importedList': out, 'refusedList': pack['refusedList'], 'noteList': note_list,
             'count': {state: sum(1 for one in out if one['state'] == state) for state in ('added', 'replaced', 'copied', 'same', 'skipped')}}
 
 
@@ -307,8 +511,9 @@ def _reference_follow(resource: dict, id_after: Dict[Tuple[str, str], str]) -> N
 
 
 def pack_file_name(name: str, resource_list: List[dict]) -> str:
-    """the name a pack is written under when none is given: its own, else its only resource's, else what it is"""
-    said = name or (name_shown(resource_list[0]) if len(resource_list) == 1 else '')
+    """the name a pack is written under when none is given: its own, else its only thing's, else what it is"""
+    only = resource_list[0] if len(resource_list) == 1 else None
+    said = name or ((only.get('name') if only.get('type') else name_shown(only)) if only else '')
     text = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', '-', str(said or '')).strip(' .-')
     return f'{text[:100] or "migration-check-input"}{EXTENSION}'
 
