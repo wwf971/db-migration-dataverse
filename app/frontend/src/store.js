@@ -102,6 +102,9 @@ export class AppStore {
   // path up (a resource of another tool named on a page)
   graphByTool = {};
   graph = new ResourceGraph();
+  // the workspace those graphs were read of (its id): what the side panel keeps by workspace follows the
+  // graph drawn, never the workspace just opened whose resources are still being read
+  graphWorkspaceId = '';
   databaseList = [];
   connectionList = [];
   poolList = [];
@@ -397,6 +400,7 @@ export class AppStore {
         // what was read of the mode left is gone at once: a page never draws another workspace's resources
         this.graphByTool = {};
         this.graph = new ResourceGraph();
+        this.graphWorkspaceId = '';
         this.databaseList = []; this.connectionList = []; this.poolList = []; this.planList = []; this.execList = []; this.migReportList = []; this.diagramList = [];
         this.checkPlanList = []; this.checkExecList = []; this.fileList = []; this.sqlQueryList = []; this.sqlGroupList = []; this.sqlTsqlList = []; this.inputResourceList = [];
         this.messageList = [];
@@ -623,6 +627,7 @@ export class AppStore {
 
   async refresh() {
     if (!this.projectRoot) return;
+    const workspaceId = this.workspace?.id || this.workspace?.root || '';
     // each tool the executable holds reads its own resources (one holding the SQL tool alone asks
     // nothing of the migration); the tools working on databases share the base resources
     const has = (tool) => this.toolList.includes(tool);
@@ -657,6 +662,7 @@ export class AppStore {
       const edgeSeen = new Set();
       const edgeList = graphList.flatMap((graph) => graph.edgeList).filter((edge) => { const key = `${edge.source}>${edge.target}>${edge.label}`; return !edgeSeen.has(key) && edgeSeen.add(key); });
       this.graph = new ResourceGraph({ nodeList, edgeList });
+      this.graphWorkspaceId = workspaceId;
       this.refreshCount += 1;
       this.databaseList = database.databaseList;
       this.connectionList = connection.connectionList;

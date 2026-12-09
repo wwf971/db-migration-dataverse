@@ -50,17 +50,63 @@ export const FILTER_ID = 'filter';
 export const FILTER_TARGET_ID = 'filter-target';
 // what stands over the tables, beside each other: never read as a column of cards by the lane router
 export const LABEL_ID_LIST = [SETTINGS_ID, IDENTIFY_ID, FILTER_ID, FILTER_TARGET_ID];
-// how a row finds its row, drawn: lines in a look of their own (their ids start with identify:),
-// between handles of their own on the rows of the key (identifyHandleOf), through the operator AND
-// (IDENTIFY_AND_ID) when the key is of several columns
+// how a row finds its row, drawn: lines and nodes in a look of their own (their ids start with identify:):
+// a much thicker line, never dashed (the user, 2026-12-09), from handles of their own on the rows it is
+// found by (identifyHandleOf: where the handle of the row stands; identifyOutHandleOf: the same place of
+// the target, a line leaving it), each pair of columns a node 同じ値 when there are several, joined by
+// AND (or the expression's groups) into the node 対応している行と判定
 export const IDENTIFY_AND_ID = 'identify:and';
 export const IDENTIFY_COLOR = '#d97706';
-export const IDENTIFY_LINE_STYLE = { stroke: IDENTIFY_COLOR, strokeWidth: 2.25, strokeDasharray: '10 3 2 3' };
+export const IDENTIFY_LINE_STYLE = { stroke: IDENTIFY_COLOR, strokeWidth: 4.5 };
 export const identifyHandleOf = (logical) => `k-${logical}`;
+export const identifyOutHandleOf = (logical) => `ko-${logical}`;
 export const lineIsIdentify = (line) => String(line?.id ?? '').startsWith('identify:');
-// an end of a line on a handle only the lines of the key use
-const endIsKeyHandle = (end) => String(end?.handleId ?? '').startsWith('k-');
-const identifySignature = (connections) => JSON.stringify((connections ?? []).filter(lineIsIdentify).map((line) => [line.id, line.source, line.target]));
+// which rows are checked, drawn: from handles at the outer side of each table (the source's left, the
+// target's right) on the columns a condition reads, into its condition and the groups of its expression,
+// to the node 比べる行 of that side (filterHandleOf; ids starting filter:)
+export const FILTER_COLOR = '#0284c7';
+export const FILTER_LINE_STYLE = { stroke: FILTER_COLOR, strokeWidth: 2.5 };
+export const filterHandleOf = (logical) => `f-${logical}`;
+export const lineIsFilter = (line) => String(line?.id ?? '').startsWith('filter:');
+// a line drawn from what the action says and never changed in the scene: how a row finds its row, which
+// rows are checked
+export const lineIsDrawnOnly = (line) => lineIsIdentify(line) || lineIsFilter(line);
+export const nodeIsDrawnOnly = (id) => /^(identify|filter):/.test(String(id ?? ''));
+// the kinds of lines the legend of an action shows and hides (CardLegend toggleKey, a line's legendKey)
+export const LEGEND_KEY = { rule: 'rule', identify: 'identify', filter: 'filter', constant: 'constant', abandon: 'abandon' };
+const TONE_COLOR_TEAL = '#0d9488';
+// the legend of an action, pinned to the corner of the canvas: the kinds of lines the scene draws, each with
+// its check box showing or hiding that kind (the user, 2026-12-09), the box of its title every kind at once.
+// **Only the kinds drawn** (the user, 2026-12-09: a kind with nothing to plot is not listed): a line or a node
+// of that kind in the scene (its legendKey); none: no legend. legendFollow keeps it so for every draft
+export const LEGEND_ID = 'legend';
+const LEGEND_ITEM_LIST = [
+  [LEGEND_KEY.rule, 'How a column is compared', { color: TONE_COLOR_TEAL, width: 1.75 }],
+  [LEGEND_KEY.identify, 'Rows found by', { color: IDENTIFY_COLOR, width: 4.5 }],
+  [LEGEND_KEY.filter, 'Rows checked', { color: FILTER_COLOR, width: 2.5 }],
+  [LEGEND_KEY.constant, 'constant', { color: '#2563eb', width: 1.75 }],
+  [LEGEND_KEY.abandon, 'not compared', { color: '#94a3b8', width: 1.75, dash: '4 4' }],
+];
+const legendKeySetOf = (diagram) => new Set([...(diagram.connections ?? []), ...(diagram.nodes ?? [])].map((one) => one.legendKey).filter(Boolean));
+export function actionLegendOf(diagram, { word = (text) => text } = {}) {
+  const keySet = legendKeySetOf(diagram);
+  const itemList = LEGEND_ITEM_LIST.filter(([key]) => keySet.has(key)).map(([key, label, line]) => ({ id: key, label: word(label), line, toggleKey: key }));
+  if (!itemList.length) return null;
+  return { id: LEGEND_ID, renderer: { type: 'card-legend' }, position: { x: 0, y: 0 }, pin: 'top-right', isPositionLocked: true, handles: [],
+    data: { title: word('Kinds of lines'), groupList: [{ id: 'line', itemList }] } };
+}
+// the legend of a draft as its lines and nodes now are: answers the nodes (the legend first), and whether it changed
+export function legendFollow(nodes, connections, { word } = {}) {
+  const rest = (nodes ?? []).filter((node) => node.id !== LEGEND_ID);
+  const before = (nodes ?? []).find((node) => node.id === LEGEND_ID);
+  const legend = actionLegendOf({ nodes: rest, connections }, { word });
+  const keysOf = (node) => (node?.data?.groupList?.[0]?.itemList ?? []).map((item) => item.id).join('|');
+  if (keysOf(legend) === keysOf(before)) return { nodes, isChanged: false };
+  return { nodes: legend ? [legend, ...rest] : rest, isChanged: true };
+}
+// an end of a line on a handle only the drawn lines use
+const endIsKeyHandle = (end) => /^(k|ko|f)-/.test(String(end?.handleId ?? ''));
+const identifySignature = (connections) => JSON.stringify((connections ?? []).filter(lineIsDrawnOnly).map((line) => [line.id, line.source, line.target]));
 // the cards 廃棄 of the view drawing what is not compared: a line from a column to one is that column
 // not compared (abandoned). Each such column ends at a 廃棄 of its own, one under another in the order
 // of the columns, so each line has a stretch of its own for its label; under them the 廃棄 a line is
@@ -73,7 +119,7 @@ export const abandonIdOf = (column) => `${ABANDON_ID}:${column}`;
 export const isAbandonId = (id) => id === ABANDON_ID || String(id ?? '').startsWith(`${ABANDON_ID}:`);
 // a card 廃棄; stack: where the first stands (the one a line is drawn to keeps it, for the draft)
 export function abandonNodeOf(id, position, { word = (text) => text, stack } = {}) {
-  return { id, renderer: { type: 'operator-abandon' }, position, size: { ...ABANDON_SIZE }, isPositionLocked: true, data: { name: word(id === ABANDON_ID ? 'Abandon a column' : 'Abandon'), ...(stack ? { stack } : {}) },
+  return { id, renderer: { type: 'operator-abandon' }, position, size: { ...ABANDON_SIZE }, isPositionLocked: true, legendKey: LEGEND_KEY.abandon, data: { name: word(id === ABANDON_ID ? 'Abandon a column' : 'Abandon'), ...(stack ? { stack } : {}) },
     handles: [{ id: ABANDON_HANDLE, direction: 'in', anchor: { side: 'left' }, isMarkerHidden: false }] };
 }
 // the cards 廃棄 of a diagram as its lines want them: one per column whose line ends at its own, in
@@ -205,9 +251,12 @@ export function sceneRouteApply(diagram) {
   const connections = diagram.connections ?? [];
   if (connections.length === 0) return diagram;
   const routedIdSet = new Set([...LABEL_ID_LIST, SWITCH_TITLE_EDIT_ID]);
-  const routed = diagramArrangeApply({ defaults: diagram.defaults ?? SCENE_DEFAULTS, nodes: diagram.nodes.filter((node) => !routedIdSet.has(node.id)), connections }, diagramArrangerLanesAcross,
+  // a node pinned to a corner of the canvas (a legend) is no card the lines pass
+  const routed = diagramArrangeApply({ defaults: diagram.defaults ?? SCENE_DEFAULTS, nodes: diagram.nodes.filter((node) => !routedIdSet.has(node.id) && !node.pin), connections }, diagramArrangerLanesAcross,
     { registry: powerPlatformNodeRegistry, laneMargin: LANE_MARGIN, labelBand: true }).diagram;
-  return { ...diagram, connections: routed.connections };
+  // what the router leaves out of a line it routes, kept: the kind of line a legend shows or hides
+  const legendKeyBy = new Map(connections.filter((line) => line.legendKey).map((line) => [line.id, line.legendKey]));
+  return { ...diagram, connections: routed.connections.map((line) => (legendKeyBy.has(line.id) && !line.legendKey ? { ...line, legendKey: legendKeyBy.get(line.id) } : line)) };
 }
 
 // ---------- reading a draft
@@ -245,8 +294,8 @@ function nameFollow(value, before) {
 // the source column a line leaves from, and where it ends: { column (its id), end (the node it ends
 // on), handleId }, or null for a line not leaving a column of the source (a constant's)
 export function lineColumnOf(line) {
-  // a line of the key is no rule of a column
-  if (lineIsIdentify(line)) return null;
+  // a line of the key, or of a condition, is no rule of a column
+  if (lineIsDrawnOnly(line)) return null;
   const [end, other] = endsOf(line, SOURCE_ID);
   if (!end) return null;
   return { column: String(end.handleId).slice(2), end: other?.nodeId ?? null, handleId: other?.handleId ?? null };
@@ -268,28 +317,31 @@ export function actionLinesDecorate(diagram, { word = (text) => text, plan = {} 
   const wordOfWay = { ...(source?.data?.fieldExtraList ?? []).find((field) => field.id === 'compare')?.valueLabels };
   let isChanged = false;
   const connections = (diagram.connections ?? []).map((line) => {
-    // how a row finds its row keeps the look it was built with
-    if (lineIsIdentify(line)) return line;
+    // how a row finds its row, and which rows are checked, keep the look they were built with
+    if (lineIsDrawnOnly(line)) return line;
     const at = lineColumnOf(line);
     let style;
     let text;
+    let legendKey;
     if (at) {
       const column = columnBy.get(at.column);
       const way = column?.compare ?? WAY_NONE;
       const rule = ruleOfLine(line, column, plan);
       style = way === WAY_IGNORE ? { ...lineStyleOf(wayColorOf(way)), strokeDasharray: '4 4' } : lineStyleOf(wayColorOf(way === WAY_NONE ? 'same' : way));
+      legendKey = way === WAY_IGNORE ? LEGEND_KEY.abandon : LEGEND_KEY.rule;
       if (way === WAY_IGNORE) text = shorten(String(rule?.reason ?? column?.reason ?? '').trim()) || word('not compared');
       else text = rule ? compareShortOf({ ...rule, source: at.column }, word) : column?.compareLabels?.[way] ?? wordOfWay[way] ?? word(way);
     } else if (endsOf(line, TARGET_ID)[0]) {
       style = lineStyleOf(CONST_COLOR);
       text = word('constant');
+      legendKey = LEGEND_KEY.constant;
     } else return line;
     // where the arranger put it stays (it moves a label off a card or another label only)
     // where the router put it stays: its distance in the band beside the source, else its part of the line
     const label = { ...line.label, text, position: line.label?.position ?? LINE_LABEL_POSITION };
-    if (JSON.stringify(line.style) === JSON.stringify(style) && line.label?.text === label.text && line.label?.position === label.position) return line;
+    if (JSON.stringify(line.style) === JSON.stringify(style) && line.label?.text === label.text && line.label?.position === label.position && line.legendKey === legendKey) return line;
     isChanged = true;
-    return { ...line, style, label };
+    return { ...line, style, label, legendKey };
   });
   return { connections, isChanged };
 }
@@ -318,12 +370,13 @@ export function actionDraftReact(value, before, { word = (text) => text, plan = 
   // let go on a handle of theirs is meant for that row, so it ends at the handle of its column (taken
   // away where that one has its line already); one drawn to the operator AND is taken away
   if (identifySignature(connections) !== identifySignature(before?.connections)) {
-    connections = [...connections.filter((line) => !lineIsIdentify(line)), ...(before?.connections ?? []).filter(lineIsIdentify)];
+    connections = [...connections.filter((line) => !lineIsDrawnOnly(line)), ...(before?.connections ?? []).filter(lineIsDrawnOnly)];
     isChanged = true;
   }
-  const endOfColumn = (end) => (endIsKeyHandle(end) ? { ...end, handleId: columnHandleOf(String(end.handleId).slice(2)) } : end);
-  for (const line of connections.filter((one) => !lineIsIdentify(one))) {
-    const isAtAnd = line.source?.nodeId === IDENTIFY_AND_ID || line.target?.nodeId === IDENTIFY_AND_ID;
+  const endOfColumn = (end) => (endIsKeyHandle(end) ? { ...end, handleId: columnHandleOf(String(end.handleId).replace(/^(k|ko|f)-/, '')) } : end);
+  for (const line of connections.filter((one) => !lineIsDrawnOnly(one))) {
+    // a line drawn to a node of what is drawn only (a 同じ値, an operator, 比べる行) is taken away
+    const isAtAnd = nodeIsDrawnOnly(line.source?.nodeId) || nodeIsDrawnOnly(line.target?.nodeId);
     if (!isAtAnd && !endIsKeyHandle(line.source) && !endIsKeyHandle(line.target)) continue;
     const moved = { ...line, source: endOfColumn(line.source), target: endOfColumn(line.target) };
     const isTaken = moved.source?.nodeId === SOURCE_ID && connections.some((one) => one !== line && one.source?.nodeId === SOURCE_ID && one.source.handleId === moved.source.handleId);
@@ -391,8 +444,9 @@ export function actionDraftReact(value, before, { word = (text) => text, plan = 
   }
   const stacked = abandonStackOf(value.nodes ?? [], connections, source.data.columns.map((column) => column.id), { word });
   const decorated = actionLinesDecorate({ ...value, nodes: stacked.nodes, connections }, { word, plan });
-  if (!isChanged && !decorated.isChanged && !stacked.isChanged) return undefined;
-  const next = { ...value, nodes: stacked.nodes, connections: decorated.connections };
+  const legend = legendFollow(stacked.nodes, decorated.connections, { word });
+  if (!isChanged && !decorated.isChanged && !stacked.isChanged && !legend.isChanged) return undefined;
+  const next = { ...value, nodes: legend.nodes, connections: decorated.connections };
   return endsSignature(next.connections) !== endsSignature(before?.connections) ? sceneRouteApply(next) : next;
 }
 

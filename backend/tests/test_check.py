@@ -583,6 +583,49 @@ class TestRule(CheckCase):
         self.assertEqual({key: receipt['sampleList']['failed'][0].get(key) for key in ('cause', 'columnList')}, {'cause': 'key-empty', 'columnList': ['new_code']})
         self.assertEqual(receipt['keyIndex']['duplicateCount'], 1)
 
+    def test_rows_found_by_an_expression_are_one_row_or_said_why(self):
+        """how a row is found is a query answering one row of the target: pairs of columns joined by and,
+        or, not; none is missing, several ambiguous, a row whose values are all empty not judged"""
+        cloud = self.store('cloud')
+        twice = cloud.row_all('new_propertymaster')[0]
+        again_id = str(uuid.uuid4())
+        cloud.bulk_insert('new_propertymaster', [{'new_propertymasterid': again_id, 'new_code': twice['new_code'].lower(), 'new_name': 'the same code again'}])
+        legacy = self.store('legacy')
+        nameless = next(row for row in legacy.row_all('new_propertymaster') if row['new_code'] != twice['new_code'])
+        legacy.bulk_insert('new_propertymaster', [{**nameless, 'new_code': '', 'new_name': ''}])
+        in_cloud = {(row['new_code'].lower(), row['new_name']) for row in cloud.row_all('new_propertymaster')}
+        found_count = sum(1 for row in legacy.row_all('new_propertymaster') if (str(row['new_code']).lower(), row['new_name']) in in_cloud)
+        code, name = {'source': 'new_code', 'target': 'new_code'}, {'source': 'new_name', 'target': 'new_name'}
+        pid = self.plan_of_pair('new_propertymaster', 'new_propertymaster', identify={'from': 'inline', 'by': 'expression', 'expression': {'op': 'and', 'itemList': [code, name]}},
+                                column={'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]})
+        aid = plan_get(self.project, pid)['actionList'][0]['id']
+        got = plan_action_get(self.project, pid, aid)
+        self.assertEqual((got['resolved']['identify']['by'], [one['target'] for one in got['resolved']['identify']['columnList']]), ('expression', ['new_code', 'new_name']))
+        # the code and the name together tell apart the two rows of one code
+        receipt = run_to_end(self.project, pid).report()['actionList'][0]
+        count = receipt['count']
+        self.assertEqual((count['ambiguous'], count['failed'], count['same'], count['missing']), (0, 1, found_count, 20 - 1 - found_count))
+        self.assertEqual({key: receipt['sampleList']['failed'][0].get(key) for key in ('cause', 'columnList')}, {'cause': 'key-empty', 'columnList': ['new_code', 'new_name']})
+        self.assertEqual(receipt['keyIndex'], {'rowCount': 11, 'emptyCount': 0, 'duplicateCount': 0})
+        # the code or the name: the two rows of the code
+        action = got['action']
+        plan_action_set(self.project, pid, aid, {**action, 'identify': {'from': 'inline', 'by': 'expression', 'expression': {'op': 'or', 'itemList': [code, name]}}})
+        receipt = run_to_end(self.project, pid).report()['actionList'][0]
+        ambiguous = receipt['sampleList']['ambiguous'][0]
+        self.assertEqual((receipt['count']['ambiguous'], ambiguous['targetCount'], sorted(ambiguous['targetIdList'])), (1, 2, sorted([twice['new_propertymasterid'].lower(), again_id.lower()])))
+        # the code and not the name: the other row of the code alone, compared and different; no other row of a code found
+        plan_action_set(self.project, pid, aid, {**action, 'identify': {'from': 'inline', 'by': 'expression', 'expression': {'op': 'and', 'itemList': [code, {'op': 'not', 'itemList': [name]}]}}})
+        receipt = run_to_end(self.project, pid).report()['actionList'][0]
+        self.assertEqual({key: receipt['count'][key] for key in ('same', 'different', 'missing', 'ambiguous', 'failed')}, {'same': 0, 'different': 1, 'missing': 18, 'ambiguous': 0, 'failed': 1})
+        self.assertEqual(receipt['sampleList']['different'][0]['targetId'], again_id.lower())
+        # tried on its first rows: the index of the target read all the same
+        self.assertEqual(self.call('check/plan/action/run', id=pid, action=aid, rowMax=3)['receipt']['count']['read'], 3)
+        # a column it names that the table does not have leaves the action out
+        plan_action_set(self.project, pid, aid, {**action, 'identify': {'from': 'inline', 'by': 'expression', 'expression': {'op': 'or', 'itemList': [code, {'source': 'new_name', 'target': 'new_nothing'}]}}})
+        plan = plan_get(self.project, pid)
+        self.assertTrue(plan['actionList'][0]['isLeftOut'])
+        self.assertIn(('column-missing', 'new_nothing', 'action'), [(one['kind'], one.get('column'), one.get('effect')) for one in plan['dependList']])
+
     def test_every_way_a_column_is_judged_the_same(self):
         legacy, cloud = self.store('legacy'), self.store('cloud')
         unit = legacy.row_all('new_unit')[0]

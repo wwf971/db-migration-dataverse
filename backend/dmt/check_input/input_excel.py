@@ -73,6 +73,8 @@ WORD_JA = {
     'Every row': '全件', 'Rows given': '指定した行', 'Rows given ({count})': '指定した行（{count} 件）', 'Narrowed by conditions': '条件で絞る',
     'The same GUID': '同じ GUID', 'The same values in columns': '同じ列の値', 'The row with the GUID of the source row': '移行元の行と同じ GUID の行',
     'The row holding the same values in the columns chosen': '選んだ列の値が同じ行', '  Column of the key {number}': '　特定に使う列 {number}', '    Step {number}': '　　変換 {number}',
+    'An expression (AND, OR, NOT)': '条件式（AND・OR・NOT）', 'The one row the pairs of columns joined by AND, OR, NOT find': 'AND・OR・NOT で組み合わせた列の組で見つかる 1 行',
+    '  Expression': '　条件式', '  Pair of columns {number}': '　列の組 {number}',
     'Types: {source} → {target}. ': '型：{source} → {target}。', 'The value of the source as it is': '移行元の値をそのまま', 'The value of the source through steps (the rows below)': '移行元の値を変換して（下の行）',
     'How columns are compared': '列の比べ方', 'The columns of this sheet': 'このシートの「列の対応」', 'Written column by column (below)': '列ごとに書く（下）',
     'Empty: the batch size of the plan': '空なら計画のバッチサイズ', 'Disabled': '無効にする', 'Yes': 'はい', 'No (it runs)': 'いいえ', 'Yes: passed over when the plan runs': 'はい：計画を実行するとき飛ばす',
@@ -84,9 +86,9 @@ WORD_JA = {
     'The same value': '同じ値', 'Through steps': '変換して比べる', 'The same record': '同じレコード', 'Option set': '選択肢', 'Not compared (abandoned)': '比べない（廃棄）',
     'Step {number}': '変換 {number}', 'Target step {number}': '移行先の変換 {number}', 'Lookup': 'ルックアップ', 'ID and name': 'ID と名前', 'Columns of the records referred to': '参照先の列',
     'Tables referred to': '参照先のテーブル', 'Label': 'ラベル', '(a mapping of this column alone)': '（この列だけの対応）', '  Pair {number}': '　対応 {number}',
-    ' and ': ' かつ ', ' or ': ' または ', 'none of ({items})': 'いずれでもない（{items}）',
+    ' and ': ' かつ ', ' or ': ' または ', 'not ({item})': '（{item}）ではない',
     # groups, conditions
-    'all of (AND)': 'すべてを満たす（AND）', 'any of (OR)': 'いずれかを満たす（OR）', 'none of (NOT)': 'いずれも満たさない（NOT）',
+    'all of (AND)': 'すべてを満たす（AND）', 'any of (OR)': 'いずれかを満たす（OR）', 'not (NOT)': '満たさない（NOT）',
     'is': '等しい', 'is not': '等しくない', 'is more than': 'より大きい', 'is at least': '以上', 'is less than': 'より小さい', 'is at most': '以下', 'contains': 'を含む',
     'starts with': 'で始まる', 'ends with': 'で終わる', 'is one of': 'いずれか', 'is empty': '空', 'is not empty': '空でない', ', ': '、', 'yes': 'はい', 'no': 'いいえ',
     # steps
@@ -115,7 +117,7 @@ TYPE_LABEL = {'Uniqueidentifier': 'Unique identifier', 'String': 'Text', 'Memo':
               'Customer': 'Customer', 'Owner': 'Owner', 'EntityName': 'Entity name', 'Virtual': 'Virtual', 'PartyList': 'Party list', 'CalendarRules': 'Calendar rules', 'ManagedProperty': 'Managed property'}
 CHECK_LABEL = {'row-compare': 'Row comparison', 'row-count': 'Row count'}
 COMPARE_LABEL = {'same': 'The same value', 'pipeline': 'Through steps', 'lookup': 'The same record', 'choice': 'Option set', 'ignore': 'Not compared (abandoned)'}
-GROUP_LABEL = {'and': 'all of (AND)', 'or': 'any of (OR)', 'not': 'none of (NOT)'}
+GROUP_LABEL = {'and': 'all of (AND)', 'or': 'any of (OR)', 'not': 'not (NOT)'}
 FILTER_OP_LABEL = {'eq': 'is', 'ne': 'is not', 'gt': 'is more than', 'ge': 'is at least', 'lt': 'is less than', 'le': 'is at most', 'contains': 'contains', 'starts-with': 'starts with',
                    'ends-with': 'ends with', 'in': 'is one of', 'is-empty': 'is empty', 'is-not-empty': 'is not empty'}
 ON_MISSING_LABEL = {'fail': 'The row cannot be judged', 'null': 'Compared as empty', 'keep': 'Compared as it is'}
@@ -129,11 +131,13 @@ FILE_WORD = {KIND_PLAN: 'Migration check plan', KIND_ACTION: 'Check action', KIN
 # document (db-migration-doc script-figure/migration_check_figures.py NOTE_*), word for word
 NOTE_JA = {
     'kind': ('種類', [('件数比較', '条件を満たす行の数を、両側で比べる'), ('テーブル比較', '移行元の行ごとに移行先の行を探し、'), ('テーブル比較', '列を比べる')], ('種類', '説明')),
-    'identify': ('行の特定方法（テーブル比較）', [('同じ GUID', '移行元の行と同じ GUID の行（既定）'), ('同じ列の値', '選んだ列の値が同じ行'), ('同じ列の値', '変換を挟める。複数の列も')], ('行の特定方法', '説明')),
+    'identify': ('行の特定方法（テーブル比較）', [('同じ GUID', '移行元の行と同じ GUID の行（既定）'), ('同じ列の値（1 つの列）', '選んだ列の値が同じ行。変換を挟める'),
+                                          ('同じ列の値（複数の列）', '選んだすべての列の値が同じ行'), ('条件式', '列の組を AND・OR・NOT で組み合わせる'),
+                                          ('（共通）', '見つかるのは 1 行だけ。なし：欠落、複数：複数該当')], ('行の特定方法', '説明')),
     'read': ('比べる行（テーブル比較）', [('全件', '移行元のすべての行（既定）'), ('指定した行', '行の ID を並べる'), ('指定した行', '（前の実行の結果から作れる）'),
                                  ('条件で絞る', '移行元・移行先それぞれに条件を足す'), ('条件で絞る', 'AND・OR・NOT で組み合わせる')], ('比べる行', '説明')),
     'group': ('条件（グループ）', [('すべてを満たす（AND）', '中の条件をすべて満たす行'), ('いずれかを満たす（OR）', '中の条件のどれかを満たす行'),
-                             ('いずれも満たさない（NOT）', '中の条件をどれも満たさない行'), ('入れ子', 'グループの中にグループを何段でも')], ('グループ', '意味')),
+                             ('満たさない（NOT）', '中の 1 つの条件（またはグループ）を満たさない行'), ('入れ子', 'グループの中にグループを何段でも')], ('グループ', '意味')),
     'op': ('条件', [('等しい／等しくない', 'どの型でも'), ('より大きい／以上', 'テキスト・数値・日時（型の順）'), ('より小さい／以下', 'テキスト・数値・日時（型の順）'),
                   ('を含む／で始まる／で終わる', 'テキスト'), ('いずれか', 'どの型でも（値は「、」で区切る）'), ('空／空でない', 'どの型でも')], ('条件', '使える型')),
     'compare': ('比べ方', [('同じ値', '型のとおり（空＝空、日時は時点）'), ('変換して比べる', '値を変換して比べる（移行先側も）'), ('変換して比べる', '移行元の列なし：定数と比べる'),
@@ -149,11 +153,12 @@ NOTE_EN = {
     'kind': ('Kind', [('Row count', 'the rows meeting the conditions are counted on both sides'), ('Row comparison', 'for each row of the source its row of the target is found,'),
                       ('Row comparison', 'and their columns compared')], ('Kind', 'Meaning')),
     'identify': ('Rows found by (row comparison)', [('The same GUID', 'the row with the GUID of the source row (the default)'), ('The same values in columns', 'the row holding the same values in the columns chosen'),
-                                                    ('The same values in columns', 'through steps where needed; several columns too')], ('Rows found by', 'Meaning')),
+                                                    ('The same values in columns', 'through steps where needed; several columns too'), ('An expression', 'pairs of columns joined by AND, OR, NOT'),
+                                                    ('(every way)', 'one row is found: none is missing, several are ambiguous')], ('Rows found by', 'Meaning')),
     'read': ('Rows compared (row comparison)', [('Every row', 'every row of the source (the default)'), ('Rows given', 'the ids of the rows, listed'), ('Rows given', '(made from the result of an execution before)'),
                                                 ('Narrowed by conditions', 'conditions added on the source and on the target, each'), ('Narrowed by conditions', 'joined by AND, OR, NOT')],
              ('Rows compared', 'Meaning')),
-    'group': ('Condition (group)', [('all of (AND)', 'the rows meeting every condition in it'), ('any of (OR)', 'the rows meeting one of them'), ('none of (NOT)', 'the rows meeting none of them'),
+    'group': ('Condition (group)', [('all of (AND)', 'the rows meeting every condition in it'), ('any of (OR)', 'the rows meeting one of them'), ('not (NOT)', 'the rows not meeting the one condition (or group) in it'),
                                     ('nested', 'a group inside a group, as deep as needed')], ('Group', 'Meaning')),
     'op': ('Condition', [('is / is not', 'any type'), ('is more than / is at least', 'text, number, time (in the order of the type)'), ('is less than / is at most', 'text, number, time (in the order of the type)'),
                          ('contains / starts with / ends with', 'text'), ('is one of', 'any type (the values parted by ", ")'), ('is empty / is not empty', 'any type')], ('Condition', 'Types')),
@@ -305,14 +310,25 @@ def filter_line_list(node: Optional[dict], action: dict, side: str, word: Callab
     return out
 
 
+def match_leaf_list(node: Optional[dict]) -> List[dict]:
+    """the pairs of columns of an expression, in the order it names them"""
+    if not node:
+        return []
+    if node.get('op') in LOGIC_OP_LIST:
+        return [leaf for item in node.get('itemList') or [] for leaf in match_leaf_list(item)]
+    return [node]
+
+
 def match_text(node: Optional[dict], word: Callable[..., str], is_top: bool = True) -> str:
     """the pairs of columns of the records two lookups refer to, in words: a ＝ b and (c ＝ d or e ＝ f)"""
     if not node:
         return ''
     if node.get('op') in LOGIC_OP_LIST:
-        part_list = [one for one in (match_text(item, word, False) for item in node.get('itemList') or []) if one]
+        # the item of a not stands in the not's own parentheses
+        part_list = [one for one in (match_text(item, word, node['op'] == 'not') for item in node.get('itemList') or []) if one]
         if node['op'] == 'not':
-            return word('none of ({items})', items=word(', ').join(part_list)) if part_list else ''
+            # its one item (several, a form the format refuses, listed as they are)
+            return word('not ({item})', item=word(', ').join(part_list)) if part_list else ''
         text = word(' and ' if node['op'] == 'and' else ' or ').join(part_list)
         return text if is_top or len(part_list) < 2 else f'（{text}）'
     source, target = node.get('source') or '?', node.get('target') or '?'
@@ -393,7 +409,8 @@ def action_list_sheet(plan: dict, name: str, action_tab_by_id: Dict[str, str], r
 
 
 def identify_word(action: dict, word: Callable[..., str]) -> str:
-    return word('The same values in columns' if (action.get('identify') or {}).get('by') == 'key' else 'The same GUID')
+    by = (action.get('identify') or {}).get('by')
+    return word('The same values in columns' if by == 'key' else 'An expression (AND, OR, NOT)' if by == 'expression' else 'The same GUID')
 
 
 def rows_read_word(action: dict, word: Callable[..., str], is_counted: bool = False) -> str:
@@ -447,13 +464,19 @@ def action_sheet(action: dict, number: int, name: str, resource_find, word: Call
         (word('Source table'), source, word('A table of the database of the parameter "source"')), (word('Target table'), target, word('A table of the database of the parameter "target"'))]
     if is_compare:
         identify = action.get('identify') or {}
-        is_key = identify.get('by') == 'key'
+        is_key, is_expression = identify.get('by') == 'key', identify.get('by') == 'expression'
         info += [(word('Rows compared'), rows_read_word(action, word, True), word('Which rows of the source are compared (the conditions below)')),
-                 (word('Rows found by'), identify_word(action, word), word('The row holding the same values in the columns chosen' if is_key else 'The row with the GUID of the source row'))]
-        for index, key in enumerate(identify.get('columnList') or [] if is_key else []):
+                 (word('Rows found by'), identify_word(action, word),
+                  word('The row holding the same values in the columns chosen' if is_key else 'The one row the pairs of columns joined by AND, OR, NOT find' if is_expression
+                       else 'The row with the GUID of the source row'))]
+        if is_expression:
+            info.append((word('  Expression'), match_text(identify.get('expression'), word) or word('(none)'), ''))
+        # the columns of a key, or the pairs of an expression in the order it names them
+        pair_list = (identify.get('columnList') or []) if is_key else match_leaf_list(identify.get('expression')) if is_expression else []
+        for index, key in enumerate(pair_list):
             step_list = key.get('stepList') or []
             (source_label, source_kind), (target_label, target_kind) = column_text(action, 'source', key.get('source'), word), column_text(action, 'target', key.get('target'), word)
-            info.append((word('  Column of the key {number}', number=index + 1), f'{source_label} → {target_label}',
+            info.append((word('  Column of the key {number}' if is_key else '  Pair of columns {number}', number=index + 1), f'{source_label} → {target_label}',
                          word('Types: {source} → {target}. ', source=source_kind or '—', target=target_kind or '—')
                          + word('The value of the source through steps (the rows below)' if step_list else 'The value of the source as it is')))
             info += [(word('    Step {number}', number=step_index + 1), step_text(step, word), '') for step_index, step in enumerate(step_list)]

@@ -18,8 +18,26 @@ export const ACTION_KIND_WHAT = {
 export const COMPARE_LIST = ['same', 'pipeline', 'lookup', 'choice', 'ignore'];
 export const COMPARE_LABEL = { same: 'The same value', pipeline: 'Through steps', lookup: 'Lookup', choice: 'Option set', ignore: 'Not compared' };
 export const COMPARE_COLOR = { same: 'success', pipeline: 'info', lookup: 'secondary', choice: 'secondary', ignore: 'default' };
-export const IDENTIFY_BY_LIST = ['guid', 'key'];
-export const IDENTIFY_LABEL = { guid: 'The same id', key: 'Found by key' };
+// how a row of the source finds its row of the target: a query answering exactly one row of the target for
+// each source row (none: missing, several: ambiguous, its values empty: not judged). by: the data of the
+// action; a key of one column and a key of several are one way of the data, told apart for a reader
+// (IDENTIFY_MODE_LIST): doc/chk_impl_action.md#how-a-row-finds-its-row
+export const IDENTIFY_BY_LIST = ['guid', 'key', 'expression'];
+export const IDENTIFY_LABEL = { guid: 'The same id', key: 'Found by key', expression: 'Found by an expression' };
+// the ways as a form offers them, in the order a reader decides: { id, by, label, what }
+export const IDENTIFY_MODE_LIST = [
+  { id: 'guid', by: 'guid', label: 'The same id', what: 'The row of the target with the id of the source row.' },
+  { id: 'key-one', by: 'key', label: 'The same value of one column', what: 'The row of the target holding the value of a column of the source row, through steps where needed.' },
+  { id: 'key', by: 'key', label: 'The same values of several columns (all of them)', what: 'The row of the target holding the values of every column chosen, each through its steps.' },
+  { id: 'expression', by: 'expression', label: 'An expression (AND, OR, NOT)', what: 'The row of the target the pairs of columns joined by AND, OR and NOT find.' },
+];
+export const IDENTIFY_MODE_BY = Object.fromEntries(IDENTIFY_MODE_LIST.map((one) => [one.id, one]));
+// the mode of a way written: a key of one column or of several, an expression, else the same id
+export function identifyModeOf(identify) {
+  if (identify?.by === 'expression') return 'expression';
+  if (identify?.by === 'key') return (identify.columnList?.length ?? 0) > 1 ? 'key' : 'key-one';
+  return 'guid';
+}
 export const LOOKUP_BY_LIST = ['id', 'name', 'record'];
 export const LOOKUP_BY_LABEL = { id: 'The same record: the same id', name: 'The same name, whatever the ids', record: 'The same values in the records referred to' };
 export const CHOICE_BY_LIST = ['value', 'label', 'map'];
@@ -140,14 +158,19 @@ export function actionListFind(actionList, text, word = (one) => one) {
   return (actionList ?? []).filter((action) => { const hay = actionSearchText(action, word); return wordList.every((one) => hay.includes(one)); });
 }
 
-// how a row of the source finds its row of the target, in words
+// a pair of columns a row is found by (a column of a key, a pair of an expression), in words: the source
+// column, its steps, ＝ the target column
+export function identifyPairText(one, word = (text) => text) {
+  const step = stepListText(one.stepList, word);
+  return `${one.source || '?'}${step ? ` (${step})` : ''} ＝ ${one.target || '?'}`;
+}
+
+// how a row of the source finds its row of the target, in words: the same id; a key, its columns; an
+// expression, its pairs joined by and, or, not (the logic expression's words)
 export function identifyText(identify, word = (text) => text) {
+  if (identify?.by === 'expression') return `${word('Found by an expression')}: ${logicText(identify.expression, (leaf) => identifyPairText(leaf, word), { word })}`;
   if (!identify || identify.by !== 'key') return word('The same id');
-  const columnList = (identify.columnList ?? []).map((one) => {
-    const step = stepListText(one.stepList, word);
-    return `${one.source}${step ? ` (${step})` : ''} ＝ ${one.target}`;
-  });
-  return `${word('Found by key')}: ${columnList.join(', ')}`;
+  return `${word('Found by key')}: ${(identify.columnList ?? []).map((one) => identifyPairText(one, word)).join(', ')}`;
 }
 
 // the pairs of columns of the records two lookups refer to, as an expression in words: new_name and

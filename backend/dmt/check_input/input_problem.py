@@ -58,15 +58,18 @@ def action_problem_list(action: dict, resource_find: Optional[Callable[[str, str
     if action.get('check') != CHECK_ROW_COMPARE:
         return out
     identify = action.get('identify') or {}
-    if identify.get('by') == 'key':
-        if not identify.get('columnList'):
-            out.append(_problem('error', 'key-none', 'rows found by a key name the columns of the key'))
-        for one in identify.get('columnList') or []:
+    if identify.get('by') in ('key', 'expression'):
+        # the columns of a key, or the pairs of an expression: said alike (their codes are the key's)
+        is_key = identify['by'] == 'key'
+        pair_list = (identify.get('columnList') or []) if is_key else _match_leaf_list(identify.get('expression'))
+        if not pair_list:
+            out.append(_problem('error', 'key-none', 'rows found by a key name the columns of the key' if is_key else 'rows found by an expression name at least one pair of columns'))
+        for one in pair_list:
             for side in SIDE_LIST:
                 if not one.get(side):
-                    out.append(_problem('error', 'key-column-none', f'a column of the key names no {SIDE_WORD[side]} column', side=side))
+                    out.append(_problem('error', 'key-column-none', f'{"a column of the key" if is_key else "a pair of the expression"} names no {SIDE_WORD[side]} column', side=side))
                 elif has_table[side] and column_by[side] and one[side] not in column_by[side]:
-                    out.append(_problem('error', 'key-column-missing', f'the key names {one[side]}, which the {SIDE_WORD[side]} table does not have', side=side, column=one[side]))
+                    out.append(_problem('error', 'key-column-missing', f'the {"key" if is_key else "expression"} names {one[side]}, which the {SIDE_WORD[side]} table does not have', side=side, column=one[side]))
     rule_list = action.get('columnList') or []
     seen: Dict[str, int] = {}
     compared = 0

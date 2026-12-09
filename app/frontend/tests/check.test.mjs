@@ -131,6 +131,19 @@ test('a rule and a key in words', () => {
     { same: 2, pipeline: 1, lookup: 0, choice: 0, ignore: 2 });
 });
 
+test('how a row finds its row: an expression in words, and the ways as a form offers them, in Japanese too', () => {
+  const expression = { op: 'and', itemList: [{ source: 'code', target: 'code' }, { op: 'not', itemList: [{ source: 'dn', target: 'name', stepList: [{ op: 'lower' }] }] }] };
+  assert.equal(data.identifyText({ by: 'expression', expression }), `Found by an expression: code ＝ code and not (dn (${op.ETL_OP_BY.lower.label}) ＝ name)`);
+  const word = (text) => ja.JA[text] ?? text;
+  assert.equal(data.identifyText({ by: 'expression', expression: { op: 'or', itemList: [{ source: 'a', target: 'b' }, { source: 'c', target: 'd' }] } }, word), '条件式: a ＝ b または c ＝ d');
+  // a key of one column and of several are one way of the data, two of the form
+  assert.deepEqual(data.IDENTIFY_MODE_LIST.map((one) => [one.id, one.by]), [['guid', 'guid'], ['key-one', 'key'], ['key', 'key'], ['expression', 'expression']]);
+  assert.deepEqual([null, { by: 'key', columnList: [{}] }, { by: 'key', columnList: [{}, {}] }, { by: 'expression' }].map(data.identifyModeOf), ['guid', 'key-one', 'key', 'expression']);
+  assert.deepEqual(data.IDENTIFY_MODE_LIST.map((one) => word(one.label)), ['同じ GUID', '同じ列の値（1 つの列）', '同じ列の値（複数の列、すべて一致）', '条件式（AND・OR・NOT）']);
+  const wordList = [...Object.values(data.IDENTIFY_LABEL), ...data.IDENTIFY_MODE_LIST.flatMap((one) => [one.label, one.what])];
+  assert.deepEqual(wordList.filter((text) => !(text in ja.JA)), []);
+});
+
 test('the rows a filter keeps are said in the language shown, else in the words of the backend, else as every row', () => {
   const word = (text) => ({ 'every row': 'すべての行', 'is empty': 'が空' }[text] ?? text);
   assert.equal(data.filterShownOf({ op: 'is-empty', column: 'a' }, 'a is empty', word), 'a が空');
@@ -519,11 +532,14 @@ test('how the rows of an action are found and which are checked: a label each be
   assert.ok(labelList.every((one) => one.position.y === 0));
   assert.ok(labelList[0].position.x < labelList[1].position.x && labelList[1].position.x + 150 < labelList[2].position.x && labelList[2].position.x + 150 < labelList[3].position.x);
   assert.deepEqual([line(byId, 'identify:0').source, line(byId, 'identify:0').target], [{ nodeId: 'source', handleId: 'k-mid' }, { nodeId: 'target', handleId: 'k-m2id' }]);
-  // a look of its own, and its words where its row has no line of a rule beside it
+  // a look of its own (thick, solid), its words beginning with how a row is found (the user, 2026-12-09)
   assert.deepEqual(line(byId, 'identify:0').style, edit.IDENTIFY_LINE_STYLE);
-  assert.equal(line(byId, 'identify:0').label.text, 'the same id');
+  assert.ok(!edit.IDENTIFY_LINE_STYLE.strokeDasharray && edit.IDENTIFY_LINE_STYLE.strokeWidth >= 4);
+  assert.equal(line(byId, 'identify:0').label.text, 'Rows found by: the same id');
+  assert.equal(line(byId, 'identify:0').legendKey, 'identify');
   assert.notDeepEqual(line(byId, 'rule:town').style, edit.IDENTIFY_LINE_STYLE);
-  // the handles of the key are their own: no place to draw from, at the middle of a row without a rule
+  // the handles of the key are their own, where the handle of the row stands (no offset): the lines leave
+  // and reach the handles of the tables
   const keyHandle = node(byId, 'source').handles.find((handle) => handle.id === 'k-mid');
   assert.deepEqual([keyHandle.isMarkerHidden, keyHandle.attachPolicy, keyHandle.anchor.offset], [true, undefined, undefined]);
   assert.ok(line(byId, 'identify:0').route, 'the line of the key is routed with the others');
@@ -534,12 +550,23 @@ test('how the rows of an action are found and which are checked: a label each be
   assert.equal(edit.lineColumnOf(line(byId, 'identify:0')), null);
   assert.equal(edit.lineIsIdentify(line(byId, 'identify:0')), true);
   assert.equal(scene.edit.lineCardGet?.(line(byId, 'identify:0'), {}) ?? null, null);
+  // the legend, pinned: the kinds of line drawn (this action checks every row: no line 検証する行), each
+  // shown or hidden by its box (the user, 2026-12-09: a kind with nothing to plot is not listed)
+  const legend = node(byId, 'legend');
+  assert.deepEqual([legend.renderer.type, legend.pin], ['card-legend', 'top-right']);
+  assert.deepEqual(legend.data.groupList[0].itemList.map((one) => one.toggleKey), ['rule', 'identify', 'constant']);
+  // a kind that comes to be drawn in a draft joins the legend; with nothing drawn there is no legend
+  const legendFollowed = edit.legendFollow(byId.nodes, [...byId.connections, { id: 'filter:source:in:x', legendKey: 'filter' }], {});
+  assert.deepEqual(legendFollowed.nodes[0].data.groupList[0].itemList.map((one) => one.toggleKey), ['rule', 'identify', 'filter', 'constant']);
+  assert.equal(edit.actionLegendOf({ nodes: [], connections: [] }), null);
+  assert.equal(line(byId, 'rule:town').legendKey, 'rule');
   // a key of one column: from that column to the column it is looked for in
   const byKey = sceneOf('a2');
   assert.equal(node(byKey, 'identify').data.title, 'Rows found by: key town');
-  assert.deepEqual([line(byKey, 'identify:0').source.handleId, line(byKey, 'identify:0').target.handleId, line(byKey, 'identify:0').label.text], ['k-town', 'k-town', 'by key']);
+  assert.deepEqual([line(byKey, 'identify:0').source.handleId, line(byKey, 'identify:0').target.handleId, line(byKey, 'identify:0').label.text], ['k-town', 'k-town', 'Rows found by: same value']);
   assert.ok(!node(byKey, 'identify:and'));
-  // a key of several columns: each column of the source into AND, and from AND to each column of the target
+  // a key of several columns: each pair a node 同じ値 under the tables, a line into it from the column of
+  // each table; the nodes into AND, AND into 対応している行と判定 (the user, 2026-12-09)
   const several = structuredClone(plan);
   several.actionList[0].resolved.identify = { by: 'key', columnList: [{ source: 'town', target: 'town' }, { source: 'mas', target: 'mas' }, { source: 'gone', target: 'town' }] };
   several.actionList[0].filter = { column: 'town', op: 'is-not-empty' };
@@ -552,18 +579,34 @@ test('how the rows of an action are found and which are checked: a label each be
   assert.equal(node(withAnd, 'filter').data.tone, 'blue');
   const and = node(withAnd, 'identify:and');
   assert.deepEqual([and.renderer.type, and.data.title, and.handles.map((handle) => handle.id)], ['card-label', 'AND', ['in', 'out']]);
-  // a column neither table has is not drawn; AND stands under the target table, as a constant does
+  const pairList = withAnd.nodes.filter((one) => one.id.startsWith('identify:pair:'));
+  assert.deepEqual(pairList.map((one) => one.data.title), ['same value', 'same value']);
+  // a column neither table has is not drawn
   const identifyLineList = withAnd.connections.filter(edit.lineIsIdentify);
-  assert.deepEqual(identifyLineList.map((one) => [one.id, one.source.handleId, one.target.handleId]),
-    [['identify:in:0', 'k-town', 'in'], ['identify:in:1', 'k-mas', 'in'], ['identify:out:0', 'out', 'k-town'], ['identify:out:1', 'out', 'k-mas']]);
-  assert.ok(and.position.x > node(withAnd, 'target').position.x && and.position.y > node(withAnd, 'target').position.y);
-  assert.ok(and.position.y < node(withAnd, 'const:origin').position.y);
-  // a row with a line of a rule keeps the words of that line alone, the handle of its key a little above
-  assert.ok(identifyLineList.every((one) => !one.label));
-  assert.ok(node(withAnd, 'source').handles.find((handle) => handle.id === 'k-town').anchor.offset < 0.5);
+  assert.deepEqual(identifyLineList.map((one) => [one.id, one.source.nodeId, one.source.handleId, one.target.nodeId, one.target.handleId]), [
+    ['identify:in:s:0', 'source', 'k-town', 'identify:pair:0', 'in-s'], ['identify:in:t:0', 'target', 'ko-town', 'identify:pair:0', 'in-t'],
+    ['identify:in:s:1', 'source', 'k-mas', 'identify:pair:1', 'in-s'], ['identify:in:t:1', 'target', 'ko-mas', 'identify:pair:1', 'in-t'],
+    ['identify:join:identify:pair:0', 'identify:pair:0', 'out', 'identify:and', 'in'], ['identify:join:identify:pair:1', 'identify:pair:1', 'out', 'identify:and', 'in'],
+    ['identify:out', 'identify:and', 'out', 'identify:result', 'in']]);
+  assert.equal(node(withAnd, 'identify:result').data.title, 'judged its row');
+  // under both tables and their constants, the pairs over AND, AND over the result
+  const bottomOf = (id) => node(withAnd, id).position.y;
+  assert.ok(pairList.every((one) => one.position.y > bottomOf('target') && one.position.y > bottomOf('const:origin')));
+  assert.ok(pairList.every((one) => one.position.y < and.position.y) && and.position.y < bottomOf('identify:result'));
+  assert.ok(identifyLineList.every((one) => one.legendKey === 'identify'));
+  // which rows of the source are checked: a condition at the left of the source, a line into it from its
+  // row, into 比べる行 of the source
+  const leaf = node(withAnd, 'filter:source:leaf:0');
+  assert.ok(leaf.position.x + leaf.size.width < node(withAnd, 'source').position.x);
+  const filterLineList = withAnd.connections.filter((one) => one.id.startsWith('filter:'));
+  assert.ok(filterLineList.some((one) => one.source.nodeId === 'source' && one.source.handleId === 'f-town' && one.target.nodeId === 'filter:source:leaf:0'));
+  assert.ok(filterLineList.some((one) => one.target.nodeId === 'filter:source:result'));
+  assert.ok(node(withAnd, 'source').handles.some((handle) => handle.id === 'f-town' && handle.anchor.side === 'left'));
+  assert.equal(edit.lineColumnOf(filterLineList[0]), null);
   linesAreDrawable(withAnd);
-  for (const one of identifyLineList) assert.ok(one.route, `${one.id} is routed`);
-  // AND is no constant: the draft reads the rules as it did
+  // the lines from the tables are routed with the others (those between the nodes under the tables run straight down)
+  for (const one of identifyLineList.filter((line) => line.id.startsWith('identify:in:'))) assert.ok(one.route, `${one.id} is routed`);
+  // AND, the pairs and the conditions are no constant: the draft reads the rules as it did
   const read = edit.actionDraftRead(structuredClone(withAnd), several.actionList[0], { plan: several });
   assert.ok(read.column.columnList.every((rule) => rule.source || rule.target === 'origin'));
   assert.equal(read.column.columnList.filter((rule) => !rule.source).length, 1);

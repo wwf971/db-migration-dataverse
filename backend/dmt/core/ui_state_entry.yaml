@@ -7,7 +7,8 @@
 #
 # A new entry is a line here, its type one of those dmt/core/ui_state.py checks:
 #   boolean, number (min?, max?), ratio (0 to 1), enum (valueList), string-list, number-map
-#   (names to numbers), string-map (names to texts), window ({ x, y, width, height, isMaximized })
+#   (names to numbers), string-map (names to texts), string-list-map (names to lists of texts), window
+#   ({ x, y, width, height, isMaximized })
 # A key with {id} stands for several entries, one per id of its idList: an id not listed is stale.
 # Rename or remove an entry here when the ui it remembers changes: what the old one left becomes stale.
 entryList:
@@ -30,10 +31,18 @@ entryList:
     type: string-list
     default: []
     description: the items folded in the tree of the side panel; a resource by its path, the tree of a kind (Queries, Accounts, Pools) as tree:{path}
+  - key: side.knownList
+    type: string-list-map
+    default: null
+    description: by workspace and tool ({workspace id}:{tool}), the items of the tree of the side panel that have a fold or a dot (the kinds, the trees of kinds) as it showed them last, so one that appears new starts folded; nothing kept - what is there is taken as it is
   - key: side.pool.foldedList
     type: string-list
     default: []
     description: the pools folded in the tree of the pools, in the side panel (pool:{id})
+  - key: side.pool.knownList
+    type: string-list-map
+    default: null
+    description: by workspace ({workspace id}), the pools of the tree of the pools as it showed them last (pool:{id}), so a pool that appears new starts folded; nothing kept - what is there is taken as it is
   - key: side.kindStyle
     type: enum
     valueList: [file, icon]
@@ -43,6 +52,10 @@ entryList:
     type: string-list
     default: []
     description: the folders folded in the file trees under the kinds, in the side panel (a resource by its path)
+  - key: side.file.knownList
+    type: string-list-map
+    default: null
+    description: by workspace and kind ({workspace id}:{kind path}), the folders of its file tree in the side panel as it showed them last, so a folder that appears new (a resource holding something, made or added with an example) starts folded; nothing kept - what is there is taken as it is
 
   - key: overview.view
     type: enum

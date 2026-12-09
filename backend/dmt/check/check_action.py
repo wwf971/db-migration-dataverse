@@ -10,8 +10,8 @@ pipeline; doc/chk_impl_action.md#the-spec):
 
     prepare(spec, env)           what is decided when the table is about to be checked: its batches
                                  (ranges of ids, cut by scanning the ids; or, of a set of rows, groups
-                                 of its ids: dmt/run/id_range.py), and, for rows found by a key, the
-                                 keys of the target
+                                 of its ids: dmt/run/id_range.py), and, for rows found by a key or by
+                                 an expression, the index of the target (identify_index_of)
     batch_run(spec, batch, env)  one batch: its result (counts) and the outcome of every row
     receipt_finish(receipt)      what the counts mean: clean or not, in a sentence
 
@@ -22,8 +22,14 @@ the rows of a set given by their ids (dmt/check/check_row_set.py), a group of id
 conditions of the filter then keep or leave out each row read, whichever way it was read.
 
 Start reading at RowCompare.batch_run: a page of source rows filtered, their target rows found
-(by id, or by key) and filtered, the records lookups refer to read, each pair judged column by
-column (column_judge).
+(by id, by key or by an expression) and filtered, the records lookups refer to read, each pair judged
+column by column (column_judge).
+
+How a row is found is a query answering exactly one row of the target for each source row: none is
+missing, several are ambiguous, a source row whose values it is asked with are empty cannot be judged.
+By the same id it is the row of that id; by a key, the one row of the index of keys (key_index_build);
+by an expression, the set its pairs of columns and their groups make of the index of each column
+(identify_index_build, identify_by_expression, identify_set_eval).
 """
 from __future__ import annotations
 
@@ -32,7 +38,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from dmt.driver.base import lookup_name_key
 from dmt.etl import RowError, filter_eval, filter_is_empty, is_empty, step_list_apply, step_list_column_list, value_equal  # noqa: F401 (step_list_column_list: what others import of here)
-from dmt.logic import logic_leaf_list, logic_trace
+from dmt.logic import logic_is_empty, logic_is_group, logic_leaf_list, logic_set_eval, logic_trace
 from dmt.check.check_row_set import row_set_count, row_set_text
 from dmt.run.id_range import SCAN_PAGE_SIZE, id_list_cut, range_list_scan
 from dmt.util.ids import time_now
@@ -52,11 +58,14 @@ ID_GROUP_SIZE = 200
 REASON_ROW_GONE = 'not in the source any more: a row of the set it was given'
 # why a row is not judged (`failed`), written into its outcome as `cause` beside `reason` and what the
 # cause concerns (doc/chk_impl_action.md#a-row-not-judged)
-CAUSE_KEY_NOT_MADE = 'key-not-made'          # a step of its key refused the value: column, value, step
-CAUSE_KEY_EMPTY = 'key-empty'                # a column of its key is empty: columnList
+CAUSE_KEY_NOT_MADE = 'key-not-made'          # a step of its key (or of a pair of its expression) refused the value: column, value, step
+CAUSE_KEY_EMPTY = 'key-empty'                # a column of its key is empty (every source column of its expression): columnList
 CAUSE_STEP_REFUSED = 'step-refused'          # a step of a compared column refused the value: column, side, value, step
 CAUSE_RECORD_NOT_FOUND = 'record-not-found'  # a lookup compared by record refers to a record not there: column, side, record, table
 CAUSE_ROW_GONE = 'row-gone'                  # a row of a set the source has no more
+# the ways of finding a row that read the target first, when its table is about to be checked: an index
+# of the values of its columns, kept beside the batches (the file key/{action}.json of an execution)
+IDENTIFY_BY_INDEX = ('key', 'expression')
 
 
 class RowNotJudged(RowError):
@@ -228,12 +237,12 @@ class RowCompare(ActionKind):
     description = 'Every row of the source table has its row in the target table, and the two are the same, column by column.'
 
     def prepare(self, spec: dict, env: dict) -> dict:
-        """the batches of the source table, cut by scanning its ids; for rows found by a key, the
-        keys of every row of the target"""
+        """the batches of the source table, cut by scanning its ids; for rows found by a key or by an
+        expression, the index of every row of the target"""
         cut = source_cut(spec, env)
         out = {'rowCount': cut['rowCount'], 'batchList': cut['rangeList']}
-        if spec['identify']['by'] == 'key':
-            out['keyIndex'] = key_index_build(spec, env['target'], env.get('cancel_check'))
+        if identify_reads_target(spec):
+            out['keyIndex'] = identify_index_of(spec, env['target'], env.get('cancel_check'))
         return out
 
     def batch_run(self, spec: dict, batch: dict, env: dict) -> Tuple[dict, List[dict]]:
@@ -243,8 +252,9 @@ class RowCompare(ActionKind):
         pid_source = spec['source']['table']['primaryId']
         page_size = max(1, int(env.get('pageSize') or 500))
         row_max = env.get('rowMax')
-        is_by_key = spec['identify']['by'] == 'key'
-        key_index = ((env.get('prepared') or {}).get('keyIndex') or {}).get('idListByKey') or {}
+        by = spec['identify']['by']
+        is_by_index = identify_reads_target(spec)
+        key_index = (env.get('prepared') or {}).get('keyIndex') or {}
         count, column_diff = count_empty(), {}
         outcome_list: List[dict] = []
         time_start = time_now()
@@ -254,14 +264,14 @@ class RowCompare(ActionKind):
             outcome_list.extend({'id': rid, 'outcome': 'failed', 'reason': REASON_ROW_GONE, 'cause': CAUSE_ROW_GONE} for rid in gone_list)
             kept_list = [row for row in row_list if filter_eval(spec.get('filter'), row, spec.get('filterTypeByColumn'))]
             count['filtered'] += len(row_list) - len(kept_list)
-            # the target row of each: by its id, or through the keys of the target
+            # the target row of each: by its id, or through the index of the target (by key, by an expression)
             pending: List[Tuple[dict, str, Optional[str]]] = []
             for row in kept_list:
                 rid = str(row[pid_source]).lower()
-                if not is_by_key:
+                if not is_by_index:
                     pending.append((row, rid, rid))
                     continue
-                found = identify_by_key(spec, row, key_index)
+                found = identify_by_key(spec, row, key_index.get('idListByKey') or {}) if by == 'key' else identify_by_expression(spec, row, key_index)
                 if found.get('outcome'):
                     outcome_list.append({'id': rid, **found})
                 else:
@@ -273,7 +283,7 @@ class RowCompare(ActionKind):
             for row, rid, tid in pending:
                 target_row = target_by.get(tid)
                 if target_row is None:
-                    outcome_list.append({'id': rid, 'outcome': 'missing', **({'targetId': tid} if is_by_key else {})})
+                    outcome_list.append({'id': rid, 'outcome': 'missing', **({'targetId': tid} if is_by_index else {})})
                 elif not filter_eval(spec.get('targetFilter'), target_row, spec.get('targetFilterTypeByColumn')):
                     count['filteredTarget'] += 1
                 else:
@@ -290,7 +300,7 @@ class RowCompare(ActionKind):
                     for one in diff:
                         column_diff[one['column']] = column_diff.get(one['column'], 0) + 1
                 else:
-                    outcome_list.append({'id': rid, 'outcome': 'same', **({'targetId': tid} if is_by_key else {})})
+                    outcome_list.append({'id': rid, 'outcome': 'same', **({'targetId': tid} if is_by_index else {})})
         for one in outcome_list:
             count[one['outcome']] += 1
         count['checked'] = count['read'] - count['filtered'] - count['filteredTarget']
@@ -388,6 +398,137 @@ def key_index_build(spec: dict, target, cancel_check: Optional[Callable[[], None
         after = page[-1][table['primaryId']]
     return {'idListByKey': id_list_by, 'rowCount': row_count, 'emptyCount': empty_count,
             'duplicateCount': sum(1 for id_list in id_list_by.values() if len(id_list) > 1)}
+
+
+def identify_reads_target(spec: dict) -> bool:
+    """whether the rows of an action are found through an index of the target, read when its table is
+    about to be checked (by key, by an expression), rather than by their ids"""
+    return (spec.get('identify') or {}).get('by') in IDENTIFY_BY_INDEX
+
+
+def identify_index_of(spec: dict, target, cancel_check: Optional[Callable[[], None]] = None) -> Optional[dict]:
+    """the index of the target the rows of an action are found through: of its keys, or of the columns of its
+    expression; None when they are found by their ids"""
+    by = (spec.get('identify') or {}).get('by')
+    if by == 'key':
+        return key_index_build(spec, target, cancel_check)
+    if by == 'expression':
+        return identify_index_build(spec, target, cancel_check)
+    return None
+
+
+# ---------- rows found by an expression
+
+def value_text_of(value: Any) -> Optional[str]:
+    """one value as a key compares it: a text, trimmed, without case (an id of a lookup the same); None when empty"""
+    return key_text_of([value])
+
+
+def identify_index_build(spec: dict, target, cancel_check: Optional[Callable[[], None]] = None) -> dict:
+    """For rows found by an expression: the values of every row of the target in each column its pairs name
+    (compared as a key compares them, value_text_of), and the ids of every row (what a not holds of):
+
+        { idListByValue: { column: { value: [id, ...] } }, idList, rowCount, emptyCount, duplicateCount }
+
+    emptyCount: the rows with no value in any of the columns (found only under a not); duplicateCount: the
+    values of all the columns together that several rows hold, which no expression of them tells apart.
+    Lists, so it is written as it is (key/{action}.json); a batch reads it as sets (identify_index_sets)"""
+    table = spec['target']['table']
+    lookup_by: Dict[str, bool] = {}
+    for one in spec['identify']['columnList']:
+        lookup_by[one['target']] = lookup_by.get(one['target'], False) or bool(one.get('isTargetLookup'))
+    column_list = list(lookup_by)
+    read = [{'logical': column, 'isLookup': is_lookup} for column, is_lookup in lookup_by.items()]
+    by_value: Dict[str, Dict[str, List[str]]] = {column: {} for column in column_list}
+    id_list: List[str] = []
+    seen: Dict[int, int] = {}
+    row_count = empty_count = 0
+    after = None
+    while True:
+        if cancel_check:
+            cancel_check()
+        page = target.row_page(table, read, after, SCAN_PAGE_SIZE)
+        for row in page:
+            row_count += 1
+            tid = str(row[table['primaryId']]).lower()
+            id_list.append(tid)
+            text_list = [value_text_of(row.get(column)) for column in column_list]
+            if all(text is None for text in text_list):
+                empty_count += 1
+                continue
+            for column, text in zip(column_list, text_list):
+                if text is not None:
+                    by_value[column].setdefault(text, []).append(tid)
+            whole = hash(tuple(text_list))
+            seen[whole] = seen.get(whole, 0) + 1
+        if len(page) < SCAN_PAGE_SIZE:
+            break
+        after = page[-1][table['primaryId']]
+    return {'idListByValue': by_value, 'idList': id_list, 'rowCount': row_count, 'emptyCount': empty_count,
+            'duplicateCount': sum(1 for count in seen.values() if count > 1)}
+
+
+# the index of an expression as sets, made once from the lists it is written as and kept on it in their place
+# (never written again: the prepare step writes the index before any batch reads it)
+INDEX_SETS_KEY = '_setOf'
+
+
+def identify_index_sets(index: dict) -> dict:
+    """the index of an expression as sets: { byValue: { column: { value: {id} } }, all: {id} }. Made the first
+    time it is asked for, the lists then let go of (what a batch reads alone is kept)"""
+    found = index.get(INDEX_SETS_KEY)
+    if found is None:
+        found = {'byValue': {column: {value: set(id_list) for value, id_list in by.items()} for column, by in (index.pop('idListByValue', None) or {}).items()},
+                 'all': set(index.pop('idList', None) or [])}
+        index[INDEX_SETS_KEY] = found
+    return found
+
+
+def identify_index_ready(index: dict) -> dict:
+    """an index as the batches read it: of an expression with its sets made, once (an execution makes them as
+    it reads the index for its batches, under the lock of what they share)"""
+    if 'idListByValue' in index:
+        identify_index_sets(index)
+    return index
+
+
+def identify_set_eval(node: Any, leaf_set: Callable[[dict], set], universe: set) -> set:
+    """the rows of the target an expression holds of: the logic module's evaluation over sets
+    (dmt/logic logic_set_eval), never a second evaluator of and / or / not"""
+    return logic_set_eval(node, leaf_set, universe)
+
+
+def identify_by_expression(spec: dict, row: dict, index: dict) -> dict:
+    """the row of the target a source row is, by the expression its rows are found by: { targetId }, or
+    { outcome: missing | ambiguous | failed, ... } when it finds none, several, or its values are all empty.
+    Each pair of columns holds of the target rows holding the source value, through its steps, in its target
+    column; a pair whose source value is empty holds of none. index: identify_index_build"""
+    expression = spec['identify']['expression']
+    leaf_list = logic_leaf_list(expression)
+    try:
+        value_list = [steps_apply(row.get(one['source']), one.get('stepList') or [], row, one['source']) for one in leaf_list]
+    except RowNotJudged as error:
+        detail = {key: value for key, value in error.detail.items() if key != 'side'}
+        return {'outcome': 'failed', 'reason': f'its key could not be made: {error}', **detail, 'cause': CAUSE_KEY_NOT_MADE}
+    text_list = [value_text_of(value) for value in value_list]
+    if all(text is None for text in text_list):
+        empty = list(dict.fromkeys(one['source'] for one in leaf_list))
+        return {'outcome': 'failed', 'reason': f'its key is empty: {", ".join(empty)}', 'cause': CAUSE_KEY_EMPTY, 'columnList': empty}
+    sets = identify_index_sets(index)
+    text_by = {id(leaf): text for leaf, text in zip(leaf_list, text_list)}
+    nothing: set = set()
+
+    def leaf_set(leaf: dict) -> set:
+        text = text_by.get(id(leaf))
+        return nothing if text is None else (sets['byValue'].get(leaf['target']) or {}).get(text, nothing)
+    found = identify_set_eval(expression, leaf_set, sets['all'])
+    key = ' · '.join('—' if text is None else text for text in text_list)
+    if not found:
+        return {'outcome': 'missing', 'key': key}
+    if len(found) > 1:
+        id_list = sorted(found)
+        return {'outcome': 'ambiguous', 'key': key, 'targetIdList': id_list[:20], 'targetCount': len(id_list)}
+    return {'targetId': next(iter(found))}
 
 
 def _row_get_many(driver, table: dict, id_list: List[str], column_list: List[dict], cancel_check: Callable[[], None]) -> Dict[str, dict]:
@@ -514,8 +655,8 @@ def action_run_once(spec: dict, env: dict, sample_max: int = 100) -> dict:
     if env.get('rowMax') and spec['kind'] == RowCompare.id:
         # the first rows of the table, or of the set, as one batch
         prepared = {'rowCount': None, 'batchList': [{'index': 0, 'count': 1, 'lo': None, 'hi': None, **({'idList': id_list_cut(spec['rowSet']['idList'], len(spec['rowSet']['idList']))['rangeList'][0]['idList']} if spec.get('rowSet') else {})}]}
-        if spec['identify']['by'] == 'key':
-            prepared['keyIndex'] = key_index_build(spec, env['target'], env.get('cancel_check'))
+        if identify_reads_target(spec):
+            prepared['keyIndex'] = identify_index_of(spec, env['target'], env.get('cancel_check'))
     else:
         prepared = kind.prepare(spec, env)
     env = {**env, 'prepared': prepared}

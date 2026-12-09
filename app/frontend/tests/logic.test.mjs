@@ -25,7 +25,6 @@ test('a logic expression: groups, their nesting, words, and the form an editor h
   assert.equal(logic.logicEval(null, holds), true);
   assert.equal(logic.logicEval({ op: 'and', itemList: [T, F] }, holds), false);
   assert.equal(logic.logicEval({ op: 'or', itemList: [F, T] }, holds), true);
-  assert.equal(logic.logicEval({ op: 'not', itemList: [F, F] }, holds), true);
   assert.equal(logic.logicEval({ op: 'and', itemList: [T, { op: 'or', itemList: [F, { op: 'not', itemList: [F] }] }] }, holds), true);
   const node = { op: 'and', itemList: [{ n: 'a' }, { op: 'or', itemList: [{ n: 'b' }, { n: 'c' }] }, { op: 'not', itemList: [{ n: 'd' }] }] };
   assert.equal(logic.logicText(node, (leaf) => leaf.n), 'a and (b or c) and not (d)');
@@ -35,6 +34,46 @@ test('a logic expression: groups, their nesting, words, and the form an editor h
   assert.deepEqual(logic.logicEditEnd({ op: 'not', itemList: [{ n: 'a' }] }), { op: 'not', itemList: [{ n: 'a' }] });
   assert.equal(logic.logicEditEnd({ op: 'or', itemList: [] }), null);
   assert.equal(logic.logicProblem({ op: 'or', itemList: [{ n: 'a' }, { n: '' }] }, (leaf) => (leaf.n ? '' : 'no n')), 'no n');
+});
+
+test('NOT takes exactly one item: judged, said, checked, kept and switched to as such', () => {
+  const leafText = (leaf) => leaf.n;
+  assert.equal(logic.logicEval({ op: 'not', itemList: [F] }, holds), true);
+  assert.equal(logic.logicEval({ op: 'not', itemList: [T] }, holds), false);
+  // several are negated as a group inside it: not (a and b), not (a or b)
+  assert.equal(logic.logicEval({ op: 'not', itemList: [{ op: 'and', itemList: [T, F] }] }, holds), true);
+  assert.equal(logic.logicEval({ op: 'not', itemList: [{ op: 'or', itemList: [T, F] }] }, holds), false);
+  // a not of several is never judged, as NOR or as NAND
+  assert.throws(() => logic.logicEval({ op: 'not', itemList: [F, F] }, holds), /exactly one item/);
+  assert.equal(logic.logicText({ op: 'not', itemList: [{ op: 'or', itemList: [{ n: 'a' }, { n: 'b' }] }] }, leafText), 'not (a or b)');
+  assert.equal(logic.logicText({ op: 'not', itemList: [{ n: 'a' }, { n: 'b' }] }, leafText), 'not (a, b)'); // a wrong form, listed as it is
+  // a not of no item or of several is a problem; of one item none
+  const none = () => '';
+  assert.equal(logic.logicProblem({ op: 'not', itemList: [{ n: 'a' }, { n: 'b' }] }, none), logic.LOGIC_NOT_PROBLEM);
+  assert.equal(logic.logicProblem({ op: 'and', itemList: [{ n: 'a' }, { op: 'not', itemList: [] }] }, none), logic.LOGIC_NOT_PROBLEM);
+  assert.equal(logic.logicProblem({ op: 'not', itemList: [{ n: 'a' }] }, none), '');
+  assert.equal(logic.LOGIC_LABEL.not, 'Not');
+  // kept: a not stays a not of its item, and goes when its item is nothing
+  assert.deepEqual(logic.logicEditEnd({ op: 'and', itemList: [{ n: 'a' }, { op: 'not', itemList: [{ op: 'or', itemList: [] }] }] }), { n: 'a' });
+  assert.deepEqual(logic.logicEditEnd({ op: 'not', itemList: [{ op: 'and', itemList: [{ n: 'a' }] }] }), { op: 'not', itemList: [{ n: 'a' }] });
+  // switched to NOT: several kept in a group of the op they had, one negated as it is, nothing stays nothing
+  const a = { n: 'a' };
+  const b = { n: 'b' };
+  assert.deepEqual(logic.logicOpSet({ op: 'and', itemList: [a, b] }, 'not'), { op: 'not', itemList: [{ op: 'and', itemList: [a, b] }] });
+  assert.deepEqual(logic.logicOpSet({ op: 'or', itemList: [a, b] }, 'not'), { op: 'not', itemList: [{ op: 'or', itemList: [a, b] }] });
+  assert.deepEqual(logic.logicOpSet({ op: 'and', itemList: [a] }, 'not'), { op: 'not', itemList: [a] });
+  assert.deepEqual(logic.logicOpSet({ op: 'or', itemList: [] }, 'not'), { op: 'not', itemList: [] });
+  // and back: its one item kept; a group of the op chosen gives its items back, so and → not → and is as it was
+  assert.deepEqual(logic.logicOpSet({ op: 'not', itemList: [a] }, 'or'), { op: 'or', itemList: [a] });
+  assert.deepEqual(logic.logicOpSet(logic.logicOpSet({ op: 'and', itemList: [a, b] }, 'not'), 'and'), { op: 'and', itemList: [a, b] });
+  assert.deepEqual(logic.logicOpSet({ op: 'not', itemList: [{ op: 'and', itemList: [a, b] }] }, 'or'), { op: 'or', itemList: [{ op: 'and', itemList: [a, b] }] });
+  assert.deepEqual(logic.logicOpSet({ op: 'and', itemList: [a, b] }, 'or'), { op: 'or', itemList: [a, b] });
+  // the switch keeps what else the group says
+  assert.deepEqual(logic.logicOpSet({ op: 'and', itemList: [a, b], note: 'x' }, 'not'), { op: 'not', itemList: [{ op: 'and', itemList: [a, b] }], note: 'x' });
+  // drawn: its one item into its card
+  const diagram = logic.logicDiagramBuild({ op: 'not', itemList: [{ op: 'and', itemList: [a, b] }] }, { leafCardOf: (leaf) => ({ title: leaf.n }) });
+  const not = diagram.nodes.find((one) => one.data.title === 'NOT');
+  assert.equal(diagram.connections.filter((one) => one.target.nodeId === not.id).length, 1);
 });
 
 test('an expression drawn: leaves at the left one under another, a card per group right of its items, the result at the right', () => {
@@ -84,7 +123,8 @@ test('in the scenes of a plan a lookup compared by its records is kept as writte
 });
 
 test('every word of the logic expressions and of the conditions said at once has its Japanese', () => {
-  const wordList = [...Object.values(logic.LOGIC_LABEL), ...Object.values(logic.LOGIC_HINT), ...Object.values(logic.LOGIC_WORD), logic.LOGIC_NOT_SENTENCE,
+  const wordList = [...Object.values(logic.LOGIC_LABEL), ...Object.values(logic.LOGIC_HINT), ...Object.values(logic.LOGIC_WORD), logic.LOGIC_NOT_SENTENCE, logic.LOGIC_NOT_PROBLEM,
+    'NOT takes exactly one item: add to the group inside it.', 'NOT takes exactly one item. To negate several: choose All of or Any of, add them, then choose Not again.', 'Add the one item it negates.',
     'Nothing yet: it always holds.', 'An empty group always holds.', ...data.FILTER_PRESET_LIST.map((one) => one.label), ...Object.values(data.LOOKUP_BY_LABEL), 'records alike: {columns}', 'Common conditions',
     'Rows of the source checked', 'Rows of the target checked', 'Rows of the source checked: a condition…', 'Rows of the target checked: a condition…'];
   assert.deepEqual([...new Set(wordList)].filter((text) => !(text in ja.JA)), []);

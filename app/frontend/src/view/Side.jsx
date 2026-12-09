@@ -19,10 +19,11 @@ import KeyboardDoubleArrowLeft from '@mui/icons-material/KeyboardDoubleArrowLeft
 import KeyboardDoubleArrowRight from '@mui/icons-material/KeyboardDoubleArrowRight';
 import { IconTree } from '@wwf971/react-comp-misc/mui/IconTree.jsx';
 import { DEFAULTS } from '../graph/graph-diagram.js';
-import { SIDE_IS_SLANT, SIDE_KIND_STYLE_DEFAULT, SIDE_TREE_OPTION, sideItemIdOf, sideItemListBuild, sideNodeOf, sideRelationFinish } from '../graph/side-diagram.js';
+import { SIDE_IS_SLANT, SIDE_KIND_STYLE_DEFAULT, SIDE_TREE_OPTION, sideItemIdOf, sideItemListBuild, sideKnownSeedOf, sideNodeOf, sideRelationFinish } from '../graph/side-diagram.js';
 import { SIDE_TREE_BY_KIND } from './side-tree.js';
-import { KindFileTree } from './SideFileTree.jsx';
+import { KindFileTree, sideKnownNameOf, sideKnownPropsOf } from './SideFileTree.jsx';
 import { store } from '../store.js';
+import { TOOL } from '../tool.js';
 import { uiState } from '../ui-state.js';
 import { t } from '../i18n.js';
 
@@ -55,7 +56,7 @@ function useWidthOf(ref, widthGuess) {
 
 const SideGraph = observer(function SideGraph() {
   // the graph of the tool shown, without the example when the config hides it
-  const { graphToolShown: graph, path, root } = store;
+  const { graphToolShown: graph, path, root, tool } = store;
   const hostRef = useRef(null);
   const width = useWidthOf(hostRef, uiState.get('side.width') - PADDING_X * 2 - 8);
   // the items folded: remembered (uiState side.foldedList)
@@ -73,6 +74,21 @@ const SideGraph = observer(function SideGraph() {
     return Tree ? <Tree node={kind} isFolded={isFolded} onFoldedChange={onFoldedChange} /> : null;
   }, [graph, style]);
   const labelOf = useCallback((item) => t(item.resource?.label ?? ''), []);
+  // What the trees under the kinds have shown, for those that kept nothing yet, read off the graph of every tool as it is
+  // (sideKnownSeedOf): a kind holding nothing, a kind folded and a tool not shown have theirs before their tree is drawn,
+  // so the folders of what comes to them later (an example added) start folded. A tree keeps its own once it is drawn
+  const { graphByTool, toolList } = store;
+  const isExampleHidden = store.isExampleHidden;
+  const graphWorkspaceId = store.graphWorkspaceId;
+  useEffect(() => {
+    if (!graphWorkspaceId) return;
+    const seed = (key, name, list) => { if (uiState.listOf(key, name) === null) uiState.listSet(key, name, list); };
+    for (const one of toolList) {
+      const { fileByKind, poolList } = sideKnownSeedOf(store.graphOf(one), TOOL[one].root);
+      for (const [kindPath, list] of Object.entries(fileByKind)) seed('side.file.knownList', sideKnownNameOf(kindPath), list);
+      if (poolList) seed('side.pool.knownList', sideKnownNameOf(), poolList);
+    }
+  }, [graphByTool, graphWorkspaceId, toolList, isExampleHidden]);
   // the one shown is brought into sight when it is out of it; nothing moves otherwise
   useEffect(() => {
     const frame = requestAnimationFrame(() => hostRef.current?.querySelector('.doc-card-icon.is-focus, [role="treeitem"][aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }));
@@ -84,6 +100,8 @@ const SideGraph = observer(function SideGraph() {
       {itemList.length > 0 && (
       <IconTree itemList={itemList} nodeOf={sideNodeOf} width={width} focusId={focusId} isSlant={SIDE_IS_SLANT} option={SIDE_TREE_OPTION} defaults={DEFAULTS}
         foldedIdList={foldedIdList} onFoldedChange={(list) => uiState.set('side.foldedList', list)}
+        // a kind or a tree of a kind that appears new starts folded; what the panel has shown is kept by tool (each has its own items)
+        {...sideKnownPropsOf('side.knownList', tool)}
         slotOf={slotOf} diagramFinish={diagramFinish} labelOf={labelOf}
         onNodeClick={(node) => { if (node.link) { store.go(node.link); store.sideOverlayClose(); } }} />
       )}

@@ -14,8 +14,11 @@
 //                            column is compared (the field Compared as), a line from a column compared
 //                            to the column of the target it is held against, in the color of the way;
 //                            a constant a card of its own joined to its column; **how a row finds its
-//                            row as lines in a look of their own**: from the id of the source to the id
-//                            of the target, or from each column of a key, through AND when it has several
+//                            row in thick lines of their own**: from the id of the source to the id of the
+//                            target, or each pair of columns a node 同じ値 under the tables, joined by AND
+//                            (or the groups of its expression) into 対応している行と判定; **which rows are
+//                            checked** as cards of conditions at the outer side of each table; a legend
+//                            whose boxes show and hide each kind of line
 //   /plan/mappings           the option set mappings of the plan
 //   /plan/mappings/{key}     one of them: the label of its settings, its two option sets, the source
 //                            saying in each row what its option is written as, a line per pair
@@ -48,13 +51,15 @@ import { diagramLaneWidthOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/ca
 import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/power-platform-node-registry.js';
 import { yamlParse } from '@react-doc/main/frontend/src/lib/yaml.js';
 import { ArrowDown, ArrowUp, Check, Copy, Database, EyeOff, Filter, Key, ListChecks, Pencil, Play, Plus, Search, Settings, Table2, Trash2, Undo2, Workflow } from '@react-doc/main/frontend/UICommon.js';
-import { ETL_FILTER_OP_LIST, filterEditEnd, filterValueOf, stepListText, typeClassOf } from '../etl/etl-op.js';
+import { ETL_FILTER_OP_LIST, conditionText, filterEditEnd, filterValueOf, stepListText, typeClassOf } from '../etl/etl-op.js';
+import { LOGIC_WORD, logicIsEmpty, logicIsGroup, logicLeafList } from '@wwf971/react-comp-misc/mui/logic-expr.js';
 import { KIND } from '../resource.js';
 import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, identifyText, sideOf, sourceRowsShownOf, tableOf } from '../view/check-data.js';
 import { typeLabelOf } from './mig-map-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 import {
-  ABANDON_HANDLE, ABANDON_ID, abandonIdOf, abandonNodeOf, abandonStackOf, FILTER_ID, FILTER_TARGET_ID, IDENTIFY_AND_ID, IDENTIFY_ID, IDENTIFY_LINE_STYLE, LABEL_ID_LIST, LINE_LABEL_POSITION, PAIR_COLOR,
+  ABANDON_HANDLE, ABANDON_ID, abandonIdOf, abandonNodeOf, abandonStackOf, actionLegendOf, CONST_COLOR, FILTER_COLOR, FILTER_ID, FILTER_LINE_STYLE, FILTER_TARGET_ID, IDENTIFY_AND_ID, IDENTIFY_COLOR, IDENTIFY_ID, IDENTIFY_LINE_STYLE, LABEL_ID_LIST, LEGEND_KEY, LINE_LABEL_POSITION, PAIR_COLOR,
+  filterHandleOf, identifyOutHandleOf, lineIsFilter,
   SCENE_DEFAULTS, SETTINGS_ID, SOURCE_ID, TARGET_ID, WAY_IGNORE, WAY_KEPT, WAY_LIST, WAY_NONE,
   actionDraftRead, actionDraftReact, actionDraftRuleSignature, actionLinesDecorate, columnHandleOf, compareShortOf, draftFieldIsEditable, identifyHandleOf, labelBandOf, lineColumnOf, lineIsIdentify, lineStyleOf,
   mappingDraftRead, mappingDraftReact, optionHandleOf, ruleWayOf, sceneRouteApply, wayIsCompared, wayListOf, wayToneOf,
@@ -283,47 +288,163 @@ function actionLabelListBuild(plan, action, { word }) {
   ];
 }
 
-// How a row of the source finds its row, as the pairs of columns it is found by: the id of both
-// tables, or the columns of its key; only those both tables still have
-function identifyPairListOf(identify, source, target) {
+// How a row of the source finds its row (doc/chk_impl_action.md#how-a-row-is-found: a query answering
+// exactly one row of the target), as a logic expression whose leaves are pairs of columns { source,
+// target, stepList? }: the same id of both tables (guid), a key of one or several columns (all of them:
+// AND), or an expression of its own. Leaves naming a column a table no longer has are left out
+function identifyTreeOf(identify, source, target) {
   const has = (table, logical) => Boolean(logical) && (table.columnList ?? []).some((column) => column.logical === logical);
   const idOf = (table) => table.primaryId ?? (table.columnList ?? []).find((column) => column.isPrimaryId)?.logical;
-  const pairList = identify?.by === 'key' ? (identify.columnList ?? []).map((one) => ({ source: one.source, target: one.target, stepList: one.stepList })) : [{ source: idOf(source), target: idOf(target) }];
-  return pairList.filter((one) => has(source, one.source) && has(target, one.target));
+  const prune = (node) => {
+    if (!node) return null;
+    if (!logicIsGroup(node)) return has(source, node.source) && has(target, node.target) ? node : null;
+    const itemList = (node.itemList ?? []).map(prune).filter(Boolean);
+    return itemList.length ? { ...node, itemList } : null;
+  };
+  if (identify?.by === 'expression') return prune(identify.expression);
+  if (identify?.by === 'key') {
+    const pairList = (identify.columnList ?? []).map((one) => ({ source: one.source, target: one.target, stepList: one.stepList }));
+    return prune(pairList.length === 1 ? pairList[0] : { op: 'and', itemList: pairList });
+  }
+  return prune({ source: idOf(source), target: idOf(target), isId: true });
 }
 
-// the handle of a row only the lines of the key use: at the middle of the row, or a little above the
-// handle its rule is drawn at when the row has a line of a rule too (ruledSet)
-const KEY_HANDLE_OFFSET = 0.24;
-const keyHandleListOf = (logicalList, direction, side, ruledSet) => [...new Set(logicalList)].map((logical) => ({ id: identifyHandleOf(logical), direction,
-  anchor: { side, target: `column/${logical}`, ...(ruledSet.has(logical) ? { offset: KEY_HANDLE_OFFSET } : {}) }, isMarkerHidden: true }));
+// the handles of the rows a row is found by: where the handle of each row stands, so the lines leave
+// and reach the handles of the tables (the user, 2026-12-09), the target's both ways (a line into it, a
+// line out of it into a node 同じ値)
+const keyHandleListOf = (logicalList, side, handleIdOf, direction) => [...new Set(logicalList)].map((logical) => ({ id: handleIdOf(logical), direction,
+  anchor: { side, target: `column/${logical}` }, isMarkerHidden: true }));
 
-// How a row finds its row, drawn: **lines in a look of their own** (IDENTIFY_LINE_STYLE), not
-// changed in the scene. One pair of columns (the ids; a key of one column): a line from the column
-// of the source to the column of the target. A key of several: each column of the source into the
-// operator AND, and from it to each column of the target, since they find the row together. AND
-// stands under the target table (at: where), as a constant does: in the gap it would be read as a
-// column of cards. A line says what it is where its row has no line of a rule beside it
-// (ruledSet: the columns of the source a rule line leaves)
-function identifyDrawnBuild(pairList, identify, { word, at, ruledSet }) {
-  const text = identify?.by === 'key' ? word('by key') : word('the same id');
-  const labelOf = (column) => (ruledSet.has(column) ? {} : { label: { text, position: LINE_LABEL_POSITION } });
+const IDENTIFY_LEAF_WIDTH = 116;
+const IDENTIFY_GAP = 22;
+const IDENTIFY_ROW = 78;
+const legendOf = (id) => ({ legendKey: id });
+
+// How a row finds its row, drawn (the user, 2026-12-09): lines much thicker than the others, never
+// dashed. One pair of columns (the ids, a key of one column): one line from the column of the source to
+// the column of the target, its label 行の特定方法: …. Several, or an expression: each pair a node 同じ値
+// under the tables, a line into it from the column of each table; the nodes joined by the groups of the
+// expression (AND for a key) one row lower each, into the node 対応している行と判定. The nodes stand under
+// the gap between the tables (center), from top: the leaves in their order, then each group one row under
+// the lowest of its items. Answers the nodes, the lines, the handles each table needs, the height taken
+export function identifyDrawnBuild(tree, { word, center, top }) {
+  const empty = { nodeList: [], connectionList: [], sourceHandleList: [], targetHandleList: [], height: 0 };
+  if (!tree) return empty;
+  const style = IDENTIFY_LINE_STYLE;
   const sourceEnd = (pair) => ({ nodeId: SOURCE_ID, handleId: identifyHandleOf(pair.source) });
-  const targetEnd = (pair) => ({ nodeId: TARGET_ID, handleId: identifyHandleOf(pair.target) });
-  if (pairList.length === 0) return { nodeList: [], connectionList: [] };
-  if (pairList.length === 1) {
-    return { nodeList: [], connectionList: [{ id: 'identify:0', source: sourceEnd(pairList[0]), target: targetEnd(pairList[0]), style: IDENTIFY_LINE_STYLE, ...labelOf(pairList[0].source) }] };
+  if (!logicIsGroup(tree)) {
+    const text = `${word('Rows found by')}: ${tree.isId ? word('the same id') : word('same value')}`;
+    return { ...empty, connectionList: [{ id: 'identify:0', source: sourceEnd(tree), target: { nodeId: TARGET_ID, handleId: identifyHandleOf(tree.target) }, style, label: { text, position: LINE_LABEL_POSITION }, ...legendOf(LEGEND_KEY.identify) }],
+      sourceHandleList: keyHandleListOf([tree.source], 'right', identifyHandleOf, 'out'), targetHandleList: keyHandleListOf([tree.target], 'left', identifyHandleOf, 'in') };
   }
-  const and = {
-    id: IDENTIFY_AND_ID, renderer: { type: 'card-label' }, position: { ...at },
-    data: { title: word('AND'), icon: 'key', tone: 'amber', keyText: pairList.map((pair) => `${pair.source} ＝ ${pair.target}`).join('\n'),
-      propertyList: [{ id: 'keyText', label: word('Rows found by'), kind: 'text', isReadOnly: true, isMultiline: true }] },
-    handles: [{ id: 'in', direction: 'in', anchor: { side: 'left', offset: 0.3 }, isMarkerHidden: true }, { id: 'out', direction: 'out', anchor: { side: 'left', offset: 0.7 }, isMarkerHidden: true }],
+  const leafList = logicLeafList(tree);
+  const heightOf = (node) => (logicIsGroup(node) ? 1 + Math.max(0, ...(node.itemList ?? []).map(heightOf)) : 0);
+  const rowCount = heightOf(tree);
+  const left = center - (leafList.length * (IDENTIFY_LEAF_WIDTH + IDENTIFY_GAP) - IDENTIFY_GAP) / 2;
+  const nodeList = [];
+  const connectionList = [];
+  let leafIndex = 0;
+  let groupIndex = 0;
+  const handle = (id, direction, side, offset) => ({ id, direction, anchor: { side, ...(offset !== undefined ? { offset } : {}) }, isMarkerHidden: true });
+  // answers { id, x } of the node placed (x: its middle)
+  const place = (node) => {
+    if (!logicIsGroup(node)) {
+      const index = leafIndex++;
+      const id = `identify:pair:${index}`;
+      const x = left + index * (IDENTIFY_LEAF_WIDTH + IDENTIFY_GAP);
+      const keyText = `${node.source} ＝ ${node.target}${node.stepList?.length ? ` (${stepListText(node.stepList, word)})` : ''}`;
+      nodeList.push({ id, renderer: { type: 'card-label' }, position: { x, y: top }, size: { width: IDENTIFY_LEAF_WIDTH, height: 'auto' }, ...legendOf(LEGEND_KEY.identify),
+        data: { title: node.stepList?.length ? word('same value, after steps') : word('same value'), icon: 'key', tone: 'amber', keyText,
+          propertyList: [{ id: 'keyText', label: word('Rows found by'), kind: 'text', isReadOnly: true, isMultiline: true }] },
+        handles: [handle('in-s', 'in', 'top', 0.3), handle('in-t', 'in', 'top', 0.7), handle('out', 'out', 'bottom')] });
+      connectionList.push({ id: `identify:in:s:${index}`, source: sourceEnd(node), target: { nodeId: id, handleId: 'in-s' }, style, ...legendOf(LEGEND_KEY.identify) });
+      connectionList.push({ id: `identify:in:t:${index}`, source: { nodeId: TARGET_ID, handleId: identifyOutHandleOf(node.target) }, target: { nodeId: id, handleId: 'in-t' }, style, ...legendOf(LEGEND_KEY.identify) });
+      return { id, x: x + IDENTIFY_LEAF_WIDTH / 2 };
+    }
+    const placedList = (node.itemList ?? []).map(place);
+    const id = node === tree ? IDENTIFY_AND_ID : `identify:group:${groupIndex}`;
+    groupIndex += 1;
+    const x = placedList.reduce((sum, one) => sum + one.x, 0) / Math.max(1, placedList.length);
+    nodeList.push({ id, renderer: { type: 'card-label' }, position: { x: x - 40, y: top + heightOf(node) * IDENTIFY_ROW }, ...legendOf(LEGEND_KEY.identify),
+      data: { title: word(LOGIC_WORD[node.op]), icon: 'split', tone: 'amber' }, handles: [handle('in', 'in', 'top'), handle('out', 'out', 'bottom')] });
+    for (const one of placedList) connectionList.push({ id: `identify:join:${one.id}`, source: { nodeId: one.id, handleId: 'out' }, target: { nodeId: id, handleId: 'in' }, style, ...legendOf(LEGEND_KEY.identify) });
+    return { id, x };
   };
-  return { nodeList: [and], connectionList: [
-    ...pairList.map((pair, index) => ({ id: `identify:in:${index}`, source: sourceEnd(pair), target: { nodeId: IDENTIFY_AND_ID, handleId: 'in' }, style: IDENTIFY_LINE_STYLE, ...labelOf(pair.source) })),
-    ...pairList.map((pair, index) => ({ id: `identify:out:${index}`, source: { nodeId: IDENTIFY_AND_ID, handleId: 'out' }, target: targetEnd(pair), style: IDENTIFY_LINE_STYLE })),
-  ] };
+  const placedTop = place(tree);
+  const resultId = 'identify:result';
+  nodeList.push({ id: resultId, renderer: { type: 'card-label' }, position: { x: placedTop.x - 80, y: top + (rowCount + 1) * IDENTIFY_ROW }, ...legendOf(LEGEND_KEY.identify),
+    data: { title: word('judged its row'), icon: 'check', tone: 'green' }, handles: [handle('in', 'in', 'top')] });
+  connectionList.push({ id: 'identify:out', source: { nodeId: placedTop.id, handleId: 'out' }, target: { nodeId: resultId, handleId: 'in' }, style, ...legendOf(LEGEND_KEY.identify) });
+  return { nodeList, connectionList, height: (rowCount + 2) * IDENTIFY_ROW,
+    sourceHandleList: keyHandleListOf(leafList.map((one) => one.source), 'right', identifyHandleOf, 'out'),
+    targetHandleList: keyHandleListOf(leafList.map((one) => one.target), 'left', identifyOutHandleOf, 'out') };
+}
+
+const FILTER_LEAF_WIDTH = 220;
+const FILTER_GROUP_WIDTH = 80;
+const FILTER_STEP = 70;
+const FILTER_LANE = 120;
+const FILTER_LEAF_GAP = 14;
+// the middle of a row of a table as its card draws it, about (the rows of the card are as tall as TABLE_ROW_TALL)
+const rowMiddleOf = (table, logical) => TABLE_TOP + TABLE_HEAD + Math.max(0, (table.columnList ?? []).findIndex((column) => column.logical === logical)) * TABLE_ROW_TALL + TABLE_ROW_TALL / 2;
+
+// Which rows of a table are checked, drawn (the user, 2026-12-09: the conditions on several columns of
+// both sides, joined by AND / OR / NOT): at the outer side of the table (the source's left, the target's
+// right), a card a condition (its column and what it asks) beside the row it reads, a line into it from
+// that row; then the groups of the expression, a column further out each, at the middle of their items;
+// and the node 比べる行 of that side. Mirrored for the target. edge: the x of the outer side of the table;
+// direction: -1 to the left (the source), 1 to the right. Answers the nodes, the lines, the handles the
+// table needs
+export function filterDrawnBuild(filter, table, { word, side, tableId, edge, direction, title }) {
+  const empty = { nodeList: [], connectionList: [], handleList: [] };
+  if (logicIsEmpty(filter)) return empty;
+  const tree = logicIsGroup(filter) ? filter : { op: 'and', itemList: [filter] };
+  const style = FILTER_LINE_STYLE;
+  const prefix = `filter:${side}`;
+  const heightOf = (node) => (logicIsGroup(node) ? 1 + Math.max(0, ...(node.itemList ?? []).map(heightOf)) : 0);
+  const columnLabelOf = (logical) => (table.columnList ?? []).find((column) => column.logical === logical)?.name || logical;
+  const isLeft = direction < 0;
+  const leafX = isLeft ? edge - FILTER_LANE - FILTER_LEAF_WIDTH : edge + FILTER_LANE;
+  const groupXOf = (level) => (isLeft ? leafX - level * (FILTER_GROUP_WIDTH + FILTER_STEP) : leafX + FILTER_LEAF_WIDTH + FILTER_STEP + (level - 1) * (FILTER_GROUP_WIDTH + FILTER_STEP));
+  const inSide = isLeft ? 'right' : 'left';
+  const outSide = isLeft ? 'left' : 'right';
+  const handle = (id, handleDirection, handleSide) => ({ id, direction: handleDirection, anchor: { side: handleSide }, isMarkerHidden: true });
+  const nodeList = [];
+  const connectionList = [];
+  const handleColumnList = [];
+  // the leaves in their order, each beside its row, none over another
+  let below = -Infinity;
+  let leafIndex = 0;
+  let groupIndex = 0;
+  const place = (node) => {
+    if (!logicIsGroup(node)) {
+      const id = `${prefix}:leaf:${leafIndex++}`;
+      const y = Math.max(rowMiddleOf(table, node.column) - 22, below + FILTER_LEAF_GAP);
+      below = y + 44;
+      nodeList.push({ id, renderer: { type: 'card-note' }, position: { x: leafX, y }, size: { width: FILTER_LEAF_WIDTH, height: 'auto' }, ...legendOf(LEGEND_KEY.filter),
+        data: { title: node.column ? columnLabelOf(node.column) : word('Column'), text: node.column ? conditionText(node, { word, columnLabelOf: () => node.column }) : '', tone: 'blue' },
+        handles: [handle('in', 'in', inSide), handle('out', 'out', outSide)] });
+      if (node.column && (table.columnList ?? []).some((column) => column.logical === node.column)) {
+        handleColumnList.push(node.column);
+        connectionList.push({ id: `${prefix}:in:${id}`, source: { nodeId: tableId, handleId: filterHandleOf(node.column) }, target: { nodeId: id, handleId: 'in' }, style, ...legendOf(LEGEND_KEY.filter) });
+      }
+      return { id, y: y + 22 };
+    }
+    const placedList = (node.itemList ?? []).map(place);
+    const id = `${prefix}:group:${groupIndex++}`;
+    const y = placedList.length ? (placedList[0].y + placedList[placedList.length - 1].y) / 2 : below + 30;
+    nodeList.push({ id, renderer: { type: 'card-label' }, position: { x: groupXOf(heightOf(node)), y: y - 16 }, ...legendOf(LEGEND_KEY.filter),
+      data: { title: word(LOGIC_WORD[node.op]), icon: 'split', tone: 'blue' }, handles: [handle('in', 'in', inSide), handle('out', 'out', outSide)] });
+    for (const one of placedList) connectionList.push({ id: `${prefix}:join:${one.id}`, source: { nodeId: one.id, handleId: 'out' }, target: { nodeId: id, handleId: 'in' }, style, ...legendOf(LEGEND_KEY.filter) });
+    return { id, y };
+  };
+  const placedTop = place(tree);
+  const resultId = `${prefix}:result`;
+  const resultX = isLeft ? groupXOf(heightOf(tree) + 1) - 60 : groupXOf(heightOf(tree) + 1);
+  nodeList.push({ id: resultId, renderer: { type: 'card-label' }, position: { x: resultX, y: placedTop.y - 16 }, ...legendOf(LEGEND_KEY.filter),
+    data: { title: title, icon: 'filter', tone: 'blue' }, handles: [handle('in', 'in', inSide)] });
+  connectionList.push({ id: `${prefix}:out`, source: { nodeId: placedTop.id, handleId: 'out' }, target: { nodeId: resultId, handleId: 'in' }, style, ...legendOf(LEGEND_KEY.filter) });
+  return { nodeList, connectionList, handleList: [...new Set(handleColumnList)].map((logical) => ({ id: filterHandleOf(logical), direction: 'out', anchor: { side: outSide, target: `column/${logical}` }, isMarkerHidden: false })) };
 }
 
 // the field of a source table saying how each column is compared: a choice in its row
@@ -364,8 +485,8 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
   const ruleBySource = new Map(ruleList.filter((rule) => rule.source).map((rule) => [rule.source, rule]));
   const targetColumnSet = new Set((target.columnList ?? []).map((column) => column.logical));
   const xTarget = SOURCE_WIDTH + ACTION_GAP;
-  // the columns a row is found by: each has a handle of its own for the lines saying so
-  const identifyPairList = identifyPairListOf(resolved.identify ?? action.identify, source, target);
+  // how a row is found: a logic expression of pairs of columns (identifyTreeOf), drawn under the tables
+  const identifyTree = identifyTreeOf(resolved.identify ?? action.identify, source, target);
   nodes.push(
     tableNodeBuild(source, { id: SOURCE_ID, x: 0, y: TABLE_TOP, width: SOURCE_WIDTH,
       handleList: (source.columnList ?? []).map((column) => ({ ...handleOf(columnHandleOf(column.logical), 'out', 'right', `column/${column.logical}`, { isMarkerShown: true }), attachPolicy: 'single' })),
@@ -381,9 +502,6 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
     tableNodeBuild(target, { id: TARGET_ID, x: xTarget, y: TABLE_TOP, handleList: (target.columnList ?? []).map((column) => handleOf(columnHandleOf(column.logical), 'in', 'left', `column/${column.logical}`, { isMarkerShown: true })) }),
   );
   let yConst = TABLE_TOP + TABLE_HEAD + (target.columnList?.length ?? 0) * TABLE_ROW_TALL + 40;
-  // the operator of a key of several columns: the first thing under the target table
-  const identifyAt = { x: xTarget + 40, y: yConst };
-  if (identifyPairList.length > 1) yConst += 64;
   for (const rule of ruleList) {
     if (rule.source) {
       const way = ruleWayOf(rule, plan);
@@ -397,22 +515,30 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
       // a constant: a card of its own under the target table, into its column from the left
       const id = `const:${rule.target}`;
       const value = (rule.stepList ?? []).find((step) => step.op === 'const')?.value;
-      nodes.push({ id, renderer: { type: 'operator-text' }, position: { x: xTarget + 40, y: yConst }, size: { width: CONST_WIDTH, height: 'auto' },
+      // a kind of line too: its card shown and hidden with it (the legend)
+      nodes.push({ id, renderer: { type: 'operator-text' }, position: { x: xTarget + 40, y: yConst }, size: { width: CONST_WIDTH, height: 'auto' }, legendKey: LEGEND_KEY.constant,
         data: { name: word('Constant'), description: value === null || value === undefined ? '' : String(value) }, handles: [handleOf('left', 'out', 'left')] });
       yConst += 96;
       connections.push({ id: `rule:target:${rule.target}`, source: { nodeId: id, handleId: 'left' }, target: { nodeId: TARGET_ID, handleId: columnHandleOf(rule.target) } });
     }
   }
-  // how a row finds its row: lines of their own, after those of the rules (which rows have one is
-  // known), between handles of their own on the rows of the key
-  const ruledSet = new Set(connections.map((line) => lineColumnOf(line)?.column).filter(Boolean));
-  const ruledTargetSet = new Set(connections.filter((line) => line.target.nodeId === TARGET_ID).map((line) => String(line.target.handleId).slice(2)));
+  // how a row finds its row: under both tables and their constants, centred on the gap between them (moved
+  // with the gap: IDENTIFY_SHIFT below), lines of their own from handles where the handles of its rows are
   const tableNode = (id) => nodes.find((node) => node.id === id);
-  tableNode(SOURCE_ID).handles.push(...keyHandleListOf(identifyPairList.map((pair) => pair.source), 'out', 'right', ruledSet));
-  tableNode(TARGET_ID).handles.push(...keyHandleListOf(identifyPairList.map((pair) => pair.target), 'in', 'left', ruledTargetSet));
-  const identifyDrawn = identifyDrawnBuild(identifyPairList, resolved.identify ?? action.identify, { word, at: identifyAt, ruledSet });
+  const tableBottom = TABLE_TOP + TABLE_HEAD + Math.max(source.columnList?.length ?? 0, target.columnList?.length ?? 0) * TABLE_ROW_TALL;
+  const identifyDrawn = identifyDrawnBuild(identifyTree, { word, center: SOURCE_WIDTH + ACTION_GAP / 2, top: Math.max(tableBottom + 60, yConst) });
+  tableNode(SOURCE_ID).handles.push(...identifyDrawn.sourceHandleList);
+  tableNode(TARGET_ID).handles.push(...identifyDrawn.targetHandleList);
   nodes.push(...identifyDrawn.nodeList);
   connections.push(...identifyDrawn.connectionList);
+  if (identifyDrawn.height) yConst = Math.max(yConst, tableBottom + 60) + identifyDrawn.height;
+  // which rows are checked: the conditions of each side at its outer side, the source's left, the target's right
+  const filterSource = filterDrawnBuild(resolved.filter ?? action.filter, source, { word, side: 'source', tableId: SOURCE_ID, edge: 0, direction: -1, title: word('Rows of the source checked') });
+  const filterTarget = filterDrawnBuild(resolved.targetFilter ?? action.targetFilter, target, { word, side: 'target', tableId: TARGET_ID, edge: xTarget + TABLE_WIDTH, direction: 1, title: word('Rows of the target checked') });
+  tableNode(SOURCE_ID).handles.push(...filterSource.handleList);
+  tableNode(TARGET_ID).handles.push(...filterTarget.handleList);
+  nodes.push(...filterSource.nodeList, ...filterTarget.nodeList);
+  connections.push(...filterSource.connectionList, ...filterTarget.connectionList);
   if (isAbandonShown) {
     // 廃棄: where a column of the target would be, under the target table and its constants, one per
     // column not compared and the one to draw to. Not in the gap: the arranger would take them for a
@@ -426,9 +552,15 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
   // the band of the labels beside the source, that of the constants beside the target (their lines leave it leftwards), the lanes between
   const bandWidth = labelBandOf(decorated, (id) => id === SOURCE_ID) + labelBandOf(decorated, (id) => String(id).startsWith('const:'));
   const shift = Math.min(ACTION_GAP_MAX, Math.max(ACTION_GAP, bandWidth + diagramLaneWidthOf(decorated.length, LANE_MARGIN))) - ACTION_GAP;
-  const nodeShifted = (node) => (shift && node.id !== SOURCE_ID && !LABEL_ID_LIST.includes(node.id) ? { ...node, position: { ...node.position, x: node.position.x + shift },
-    ...(node.data?.stack ? { data: { ...node.data, stack: { ...node.data.stack, x: node.data.stack.x + shift } } } : {}) } : node);
-  return sceneRouteApply({ defaults: DEFAULTS, nodes: nodes.map((node) => ({ ...nodeShifted(node), isPositionLocked: true })), connections: decorated });
+  // the nodes of how a row is found stay centred on the gap (half the shift); those of the source's conditions
+  // stand left of it (none)
+  const shiftOf = (node) => (node.id === SOURCE_ID || LABEL_ID_LIST.includes(node.id) || String(node.id).startsWith('filter:source') ? 0 : String(node.id).startsWith('identify:') ? shift / 2 : shift);
+  const nodeShifted = (node) => (shift && shiftOf(node) ? { ...node, position: { ...node.position, x: node.position.x + shiftOf(node) },
+    ...(node.data?.stack ? { data: { ...node.data, stack: { ...node.data.stack, x: node.data.stack.x + shiftOf(node) } } } : {}) } : node);
+  const nodeList = nodes.map((node) => ({ ...nodeShifted(node), isPositionLocked: true }));
+  // the legend first (the kinds drawn alone): the cards 廃棄 stay last, where a draft stacks them (abandonStackOf)
+  const legend = actionLegendOf({ nodes: nodeList, connections: decorated }, { word });
+  return sceneRouteApply({ defaults: DEFAULTS, nodes: [...(legend ? [legend] : []), ...nodeList], connections: decorated });
 }
 
 // ---------- the actions in the order they run
@@ -726,8 +858,8 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
     // (opened once the panel is done with its own drawing: a command may be started while it draws)
     const formOf = (formId, label, description, param) => ({ id: formId, label, description, icon: Pencil, start: () => { Promise.resolve().then(() => act.dialogOpen?.('check-plan-action', { id, action: action.id, ...param })); } });
     const identifyForm = formOf('identify-form', word('Its form…'), word('The same id, or a key of columns, each with the steps its value goes through'), { isIdentify: true });
-    const filterForm = formOf('filter-form', word('Its form…'), word('Conditions on the columns, in groups: all of, any of, none of'), { filterKey: 'filter' });
-    const filterTargetForm = formOf('filter-target-form', word('Its form…'), word('Conditions on the columns, in groups: all of, any of, none of'), { filterKey: 'targetFilter' });
+    const filterForm = formOf('filter-form', word('Its form…'), word('Conditions on the columns, in groups: all of, any of, not'), { filterKey: 'filter' });
+    const filterTargetForm = formOf('filter-target-form', word('Its form…'), word('Conditions on the columns, in groups: all of, any of, not'), { filterKey: 'targetFilter' });
     // how its rows are found, chosen in the panel: the same id at once, or the pairs of columns of a key ticked
     const isByKey = action.resolved?.identify?.by === 'key';
     const identifyGuid = disabledIf(isByKey || action.identify?.from === 'table-map' ? null : word('Its rows are found by the same id already'), { id: 'identify-guid', label: word('the same id'), description: word('The row of the target with the id of the source row'), icon: Check,
@@ -883,7 +1015,10 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
     const labelClicked = Object.keys(LABEL_FORM).find((labelId) => LABEL_FORM[labelId] === target.actionId);
     if (labelClicked) return actionCommandList(action, { isInScene: labelClicked });
     const nodeId = target.kind === 'node' ? target.node?.id : null;
-    if (nodeId === IDENTIFY_ID || nodeId === IDENTIFY_AND_ID || (target.kind === 'line' && lineIsIdentify(target.connection))) return actionCommandList(action, { isInScene: IDENTIFY_ID });
+    if (nodeId === IDENTIFY_ID || String(nodeId ?? '').startsWith('identify:') || (target.kind === 'line' && lineIsIdentify(target.connection))) return actionCommandList(action, { isInScene: IDENTIFY_ID });
+    // a node or a line of the conditions of a side: what changes them
+    const filterSide = String(nodeId ?? '').startsWith('filter:') ? nodeId : target.kind === 'line' && lineIsFilter(target.connection) ? target.connection.id : '';
+    if (filterSide) return actionCommandList(action, { isInScene: filterSide.startsWith('filter:target') ? FILTER_TARGET_ID : FILTER_ID });
     if (nodeId === FILTER_ID || nodeId === FILTER_TARGET_ID) return actionCommandList(action, { isInScene: nodeId });
     return actionCommandList(action, { isInScene: true });
   }

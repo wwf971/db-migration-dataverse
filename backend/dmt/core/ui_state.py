@@ -143,6 +143,8 @@ TYPE_CHECK = {
     'string-list': lambda value, entry: None if isinstance(value, list) and all(isinstance(one, str) for one in value) else 'not a list of texts',
     'number-map': lambda value, entry: None if isinstance(value, dict) and all(isinstance(key, str) and _number(one) and one >= 0 for key, one in value.items()) else 'not a mapping of names to numbers',
     'string-map': lambda value, entry: None if isinstance(value, dict) and all(isinstance(key, str) and isinstance(one, str) for key, one in value.items()) else 'not a mapping of names to texts',
+    'string-list-map': lambda value, entry: None if isinstance(value, dict) and all(
+        isinstance(key, str) and isinstance(one, list) and all(isinstance(text, str) for text in one) for key, one in value.items()) else 'not a mapping of names to lists of texts',
     'window': _window_check,
 }
 

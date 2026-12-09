@@ -53,6 +53,7 @@ import re
 from typing import Any, Dict, Iterable, List, Optional, Set
 
 from dmt.check.check_action import step_list_column_list
+from dmt.check.check_rule import identify_pair_list
 from dmt.etl import filter_column_list
 from dmt.logic.logic_expr import logic_is_empty, logic_leaf_list, logic_map
 # the expectations and abnormalities of any plan: said here by what an action names
@@ -84,13 +85,12 @@ def action_name_list(action: dict, rule_list: Optional[List[dict]] = None) -> Di
         for side, names in _rule_columns(rule).items():
             for name in names:
                 add(side, name, 'rule')
-    identify = action.get('identify') or {}
-    if identify.get('by') == 'key':
-        for one in identify.get('columnList') or []:
-            add('source', one.get('source'), 'key')
-            add('target', one.get('target'), 'key')
-            for name in step_list_column_list(one.get('stepList')):
-                add('source', name, 'key')
+    # the columns a row is found by: of its key, or the pairs of its expression (where says key alike)
+    for one in identify_pair_list(action.get('identify')):
+        add('source', one.get('source'), 'key')
+        add('target', one.get('target'), 'key')
+        for name in step_list_column_list(one.get('stepList')):
+            add('source', name, 'key')
     for side, key in (('source', 'filter'), ('target', 'targetFilter')):
         for name in filter_column_list(action.get(key)):
             add(side, name, 'filter')
@@ -130,7 +130,7 @@ def _filter_rename(node: Any, before: str, after: str) -> Any:
 
 def action_column_rename(action: dict, side: str, before: str, after: str) -> dict:
     """an action with every place it names a column of one side naming another: its rules (and the
-    columns their steps read), its key, the conditions of the rows of that side. What was expected of
+    columns their steps read), its key or the pairs of its expression, the conditions of the rows of that side. What was expected of
     the column goes with it, to be held against the column named now"""
     out = copy.deepcopy(action)
     column = out.get('column') or {}
@@ -143,7 +143,8 @@ def action_column_rename(action: dict, side: str, before: str, after: str) -> di
                 rule[key] = _step_list_rename(rule[key], before, after)
     identify = out.get('identify') or {}
     if identify.get('from') != 'table-map':
-        for one in identify.get('columnList') or []:
+        # a column of its key, or a pair of its expression (the leaves of the copy, changed in place)
+        for one in identify_pair_list(identify):
             if one.get(side) == before:
                 one[side] = after
             if side == 'source' and one.get('stepList'):

@@ -44,7 +44,7 @@ import { CheckList } from '@wwf971/react-comp-misc/mui/FormFields.jsx';
 import { NumberField } from '@wwf971/react-comp-misc/mui/NumberField.jsx';
 import { LogicDiagram } from '@wwf971/react-comp-misc/mui/LogicDiagram.jsx';
 import { LogicEditor } from '@wwf971/react-comp-misc/mui/LogicEditor.jsx';
-import { logicEditEnd, logicEditStart, logicIsEmpty, logicProblem } from '@wwf971/react-comp-misc/mui/logic-expr.js';
+import { LOGIC_NOT_PROBLEM, logicEditEnd, logicEditStart, logicIsEmpty, logicLeafList, logicMap, logicProblem } from '@wwf971/react-comp-misc/mui/logic-expr.js';
 import BoltOutlined from '@mui/icons-material/BoltOutlined';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
@@ -63,7 +63,7 @@ import { language, t } from '../i18n.js';
 import { checkExecNew, checkPlanNew } from './check-act.js';
 import { ruleCardOf } from './CheckRuleCard.jsx';
 import {
-  ACTION_KIND_LABEL, ACTION_KIND_LIST, ACTION_KIND_WHAT, CHOICE_BY_LABEL, CHOICE_BY_LIST, CHOICE_MAP_FROM_LABEL, COMPARE_LABEL, COMPARE_LIST, IDENTIFY_BY_LIST, IDENTIFY_LABEL,
+  ACTION_KIND_LABEL, ACTION_KIND_LIST, ACTION_KIND_WHAT, CHOICE_BY_LABEL, CHOICE_BY_LIST, CHOICE_MAP_FROM_LABEL, COMPARE_LABEL, COMPARE_LIST, IDENTIFY_BY_LIST, IDENTIFY_LABEL, IDENTIFY_MODE_BY, IDENTIFY_MODE_LIST, identifyModeOf,
   ACTION_ADD_STEP_LABEL, CHOICE_ON_MISSING_LABEL, LOOKUP_BY_LABEL, LOOKUP_BY_LIST, ROW_ID_REGEX, actionAddPathOf, filterPresetAdd, filterPresetListOf, filterWords, identifyText, lookupMatchStart, lookupMatchText,
   rowIdListOf, rowSetText, ruleText, sideOf, sideText, sourceRowsShownOf,
 } from './check-data.js';
@@ -561,6 +561,9 @@ export function FilterDialog({ title, lead, note = '', value, table, choiceList,
   const isSetKept = rowSet && idList.length === (rowSet.idList ?? []).length && idList.every((one) => rowSet.idList.includes(one));
   const rowSetOut = isSet ? { idList, ...(isSetKept && rowSet.from ? { from: rowSet.from } : {}) } : null;
   const problem = filterProblem(node);
+  // what keeps it from being saved, in words: a NOT of several items says so (logic-expr.js), anything else is a
+  // condition lacking its column or its value
+  const problemWords = problem === LOGIC_NOT_PROBLEM ? t(LOGIC_NOT_PROBLEM) : t('Not complete yet: a condition lacks its column or its value.');
   const choiceByName = useMemo(() => Object.fromEntries((choiceList ?? []).map((one) => [one.name, one])), [choiceList]);
   const columnLabelOf = (logical) => (table?.columnList ?? []).find((one) => one.logical === logical)?.name || logical;
   const words = filterText(filterEditEnd(node), { word: t, columnLabelOf });
@@ -572,7 +575,7 @@ export function FilterDialog({ title, lead, note = '', value, table, choiceList,
   );
   return (
     <FormDialog title={title} width="md" actionLabel={t('Save')} busyKey="check-plan-action-set" isDisabled={Boolean(problem || setProblem)} onClose={onClose} lead={lead}
-      actionWhy={setProblem || t('Not complete yet: a condition lacks its column or its value.')}
+      actionWhy={setProblem || problemWords}
       onAction={() => onSave(filterEditEnd(node), rowSetOut)}>
       {note && <Alert severity="info" sx={{ py: 0 }}>{t(note)}</Alert>}
       {isRowSetOffered && (
@@ -599,7 +602,7 @@ export function FilterDialog({ title, lead, note = '', value, table, choiceList,
       <EtlFilterEditor value={node} onChange={setNode} columnList={table?.columnList ?? []} choiceByName={choiceByName} topAction={presetMenu} />
       {/* what the filter reads as: one line, there in every state */}
       <Typography variant="body2" color={problem ? 'warning.main' : 'text.secondary'} sx={{ minHeight: 40, overflowWrap: 'anywhere' }}>
-        {problem ? t('Not complete yet: a condition lacks its column or its value.') : words ? `${t('Rows kept')}: ${words}` : t('Every row is kept.')}
+        {problem ? problemWords : words ? `${t('Rows kept')}: ${words}` : t('Every row is kept.')}
       </Typography>
       <LogicDiagram value={filterEditEnd(node)} emptyText="No condition: every row." result={{ title: t('Kept'), text: t('the rows checked'), tone: 'green' }}
         leafCardOf={(leaf) => ({ title: leaf.column ? columnLabelOf(leaf.column) : t('Column'), text: leaf.column ? conditionText(leaf, { word: t, columnLabelOf: () => leaf.column }) : '', tone: 'blue' })} />
@@ -607,46 +610,110 @@ export function FilterDialog({ title, lead, note = '', value, table, choiceList,
   );
 }
 
-// how a row of the source finds its row of the target: the same id, or a key of columns
-export function IdentifyFields({ value, onChange, sourceTable, targetTable }) {
-  const columnList = value.columnList ?? [];
-  const set = (index, patch) => onChange({ ...value, columnList: columnList.map((one, at) => (at === index ? { ...one, ...patch } : one)) });
-  return (
-    <Stack spacing={0.75}>
-      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
-        <SelectField label={t('How a row finds its row in the target')} size="small" value={value.by ?? 'guid'} sx={{ flex: '0 1 260px' }}
-          onChange={(by) => onChange({ ...value, by, columnList: by === 'key' && !columnList.length ? [{ source: '', target: '' }] : columnList })}
-          optionList={IDENTIFY_BY_LIST.map((one) => ({ value: one, label: t(IDENTIFY_LABEL[one]) }))} />
-        <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 300px' }}>
-          {value.by === 'key' ? t('The row of the target holding the same values in these columns. None: the row is missing. Several: an abnormality, reported as such.') : t('The row of the target with the id of the source row.')}
-        </Typography>
-      </Stack>
-      {value.by === 'key' && columnList.map((one, index) => (
-        <Box key={index}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <SelectField isCompact label={t('Column of the source')} value={one.source} onChange={(source) => set(index, { source })} sx={{ flex: 1, minWidth: 0 }}
-              optionList={(sourceTable?.columnList ?? []).map((column) => ({ value: column.logical, label: columnOptionLabel(column) }))} />
-            <EastOutlined sx={{ fontSize: 16, color: 'text.secondary', flex: 'none' }} />
-            <SelectField isCompact label={t('Column of the target')} value={one.target} onChange={(target) => set(index, { target })} sx={{ flex: 1, minWidth: 0 }}
-              optionList={(targetTable?.columnList ?? []).map((column) => ({ value: column.logical, label: columnOptionLabel(column) }))} />
-            <Tooltip title={t('Steps the source value goes through before it is looked for')} disableInteractive>
-              <Button size="small" onClick={() => set(index, { isStepShown: !one.isStepShown })} sx={{ flex: 'none' }}>{one.stepList?.length ? t('Steps ({count})', { count: one.stepList.length }) : t('Steps…')}</Button>
-            </Tooltip>
-            <IconButton size="small" aria-label={t('Remove')} onClick={() => onChange({ ...value, columnList: columnList.filter((_, at) => at !== index) })}><CloseOutlined sx={{ fontSize: 16 }} /></IconButton>
-          </Stack>
-          {one.isStepShown && <Box sx={{ mt: 0.75, ml: 1.5 }}><EtlStepEditor value={one.stepList ?? []} onChange={(stepList) => set(index, { stepList })}
-            typeClass={typeClassOf((sourceTable?.columnList ?? []).find((column) => column.logical === one.source)?.type)} empty="No step: the value of the source column is looked for as it is." /></Box>}
-        </Box>
-      ))}
-      {value.by === 'key' && <Box><Button size="small" startIcon={<AddOutlined />} onClick={() => onChange({ ...value, columnList: [...columnList, { source: '', target: '' }] })}>{t('Add a column to the key')}</Button></Box>}
-    </Stack>
-  );
+// How a row of the source finds its row of the target (doc/chk_impl_action.md#how-a-row-finds-its-row): a
+// query answering exactly one row of the target for each row of the source. Four ways (IDENTIFY_MODE_LIST):
+// the same id, the same value of one column, the same values of several (all of them), or an expression
+// of pairs of columns joined by AND, OR and NOT (the logic expression: LogicEditor, LogicDiagram). The form
+// holds { mode, columnList, expression } (the expression as an editor holds it: logicEditStart)
+export function identifyFormOf(identify) {
+  const mode = identifyModeOf(identify);
+  const pairOf = (one) => ({ source: one.source ?? '', target: one.target ?? '', ...(one.stepList?.length ? { stepList: one.stepList } : {}) });
+  return { mode, columnList: (identify?.columnList ?? []).map(pairOf),
+    expression: logicEditStart(identify?.by === 'expression' ? logicMap(identify.expression, pairOf) : null) };
+}
+
+const pairIsOpen = (one) => !one.source || !one.target || (one.stepList ?? []).some(stepProblem);
+// what keeps the way written from being saved, in words to give t(): '' when nothing does
+export function identifyProblemOf(value) {
+  const mode = value.mode ?? identifyModeOf({ by: value.by, columnList: value.columnList });
+  if (mode === 'key' || mode === 'key-one') {
+    const columnList = mode === 'key-one' ? (value.columnList ?? []).slice(0, 1) : value.columnList ?? [];
+    return !columnList.length || columnList.some(pairIsOpen) ? 'Not complete yet: a key names a column of each side for every line of it.' : '';
+  }
+  if (mode === 'expression') {
+    const expression = logicEditEnd(value.expression);
+    if (logicIsEmpty(expression)) return 'Not complete yet: an expression names at least one pair of columns.';
+    const notProblem = logicProblem(expression, () => '');
+    if (notProblem) return notProblem;
+    return logicLeafList(expression).some(pairIsOpen) ? 'Not complete yet: every pair of columns names a column of each side.' : '';
+  }
+  return '';
 }
 
 // the identify of an action as written: without what only the form keeps
-export const identifyClean = (identify) => (identify.by === 'key'
-  ? { from: 'inline', by: 'key', columnList: (identify.columnList ?? []).filter((one) => one.source && one.target).map((one) => ({ source: one.source, target: one.target, ...(one.stepList?.length ? { stepList: one.stepList } : {}) })) }
-  : { from: 'inline', by: 'guid' });
+export function identifyClean(value) {
+  const mode = value.mode ?? identifyModeOf({ by: value.by, columnList: value.columnList });
+  const pairClean = (one) => ({ source: one.source, target: one.target, ...(one.stepList?.length ? { stepList: one.stepList } : {}) });
+  if (mode === 'key' || mode === 'key-one') {
+    const columnList = (value.columnList ?? []).filter((one) => one.source && one.target).map(pairClean);
+    return { from: 'inline', by: 'key', columnList: mode === 'key-one' ? columnList.slice(0, 1) : columnList };
+  }
+  if (mode === 'expression') return { from: 'inline', by: 'expression', expression: logicMap(logicEditEnd(value.expression), pairClean) };
+  return { from: 'inline', by: 'guid' };
+}
+
+// one pair of columns: the column of the source, its steps, the column of the target it is looked for in
+function IdentifyPairRow({ pair, onChange, onRemove, sourceTable, targetTable, isRemovable = true }) {
+  return (
+    <Box>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        <SelectField isCompact label={t('Column of the source')} value={pair.source} onChange={(source) => onChange({ ...pair, source })} sx={{ flex: 1, minWidth: 0 }}
+          optionList={(sourceTable?.columnList ?? []).map((column) => ({ value: column.logical, label: columnOptionLabel(column) }))} />
+        <EastOutlined sx={{ fontSize: 16, color: 'text.secondary', flex: 'none' }} />
+        <SelectField isCompact label={t('Column of the target')} value={pair.target} onChange={(target) => onChange({ ...pair, target })} sx={{ flex: 1, minWidth: 0 }}
+          optionList={(targetTable?.columnList ?? []).map((column) => ({ value: column.logical, label: columnOptionLabel(column) }))} />
+        <Tooltip title={t('Steps the source value goes through before it is looked for')} disableInteractive>
+          <Button size="small" onClick={() => onChange({ ...pair, isStepShown: !pair.isStepShown })} sx={{ flex: 'none' }}>{pair.stepList?.length ? t('Steps ({count})', { count: pair.stepList.length }) : t('Steps…')}</Button>
+        </Tooltip>
+        {isRemovable ? <IconButton size="small" aria-label={t('Remove')} onClick={onRemove}><CloseOutlined sx={{ fontSize: 16 }} /></IconButton> : null}
+      </Stack>
+      {pair.isStepShown && <Box sx={{ mt: 0.75, ml: 1.5 }}><EtlStepEditor value={pair.stepList ?? []} onChange={(stepList) => onChange({ ...pair, stepList })}
+        typeClass={typeClassOf((sourceTable?.columnList ?? []).find((column) => column.logical === pair.source)?.type)} empty="No step: the value of the source column is looked for as it is." /></Box>}
+    </Box>
+  );
+}
+
+// how a row of the source finds its row of the target, in four ways
+export function IdentifyFields({ value, onChange, sourceTable, targetTable }) {
+  const mode = value.mode ?? identifyModeOf({ by: value.by, columnList: value.columnList });
+  const columnList = value.columnList ?? [];
+  const expression = value.expression ?? logicEditStart(null);
+  const set = (index, next) => onChange({ ...value, mode, columnList: columnList.map((one, at) => (at === index ? next : one)) });
+  const modeSet = (next) => {
+    const pairStart = columnList[0] ?? { source: '', target: '' };
+    // a way chosen starts from what the one before had: its pairs of columns
+    if (next === 'key-one') onChange({ ...value, mode: next, columnList: [pairStart] });
+    else if (next === 'key') onChange({ ...value, mode: next, columnList: columnList.length ? columnList : [pairStart] });
+    else if (next === 'expression') onChange({ ...value, mode: next, expression: logicIsEmpty(logicEditEnd(expression)) ? { op: 'and', itemList: columnList.length ? columnList : [pairStart] } : expression });
+    else onChange({ ...value, mode: next });
+  };
+  const columnLabelOf = (table, logical) => (table?.columnList ?? []).find((column) => column.logical === logical)?.name || logical;
+  return (
+    <Stack spacing={0.75}>
+      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+        <SelectField label={t('How a row finds its row in the target')} size="small" value={mode} sx={{ flex: '0 1 320px' }} onChange={modeSet}
+          optionList={IDENTIFY_MODE_LIST.map((one) => ({ value: one.id, label: t(one.label) }))} />
+        <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 300px' }}>
+          {t(IDENTIFY_MODE_BY[mode]?.what ?? '')} {t('None: the row is missing. Several: an abnormality, reported as such.')}
+        </Typography>
+      </Stack>
+      {(mode === 'key' || mode === 'key-one') && (mode === 'key-one' ? columnList.slice(0, 1) : columnList).map((one, index) => (
+        <IdentifyPairRow key={index} pair={one} onChange={(next) => set(index, next)} onRemove={() => onChange({ ...value, mode, columnList: columnList.filter((_, at) => at !== index) })}
+          sourceTable={sourceTable} targetTable={targetTable} isRemovable={mode === 'key'} />
+      ))}
+      {mode === 'key' && <Box><Button size="small" startIcon={<AddOutlined />} onClick={() => onChange({ ...value, mode, columnList: [...columnList, { source: '', target: '' }] })}>{t('Add a column to the key')}</Button></Box>}
+      {mode === 'expression' && (
+        <>
+          <LogicEditor value={expression} onChange={(next) => onChange({ ...value, mode, expression: next })} leafNew={() => ({ source: '', target: '' })} leafAddLabel="Pair of columns"
+            emptyText="No pair of columns yet." groupEmptyText="An empty group always holds."
+            renderLeaf={({ leaf, onChange: leafChange, onRemove }) => <IdentifyPairRow pair={leaf} onChange={leafChange} onRemove={onRemove} sourceTable={sourceTable} targetTable={targetTable} />} />
+          <LogicDiagram value={logicEditEnd(expression)} emptyText="No pair of columns yet." result={{ title: t('judged its row'), text: t('the one row of the target it answers'), tone: 'green' }}
+            leafCardOf={(leaf) => ({ title: t('same value'), text: leaf.source || leaf.target ? `${columnLabelOf(sourceTable, leaf.source)} ＝ ${columnLabelOf(targetTable, leaf.target)}` : '', tone: 'amber' })} />
+        </>
+      )}
+    </Stack>
+  );
+}
 
 // how the rows of an action are found, in a form of its own. Taken from a table map, it starts from
 // what the map says and is written into the action when saved
@@ -654,17 +721,17 @@ function IdentifyDialog({ plan, detail, onSave, onClose }) {
   const { action } = detail;
   const isFromMap = action.identify?.from === 'table-map';
   const said = isFromMap ? detail.resolved?.identify : action.identify;
-  const [value, setValue] = useState(() => ({ by: said?.by ?? 'guid', columnList: (said?.columnList ?? []).map((one) => ({ source: one.source, target: one.target, ...(one.stepList?.length ? { stepList: one.stepList } : {}) })) }));
-  const isKeyOpen = value.by === 'key' && (value.columnList.length === 0 || value.columnList.some((one) => !one.source || !one.target || (one.stepList ?? []).some(stepProblem)));
+  const [value, setValue] = useState(() => identifyFormOf(said));
+  const problem = identifyProblemOf(value);
   const migPlanName = (param) => plan?.paramList?.find((one) => one.id === param)?.name ?? param;
   return (
-    <FormDialog title={t('Rows found by')} width="md" actionLabel={t('Save')} busyKey="check-plan-action-set" isDisabled={isKeyOpen} actionWhy={t('Not complete yet: a key names a column of each side for every line of it.')} onClose={onClose}
-      lead={t('Every row of the source checked is looked for in the target: by its id, the same on both sides after a migration that keeps ids, or by a key, the columns whose values together name one row.')}
+    <FormDialog title={t('Rows found by')} width="md" actionLabel={t('Save')} busyKey="check-plan-action-set" isDisabled={Boolean(problem)} actionWhy={t(problem)} onClose={onClose}
+      lead={t('How a row is found is a query answering exactly one row of the target for each row of the source checked: by its id, by the values of one or several columns, or by an expression of pairs of columns.')}
       onAction={() => onSave(identifyClean(value))}>
       {isFromMap && <Alert severity="info" sx={{ py: 0 }}>{t('Taken from the table map {table} of {plan}. Saved here, it is written in the action, and follows the map no more.', { table: action.identify.map ?? action.identify.table, plan: migPlanName(action.identify.param) })}</Alert>}
       <IdentifyFields value={value} onChange={setValue} sourceTable={detail.table.source} targetTable={detail.table.target} />
       {/* what keeps it from being saved: one line, there in every state */}
-      <Typography variant="body2" color="warning.main" sx={{ minHeight: 20 }}>{isKeyOpen ? t('Not complete yet: a key names a column of each side for every line of it.') : ''}</Typography>
+      <Typography variant="body2" color="warning.main" sx={{ minHeight: 20 }}>{problem ? t(problem) : ''}</Typography>
     </FormDialog>
   );
 }
@@ -794,7 +861,7 @@ function ActionTitleAction({ action, nameDefault, onRename, onRemove }) {
 // filter, or targetFilter of a row count), isIdentify (how its rows are found), isConstNew (a constant
 // column made), isTrial (run at once on its first rows). That form alone is shown, closing with it;
 // a rule taken from a table map cannot be changed there, so the form of the action is shown instead
-const FILTER_LEAD = 'Conditions on the columns of the table, joined by groups: all of, any of, none of, nested as needed. With no condition, every row. The tool judges them on the rows it reads, so they mean the same whatever the database is reached through.';
+const FILTER_LEAD = 'Conditions on the columns of the table, joined by groups: all of, any of, not (of one item), nested as needed. With no condition, every row. The tool judges them on the rows it reads, so they mean the same whatever the database is reached through.';
 // the two ways an action is shown in its dialog (uiState check-plan-action.mode): its form, or its scene
 // alone, drawn and changed as the plan's scenes are (graph/check-plan-scenes.js actionProviderOf)
 const ACTION_MODE_LIST = [
@@ -1148,7 +1215,7 @@ function useRecordTable(planId, param, logical, read) {
 
 // A lookup compared by the records it refers to (doc/chk_impl_action.md#column-rules): the table of
 // each side (the one its lookup refers to; a lookup of several tables names one), the pairs of
-// their columns that hold the same values, joined by all of / any of / none of as deep as needed (the
+// their columns that hold the same values, joined by all of / any of / not as deep as needed (the
 // general LogicEditor: components/LogicEditor.jsx), and the expression drawn
 function LookupRecordFields({ plan, detail, rule, sourceColumn, targetColumn, onChange }) {
   const lookup = rule.lookup ?? {};

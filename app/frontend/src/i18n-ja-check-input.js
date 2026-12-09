@@ -177,7 +177,7 @@ export const JA_CHECK_INPUT = {
   'No column yet.': '列はまだありません。',
   'Add a column': '列を追加',
   type: '型',
-  'Conditions on the columns of the table, joined by groups: all of, any of, none of, nested as needed. With no condition, every row.': 'テーブルの列に対する条件を、グループ（すべて満たす／いずれかを満たす／いずれも満たさない）で組み合わせます。入れ子にもできます。条件がなければすべての行です。',
+  'Conditions on the columns of the table, joined by groups: all of, any of, not, nested as needed. With no condition, every row.': 'テーブルの列に対する条件を、グループ（すべて満たす／いずれかを満たす／満たさない）で組み合わせます。入れ子にもできます。条件がなければすべての行です。',
   'Propose the column rules': '列の比較ルールを提案',
   'Replace the rules': 'ルールを置き換える',
   'Write the rules': 'ルールを書き込む',

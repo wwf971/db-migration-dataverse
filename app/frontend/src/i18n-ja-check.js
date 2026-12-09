@@ -396,7 +396,28 @@ export const JA_CHECK = {
   'No action yet.': 'アクションはまだありません。',
   'Source table → target table': '移行元テーブル → 移行先テーブル',
   'Rows found by': '行の特定方法',
+  // how a row finds its row: the ways of the data (IDENTIFY_LABEL) and as a form offers them (IDENTIFY_MODE_LIST)
+  'Found by an expression': '条件式',
+  'The same value of one column': '同じ列の値（1 つの列）',
+  'The same values of several columns (all of them)': '同じ列の値（複数の列、すべて一致）',
+  'An expression (AND, OR, NOT)': '条件式（AND・OR・NOT）',
+  'The row of the target with the id of the source row.': '移行元の行と同じ GUID を持つ移行先の行。',
+  'The row of the target holding the value of a column of the source row, through steps where needed.': '移行元の行の 1 つの列の値（必要なら変換して）を持つ移行先の行。',
+  'The row of the target holding the values of every column chosen, each through its steps.': '選んだすべての列で、移行元の行と同じ値（それぞれ変換して）を持つ移行先の行。',
+  'The row of the target the pairs of columns joined by AND, OR and NOT find.': '列の組を AND・OR・NOT で組み合わせた条件で見つかる移行先の行。',
   'Rows checked': '検証する行',
+  // the drawing of an action: how a row is found, which rows are checked, the legend of its lines
+  'judged its row': '対応している行と判定',
+  'same value, after steps': '同じ値（ステップ後）',
+  'How a column is compared': '列の比べ方',
+  'Kinds of lines': '線の種類',
+  // the form of how a row is found: a query answering exactly one row of the target
+  'How a row is found is a query answering exactly one row of the target for each row of the source checked: by its id, by the values of one or several columns, or by an expression of pairs of columns.':
+    '行の特定方法は、検証する移行元の各行について、移行先の行をちょうど 1 行だけ答える問い合わせです。GUID で、1 つまたは複数の列の値で、または列の組の条件式で探します。',
+  'None: the row is missing. Several: an abnormality, reported as such.': 'なければ欠落、複数あれば複数該当として報告します。',
+  'Not complete yet: an expression names at least one pair of columns.': 'まだ完成していません：条件式には列の組が 1 つ以上必要です。',
+  'Not complete yet: every pair of columns names a column of each side.': 'まだ完成していません：どの列の組も両側の列を指定してください。',
+  'the one row of the target it answers': '答える移行先の 1 行',
   // what an execution did check (the plan says the rows it will: Rows checked)
   'Checked rows': '検証した行',
   'Rules from': 'ルールの参照元',
@@ -461,14 +482,14 @@ export const JA_CHECK = {
   'Write them into the action': 'アクションへ書き込む',
   'How it is judged the same': '一致の判定方法',
   'no rule': 'ルールなし',
-  'Conditions on the columns of the table, joined by groups: all of, any of, none of, nested as needed. With no condition, every row. The tool judges them on the rows it reads, so they mean the same whatever the database is reached through.':
-    'テーブルの列に対する条件を、グループ（すべて・いずれか・いずれでもない）で結合します。必要なだけ入れ子にできます。条件がなければすべての行が対象です。条件はツールが読み取った行に対して判定するので、データベースへの接続方法によらず同じ意味になります。',
+  'Conditions on the columns of the table, joined by groups: all of, any of, not (of one item), nested as needed. With no condition, every row. The tool judges them on the rows it reads, so they mean the same whatever the database is reached through.':
+    'テーブルの列に対する条件を、グループ（すべて・いずれか・ではない（1 つの項目に））で結合します。必要なだけ入れ子にできます。条件がなければすべての行が対象です。条件はツールが読み取った行に対して判定するので、データベースへの接続方法によらず同じ意味になります。',
   'Trial: {name}': '試行：{name}',
   'The action run now on its first {count} rows, as the function it is: nothing of it is kept. An execution checks every row, in batches.': 'アクションを先頭 {count} 行で今すぐ実行しました（関数として実行し、何も保存しません）。検証実行ではすべての行をバッチ単位で検証します。',
   // one column rule
-  'Its own mapping, written here': '独自の対応（ここに記述）',
+  'Its own mapping, written here': 'インライン対照表（ここに記述）',
   'the plan': '計画',
-  'its own map': '独自の対応',
+  'its own map': 'インライン対照表',
   'A target column held against a constant': '移行先の列を定数と比較',
   '{table}: a column of the target that must hold a value of its own.': '{table}：決まった値を持つべき移行先の列。',
   'How the column is judged the same': '列の一致の判定方法',
@@ -640,9 +661,6 @@ export const JA_CHECK = {
   'For {classes} values: the value here is a {now}.': '{classes} の値向けです。ここでの値は {now} です。',
   'what comes out': '結果',
   'refused: {reason}': '拒否：{reason}',
-  'A row passes when every item holds': 'すべての項目が成り立つ行が対象',
-  'A row passes when at least one item holds': '1 つ以上の項目が成り立つ行が対象',
-  'A row passes when no item holds': 'どの項目も成り立たない行が対象',
   'How the items are joined': '項目の結合方法',
   Condition: '条件',
   'No condition: every row.': '条件なし：すべての行。',
@@ -654,9 +672,7 @@ export const JA_CHECK = {
   'Values, separated by commas': '値（カンマ区切り）',
   Option: '選択肢',
   Abandon: '廃棄',
-  'All of': 'すべて',
-  'Any of': 'いずれか',
-  'None of': 'いずれでもない',
+  // the groups (All of, Any of, Not) and what each means: the kit's (react-comp-misc mui/i18n-ja.js)
   and: 'かつ',
   or: 'または',
   // the operators as declared (backend/dmt/etl/etl_op.yaml): type classes, groups, labels, what each does
@@ -812,7 +828,7 @@ export const JA_CHECK = {
   'Not a lookup on both sides': '両側とも参照列ではありません',
   'Not an option set column on both sides': '両側とも選択肢セットの列ではありません',
   'Option set mappings of the plan itself: an option set of one database parameter written as one of another, value to value. A column of an option set is compared through one of these, through a mapping of a migration plan given to the plan, or through a mapping of its own.':
-    '計画自身の選択肢セットの対応です。あるデータベースパラメーターの選択肢セットを、別のパラメーターの選択肢セットとして値ごとに書き換えます。選択肢セットの列は、これらの対応、計画に与えた移行計画の対応、または独自の対応で比較します。',
+    '計画自身の選択肢セットの対応です。あるデータベースパラメーターの選択肢セットを、別のパラメーターの選択肢セットとして値ごとに書き換えます。選択肢セットの列は、これらの対応、計画に与えた移行計画の対応、またはインライン対照表で比較します。',
   'Option set mappings of {name}': '{name} の選択肢セットの対応',
   'Options of the plan': '計画のオプション',
   'Pairs of columns': '列の組',
@@ -941,7 +957,7 @@ export const JA_CHECK = {
   AND: 'AND',
   'Its form…': 'フォームを開く…',
   'The same id, or a key of columns, each with the steps its value goes through': '同じ GUID、または同じ列の値（各列の値に適用するステップも指定）',
-  'Conditions on the columns, in groups: all of, any of, none of': '列に対する条件をグループで指定：すべて、いずれか、いずれでもない',
+  'Conditions on the columns, in groups: all of, any of, not': '列に対する条件をグループで指定：すべて、いずれか、ではない',
   'Its rows are found by the same id already': 'すでに同じ GUID で行を特定しています',
   'The row of the target with the id of the source row': '移行元の行と同じ GUID を持つ移行先の行',
   'Every row is counted already': 'すでにすべての行を数えます',

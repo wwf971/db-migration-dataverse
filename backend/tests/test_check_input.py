@@ -92,7 +92,10 @@ class TestFormat(unittest.TestCase):
         for wrong in ({'kind': 'thing'}, {'check': 'row-sum'}, {'columnList': [{'source': 'a', 'compare': 'alike'}]}, {'columnList': [{'compare': 'same'}]},
                       {'identify': {'by': 'name'}}, {'filter': {'column': 'a', 'op': 'like', 'value': 1}}, {'columnList': [{'source': 'a', 'target': 'a', 'compare': 'pipeline', 'stepList': [{'op': 'map'}]}]},
                       {'check': 'row-count', 'rowSet': {'idList': ['3f2a0000-0000-0000-0000-000000000001']}}, {'rowSet': {'idList': ['not an id']}},
-                      {'source': {'table': {'logical': 'bad name', 'columnList': []}}}, {'id': 'Bad Id'}, {'batchSize': 0}):
+                      {'source': {'table': {'logical': 'bad name', 'columnList': []}}}, {'id': 'Bad Id'}, {'batchSize': 0},
+                      # a NOT takes exactly one item: several are put in a group inside it
+                      {'filter': {'op': 'not', 'itemList': [{'column': 'a', 'op': 'is-empty'}, {'column': 'b', 'op': 'is-empty'}]}},
+                      {'columnList': [{'source': 'a', 'target': 'a', 'compare': 'lookup', 'lookup': {'by': 'record', 'match': {'op': 'not', 'itemList': [{'source': 'x', 'target': 'x'}, {'source': 'y', 'target': 'y'}]}}}]}):
             with self.assertRaises(DmtError, msg=str(wrong)):
                 fmt.resource_check({**base, **wrong})
         with self.assertRaises(DmtError):

@@ -5,7 +5,7 @@ the database is reached through.
     condition   { column, op, value?, isCaseIgnored? }      one column held against a value
                 op: eq ne gt ge lt le contains starts-with ends-with in is-empty is-not-empty
     group       { op: and | or, itemList: [filter, ...] }   every one, or any one, of its items
-                { op: not, itemList: [filter] }             its item does not hold (several: none holds)
+                { op: not, itemList: [filter] }             its one item does not hold (never several)
     nothing     None, {} or a group of no items: every row
 
     filter_eval          whether a row passes

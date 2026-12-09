@@ -97,16 +97,18 @@ class TestUiState(unittest.TestCase):
     def test_entries_are_kept_per_target_and_checked(self):
         self.assertEqual(self.call('ui-state/get', target='db-migration-tool')['state'], {})
         window = {'x': 10, 'y': -20, 'width': 1300, 'height': 800, 'isMaximized': False}
-        self.call('ui-state/update', target='db-migration-tool', patch={'side.width': 300, 'window': window, 'table.width.plan': {'name': 180}})
+        known = {'/database': ['/database/a', '/database/b']}
+        self.call('ui-state/update', target='db-migration-tool', patch={'side.width': 300, 'window': window, 'table.width.plan': {'name': 180}, 'side.file.knownList': known})
         self.call('ui-state/update', target='sql2fetchxml', patch={'s2f.textRatio': 0.4, 's2f.translateMode': 'manual'})
         out = self.call('ui-state/get', target='db-migration-tool')
-        self.assertEqual(out['state'], {'side.width': 300, 'window': window, 'table.width.plan': {'name': 180}})
+        self.assertEqual(out['state'], {'side.width': 300, 'window': window, 'table.width.plan': {'name': 180}, 'side.file.knownList': known})
         self.assertEqual(out['staleList'], [])
         # a value null forgets an entry
         self.call('ui-state/update', target='db-migration-tool', patch={'side.width': None})
         self.assertNotIn('side.width', self.call('ui-state/get', target='db-migration-tool')['state'])
         # what is not a valid entry of its type is refused, and nothing of the patch is written
-        for patch_bad in ({'side.width': 5000}, {'s2f.translateMode': 'sometimes'}, {'nothing.here': 1}, {'table.width.gone': {'a': 1}}, {'window': {'width': 50}}):
+        for patch_bad in ({'side.width': 5000}, {'s2f.translateMode': 'sometimes'}, {'nothing.here': 1}, {'table.width.gone': {'a': 1}}, {'window': {'width': 50}},
+                          {'side.file.knownList': {'/database': '/database/a'}}, {'side.file.knownList': {'/database': [1]}}):
             answer = api_call('ui-state/update', {'target': 'sql2fetchxml', 'patch': {'s2f.problemHeight': 200, **patch_bad}})
             self.assertEqual(answer['code'], -1, patch_bad)
         self.assertNotIn('s2f.problemHeight', self.call('ui-state/get', target='sql2fetchxml')['state'])

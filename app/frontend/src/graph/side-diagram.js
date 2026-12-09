@@ -131,6 +131,35 @@ export function sideItemListBuild(graph, rootPath = '/', style = SIDE_KIND_STYLE
   return itemList;
 }
 
+// The rows of the file tree of a kind (view/SideFileTree.jsx): the resources of the kind in the order of the
+// graph, what each holds under it, then each kind under the kind as a folder of its resources. A row of a tree
+// of its own (an account, a query) is none, nor such a tree. [{ id, parentId, resource, isFolder }], id its path
+export function sideFileRowListOf(graph, kindPath) {
+  const out = [];
+  const heldOf = (path) => graph.childListOf(path).filter((one) => !one.isTree && !one.hasTree);
+  const add = (resource, parentId) => {
+    const heldList = heldOf(resource.path);
+    out.push({ id: resource.path, parentId, resource, isFolder: heldList.length > 0 });
+    for (const held of heldList) add(held, resource.path);
+  };
+  const all = heldOf(kindPath);
+  for (const one of all.filter((each) => !each.isCollection)) add(one, null);
+  for (const one of all.filter((each) => each.isCollection)) add(one, null);
+  return out;
+}
+
+// What the trees under the kinds have shown, taken as it is (uiState side.file.knownList, side.pool.knownList),
+// for a tree that has kept nothing yet: a folder that appears new starts folded, and what is there the first
+// time is no new folder. Read off the graph of a tool, so a kind holding nothing (its file tree is not drawn), a
+// kind folded and a tool not shown have theirs before their tree is drawn: the folders of the first resources
+// that come to them are new. { fileByKind: { [kind path]: [folder path] }, poolList: [pool:{id}] | null }
+export function sideKnownSeedOf(graph, rootPath = '/') {
+  const fileByKind = {};
+  for (const kind of graph.childListOf(rootPath)) fileByKind[kind.path] = sideFileRowListOf(graph, kind.path).filter((row) => row.isFolder).map((row) => row.id);
+  const poolList = graph.get('/pool') ? graph.childListOf('/pool').filter((one) => one.kind === 'pool' && !one.isCollection).map((one) => one.treeKey) : null;
+  return { fileByKind, poolList };
+}
+
 // the item standing for a resource: itself, or for what stands in the tree of a kind, that tree; in the
 // file style, for a row of the file tree of a kind, that file tree
 export function sideItemIdOf(graph, path, style = SIDE_KIND_STYLE_DEFAULT) {

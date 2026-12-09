@@ -45,7 +45,7 @@ import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { uiState } from '../ui-state.js';
 import { CompareChip } from './CheckPlanDocument.jsx';
-import { FilterDialog, IdentifyFields, RuleEditor, identifyClean, ruleRowList } from './CheckPlanDialog.jsx';
+import { FilterDialog, IdentifyFields, RuleEditor, identifyClean, identifyFormOf, identifyProblemOf, ruleRowList } from './CheckPlanDialog.jsx';
 import { InputPageAction, InputPageState, ProblemLines, TableSearchField, UsedBySection, useInputDetail } from './CheckInputPiece.jsx';
 import { INPUT_SAVE_KEY, inputUpdate } from './check-input-act.js';
 import {
@@ -429,7 +429,7 @@ function ActionColumn({ side, onClose, ...param }) {
   );
 }
 
-const SOURCE_FILTER_LEAD = 'Conditions on the columns of the table, joined by groups: all of, any of, none of, nested as needed. With no condition, every row.';
+const SOURCE_FILTER_LEAD = 'Conditions on the columns of the table, joined by groups: all of, any of, not, nested as needed. With no condition, every row.';
 const TARGET_FILTER_NOTE = 'A row of the source whose row in the target these conditions leave out is not checked. A row of the source with no row in the target at all is still missing.';
 
 // the rows of a side that are checked: the form of the Migration check, given the table of the side
@@ -451,16 +451,16 @@ function ActionIdentify({ onClose, ...param }) {
   const holder = useHolder(param);
   const action = useAction(holder);
   const [value, setValue] = useState(null);
-  useEffect(() => { if (action && !value) setValue({ by: action.identify?.by ?? 'guid', columnList: (action.identify?.columnList ?? []).map((one) => ({ ...one })) }); }, [action, value]);
+  useEffect(() => { if (action && !value) setValue(identifyFormOf(action.identify)); }, [action, value]);
   if (!value) return null;
-  const isKeyOpen = value.by === 'key' && (value.columnList.length === 0 || value.columnList.some((one) => !one.source || !one.target || (one.stepList ?? []).some(stepProblem)));
-  const why = t('Not complete yet: a key names a column of each side for every line of it.');
+  const problem = identifyProblemOf(value);
+  const why = t(problem);
   return (
-    <FormDialog title={t('Rows found by')} width="md" actionLabel={t('Save')} busyKey={INPUT_SAVE_KEY} isDisabled={isKeyOpen} actionWhy={why} onClose={onClose}
-      lead={t('Every row of the source checked is looked for in the target: by its id, the same on both sides after a migration that keeps ids, or by a key, the columns whose values together name one row.')}
+    <FormDialog title={t('Rows found by')} width="md" actionLabel={t('Save')} busyKey={INPUT_SAVE_KEY} isDisabled={Boolean(problem)} actionWhy={why} onClose={onClose}
+      lead={t('How a row is found is a query answering exactly one row of the target for each row of the source checked: by its id, by the values of one or several columns, or by an expression of pairs of columns.')}
       onAction={() => { const { from, ...identify } = identifyClean(value); return holderUpdate(holder, { identify }); }}>
       <IdentifyFields value={value} onChange={setValue} sourceTable={action.source?.table} targetTable={action.target?.table} />
-      <Typography variant="body2" color="warning.main" sx={{ minHeight: 20 }}>{isKeyOpen ? why : ''}</Typography>
+      <Typography variant="body2" color="warning.main" sx={{ minHeight: 20 }}>{problem ? why : ''}</Typography>
     </FormDialog>
   );
 }

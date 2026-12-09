@@ -1,4 +1,4 @@
-<!-- The check actions of the tool Migration check: an action as a function of its parameters, its kinds, how the rows of each side are chosen (the rows read: every row of the table or a set of rows given by their ids; the conditions keeping some), how a row finds its row in the target, how each column of the pair is judged the same, what becomes of a row, the receipt. Parent document: chk_impl.md -->
+<!-- The check actions of the tool Migration check: an action as a function of its parameters, its kinds, how the rows of each side are chosen (the rows read: every row of the table or a set of rows given by their ids; the conditions keeping some), how a row finds its row in the target (a query answering exactly one row: the same id, the same values of one column or of several, an expression of pairs of columns), how each column of the pair is judged the same, what becomes of a row, the receipt. Parent document: chk_impl.md -->
 
 # Check Actions: Design
 
@@ -10,7 +10,7 @@
 | `row-count` | the source table and the target table hold as many rows (of each, those its filter keeps) |
 
 ```text
-dmt/check/check_action.py   the kinds: prepare (batches, keys), batch_run (rows judged), the receipt
+dmt/check/check_action.py   the kinds: prepare (batches, the index of the target), batch_run (rows found and judged), the receipt
 dmt/check/check_rule.py     how a row is found and how a column is judged, as written and as compiled
 dmt/etl/                    the pipelines, the comparison of values, the row filters (dmt_impl_etl_ops.md)
 ```
@@ -30,7 +30,7 @@ rowSet: { idList: [3f2a…, 9c1e…] }                       # which source rows
                                                        # their ids, from?; absent: every row of the table
 filter: { op: eq, column: statecode, value: 0 }         # which source rows are checked of those read; absent: every row
 targetFilter: { op: gt, column: modifiedon, value: '2026-11-01' }   # which rows of the target they are checked against
-identify: { from: inline, by: guid }                    # how a source row finds its row in the target
+identify: { from: inline, by: guid }                    # how a source row finds its row in the target: a query answering one row
 column:                                                 # how each column of the pair is judged the same
   from: inline
   columnList:
@@ -53,7 +53,7 @@ expect:                 # what it expects of its two tables: written by the plan
 
 | | inline | by reference |
 | --- | --- | --- |
-| `identify` | `{ from: inline, by: guid }`, or `{ from: inline, by: key, columnList }` | `{ from: table-map, param, map }`: as the table map of a migration plan parameter finds its records (`guid`, or `key` with its match columns) |
+| `identify` | `{ from: inline, by: guid }`, `{ from: inline, by: key, columnList }` or `{ from: inline, by: expression, expression }` ([How a row finds its row](#how-a-row-finds-its-row)) | `{ from: table-map, param, map }`: as the table map of a migration plan parameter finds its records (`guid`, or `key` with its match columns) |
 | `column` | `{ from: inline, columnList: [rule] }` | `{ from: table-map, param, map }`: the rules the table map means ([Rules from a table map](#rules-from-a-table-map)) |
 | an option set mapping of a rule | `{ from: inline, optionList, onMissing }` | `{ from: plan, key }` a mapping of the plan; `{ from: mig-plan, param, key }` a mapping of a migration plan parameter |
 
@@ -75,18 +75,27 @@ A set is written by a person (ids given in the form of the rows of the source, o
 | `filter` | a source row it leaves out is not read further: counted `filtered` | the source rows counted |
 | `targetFilter` | a source row whose row in the target it leaves out is not checked: counted `filteredTarget`. A source row with **no** row in the target is still **missing**: nothing of it is there to leave out, and a missing row is never hidden by a filter | the target rows counted |
 
-So `checked` = `read` − `filtered` − `filteredTarget` (`read`, of a set: the rows asked for, the source having them or not). The rows of the target are judged by its conditions once found (by id or by key), on the columns read with them; a key is read of every row of the target, whatever its conditions.
+So `checked` = `read` − `filtered` − `filteredTarget` (`read`, of a set: the rows asked for, the source having them or not). The rows of the target are judged by its conditions once found (by id, by key or by an expression), on the columns read with them; the index a key or an expression finds rows through is read of every row of the target, whatever its conditions.
 
 **Conditions said at once** (`FILTER_PRESET_LIST` of `view/check-data.js`): a few conditions on columns every table of Dataverse has, offered where the table has the column and added to what the filter says already (and): *changed after a time* (`modifiedon` more than), *not changed since a time* (`modifiedon` at most), *made after a time* (`createdon` more than), *active rows only* (`statecode` is 0). They are conditions like any other, changed in the form afterwards.
 
 ## How a row finds its row
 
-| `identify.by` | the row of the target a source row is | when none, when several |
-| --- | --- | --- |
-| `guid` (the default) | the one with the same id | none: **missing** |
-| `key` | the one holding the same values in the key columns: `columnList: [{ source, target, stepList? }]`, the source value through its steps first (a sign-in name written as the name of a user online) | none: **missing**; several: **ambiguous**, an abnormality of the target; a key that is empty or cannot be made: **failed** |
+**How a row is found (行の特定方法) is a query that answers exactly one row of the target for each source row.** Asked with the values of the source row, it finds one row of the target: its row, then judged column by column. **None is missing** (欠落), **several are ambiguous** (複数該当: an abnormality of the target, said with the rows found, `targetIdList` (the first 20) and `targetCount`), and **a source row whose values it is asked with are empty cannot be asked: not judged** (判定不可, `failed`). It is one of four ways, three forms of the data (`identify.by`):
 
-A key is compared as a text, trimmed and without case (as the database itself compares texts); a lookup among the key columns is compared by the id it holds. For a key, the keys of every row of the target are read once when the table is about to be checked ([Batches](chk_impl.md#batches)), with how many rows have none and how many keys several rows share.
+| the way (as a form offers it) | `identify` | the row of the target a source row is |
+| --- | --- | --- |
+| **the same id** (同じ GUID; the default) | `{ by: guid }` | the one with the id of the source row |
+| **the same value of one column** (同じ列の値（1 つの列）) | `{ by: key, columnList: [{ source, target, stepList? }] }` | the one holding in `target` the value of `source`, the source value through its steps first (a sign-in name written as the name of a user online) |
+| **the same values of several columns, all of them** (同じ列の値（複数の列、すべて一致）) | the same, several columns | the one holding the values of every column at once: AND |
+| **an expression** (条件式（AND・OR・NOT）) | `{ by: expression, expression }` | the one its expression finds: a [logic expression](dmt_impl_logic.md) whose leaves are pairs of columns `{ source, target, stepList? }`, each the source value (through its steps) held in the target column, joined by AND, OR and NOT (of one item), nested as deep as needed |
+
+- **One column and several are one form of the data**, a key (`key`), told apart for a reader (`IDENTIFY_MODE_LIST` of `view/check-data.js`). A key finds what an AND of its pairs finds, in a form of its own (the one a table map of a migration finds its records by), and differs from it in one thing: a column of a key empty, the key cannot be asked (not judged), where the pair of an AND holds of nothing (missing).
+- **Values are compared as a key compares them**, as a text, trimmed and without case (as the database itself compares texts); a lookup among the columns by the id it holds (`key_text_of`, `value_text_of` of `check_action.py`).
+- **A key** finds the row of its key (`identify_by_key`): a column of it empty after its steps, the row is not judged (`key-empty`); a step refusing a value, the same (`key-not-made`).
+- **An expression is held as sets of rows of the target** (`identify_by_expression`, `identify_set_eval`): a pair holds of the rows holding its source value in its target column, and of none when that value is empty; **AND** the rows every item holds of (the rows of a NOT among its items taken away from those of the others, when there are others), **OR** the rows any item holds of, **NOT** the rows of the target its item does not hold of. A pair whose source value is empty holds of nothing, so the others may still find the row; **only when every source value of its pairs is empty is the row not judged** (`key-empty`, the source columns said); a step refusing a value, `key-not-made`.
+- **The index of the target is read once, when the table is about to be checked** ([Batches](chk_impl.md#batches)), and kept beside the batches (`key/{action}.json` of an execution, [The execution](chk_impl.md#the-execution)): of a key, the key of every row (`key_index_build`); of an expression, the value of every row in each column its pairs name, and the ids of every row, what a NOT holds of (`identify_index_build`; read by a batch as sets, made once). With how many rows have no value in them (`emptyCount`) and how many keys several rows share (`duplicateCount`; of an expression, the values of all its columns together, which no expression of them tells apart): `keyIndex` of [the receipt](#the-receipt).
+- **Written wrongly or not found**, as a key: an expression naming no pair, or a pair naming no column of a side, is an error of the plan; a column a pair names that its table does not have leaves the action out (`column-missing`, [Column rules](#column-rules)). A not of no item or of several is refused as every logic expression refuses it.
 
 ## Column rules
 
@@ -96,7 +105,7 @@ A key is compared as a text, trimmed and without case (as the database itself co
 | --- | --- | --- |
 | `same` (the default) | the two values are the same **as the type of the column means it** ([Comparing values](dmt_impl_etl_ops.md#comparing-values)): nothing and an empty text are one, times are moments, ids without case | |
 | `pipeline` | the target holds **what the source value becomes through `stepList`**, a pipeline of the ETL operators ([dmt_impl_etl_ops.md](dmt_impl_etl_ops.md)): 全角→半角, digits only, a length. With `targetStepList` the target value goes through steps too before the two are held together (both trimmed and lowered). With no source column the pipeline starts from nothing: a constant expected in the target | `stepList`, `targetStepList?` |
-| `lookup` | the two refer to **the same record**: by its id (`by: id`, the default), and with `isNameChecked` by its primary name too; or by its **primary name alone** (`by: name`), when the ids differ on purpose; or **by the records they refer to** (`by: record`): the record of each, in the table its lookup refers to, holds the same values in columns paired by a [logic expression](dmt_impl_logic.md) (`match`: a pair of columns, several all the same, any of them, none of them, nested) | `lookup: { by, isNameChecked? }`; `by: record`: `table?: { source?, target? }` (one table of a lookup of several), `match` |
+| `lookup` | the two refer to **the same record**: by its id (`by: id`, the default), and with `isNameChecked` by its primary name too; or by its **primary name alone** (`by: name`), when the ids differ on purpose; or **by the records they refer to** (`by: record`): the record of each, in the table its lookup refers to, holds the same values in columns paired by a [logic expression](dmt_impl_logic.md) (`match`: a pair of columns, several all the same, any of them, not one of them or a group, nested) | `lookup: { by, isNameChecked? }`; `by: record`: `table?: { source?, target? }` (one table of a lookup of several), `match` |
 | `choice` | the two hold **the same option**: the same value (`by: value`, the default), the same label (`by: label`), or the value the source option is written as by an **option set mapping** (`by: map`) | `choice: { by, map? }` |
 | `ignore` | never: the column is not compared, with the reason kept. It is the operator **Abandon (廃棄)**: a pipeline ending in `abandon` is the same thing, and both are drawn as that card | `reason?` |
 
@@ -104,7 +113,7 @@ A key is compared as a text, trimmed and without case (as the database itself co
 - **A lookup compared by the records it refers to** reads those records, a page of rows at a time: the ids each side's lookups hold in the page, asked of the table each refers to in groups, only the columns its expression pairs (`record_by_read`). Both empty is the same; one side empty is a difference; a record that is not in its table is a row that cannot be judged (`failed`). What differs is said with the pairs that are not the same (`part: record`, `expected` and `actual` the values of each record). The table a lookup refers to is read whether or not it is of concern (`PlanResolver.table_read`): it is not checked, its records are only read. Its first expression is the primary names of the two tables; a pair not complete yet is kept with the action and is a problem of the plan.
 - **The primary name of a lookup** is asked of the database with the row: the Web API answers it as the formatted value of the lookup (`Prefer: odata.include-annotations`), the local database joins the table referred to (`dmt/driver/base.py`: a column read as `{ logical, isLookup, isNameWanted }`, the name under `{logical}@name`).
 - **An option set mapping** has the shape every plan keeps them in, a migration plan as a migration check plan (a line of `choiceMapList`: `{ key, name, source: { param, choice }, target: { param, choice }, optionList: [{ source, target }], onMissing }`, [Option set mappings](dmt_core_plan.md#option-set-mappings)). One of the plan maps an option set of one database parameter to one of another; it is made by taking the two option sets from the database parameters, never from nothing. `onMissing` says what a source value the mapping has no pair for does: the row cannot be judged (`fail`), it is compared as empty (`null`), or as it is (`keep`). An option set is local (of one column) or global: a rule names the column, the reading says which option set it has.
-- What a rule needs and is not there is **an abnormality, the rule left out** (`RuleContext.missing_add`; the spec's `leftOutList`, each with why), the other rules compared: a column of either table that is not defined, the option set whose labels a rule compares, a mapping of a migration plan parameter, a table a lookup refers to, a column of the records referred to. What a rule says wrongly itself is a **problem of the plan**, said with the action and the column: a step that lacks a parameter, an operator used on a value of another type class (a warning), a lookup rule on columns that are not lookups on both sides (a warning: a name is only known of a lookup), a mapping of the plan's own that is not there, a pair of columns of the records referred to that names no column yet. A column of the key, or of a condition of the rows checked, that is not there leaves the whole action out: which rows are checked, and how they are found, cannot be judged without it.
+- What a rule needs and is not there is **an abnormality, the rule left out** (`RuleContext.missing_add`; the spec's `leftOutList`, each with why), the other rules compared: a column of either table that is not defined, the option set whose labels a rule compares, a mapping of a migration plan parameter, a table a lookup refers to, a column of the records referred to. What a rule says wrongly itself is a **problem of the plan**, said with the action and the column: a step that lacks a parameter, an operator used on a value of another type class (a warning), a lookup rule on columns that are not lookups on both sides (a warning: a name is only known of a lookup), a mapping of the plan's own that is not there, a pair of columns of the records referred to that names no column yet. A column of how its rows are found (a key, an expression), or of a condition of the rows checked, that is not there leaves the whole action out: which rows are checked, and how they are found, cannot be judged without it.
 - **A column no row answers is never read**, never compared ([Columns no row answers](#columns-no-row-answers)): a party list, a column not valid for read. A rule comparing it is compiled as not compared with a warning; a key, a filter, a step or a pair of columns of the records a lookup refers to needing it is an error.
 
 ### Columns no row answers
@@ -166,8 +175,8 @@ They are written into the action when it is made (unless the columns are not to 
 | --- | --- |
 | `same` | its row was found, every compared column the same |
 | `different` | its row was found, and a compared column differs: `diff: [{ column, source, expected?, target, actual?, part? }]` (`expected`, `actual`: the values after their steps; `part: name`: the primary names of a lookup; `part: record`: the two lookups, with the columns of their records that are not the same as `expected` and `actual`) |
-| `missing` | no row of the target is its row |
-| `ambiguous` | several rows of the target have its key (`targetIdList`, `targetCount`) |
+| `missing` | no row of the target is its row (`key`: the values it was looked for with, of a key or an expression) |
+| `ambiguous` | several rows of the target are found by its key or its expression (`key`, `targetIdList`: the first 20, `targetCount`) |
 | `failed` | it could not be judged (判定不可): its row could not be looked for, or a column could not be compared; why and what of it are in the row (`reason`, `cause`, …: [below](#a-row-not-judged)) |
 
 One line per source row checked, `{ id, outcome, targetId?, key?, diff?, reason?, cause?, column?, side?, value?, step?, columnList?, record?, table? }`. **An action is clean when every row checked is `same`**; a `row-count` when the two counts are equal.
@@ -178,8 +187,8 @@ One line per source row checked, `{ id, outcome, targetId?, key?, diff?, reason?
 
 | `cause` | when | written into the row |
 | --- | --- | --- |
-| `key-not-made` | the row is found by a key, and a step of a key column refused the value (a sign-in name of a domain `upn` maps to nothing) | `column` (of the source), `value` (the value the step was given), `step: { index, op, name? }` |
-| `key-empty` | the row is found by a key, and a column of it is empty (after its steps) | `columnList`: the empty columns of the key |
+| `key-not-made` | the row is found by a key or an expression, and a step of a column of it refused the value (a sign-in name of a domain `upn` maps to nothing) | `column` (of the source), `value` (the value the step was given), `step: { index, op, name? }` |
+| `key-empty` | the row is found by a key, and a column of it is empty (after its steps); by an expression, and every source column of its pairs is | `columnList`: the empty columns of the key; of an expression, its source columns |
 | `step-refused` | its row was found, and a step of a compared column refused a value (`check-length` on a text longer than the target keeps, an option set mapping without the value and set to fail) | `column`, `side` (`source`, or `target` for a step of the target's value), `value` (the value the step was given), `step: { index, op, name? }` (absent when the refusal was not of one step), `targetId` |
 | `record-not-found` | a lookup compared by the records it refers to (`lookup: { by: record }`, [Column rules](#column-rules)) names a record that is not in the table read | `column`, `side`, `record` (its id), `table`, `targetId` |
 | `row-gone` | the action reads a set of rows ([A derived execution](chk_impl.md#a-derived-execution)), and the source has a row of it no more | nothing more: the id is the row |
@@ -195,7 +204,9 @@ A value kept in a row is cut after 300 characters. An outcome written before cau
   source, target: { param, database, databaseName, table: { logical, name, entitySet, primaryId, primaryName }, from },
   rowSet?: { idList, count, from? }, rowSetText,    the rows read: a set (absent: every row of the table)
   filter, filterText, filterTypeByColumn, targetFilter, targetFilterText, targetFilterTypeByColumn,
-  identify: { by, columnList? },   identifyFrom, columnFrom: inline | table-map
+  identify: { by, columnList?, expression? },   identifyFrom, columnFrom: inline | table-map
+      a key: its columns compiled { source, target, stepList, isSourceLookup, isTargetLookup }; an expression:
+      its tree with every pair so compiled, and columnList its pairs in the order they are met
   ruleList: the rules as written (those a table map means, when taken from one),
   columnList: [{ id, source, target, compare, judge: equal | ignore, kind, stepList, targetStepList?, lookup?, choice?, label }],
       a lookup by record: lookup { by: record, match (each pair with its kind), matchText, sourceTable, targetTable, sourceRead, targetRead }
@@ -220,7 +231,7 @@ Its tables are **tables of the plan's own**, the version each side names ([The t
   columnDiffList: [{ column, count }],        the columns that differ, the most often first
   batchList: [{ index, lo, hi, isSet?, rowCount, state, count?, timeStart?, timeEnd?, error? }],   isSet: a group of ids of a set, no range
   sampleList: { different: [...], missing: [...], ambiguous: [...], failed: [...] },   the first rows of each, up to sampleMax
-  keyIndex?: { rowCount, emptyCount, duplicateCount } }       for rows found by key: what the target holds
+  keyIndex?: { rowCount, emptyCount, duplicateCount } }       for rows found by key or by an expression: what the target holds
 ```
 
 A `row-count` receipt has `count: { sourceRead, sourceCount, targetRead, targetCount }` and both filters. The outcome of every row is not in the receipt: an execution keeps them beside it, read by page (`check/exec/outcome/list`). A receipt is plain data: exported as JSON or YAML inside a [report](chk_impl.md#the-report), drawn by the app ([chk_impl_ui.md](chk_impl_ui.md#the-page-of-an-execution)).

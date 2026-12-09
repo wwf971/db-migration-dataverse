@@ -3,7 +3,7 @@
 // parts are edited with the forms of the Migration check (a rule, a filter, how a row is found), which
 // speak that tool's shape of the same things: the adapters below say one in the other, both ways, so
 // the format never takes a key of the tool behind it.
-import { ruleText } from './check-data.js';
+import { identifyText, ruleText } from './check-data.js';
 
 export const INPUT_ROOT = '/check-input';
 // the kinds, in the order a person meets them (backend input_format.KIND_LIST)
@@ -109,6 +109,8 @@ export function actionDetailOf(action, mappingList, recordTableRead) {
 
 // how a row is found, in words
 export function inputIdentifyText(identify, word) {
+  // an expression of pairs of columns: as the check says it (check-data.js identifyText)
+  if (identify?.by === 'expression') return identifyText(identify, word);
   if (identify?.by !== 'key') return word('The same id');
   const columnList = identify.columnList ?? [];
   return columnList.length ? `${word('Found by key')}: ${columnList.map((one) => (one.source === one.target ? one.source : `${one.source} → ${one.target}`)).join(', ')}` : word('Found by key');

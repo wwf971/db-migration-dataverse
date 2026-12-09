@@ -4,11 +4,11 @@ import { createServer } from 'vite';
 
 // The general tree of the app (components/TreeView.jsx): the rows it draws from the things it is
 // given, what a search leaves of them; and the room the side panel keeps for the tree of a kind.
-let server, treeRowListBuild, matchRangeList, sideDiagramBuild, ResourceGraph, SIDE_ROW_COMPACT, iconTreeFoldOf, iconTreeLayout;
+let server, treeRowListBuild, matchRangeList, treeFoldNewOf, treeHolderSetOf, sideDiagramBuild, ResourceGraph, SIDE_ROW_COMPACT, iconTreeFoldOf, iconTreeLayout;
 before(async () => {
   globalThis.document = { documentElement: { lang: 'en' } };
   server = await createServer({ configFile: 'frontend/vite.config.mjs', server: { middlewareMode: true, ws: false }, appType: 'custom' });
-  ({ treeRowListBuild, matchRangeList } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/tree-data.js'));
+  ({ treeRowListBuild, matchRangeList, treeFoldNewOf, treeHolderSetOf } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/tree-data.js'));
   ({ sideDiagramBuild, SIDE_ROW_COMPACT } = await server.ssrLoadModule('/src/graph/side-diagram.js'));
   ({ ResourceGraph } = await server.ssrLoadModule('/src/resource.js'));
   ({ iconTreeFoldOf, iconTreeLayout } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/icon-tree-data.js'));
@@ -43,6 +43,25 @@ test('a search leaves what matches, the folders it stands in (open, whatever was
   // where the words stand in a name, every time they do
   assert.deepEqual(matchRangeList('Accounts of accounts', 'account'), [[0, 7], [12, 19]]);
   assert.deepEqual(matchRangeList('Accounts', '  '), []);
+});
+
+test('folders that appear new start folded: against those the tree showed last, never the first time, never what holds the one shown', () => {
+  // nothing kept yet (the first time, or kept by an older app): what is there is taken as it is
+  assert.deepEqual(treeFoldNewOf(['g1', 'g2'], null), { foldIdList: [], knownIdList: ['g1', 'g2'] });
+  // the same folders: nothing to fold, nothing to keep anew
+  assert.deepEqual(treeFoldNewOf(['g1', 'g2'], ['g2', 'g1']), { foldIdList: [], knownIdList: null });
+  // a new folder folds; one gone is dropped, so it is new again when it comes back
+  assert.deepEqual(treeFoldNewOf(['g1', 'g3'], ['g1', 'g2']), { foldIdList: ['g3'], knownIdList: ['g1', 'g3'] });
+  // drawn already since the tree was made (a thing that just came to hold something): no new folder
+  assert.deepEqual(treeFoldNewOf(['g1', 'q3'], ['g1'], { seenSet: new Set(['g1', 'q3']) }), { foldIdList: [], knownIdList: ['g1', 'q3'] });
+  // what holds the one shown stays open, so it stays in sight; the one shown itself folds
+  const itemList = [...ITEM_LIST, { id: 'g3', parentId: 'g2', name: 'Weekly', isFolder: true }, { id: 'q5', parentId: 'g3', name: 'Mondays' }];
+  const holderSet = treeHolderSetOf(new Map(itemList.map((item) => [item.id, item])), 'q5');
+  assert.deepEqual([...holderSet], ['g3', 'g2']);
+  assert.deepEqual(treeFoldNewOf(['g1', 'g2', 'g3'], ['g1'], { keepOpenSet: holderSet }).foldIdList, []);
+  assert.deepEqual(treeFoldNewOf(['g1', 'g2', 'g3'], ['g1'], { keepOpenSet: treeHolderSetOf(new Map(itemList.map((item) => [item.id, item])), 'g3') }).foldIdList, ['g3']);
+  // an icon tree keeps track of the dots too, and folds only what a fold does something to
+  assert.deepEqual(treeFoldNewOf(['a', 'c'], [], { foldableIdSet: new Set(['a']) }), { foldIdList: ['a'], knownIdList: ['a', 'c'] });
 });
 
 test('the side panel keeps room for the tree of a kind under its resources, as an item with a branch and a fold; no node for what stands in it', () => {

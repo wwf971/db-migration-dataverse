@@ -1,8 +1,15 @@
 """The rules of a row-compare action (doc/chk_impl_action.md#column-rules): how a source row finds its
 row in the target (identify), and how each column of the pair is judged the same (a column rule).
 
-    identify   { by: guid }                                   the same id (the default)
+    identify   how a source row finds its row in the target: a query answering exactly one row of the
+               target for each source row (none: missing, several: ambiguous, its values empty: failed)
+               { by: guid }                                   the same id (the default)
                { by: key, columnList: [{ source, target, stepList? }] }   the same values in these columns
+                                                              (one column, or several all the same)
+               { by: expression, expression }                 pairs of columns joined by a logic expression
+                                                              (dmt/logic): a leaf { source, target, stepList? }
+                                                              holds of the target rows holding the source
+                                                              value (through its steps) in their target column
 
     rule       { source?, target?, compare, stepList?, targetStepList?, lookup?, choice?, reason?, note? }
       same       the same value, as the type of the column means it (the default)
@@ -37,7 +44,7 @@ from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SYSTEM_
 from dmt.suggest import EXCLUDE_DEFAULT, column_match
 
 COMPARE_LIST = ['same', 'pipeline', 'lookup', 'choice', 'ignore']
-IDENTIFY_BY_LIST = ['guid', 'key']
+IDENTIFY_BY_LIST = ['guid', 'key', 'expression']
 LOOKUP_BY_LIST = ['id', 'name', 'record']
 CHOICE_BY_LIST = ['value', 'label', 'map']
 CHOICE_MAP_FROM_LIST = ['mig-plan', 'plan', 'inline']
@@ -122,25 +129,51 @@ def choice_map_ref_check(ref: Any) -> dict:
     return {'from': 'inline', 'optionList': [{'source': pair.get('source'), 'target': pair.get('target')} for pair in ref.get('optionList') or []], 'onMissing': ref.get('onMissing') or 'fail'}
 
 
+IDENTIFY_EXPRESSION_EMPTY = 'rows found by an expression name at least one pair of columns'
+
+
+def _identify_pair_check(one: Any, what: str) -> dict:
+    """a pair of columns a row is found by (a column of a key, a leaf of an expression): { source, target, stepList? }"""
+    if not isinstance(one, dict) or not one.get('source') or not one.get('target'):
+        raise invalid(f'{what} names a source column and a target column')
+    for step in one.get('stepList') or []:
+        problem = step_check(step)
+        if problem:
+            raise invalid(problem)
+    return {'source': str(one['source']), 'target': str(one['target']), **({'stepList': one['stepList']} if one.get('stepList') else {})}
+
+
 def identify_check(identify: Any) -> dict:
+    """how a row of the source finds its row of the target, as it may be written: refused otherwise"""
     identify = identify or {}
     by = identify.get('by') or 'guid'
     if by not in IDENTIFY_BY_LIST:
         raise invalid(f'the row of the target is found by one of {IDENTIFY_BY_LIST}')
     if by == 'guid':
         return {'by': 'guid'}
-    column_list = []
-    for one in identify.get('columnList') or []:
-        if not one.get('source') or not one.get('target'):
-            raise invalid('a column of the key names a source column and a target column')
-        for step in one.get('stepList') or []:
-            problem = step_check(step)
-            if problem:
-                raise invalid(problem)
-        column_list.append({'source': str(one['source']), 'target': str(one['target']), **({'stepList': one['stepList']} if one.get('stepList') else {})})
+    if by == 'expression':
+        expression = identify.get('expression')
+        problem = next((one for one in logic_check(expression, lambda leaf: [], what='the expression a row is found by') if one['level'] == 'error'), None)
+        if problem:
+            raise invalid(problem['message'])
+        if not logic_leaf_list(expression):
+            raise invalid(IDENTIFY_EXPRESSION_EMPTY)
+        return {'by': 'expression', 'expression': logic_map(expression, lambda leaf: _identify_pair_check(leaf, 'a pair of columns of the expression'))}
+    column_list = [_identify_pair_check(one, 'a column of the key') for one in identify.get('columnList') or []]
     if not column_list:
         raise invalid('rows found by a key name the columns of the key')
     return {'by': 'key', 'columnList': column_list}
+
+
+def identify_pair_list(identify: Optional[dict]) -> List[dict]:
+    """the pairs of columns a way of finding a row names, as written or compiled: the columns of its key,
+    the leaves of its expression in the order they are met; none of the same id"""
+    identify = identify or {}
+    if identify.get('by') == 'key':
+        return list(identify.get('columnList') or [])
+    if identify.get('by') == 'expression':
+        return logic_leaf_list(identify.get('expression'))
+    return []
 
 
 # ---------- rules proposed from the names, and taken from a table map
@@ -481,24 +514,51 @@ def _lookup_record_compile(said: dict, out: dict, scol: dict, tcol: dict, where:
                        'sourceRead': read_of['source'], 'targetRead': read_of['target']}}
 
 
+def _identify_pair_compile(one: dict, ctx: RuleContext) -> Optional[dict]:
+    """a pair of columns a row is found by, as a batch reads it; None when a column is not there (said:
+    an abnormality leaving the action out, as a column of a key)"""
+    scol, tcol = ctx.source_column_by.get(one.get('source')), ctx.target_column_by.get(one.get('target'))
+    if not scol:
+        ctx.missing_add('column-missing', 'key', f'the source table has no column {one.get("source")}', side='source', column=one.get('source'), use='key')
+    if not tcol:
+        ctx.missing_add('column-missing', 'key', f'the target table has no column {one.get("target")}', side='target', column=one.get('target'), use='key')
+    if not scol or not tcol:
+        return None
+    return {'source': one['source'], 'target': one['target'], 'stepList': _step_list_compile(one.get('stepList') or [], scol.get('type'), 'key', ctx),
+            'isSourceLookup': scol.get('type') in LOOKUP_TYPE_SET, 'isTargetLookup': tcol.get('type') in LOOKUP_TYPE_SET}
+
+
 def identify_compile(identify: dict, ctx: RuleContext) -> Optional[dict]:
+    """how a row finds its row, as a batch runs it: { by: guid } | { by: key, columnList } | { by: expression,
+    expression, columnList }, every pair compiled (columnList of an expression: its leaves in the order they
+    are met, so what reads the columns a row is found by reads them alike). None when a column is missing"""
     by = (identify or {}).get('by') or 'guid'
     if by == 'guid':
         return {'by': 'guid'}
-    column_list = []
     is_ok = True
-    for one in (identify or {}).get('columnList') or []:
-        scol, tcol = ctx.source_column_by.get(one.get('source')), ctx.target_column_by.get(one.get('target'))
-        if not scol:
-            ctx.missing_add('column-missing', 'key', f'the source table has no column {one.get("source")}', side='source', column=one.get('source'), use='key')
-        if not tcol:
-            ctx.missing_add('column-missing', 'key', f'the target table has no column {one.get("target")}', side='target', column=one.get('target'), use='key')
-        if not scol or not tcol:
+
+    def pair_compile(one: dict) -> dict:
+        nonlocal is_ok
+        found = _identify_pair_compile(one, ctx)
+        if found is None:
             is_ok = False
-            continue
-        column_list.append({'source': one['source'], 'target': one['target'], 'stepList': _step_list_compile(one.get('stepList') or [], scol.get('type'), 'key', ctx),
-                            'isSourceLookup': scol.get('type') in LOOKUP_TYPE_SET, 'isTargetLookup': tcol.get('type') in LOOKUP_TYPE_SET})
-    if not column_list and is_ok:
+            return dict(one)
+        return found
+    if by == 'expression':
+        # its form as a logic expression first (a plan read from a file was never written through identify_check)
+        form_list = logic_check((identify or {}).get('expression'), lambda leaf: [], what='the expression a row is found by')
+        for one in form_list:
+            ctx.problem_add(one['level'], 'key', one['message'])
+        if any(one['level'] == 'error' for one in form_list):
+            return None
+        expression = logic_map((identify or {}).get('expression'), pair_compile)
+        column_list = logic_leaf_list(expression)
+        if not column_list:
+            ctx.problem_add('error', 'key', IDENTIFY_EXPRESSION_EMPTY)
+            return None
+        return {'by': 'expression', 'expression': expression, 'columnList': column_list} if is_ok else None
+    column_list = [pair_compile(one) for one in (identify or {}).get('columnList') or []]
+    if not column_list:
         ctx.problem_add('error', 'key', 'rows found by a key name the columns of the key')
         return None
     return {'by': 'key', 'columnList': column_list} if is_ok else None

@@ -109,7 +109,7 @@ filter:
 | `is-empty`, `is-not-empty` | no value or an empty text; a value | any value |
 
 - `filter_eval(node, row, typeByColumn)` judges one row (`logic_eval` with `condition_eval` as the leaf): the value given is read as the type of its column (a number against a number, a moment against a moment). Texts are compared with their case; a condition written with `isCaseIgnored: true` ignores it.
-- `not` over several conditions keeps the rows none of them holds for.
+- `not` takes one item, a condition or a group: `not (a or b)` keeps the rows none of them holds for, `not (a and b)` those not all of them hold for.
 - `filter_check(node, typeByColumn)` says what is wrong as problems (an unknown column or condition, a condition without its value, a condition a type has no order for); `filter_column_list(node)` the columns it reads, so a reader asks the database for them; `filter_text(node)` the filter in words.
 - **A filter is evaluated on the rows read, by the tool**, the same way whatever API system the database speaks. It is not sent to the database: [dmt_impl_TODO.md](dmt_impl_TODO.md) (a filter written into the request where the API can say it).
 
@@ -120,7 +120,7 @@ filter:
 | component | what it is | used by |
 | --- | --- | --- |
 | `EtlStepEditor` | the steps of a pipeline, in order: an operator chosen from the groups (those not for the type class of the column are listed apart, not hidden), its parameters as fields, a name, moved up and down; under them **a value typed is shown after every step**, by the backend | a column of a table map (`MigPlanDialog.jsx`), a column rule and a key column of a check action (`CheckPlanDialog.jsx`) |
-| `EtlFilterEditor` | a filter as nested groups (*All of*, *Any of*, *None of*: the general `LogicEditor`), a condition a line: its column, its condition (those of the type class of the column), its value typed as the column types it; `topAction` holds the conditions said at once of its user | the rows of the source and of the target a check action checks (with the filter drawn under it by `LogicDiagram`) |
+| `EtlFilterEditor` | a filter as nested groups (*All of*, *Any of*, *Not*: the general `LogicEditor`), a condition a line: its column, its condition (those of the type class of the column), its value typed as the column types it; `topAction` holds the conditions said at once of its user | the rows of the source and of the target a check action checks (with the filter drawn under it by `LogicDiagram`) |
 | `EtlPipelineDiagram` | a pipeline drawn: the source column, a card per step, the target column; **a check meets in the middle** (the steps of the source value from the left, those of the target value from the right, at the card *the same?*); an abandoned one ends on the Abandon card | the same dialogs, while the steps are edited |
 
 The cards are those of react-doc's card diagram framework (`card-note`, `operator-node`, `operator-abandon` of the migration views of cloud-dev-vis), the same the scenes of a migration plan draw its pipelines with: an operator looks the same wherever it is drawn. `etl-diagram.js` builds the data (`etlPipelineDiagramBuild`), `DiagramStill` draws it, fitted to its place while it is not much wider, scrolled when it is.

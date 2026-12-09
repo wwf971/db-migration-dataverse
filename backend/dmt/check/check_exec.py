@@ -15,7 +15,8 @@ was made. Its items (in the partition of its plan) say what it is; its run folde
     run/{partition}/{id}/    journal.jsonl, run.lock, control.json, run.log   the engine's (dmt/run)
                              prepare/{action}.json   what was decided when the table was about to be
                                                      checked: its batches (ranges of ids)
-                             key/{action}.json       for rows found by a key, the keys of the target
+                             key/{action}.json       for rows found by a key or by an expression, the
+                                                     index of the target (its keys, the values of its columns)
                              outcome/{action}/{batch}.jsonl   the outcome of every row of a batch
 
 It is run by the engine of the migration executions (dmt/run/engine.py), so its state is the replay
@@ -23,7 +24,7 @@ of its journal: before, ongoing, paused (why), complete. A run killed at any ins
 where it was: a batch is done whole or done again, and reads only.
 
     step connect.{param}     every worker of a parameter asked whether it answers, by every run
-    step prepare.{action}    the batches of the action cut (and the keys of the target read)
+    step prepare.{action}    the batches of the action cut (and the index of the target read)
     step batch.{action}      one task per batch: the rows of its range judged, their outcomes written
 
 **Workers** (dmt/run/worker.py, doc/chk_impl.md#workers): the accounts a run works through, by
@@ -48,7 +49,8 @@ import sys
 import threading
 from typing import Any, Dict, List, Optional, Union
 
-from dmt.check.check_action import (ACTION_KIND_BY_ID, COUNT_KEY_LIST, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, count_add, count_empty, receipt_build)
+from dmt.check.check_action import (ACTION_KIND_BY_ID, COUNT_KEY_LIST, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, count_add, count_empty, identify_index_ready, identify_reads_target,
+                                   receipt_build)
 from dmt.check.check_log import journal_log, process_log_of, row_error_list
 from dmt.check.check_plan import FROZEN_FORMAT, ROOT_PATH, CheckPlan, plan_freeze
 from dmt.core.error import DmtError, conflict, invalid, not_found
@@ -96,7 +98,7 @@ def _worker_pool(ctx) -> WorkerPool:
 def worker_need(spec: dict, purpose: str) -> List[str]:
     """the sides of an action a task of it reads, each a worker of its parameter to hire: a batch reads
     both tables; cutting the batches reads the ids of the source, and the keys of the target when its
-    rows are found by key; a kind may say otherwise (worker_side_list(spec, purpose))"""
+    rows are found by key or by an expression; a kind may say otherwise (worker_side_list(spec, purpose))"""
     kind = ACTION_KIND_BY_ID[spec['kind']]
     said = getattr(kind, 'worker_side_list', None)
     if said:
@@ -105,7 +107,7 @@ def worker_need(spec: dict, purpose: str) -> List[str]:
         return ['source', 'target']
     if spec['kind'] != 'row-compare':
         return []
-    return ['source', 'target'] if (spec.get('identify') or {}).get('by') == 'key' else ['source']
+    return ['source', 'target'] if identify_reads_target(spec) else ['source']
 
 
 class _Hire:
@@ -224,7 +226,8 @@ class ConnectHandler(OneTaskHandler):
 
 
 class PrepareHandler(HireHandler, OneTaskHandler):
-    """what is decided when a table is about to be checked: its batches, the keys of the target"""
+    """what is decided when a table is about to be checked: its batches, the index of the target (its keys, or
+    the values of the columns of an expression)"""
     purpose = 'prepare'
 
     def task_run(self, step, task, ctx: TaskContext) -> dict:
@@ -252,8 +255,8 @@ class BatchHandler(HireHandler):
         spec = _spec_of(ctx, step)
         folder = ctx.run.dir
         prepared = {}
-        if (spec.get('identify') or {}).get('by') == 'key':
-            prepared = {'keyIndex': ctx.run.shared_get(f'keyIndex:{spec["id"]}', lambda: json_read(key_file(folder, spec['id']), {}) or {})}
+        if identify_reads_target(spec):
+            prepared = {'keyIndex': ctx.run.shared_get(f'keyIndex:{spec["id"]}', lambda: identify_index_ready(json_read(key_file(folder, spec['id']), {}) or {}))}
         env = {**_env_drivers(ctx), 'pageSize': ctx.run.shared['option'].get('pageSize'), 'cancel_check': ctx.cancel_check, 'prepared': prepared}
         result, outcome_list = ACTION_KIND_BY_ID[spec['kind']].batch_run(spec, task, env)
         file = outcome_file(folder, spec['id'], task['index'])

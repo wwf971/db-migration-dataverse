@@ -121,6 +121,10 @@ def compare_spec(project, comparison: dict) -> Tuple[dict, List[dict], List[str]
     if not tool_action:
         raise invalid('the comparison cannot be run: ' + (note_list[-1] if note_list else 'its tables are not chosen'))
     tool_action['name'] = name_shown(comparison)
+    # the rows of the target only, found from the ids or keys the source rows read (_target_only): a row found by an
+    # expression (doc/chk_impl_action.md#how-a-row-finds-its-row) is not offered here yet, said rather than judged wrongly
+    if ((tool_action.get('identify') or {}).get('by')) == 'expression':
+        raise invalid('the comparison cannot be run: a table comparison finds a row by its id or by a key of columns; an expression of pairs of columns is the migration check\'s alone for now')
     spec, _param_list, resolver = spec_of_anonymous(project, {
         'paramList': [{'id': side, 'type': 'database', 'database': database[side]['id'], 'label': database[side]['name']} for side in SIDE_LIST],
         'tableList': table_list, 'choiceList': choice_list, 'action': tool_action})

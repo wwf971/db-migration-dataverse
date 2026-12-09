@@ -155,7 +155,7 @@ class WorkbookCase(unittest.TestCase):
         tree = [(sheet.cell(row, 1).value, sheet.cell(row, 2).value, sheet.cell(row, 4).value, sheet.cell(row, 6).value, sheet.cell(row, 7).value) for row in range(head + 1, head + 8)]
         self.assertEqual(tree, [('移行元', 'すべてを満たす（AND）', None, None, None), (None, '├ 条件', '状態（statecode）', '等しい', '0'), (None, '└ いずれかを満たす（OR）', None, None, None),
                                 (None, '　 ├ 条件', '名前（new_name）', 'を含む', '=x'), (None, '　 └ 条件', 'コード（new_code）', 'いずれか', 'A、B'),
-                                ('移行先', 'いずれも満たさない（NOT）', None, None, None), (None, '└ 条件', '修正日（modifiedon）', 'より大きい', '2026-11-01')])
+                                ('移行先', '満たさない（NOT）', None, None, None), (None, '└ 条件', '修正日（modifiedon）', 'より大きい', '2026-11-01')])
         self.assertEqual(sheet.cell(head + 4, 7).data_type, 's')
         self.assertIn(f'A{head + 1}:A{head + 5}', merged)
         self.assertEqual(sheet.cell(head + 2, 5).value, '状態')

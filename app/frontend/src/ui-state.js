@@ -7,6 +7,8 @@
 //   uiState.set(key, value)   shown at once, written a moment later (writes are gathered); null
 //                             forgets it. A key the list does not declare is kept for this visit
 //                             only, and said in the console: declare it there
+//   uiState.listOf(key, name), listSet(key, name, list)   one list of an entry of lists by name
+//   uiState.listChange(key, before, after)   a list shared by several trees, changed by one of them
 //   uiState.flush()           what is not written yet, written now (the window is about to close)
 //   uiState.staleList         what the file holds that the app no longer knows (ui-state/prune)
 import { makeAutoObservable, runInAction } from 'mobx';
@@ -54,6 +56,29 @@ class UiState {
 
   defaultOf(key) {
     return uiStateEntryOf(key)?.default ?? null;
+  }
+
+  // an entry of lists by name (string-list-map): the list of one name, null while nothing is kept for it
+  listOf(key, name) {
+    const list = this.get(key)?.[name];
+    return Array.isArray(list) ? list : null;
+  }
+
+  // the list of one name set, the others as they are now
+  listSet(key, name, list) {
+    this.set(key, { ...(this.get(key) ?? {}), [name]: list });
+  }
+
+  // A list (string-list) that several trees fold in, changed by one of them from the list it was given
+  // (before) to the one it says (after): what it added and took away is applied to the list as it is now,
+  // so two trees changing it in one moment (each folding what appeared new in it) lose nothing of each other
+  listChange(key, before, after) {
+    const beforeSet = new Set(before ?? []);
+    const afterSet = new Set(after ?? []);
+    const now = this.get(key) ?? [];
+    const kept = now.filter((one) => !beforeSet.has(one) || afterSet.has(one));
+    const keptSet = new Set(kept);
+    this.set(key, [...kept, ...[...afterSet].filter((one) => !beforeSet.has(one) && !keptSet.has(one))]);
   }
 
   set(key, value) {

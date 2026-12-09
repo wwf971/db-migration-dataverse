@@ -22,6 +22,7 @@ import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import { ExampleMark } from '@wwf971/react-comp-misc/mui';
 import { TreeView } from '@wwf971/react-comp-misc/mui/TreeView.jsx';
 import { SIDE_TREE_HEAD, sideRelationNoteOf } from '../graph/side-diagram.js';
+import { sideKnownPropsOf } from './SideFileTree.jsx';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
 import { t } from '../i18n.js';
@@ -108,6 +109,8 @@ export const PoolTree = observer(function PoolTree({ node, isFolded = false, onF
     <TreeView label="The connection pools" title={t('Pools')} itemList={itemList}
       selectedId={memberChosenOf(graph) ?? graph.get(store.path)?.treeKey ?? null}
       foldedIdList={uiState.get('side.pool.foldedList')} onFoldedChange={(list) => uiState.set('side.pool.foldedList', list)}
+      // a pool that appears new (made, or added with an example) starts folded
+      {...sideKnownPropsOf('side.pool.knownList')}
       isHeadFolder isHeadFolded={isFolded} onHeadFoldedChange={onFoldedChange} isHeadArrowShown={SIDE_TREE_HEAD.isHeadArrowShown} isRightClear={SIDE_TREE_HEAD.isRightClear} rowHeight={SIDE_TREE_HEAD.rowHeight}
       isSearchable searchPlaceholder="Search the pools and their accounts" empty="No pool yet."
       // the pool of the account chosen under it holds it: no word says so beside it

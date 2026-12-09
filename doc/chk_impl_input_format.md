@@ -61,7 +61,7 @@ target: { table: …, referredList: …, choiceList: …, from: … }
 rowSet: { idList: [3f2a…, 9c1e…] }     # row-compare, optional: the source rows read, by their ids; absent: every row
 filter: {condition or group}            # optional: which source rows are checked (counted, of a row count)
 targetFilter: {condition or group}      # optional: which target rows they are checked against (counted)
-identify: { by: guid }                  # row-compare: how a source row finds its row in the target
+identify: { by: guid }                  # row-compare: how a source row finds its row in the target (one row)
 columnList: [ {rule}, … ]               # row-compare: how each column of the pair is judged the same
 batchSize: 500                          # row-compare, optional: its own batch size (1 to 100000)
 isDisabled: true                        # optional: left out when a plan runs
@@ -72,8 +72,8 @@ isDisabled: true                        # optional: left out when a plan runs
 | a column | `{ logical, name?, type?, choice?, targetList?, isRequired?, maxLength?, isValidForRead? }`. `type`: an attribute type as Dataverse names it; those the tools know: `Uniqueidentifier String Memo Integer BigInt Decimal Double Money Boolean DateTime Picklist MultiSelectPicklist State Status Lookup Customer Owner EntityName Virtual PartyList CalendarRules ManagedProperty`; another one is kept as it is said. `isValidForRead` is written only when false |
 | `from` | `{ kind: database \| typed \| file, databaseName?, file?, time? }` |
 | a condition | `{ column, op, value? }`, `op` one of `eq ne gt ge lt le contains starts-with ends-with in is-empty is-not-empty`; `in` takes a list, `is-empty` and `is-not-empty` no value |
-| a group | `{ op: and \| or \| not, itemList: [condition or group] }`, nested 12 deep at most; `not`: none of its items holds. A group of no items is nothing: every row |
-| `identify` | `{ by: guid }`, or `{ by: key, columnList: [{ source, target, stepList? }] }`: the row holding the same values in these columns, the source value through its steps first |
+| a group | `{ op: and \| or \| not, itemList: [condition or group] }`, nested 12 deep at most; `not` has exactly one item and holds when it does not (several are refused: put them in a group inside it). A group of no items is nothing: every row |
+| `identify` | **a query answering exactly one row of the target for each source row** (none: missing, several: ambiguous, its values empty: not judged; [How a row finds its row](chk_impl_action.md#how-a-row-finds-its-row)). `{ by: guid }` the row of the same id; `{ by: key, columnList: [{ source, target, stepList? }] }` the row holding the same values in these columns (one, or several all of them), the source value through its steps first; `{ by: expression, expression }` (an addition of `/1`) the row the pairs of columns `{ source, target, stepList? }` joined in a group (`and`, `or`, `not` of one item, as a condition is) find. A key of no column and an expression of no pair are kept, half written: a problem of the action |
 | a rule | `{ source?, target?, compare, … }`, one of the two columns at least; `compare` one of the five below; `note?` on any |
 | `same` | nothing more: the two values the same as their type means it |
 | `pipeline` | `stepList?`, `targetStepList?`: the target holds what the source value becomes through its steps (no `source`: a constant expected in the target) |

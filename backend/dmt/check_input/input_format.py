@@ -49,8 +49,8 @@ SIDE_LIST = ['source', 'target']
 CHECK_ROW_COMPARE = 'row-compare'
 CHECK_ROW_COUNT = 'row-count'
 CHECK_LIST = [CHECK_ROW_COMPARE, CHECK_ROW_COUNT]
-# how a row of the source finds its row of the target
-IDENTIFY_BY_LIST = ['guid', 'key']
+# how a row of the source finds its row of the target (expression: an addition of /1, read as nothing else)
+IDENTIFY_BY_LIST = ['guid', 'key', 'expression']
 # how a column of the pair is judged the same
 COMPARE_LIST = ['same', 'pipeline', 'lookup', 'choice', 'ignore']
 LOOKUP_BY_LIST = ['id', 'name', 'record']
@@ -276,9 +276,16 @@ def step_list_check(step_list: Any, what: str) -> List[dict]:
     return [step_check(one) for one in _list(step_list, what)]
 
 
+def _not_check(op: Any, item_list: list, what: str, is_none_wrong: bool = True) -> None:
+    """a not takes exactly one item (dmt/logic): several would read as NOR to one and NAND to another,
+    so they are negated as a group inside it. is_none_wrong: False where a group of nothing is dropped"""
+    if op == 'not' and (len(item_list) > 1 or (is_none_wrong and not item_list)):
+        raise invalid(f'NOT in {what} takes exactly one item: put a group inside it to negate several')
+
+
 def filter_check(node: Any, what: str = 'a filter', depth: int = 0) -> Optional[dict]:
-    """conditions joined by and / or / not: a group { op: and | or | not, itemList }, or a condition
-    { column, op, value? }. Nothing said (None, {}, a group of no items) is None: every row"""
+    """conditions joined by and / or / not: a group { op: and | or, itemList } or { op: not, itemList: [one] },
+    or a condition { column, op, value? }. Nothing said (None, {}, a group of no items) is None: every row"""
     if node in (None, {}, ''):
         return None
     node = _mapping(node, what)
@@ -287,6 +294,7 @@ def filter_check(node: Any, what: str = 'a filter', depth: int = 0) -> Optional[
         if depth >= LOGIC_DEPTH_MAX:
             raise invalid(f'{what} is nested no deeper than {LOGIC_DEPTH_MAX} groups')
         item_list = [one for one in (filter_check(item, what, depth + 1) for item in _list(node.get('itemList'), f'the items of a group of {what}')) if one]
+        _not_check(op, item_list, what, is_none_wrong=False)
         if not item_list:
             return None
         return {'op': op, 'itemList': item_list, **({'note': _text(node['note'], 'a note')} if node.get('note') else {})}
@@ -319,6 +327,7 @@ def _match_check(node: Any, depth: int = 0) -> Optional[dict]:
         if depth >= LOGIC_DEPTH_MAX:
             raise invalid(f'the columns of the records referred to are nested no deeper than {LOGIC_DEPTH_MAX} groups')
         item_list = [one for one in (_match_check(item, depth + 1) for item in _list(node.get('itemList'), 'the items of a group')) if one]
+        _not_check(node['op'], item_list, 'the columns of the records referred to')
         return {'op': node['op'], 'itemList': item_list}
     return {'source': _text(node.get('source'), 'a column of the source record', 128), 'target': _text(node.get('target'), 'a column of the target record', 128)}
 
@@ -381,18 +390,39 @@ def rule_check(rule: Any) -> dict:
     return out
 
 
+def _identify_pair_check(one: Any, what: str, owner: str) -> dict:
+    """a pair of columns a row is found by (a column of a key, a leaf of an expression): { source, target, stepList? }"""
+    one = _mapping(one, what)
+    step_list = step_list_check(one.get('stepList'), f'the steps of {what}')
+    return {'source': _text(one.get('source'), f'the source column of {owner}', 128), 'target': _text(one.get('target'), f'the target column of {owner}', 128),
+            **({'stepList': step_list} if step_list else {})}
+
+
+def _identify_expression_check(node: Any, depth: int = 0) -> Optional[dict]:
+    """the pairs of columns a row is found by, joined by and / or / not: a leaf is { source, target, stepList? }"""
+    if node in (None, {}, ''):
+        return None
+    node = _mapping(node, 'the expression a row is found by')
+    if node.get('op') in LOGIC_OP_LIST:
+        if depth >= LOGIC_DEPTH_MAX:
+            raise invalid(f'the expression a row is found by is nested no deeper than {LOGIC_DEPTH_MAX} groups')
+        item_list = [one for one in (_identify_expression_check(item, depth + 1) for item in _list(node.get('itemList'), 'the items of a group')) if one]
+        _not_check(node['op'], item_list, 'the expression a row is found by')
+        return {'op': node['op'], 'itemList': item_list}
+    return _identify_pair_check(node, 'a pair of the expression', 'a pair of the expression')
+
+
 def identify_check(identify: Any) -> dict:
-    """how a row of the source finds its row of the target: { by: guid } | { by: key, columnList: [{ source, target, stepList? }] }"""
+    """how a row of the source finds its row of the target: { by: guid } | { by: key, columnList: [{ source, target, stepList? }] }
+    | { by: expression, expression }: pairs of columns { source, target, stepList? } joined by and / or / not.
+    A key of no column and an expression of no pair are kept (half written): a problem, said on its page"""
     identify = _mapping(identify, 'how a row is found')
     by = _one_of(identify.get('by'), IDENTIFY_BY_LIST, 'how a row is found', 'guid')
     if by == 'guid':
         return {'by': 'guid'}
-    column_list = []
-    for one in _list(identify.get('columnList'), 'the columns of the key'):
-        one = _mapping(one, 'a column of the key')
-        step_list = step_list_check(one.get('stepList'), 'the steps of a column of the key')
-        column_list.append({'source': _text(one.get('source'), 'the source column of the key', 128), 'target': _text(one.get('target'), 'the target column of the key', 128),
-                            **({'stepList': step_list} if step_list else {})})
+    if by == 'expression':
+        return {'by': 'expression', 'expression': _identify_expression_check(identify.get('expression')) or {'op': 'and', 'itemList': []}}
+    column_list = [_identify_pair_check(one, 'a column of the key', 'the key') for one in _list(identify.get('columnList'), 'the columns of the key')]
     return {'by': 'key', 'columnList': column_list}
 
 
