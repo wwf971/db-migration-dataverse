@@ -23,9 +23,10 @@
 // Not compared takes the line away (or, in the view of what is not compared, takes it to the card
 // 廃棄), a line drawn gives its column the way its types call for (to 廃棄: Not compared), a line
 // taken away drops the rule. **Every line says how its column is compared** (its label, its color:
-// actionLinesDecorate, the same for the scene as built and for every draft), and **a click on it
-// opens its rule in the card of the line**, which the page draws (the rule form of the action
-// dialog): what is set there is kept on the line (data.rule) and the cell follows it. The name typed
+// actionLinesDecorate, the same for the scene as built and for every draft), and **a click on it, while
+// editing, opens its rule in the card of the line**, which the page draws (the rule form of the action
+// dialog): what is set there is kept on the line (data.rule) and the cell follows it. While the scene is
+// read, the same click leads to the scene of its column (the line's link). The name typed
 // in the title of the scene is the name of the settings. …DraftRead turns a draft back into what the
 // plan keeps.
 //

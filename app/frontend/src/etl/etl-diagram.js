@@ -20,24 +20,31 @@ const bodyHandleList = (isReversed) => [
 ];
 
 // a step as its card: a map of a few values as a mapping card, anything else as a text card (the
-// label of its operator, its parameters under it)
-function stepNode(step, id, word, isReversed) {
+// label of its operator, its parameters under it). option (etlStepNodeBuild): rowMax, the most pairs
+// of a map drawn as rows; keyText(key) and valueText(value), what a pair says of each (a value with
+// its label)
+function stepNode(step, id, word, isReversed, { rowMax = MAP_ROW_MAX, keyText = String, valueText = String } = {}) {
   const declared = ETL_OP_BY[step.op];
   const name = step.name || word(declared?.label ?? step.op);
   const table = step.op === 'mapping' && !step.map ? Object.fromEntries((step.rows ?? []).map((row) => [row.key, row.value])) : step.map;
-  if (['map', 'mapping', 'choice'].includes(step.op) && table && Object.keys(table).length <= MAP_ROW_MAX) {
+  if (['map', 'mapping', 'choice'].includes(step.op) && table && Object.keys(table).length <= rowMax) {
     return { id, renderer: { type: 'operator-mapping' }, size: { width: WIDTH.mapping, height: 'auto' }, handles: bodyHandleList(isReversed),
-      data: { name, rows: Object.entries(table).map(([key, value], index) => ({ id: `e${index}`, key: String(key), value: value === null || value === undefined ? '—' : String(value) })) } };
+      data: { name, rows: Object.entries(table).map(([key, value], index) => ({ id: `e${index}`, key: keyText(key), value: value === null || value === undefined ? '—' : valueText(value) })) } };
   }
   const paramText = (declared?.paramList ?? []).map((param) => {
     const value = step[param.key];
     if (value === undefined || value === null || value === '' || value === false) return '';
     if (param.type === 'boolean') return word(param.label);
-    return `${word(param.label)}: ${param.type === 'map' && Object.keys(value).length > MAP_ROW_MAX ? `${Object.keys(value).length}` : stepParamText(param, value)}`;
+    return `${word(param.label)}: ${param.type === 'map' && Object.keys(value).length > rowMax ? `${Object.keys(value).length}` : stepParamText(param, value)}`;
   }).filter(Boolean).join(' · ');
   return { id, renderer: { type: 'operator-text' }, size: { width: WIDTH.text, height: 'auto' }, handles: bodyHandleList(isReversed),
     data: { name, description: paramText || (step.name ? word(declared?.label ?? step.op) : word(declared?.does ?? '')) } };
 }
+
+// a step as its card, for a drawing of its own (the scene of a column compared, graph/check-column-scene.js):
+// { id, renderer, size, handles ('left', 'right'), data }, no position
+export const etlStepNodeBuild = (step, id, { word = (text) => text, isReversed = false, rowMax, keyText, valueText } = {}) => stepNode(step, id, word, isReversed, { rowMax, keyText, valueText });
+export const ETL_STEP_WIDTH = WIDTH;
 
 // option:
 //   source, target   { title, text }: the two columns (a missing source: a value from nothing, a constant)

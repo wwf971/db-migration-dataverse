@@ -18,16 +18,25 @@
 //                            target, or each pair of columns a node 同じ値 under the tables, joined by AND
 //                            (or the groups of its expression) into 対応している行と判定; **which rows are
 //                            checked** as cards of conditions at the outer side of each table; a legend
-//                            whose boxes show and hide each kind of line
+//                            whose boxes show and hide each kind of line. The line of a column leads
+//                            (its label, its link) to the scene of that column
+//   /plan/actions/{id}/rows:found-by, …/rows:source, …/rows:target   **how a row finds its row, which rows
+//                            are checked** (graph/check-rows-scene.js), each the query it is, read only:
+//                            reached by its label in the scene of the action, and by what draws it there
+//   /plan/actions/{id}/{column}   **one column compared** (graph/check-column-scene.js): the pipeline its
+//                            rule is compiled into, the value of each side through its steps into what
+//                            holds them together (a logic expression where there are several parts),
+//                            and what that judges; read only. A constant: target:{column}
 //   /plan/mappings           the option set mappings of the plan
 //   /plan/mappings/{key}     one of them: the label of its settings, its two option sets, the source
 //                            saying in each row what its option is written as, a line per pair
 //
 // An action and a mapping are edited where they are drawn (graph/check-plan-scene-edit.js): the
-// diagram of the scene is the draft of the visual editor of the framework, so a click on a cell, a
-// row, the label of the settings, the title or a line starts the edit there with nothing moving: a
-// way of comparing chosen in its cell, a line drawn between two columns, a name typed in the title,
-// the settings in the edit card beside their label. Save writes the draft back.
+// diagram of the scene is the draft of the visual editor of the framework, so once the pencil of the bar
+// starts the edit, nothing moving, a way of comparing is chosen in its cell, a line drawn between two
+// columns, a name typed in the title, the settings set in the edit card beside their label. Save writes
+// the draft back. **Only the pencil starts it** (the user, 2026-12-10): while the scene is read, a click
+// on a thing follows its link (a line of a column: the scene of that column) or does nothing.
 //
 // What makes, orders or removes something is a command (#what-can-be-done below): the + of the bar
 // or a double-click on the empty canvas for what is done in the scene, a right-click on a thing for
@@ -52,11 +61,13 @@ import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp
 import { yamlParse } from '@react-doc/main/frontend/src/lib/yaml.js';
 import { ArrowDown, ArrowUp, Check, Copy, Database, EyeOff, Filter, Key, ListChecks, Pencil, Play, Plus, Search, Settings, Table2, Trash2, Undo2, Workflow } from '@react-doc/main/frontend/UICommon.js';
 import { ETL_FILTER_OP_LIST, conditionText, filterEditEnd, filterValueOf, stepListText, typeClassOf } from '../etl/etl-op.js';
-import { LOGIC_WORD, logicIsEmpty, logicIsGroup, logicLeafList } from '@wwf971/react-comp-misc/mui/logic-expr.js';
+import { LOGIC_WORD, logicIsEmpty, logicIsGroup, logicLeafList, logicText } from '@wwf971/react-comp-misc/mui/logic-expr.js';
 import { KIND } from '../resource.js';
 import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, identifyText, sideOf, sourceRowsShownOf, tableOf } from '../view/check-data.js';
 import { typeLabelOf } from './mig-map-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
+import { columnRuleListOf, columnSceneBuild, columnSegmentOf } from './check-column-scene.js';
+import { identifyTreeOf, rowsSceneBuild, rowsSegmentListOf, rowsSegmentOf } from './check-rows-scene.js';
 import {
   ABANDON_HANDLE, ABANDON_ID, abandonIdOf, abandonNodeOf, abandonStackOf, actionLegendOf, CONST_COLOR, FILTER_COLOR, FILTER_ID, FILTER_LINE_STYLE, FILTER_TARGET_ID, IDENTIFY_AND_ID, IDENTIFY_COLOR, IDENTIFY_ID, IDENTIFY_LINE_STYLE, LABEL_ID_LIST, LEGEND_KEY, LINE_LABEL_POSITION, PAIR_COLOR,
   filterHandleOf, identifyOutHandleOf, lineIsFilter,
@@ -72,6 +83,9 @@ export const ACTIONS = '/plan/actions';
 export const MAPPINGS = '/plan/mappings';
 export const actionPathOf = (id) => `${ACTIONS}/${id}`;
 export const mappingPathOf = (key) => `${MAPPINGS}/${key}`;
+// a column of an action compared (graph/check-column-scene.js): under the scene of its action, by the
+// column of the source, or target:{column} for a constant
+export const columnPathOf = (actionId, segment) => `${actionPathOf(actionId)}/${segment}`;
 const DEFAULTS = SCENE_DEFAULTS;
 const TABLE_WIDTH = 380;
 const TABLE_HEAD = 62;
@@ -242,9 +256,12 @@ function actionSettingsBuild(plan, action, { word }) {
 // **how a row of the source finds its row** (a row comparison; in the color of the lines drawing it),
 // and **which rows are checked** of the source and of the target (colored once a condition narrows
 // them; a row count: which rows are counted of each). A label says its value in a few words. They are not values of the draft of the scene: **a
-// click on one opens its form** (its link starts that command: LABEL_FORM), a right-click what else
-// changes it (#what-can-be-done). They are placed one after another (labelsPlace)
-const LABEL_FORM = { [IDENTIFY_ID]: 'identify-form', [FILTER_ID]: 'filter-form', [FILTER_TARGET_ID]: 'filter-target-form' };
+// click on one opens the scene drawing it, read only** (its link: graph/check-rows-scene.js; the user,
+// 2026-12-10: never a form from a click), a right-click what changes it, its form among it
+// (#what-can-be-done). They are placed one after another (labelsPlace)
+const LABEL_ROWS_KIND = { [IDENTIFY_ID]: 'identify', [FILTER_ID]: 'filter', [FILTER_TARGET_ID]: 'targetFilter' };
+// the scene drawing one of the two basic things of an action (graph/check-rows-scene.js)
+export const rowsPathOf = (actionId, kind) => `${actionPathOf(actionId)}/${rowsSegmentOf(kind)}`;
 const PILL_VALUE_MAX = 44;
 const PILL_GAP = 12;
 // the width a label takes as the canvas draws it, before anything is drawn: its mark, its words (0.72rem,
@@ -262,9 +279,9 @@ function labelsPlace(labelList) {
 function actionLabelListBuild(plan, action, { word }) {
   const resolved = action.resolved ?? {};
   const isCompare = action.kind !== 'row-count';
-  const howText = word('A click on this label opens its form; a right-click, what else changes it.');
+  const howText = word('A click on this label shows it step by step; a right-click, what changes it (its form among it).');
   const labelOf = (id, { name, value, full = value, icon, tone, extraList = [] }) => ({
-    id, renderer: { type: 'card-label' }, position: { x: 0, y: 0 }, isPositionLocked: true, handles: [], link: `command:${LABEL_FORM[id]}`,
+    id, renderer: { type: 'card-label' }, position: { x: 0, y: 0 }, isPositionLocked: true, handles: [], link: rowsPathOf(action.id, LABEL_ROWS_KIND[id]),
     data: {
       title: `${name}: ${shorten(String(value).replace(/\s+/g, ' '), PILL_VALUE_MAX)}`, icon, tone,
       propertyList: [{ id: 'valueText', label: name, kind: 'text', isReadOnly: true, isMultiline: true }, ...extraList.map(([key, label]) => ({ id: key, label, kind: 'text', isReadOnly: true, isMultiline: true })),
@@ -279,34 +296,15 @@ function actionLabelListBuild(plan, action, { word }) {
   if (!isCompare) return [filterOf(FILTER_ID, 'filter', 'Rows of the source counted'), filterOf(FILTER_TARGET_ID, 'targetFilter', 'Rows of the target counted')];
   // in the label, a key in a few words: its columns, a pair said once where both sides name it alike
   const identify = resolved.identify ?? action.identify;
-  const identifyShort = identify?.by === 'key' ? word('key {columns}', { columns: (identify.columnList ?? []).map((one) => (one.source === one.target ? one.source : `${one.source} ＝ ${one.target}`)).join(', ') }) : word('the same id');
+  const pairShort = (one) => (one.source === one.target ? one.source : `${one.source} ＝ ${one.target}`);
+  const identifyShort = identify?.by === 'key' ? word('key {columns}', { columns: (identify.columnList ?? []).map(pairShort).join(', ') })
+    : identify?.by === 'expression' ? word('expression {text}', { text: logicText(identify.expression, pairShort, { word }) }) : word('the same id');
   const fromList = action.identify?.from === 'table-map' ? [['fromText', word('Taken from'), word('the table map {table}: written into the action when it is changed here', { table: action.identify.table })]] : [];
   return [
     labelOf(IDENTIFY_ID, { name: word('Rows found by'), value: identifyShort, full: identifyText(identify, word), icon: 'key', tone: 'amber', extraList: fromList }),
     filterOf(FILTER_ID, 'filter', 'Rows of the source checked'),
     filterOf(FILTER_TARGET_ID, 'targetFilter', 'Rows of the target checked'),
   ];
-}
-
-// How a row of the source finds its row (doc/chk_impl_action.md#how-a-row-is-found: a query answering
-// exactly one row of the target), as a logic expression whose leaves are pairs of columns { source,
-// target, stepList? }: the same id of both tables (guid), a key of one or several columns (all of them:
-// AND), or an expression of its own. Leaves naming a column a table no longer has are left out
-function identifyTreeOf(identify, source, target) {
-  const has = (table, logical) => Boolean(logical) && (table.columnList ?? []).some((column) => column.logical === logical);
-  const idOf = (table) => table.primaryId ?? (table.columnList ?? []).find((column) => column.isPrimaryId)?.logical;
-  const prune = (node) => {
-    if (!node) return null;
-    if (!logicIsGroup(node)) return has(source, node.source) && has(target, node.target) ? node : null;
-    const itemList = (node.itemList ?? []).map(prune).filter(Boolean);
-    return itemList.length ? { ...node, itemList } : null;
-  };
-  if (identify?.by === 'expression') return prune(identify.expression);
-  if (identify?.by === 'key') {
-    const pairList = (identify.columnList ?? []).map((one) => ({ source: one.source, target: one.target, stepList: one.stepList }));
-    return prune(pairList.length === 1 ? pairList[0] : { op: 'and', itemList: pairList });
-  }
-  return prune({ source: idOf(source), target: idOf(target), isId: true });
 }
 
 // the handles of the rows a row is found by: where the handle of each row stands, so the lines leave
@@ -560,7 +558,25 @@ export function actionSceneBuild(plan, action, { word, isAbandonShown = false })
   const nodeList = nodes.map((node) => ({ ...nodeShifted(node), isPositionLocked: true }));
   // the legend first (the kinds drawn alone): the cards 廃棄 stay last, where a draft stacks them (abandonStackOf)
   const legend = actionLegendOf({ nodes: nodeList, connections: decorated }, { word });
-  return sceneRouteApply({ defaults: DEFAULTS, nodes: [...(legend ? [legend] : []), ...nodeList], connections: decorated });
+  const routed = sceneRouteApply({ defaults: DEFAULTS, nodes: [...(legend ? [legend] : []), ...nodeList], connections: decorated });
+  // **the line of a column leads to the scene of that column** (a click on it or its label, while the scene is
+  // read): how it is compared, step by step. A line of a rule is rule:{column} (a constant: rule:target:{column});
+  // added once the lines are routed, which keeps only what routing knows of them. While the scene is edited
+  // a click focuses the line instead (the editor knows no link), its card beside it
+  const segmentSet = new Set(columnRuleListOf(action).map(columnSegmentOf));
+  // so do the lines and nodes drawing how a row finds its row, and which rows are checked: to the scene drawing
+  // that thing (as its label does)
+  const rowsLinkOf = (id) => (String(id).startsWith('identify:') ? { link: rowsPathOf(action.id, 'identify'), linkTitle: word('How a row finds its row, step by step') }
+    : String(id).startsWith('filter:source') ? { link: rowsPathOf(action.id, 'filter'), linkTitle: word('Which rows are checked, step by step') }
+      : String(id).startsWith('filter:target') ? { link: rowsPathOf(action.id, 'targetFilter'), linkTitle: word('Which rows are checked, step by step') } : null);
+  return { ...routed,
+    nodes: routed.nodes.map((node) => { const link = rowsLinkOf(node.id); return link ? { ...node, link: link.link } : node; }),
+    connections: routed.connections.map((line) => {
+      const segment = String(line.id).startsWith('rule:') ? String(line.id).slice('rule:'.length) : '';
+      if (segment && segmentSet.has(segment)) return { ...line, link: columnPathOf(action.id, segment), linkTitle: word('How it is compared, step by step') };
+      const link = rowsLinkOf(line.id);
+      return link ? { ...line, ...link } : line;
+    }) };
 }
 
 // ---------- the actions in the order they run
@@ -992,6 +1008,13 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
     }
     return [];
   }
+  // ---- how the rows of an action are found, which are checked (graph/check-rows-scene.js): what changes that thing
+  const rowsMatch = scene.match(/^\/plan\/actions\/([^/]+)\/(rows:[a-z-]+)$/);
+  if (rowsMatch) {
+    const action = actionList.find((one) => one.id === rowsMatch[1]);
+    const labelId = Object.keys(LABEL_ROWS_KIND).find((one) => rowsSegmentOf(LABEL_ROWS_KIND[one]) === rowsMatch[2]);
+    return action && labelId && rowsSegmentListOf(action).includes(rowsMatch[2]) ? actionCommandList(action, { isInScene: labelId }) : [];
+  }
   // ---- one action
   const actionMatch = scene.match(/^\/plan\/actions\/([^/]+)$/);
   if (actionMatch) {
@@ -1011,9 +1034,7 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
     }
     if (target.kind === 'node' && String(target.node?.id ?? '').startsWith('const:')) return { heading: word('Constant'), list: [constRemove(target.node.id.slice('const:'.length))] };
     // a label of one of its two basic things, the operator of its key, a line of its key: what changes that
-    // thing; a click on such a label (its link) starts the command opening its form
-    const labelClicked = Object.keys(LABEL_FORM).find((labelId) => LABEL_FORM[labelId] === target.actionId);
-    if (labelClicked) return actionCommandList(action, { isInScene: labelClicked });
+    // thing (a click on such a label opens the scene drawing it: its link)
     const nodeId = target.kind === 'node' ? target.node?.id : null;
     if (nodeId === IDENTIFY_ID || String(nodeId ?? '').startsWith('identify:') || (target.kind === 'line' && lineIsIdentify(target.connection))) return actionCommandList(action, { isInScene: IDENTIFY_ID });
     // a node or a line of the conditions of a side: what changes them
@@ -1181,6 +1202,15 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
         ];
       }
     }
+    // under an action, read only: how a row finds its row and which rows are checked (graph/check-rows-scene.js),
+    // a column compared (graph/check-column-scene.js)
+    const underMatch = path.match(/^\/plan\/actions\/([^/]+)\/([^/]+)$/);
+    const underAction = underMatch ? actionList.find((one) => one.id === underMatch[1]) : null;
+    if (underAction) {
+      const built = rowsSceneBuild(plan, underAction, underMatch[2], { word })
+        ?? (underAction.kind !== 'row-count' ? columnSceneBuild(plan, underAction, underMatch[2], { word, mappingPathOf }) : null);
+      if (built) scene = { path, label: built.label, title: built.title, diagram: built.diagram };
+    }
     const mappingMatch = path.match(/^\/plan\/mappings\/([^/]+)$/);
     const map = mappingMatch ? (plan.choiceMapList ?? []).find((one) => one.key === mappingMatch[1]) : null;
     if (map) {
@@ -1190,6 +1220,15 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
     sceneByPath.set(path, scene);
     return scene;
   };
+  // under an action: how its rows are found and which are checked, then its columns compared, each a scene
+  const columnChildListOf = (path) => {
+    const action = actionList.find((one) => actionPathOf(one.id) === path);
+    if (!action) return [];
+    const rowsList = rowsSegmentListOf(action).map((segment) => ({ path: `${path}/${segment}`, label: sceneOf(`${path}/${segment}`)?.label ?? segment }));
+    if (action.kind === 'row-count') return rowsList;
+    return [...rowsList, ...columnRuleListOf(action).map((rule) => ({ path: columnPathOf(action.id, columnSegmentOf(rule)), label: sceneOf(columnPathOf(action.id, columnSegmentOf(rule)))?.label ?? columnSegmentOf(rule),
+      description: compareShortOf(rule, word) || word('not compared') }))];
+  };
   return {
     signature,
     root: CHECK_PLAN_SCENE_ROOT,
@@ -1197,7 +1236,8 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
     labelGet: (path) => sceneOf(path)?.label ?? path,
     childListGet: (path) => (path === CHECK_PLAN_SCENE_ROOT ? [{ path: ACTIONS, label: word('Actions'), description: word('In the order they run') }, { path: MAPPINGS, label: word('Option set mappings') }]
       : path === ACTIONS ? actionShownList.map((action) => ({ path: actionPathOf(action.id), label: actionLabelOf(action), description: word('an action') }))
-        : path === MAPPINGS ? choiceMapShownList.map((map) => ({ path: mappingPathOf(map.key), label: map.name || map.key, description: word('an option set mapping') })) : []),
+        : path === MAPPINGS ? choiceMapShownList.map((map) => ({ path: mappingPathOf(map.key), label: map.name || map.key, description: word('an option set mapping') }))
+          : columnChildListOf(path)),
     sceneGet: (path) => sceneOf(path),
     // a link the provider answers: a page of the app (nothing of the plan opens a form)
     linkOpen: (link) => {
@@ -1218,14 +1258,24 @@ export function checkPlanSceneSignatureOf(plan, languageCode = '') {
   return `${plan.id}:${JSON.stringify(plan.versionByKey)}:${JSON.stringify((plan.paramList ?? []).map((one) => [one.reading?.hash, one.concern?.tableCount, one.concern?.choiceCount]))}:${JSON.stringify((plan.actionList ?? []).map((one) => one.id))}:${JSON.stringify(nameList)}:${languageCode}`;
 }
 
+// a scene under an action shown alone, with no card leading out of it (the scene of an option set mapping
+// from its card in the scene of a column: not a scene of the action's own)
+function sceneInsideOf(scene, root) {
+  if (!scene?.diagram) return scene;
+  const isOutside = (link) => typeof link === 'string' && link.startsWith('/') && link !== root && !link.startsWith(`${root}/`);
+  if (!scene.diagram.nodes.some((node) => isOutside(node.link))) return scene;
+  const linkless = ({ link, ...node }) => node; // eslint-disable-line no-unused-vars
+  return { ...scene, diagram: { ...scene.diagram, nodes: scene.diagram.nodes.map((node) => (isOutside(node.link) ? linkless(node) : node)) } };
+}
+
 // the commands of an action's scene that go to another scene: left out where its scene is shown alone
 const SCENE_LEAVING_COMMAND_SET = new Set(['action-find', 'open']);
 
 // One action's scene alone (the dialog of an action, view/CheckPlanDialog.jsx: its visual mode): the
-// provider of the plan narrowed to that scene, so nothing there leads to another one. It is the root: no
-// path above it, no scene under it; of its commands those going to another scene are left out (an action
-// found by its name); what its edits and commands do is the provider's (act). Null when the plan has no
-// such action
+// provider of the plan narrowed to that scene, so nothing there leads to another action. It is the root:
+// no path above it; under it, its columns compared (a line's label leads there, and Up back); of its
+// commands those going to another scene are left out (an action found by its name); what its edits and
+// commands do is the provider's (act). Null when the plan has no such action
 export function actionProviderOf(provider, actionId) {
   const root = actionPathOf(actionId);
   if (!provider?.sceneGet(root)) return null;
@@ -1240,9 +1290,9 @@ export function actionProviderOf(provider, actionId) {
     root,
     title: provider.sceneGet(root)?.title ?? provider.labelGet(root),
     labelGet: (path) => provider.labelGet(path),
-    childListGet: () => [],
-    sceneGet: (path) => (path === root ? provider.sceneGet(path) : null),
-    commandListGet: (path, target) => (path === root ? narrow(provider.commandListGet(path, target)) : []),
+    childListGet: (path) => (path === root ? provider.childListGet(path) : []),
+    sceneGet: (path) => (path === root ? provider.sceneGet(path) : path.startsWith(`${root}/`) ? sceneInsideOf(provider.sceneGet(path), root) : null),
+    commandListGet: (path, target) => (path === root || path.startsWith(`${root}/`) ? narrow(provider.commandListGet(path, target)) : []),
   };
 }
 

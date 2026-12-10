@@ -317,10 +317,15 @@ test('an action is its two tables: each column of the source says how it is comp
   // the title is its name alone (typed where it stands); its place in the order is said by the path
   assert.equal(scene.title, 'Member');
   assert.equal(scene.label, '1. Member');
-  // a click on a thing starts its edit there, a right-click gives its commands: nothing is a link but the
-  // labels of its two basic things, which are no values of the draft and open their form
-  assert.deepEqual(diagram.nodes.filter((one) => one.link).map((one) => [one.id, one.link]), [['identify', 'command:identify-form'], ['filter', 'command:filter-form'], ['filter-target', 'command:filter-target-form']]);
-  assert.ok(!diagram.connections.some((one) => one.link));
+  // a click on a thing starts no edit (the pencil of the bar does) and opens no form, a right-click gives its
+  // commands: the labels of its two basic things lead to the scenes drawing them, read only, as do the lines of
+  // the key; the line of each column leads to the scene of that column (a constant's: target:{column})
+  assert.deepEqual(diagram.nodes.filter((one) => one.link).map((one) => [one.id, one.link]),
+    [['identify', '/plan/actions/a1/rows:found-by'], ['filter', '/plan/actions/a1/rows:source'], ['filter-target', '/plan/actions/a1/rows:target']]);
+  assert.deepEqual(diagram.connections.filter((one) => one.link).map((one) => [one.id, one.link]),
+    [['rule:town', '/plan/actions/a1/town'], ['rule:kind', '/plan/actions/a1/kind'], ['rule:mas', '/plan/actions/a1/mas'], ['rule:target:origin', '/plan/actions/a1/target:origin'], ['identify:0', '/plan/actions/a1/rows:found-by']]);
+  assert.ok(diagram.connections.filter((one) => one.link).every((one) => one.linkTitle));
+  assert.ok(![...diagram.nodes, ...diagram.connections].some((one) => String(one.link ?? '').startsWith('command:')), 'no form from a click');
   // the settings: a label carrying what the edit card shows beside it, some of it only said
   const settings = node('settings');
   assert.equal(settings.renderer.type, 'card-label');
@@ -615,25 +620,28 @@ test('how the rows of an action are found and which are checked: a label each be
   Object.assign(count.actionList[0], { kind: 'row-count', targetFilter: { column: 'town', op: 'is-not-empty' } });
   const countScene = scenes.checkPlanProviderBuild(count, { act: actBuild() }).sceneGet('/plan/actions/a1').diagram;
   assert.deepEqual(countScene.nodes.filter((one) => one.renderer.type === 'card-label').map((one) => [one.id, one.link]),
-    [['settings', undefined], ['filter', 'command:filter-form'], ['filter-target', 'command:filter-target-form']]);
+    [['settings', undefined], ['filter', '/plan/actions/a1/rows:source'], ['filter-target', '/plan/actions/a1/rows:target']]);
   assert.match(node(countScene, 'filter').data.title, /^Rows of the source counted: every row$/);
   assert.equal(node(countScene, 'filter-target').data.tone, 'blue');
   assert.ok(!countScene.connections.some(edit.lineIsIdentify));
 });
 
-test('the labels of an action open their form; a right-click on them changes that thing; an action is found by its name or its tables', async () => {
+test('the labels of an action lead to the scenes drawing them, whose commands (and a right-click on a label) change that thing; an action is found by its name or its tables', async () => {
   const act = actBuild();
   const provider = scenes.checkPlanProviderBuild(plan, { act });
   const idsOf = (answer) => answer.list.map((one) => one.id);
-  // a click on a label (its link) starts the command opening its form, alone
-  const clicked = provider.commandListGet('/plan/actions/a1', { kind: 'canvas', actionId: 'identify-form' });
-  assert.deepEqual(idsOf(clicked), ['identify-form', 'identify-guid', 'identify-key']);
-  assert.equal(clicked.list[0].start({}), undefined);
+  // the + of the scene drawing how the rows are found: its form, opened alone, and what else changes it
+  const inScene = provider.commandListGet('/plan/actions/a1/rows:found-by', { kind: 'canvas' });
+  assert.deepEqual(idsOf(inScene), ['identify-form', 'identify-guid', 'identify-key']);
+  assert.equal(inScene.list[0].start({}), undefined);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(act.log.at(-1), ['dialog', 'check-plan-action', { id: 'p1', action: 'a1', isIdentify: true }]);
-  provider.commandListGet('/plan/actions/a1', { kind: 'canvas', actionId: 'filter-form' }).list[0].start({});
+  provider.commandListGet('/plan/actions/a1/rows:source', { kind: 'canvas' }).list[0].start({});
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(act.log.at(-1), ['dialog', 'check-plan-action', { id: 'p1', action: 'a1', filterKey: 'filter' }]);
+  assert.deepEqual(idsOf(provider.commandListGet('/plan/actions/a1/rows:target', { kind: 'canvas' }))[0], 'filter-target-form');
+  // the old way, a click starting the command of a form, is gone
+  assert.equal(provider.commandListGet('/plan/actions/a1', { kind: 'canvas', actionId: 'identify-form' }).heading, '1. Member');
   // a right-click on the label, on the operator of the key or on a line of the key: how its rows are found
   const onLabel = provider.commandListGet('/plan/actions/a1', { kind: 'node', node: { id: 'identify' } });
   assert.equal(onLabel.heading, 'Rows found by');
@@ -976,7 +984,10 @@ test('an action\'s scene alone: no scene above it or under it, nothing leading t
   const provider = scenes.checkPlanProviderBuild(plan, { act, signature: 'test' });
   const alone = scenes.actionProviderOf(provider, 'a1');
   assert.equal(alone.root, '/plan/actions/a1');
-  assert.deepEqual(alone.childListGet(alone.root), []);
+  // under it, its two basic things and its columns compared: a label leads there, Up back
+  assert.deepEqual(alone.childListGet(alone.root).map((one) => one.path), ['rows:found-by', 'rows:source', 'rows:target', 'town', 'kind', 'mas', 'web', 'target:origin'].map((one) => `/plan/actions/a1/${one}`));
+  assert.ok(alone.sceneGet('/plan/actions/a1/town'));
+  assert.deepEqual(alone.commandListGet('/plan/actions/a1/town', {}).list, [], 'a column compared: nothing to do there');
   assert.equal(alone.sceneGet('/plan'), null, 'the plan is not a scene of it');
   assert.equal(alone.sceneGet('/plan/actions/a2'), null, 'nor another action');
   const scene = alone.sceneGet(alone.root);
@@ -990,6 +1001,149 @@ test('an action\'s scene alone: no scene above it or under it, nothing leading t
   assert.notEqual(alone.signature, provider.signature);
   assert.equal(scenes.actionProviderOf(provider, 'nope'), null, 'an action the plan does not hold');
   assert.equal(scenes.checkPlanSceneSignatureOf(plan, 'en'), scenes.checkPlanSceneSignatureOf(structuredClone(plan), 'en'), 'the same plan, the same signature');
+});
+
+test('a column compared is a scene of its own under its action: the pipeline its rule is compiled into, the two values meeting in what holds them together', async () => {
+  const variant = structuredClone(plan);
+  const a1 = variant.actionList[0];
+  a1.problemList = [{ level: 'warning', where: 'Member · town', message: 'town is long' }];
+  a1.resolved.columnList[2] = { source: 'mas', target: 'mas', compare: 'lookup', kind: 'Lookup', lookup: { by: 'id', isNameChecked: true } };
+  a1.resolved.columnList.splice(3, 0, { source: 'web', target: 'origin', compare: 'lookup', kind: 'Lookup', lookup: { by: 'record',
+    match: { op: 'and', itemList: [{ source: 'name', target: 'name', kind: 'String' }, { op: 'or', itemList: [{ source: 'code', target: 'code2', kind: 'String' }, { source: 'no', target: 'no', kind: 'Integer' }] }] },
+    sourceTable: { logical: 'region', name: 'Region' }, targetTable: { logical: 'region', name: 'Region' } } });
+  a1.resolved.columnList[1] = { source: 'kind', target: 'kind2', compare: 'choice', choice: { by: 'map', name: 'Kind' }, stepList: [{ op: 'map', name: 'Kind', map: { 1: 10 }, onMissing: 'fail' }] };
+  a1.column.columnList.push({ source: 'kind', target: 'kind2', compare: 'choice', choice: { by: 'map', map: { from: 'plan', key: 'kind' } } });
+  const provider = scenes.checkPlanProviderBuild(variant, { act: actBuild() });
+  const sceneOf = (segment) => provider.sceneGet(`/plan/actions/a1/${segment}`);
+  const nodeOf = (scene, id) => scene.diagram.nodes.find((one) => one.id === id);
+  const lineIdList = (scene) => scene.diagram.connections.map((one) => one.id).sort();
+  // the columns of the action are the scenes under it (after its two basic things), each said by its name and how it is compared
+  assert.deepEqual(provider.childListGet('/plan/actions/a1').slice(3).map((one) => [one.path.split('/').pop(), one.label]),
+    [['town', 'TOWN'], ['kind', 'KIND'], ['mas', 'MAS'], ['web', 'WEB'], ['target:origin', 'Constant: ORIGIN']]);
+  assert.equal(provider.sceneGet('/plan/actions/a1/nope'), null);
+  assert.equal(provider.sceneGet('/plan/actions/a3/town'), null, 'an action whose tables are not read has none');
+  // through steps: the value of each side through its own steps, into one leaf, then what it judges; read only
+  const town = sceneOf('town');
+  assert.equal(town.title, 'TOWN → TOWN');
+  assert.equal(town.edit, undefined);
+  assert.deepEqual(['source:column', 'source:step:0', 'target:column', 'target:step:0'].map((id) => nodeOf(town, id)?.renderer.type), ['card-note', 'operator-text', 'card-note', 'operator-text']);
+  assert.deepEqual(lineIdList(town), ['logic:n0>result', 'source:column>source:step:0', 'source:step:0>logic:n0:in-s', 'target:column>target:step:0', 'target:step:0>logic:n0:in-t']);
+  assert.match(nodeOf(town, 'logic:n0').data.title, /same value, after steps/);
+  assert.ok(nodeOf(town, 'source:column').position.y < nodeOf(town, 'logic:n0').position.y && nodeOf(town, 'logic:n0').position.y < nodeOf(town, 'target:column').position.y, 'the source over the leaf, the target under it');
+  assert.ok(town.diagram.nodes.some((one) => one.id.startsWith('note:') && one.data.text === 'town is long'), 'what the plan says wrongly of the column, beside it');
+  linesAreDrawable(town.diagram);
+  // through a mapping of the plan: its pairs as a card with their labels, opening the scene of the mapping
+  const kind = sceneOf('kind');
+  const map = nodeOf(kind, 'source:step:0');
+  assert.equal(map.renderer.type, 'operator-mapping');
+  assert.deepEqual(map.data.rows.map((row) => [row.key, row.value]), [['1 · One', '10 · One']]);
+  assert.equal(map.link, '/plan/mappings/kind');
+  assert.ok(kind.diagram.nodes.some((one) => one.id.startsWith('note:') && one.data.title === 'A value without a pair' && one.data.text === 'The row cannot be judged'));
+  linesAreDrawable(kind.diagram);
+  // a lookup by its id and its name: two leaves joined by AND, the name read on a branch of its own
+  const mas = sceneOf('mas');
+  assert.deepEqual(mas.diagram.nodes.filter((one) => one.renderer.type === 'card-label').map((one) => one.data.title), ['AND']);
+  assert.ok(lineIdList(mas).includes('source:column>logic:n1:in-s') && lineIdList(mas).includes('source:name>logic:n2:in-s'));
+  assert.ok(nodeOf(mas, 'source:name').position.y > nodeOf(mas, 'source:column').position.y, 'a branch stands in a row of its own');
+  linesAreDrawable(mas.diagram);
+  // a lookup by the records referred to: the record of each side, a leaf per pair of columns, the groups of its expression
+  const web = sceneOf('web');
+  assert.deepEqual(web.diagram.nodes.filter((one) => one.renderer.type === 'card-label').map((one) => one.data.title).sort(), ['AND', 'OR']);
+  assert.equal(web.diagram.nodes.filter((one) => one.id.startsWith('logic:') && one.renderer.type === 'card-note' && one.id !== 'logic:result').length, 3);
+  assert.equal(lineIdList(web).filter((id) => id.startsWith('source:record>')).length, 3);
+  assert.equal(nodeOf(web, 'logic:result').data.title, 'The same record');
+  linesAreDrawable(web.diagram);
+  // a constant: from nothing, its steps the source
+  const origin = sceneOf('target:origin');
+  assert.equal(nodeOf(origin, 'source:column'), undefined);
+  assert.equal(nodeOf(origin, 'source:step:0').renderer.type, 'operator-text');
+  linesAreDrawable(origin.diagram);
+  // shown alone (the dialog of the action), nothing of the scene of a column leads out of it
+  const kindAlone = scenes.actionProviderOf(provider, 'a1').sceneGet('/plan/actions/a1/kind');
+  assert.equal(nodeOf(kindAlone, 'source:step:0').link, undefined);
+  // a column not compared ends on 廃棄, with why; its line to 廃棄 leads there in the view drawing it
+  const abandonView = scenes.checkPlanProviderBuild(plan, { act: actBuild() }).sceneGet('/plan/actions/a1').viewList.find((one) => one.id === 'abandon').diagram;
+  assert.equal(abandonView.connections.find((one) => one.id === 'rule:web').link, '/plan/actions/a1/web');
+  const notCompared = scenes.checkPlanProviderBuild(plan, { act: actBuild() }).sceneGet('/plan/actions/a1/web');
+  assert.ok(notCompared.diagram.nodes.some((one) => one.renderer.type === 'operator-abandon'));
+  assert.ok(notCompared.diagram.nodes.some((one) => one.data.title === 'Why it is not compared' && one.data.text === 'gone'));
+  linesAreDrawable(notCompared.diagram);
+  // every word said there has its Japanese (the names of the column types are said as the platform says them)
+  const { typeLabelOf } = await server.ssrLoadModule('/src/graph/mig-map-scenes.js');
+  const typeWordSet = new Set(['String', 'Picklist', 'Lookup', 'Uniqueidentifier'].map(typeLabelOf));
+  const said = new Set();
+  const word = (text) => { said.add(text); return text; };
+  const wordProvider = scenes.checkPlanProviderBuild(variant, { word, act: actBuild() });
+  for (const one of wordProvider.childListGet('/plan/actions/a1').slice(3)) wordProvider.sceneGet(one.path);
+  scenes.checkPlanProviderBuild(plan, { word, act: actBuild() }).sceneGet('/plan/actions/a1/web');
+  assert.deepEqual([...said].filter((one) => !(one in ja.JA) && !typeWordSet.has(one)), []);
+});
+
+test('how the rows of an action are found and which are checked are scenes of their own under it, read only: the query each is', async () => {
+  const variant = structuredClone(plan);
+  const a1 = variant.actionList[0];
+  a1.identify = { from: 'inline', by: 'expression', expression: { op: 'and', itemList: [{ source: 'town', target: 'town', stepList: [{ op: 'trim' }] }, { op: 'or', itemList: [{ source: 'kind', target: 'kind2' }, { op: 'not', itemList: [{ source: 'mid', target: 'm2id' }] }] }] } };
+  a1.resolved.identify = a1.identify;
+  a1.filter = { op: 'and', itemList: [{ column: 'town', op: 'is-not-empty' }, { op: 'or', itemList: [{ column: 'kind', op: 'eq', value: 1 }, { column: 'web', op: 'is-empty' }] }] };
+  a1.rowSet = { idList: ['x', 'y'], count: 2 };
+  const provider = scenes.checkPlanProviderBuild(variant, { act: actBuild() });
+  const nodeOf = (scene, id) => scene.diagram.nodes.find((one) => one.id === id);
+  const groupsOf = (scene) => scene.diagram.nodes.filter((one) => one.renderer.type === 'card-label').map((one) => one.data.title).sort();
+  // under the action, first: its two basic things, then its columns
+  assert.deepEqual(provider.childListGet('/plan/actions/a1').slice(0, 3).map((one) => [one.path.split('/').pop(), one.label]),
+    [['rows:found-by', 'Rows found by'], ['rows:source', 'Rows of the source checked'], ['rows:target', 'Rows of the target checked']]);
+  // the lines and nodes of the key and of the conditions lead there too; the label says an expression as one
+  const actionScene = provider.sceneGet('/plan/actions/a1').diagram;
+  assert.match(actionScene.nodes.find((one) => one.id === 'identify').data.title, /^Rows found by: expression town and \(kind ＝ kind2 or not/);
+  assert.equal(actionScene.nodes.find((one) => one.id === 'identify').data.valueText, 'Found by an expression: town (Trim spaces) ＝ town and (kind ＝ kind2 or not (mid ＝ m2id))');
+  assert.ok(actionScene.nodes.filter((one) => one.id.startsWith('identify:')).every((one) => one.link === '/plan/actions/a1/rows:found-by'));
+  assert.ok(actionScene.connections.filter((one) => one.id.startsWith('filter:source')).every((one) => one.link === '/plan/actions/a1/rows:source'));
+  // how a row finds its row: each pair a leaf reached from its column of each side (the source's through its
+  // steps), joined as the expression says, into judged its row; read only
+  const found = provider.sceneGet('/plan/actions/a1/rows:found-by');
+  assert.equal(found.edit, undefined);
+  assert.deepEqual(groupsOf(found), ['AND', 'NOT', 'OR']);
+  assert.equal(nodeOf(found, 'logic:result').data.title, 'judged its row');
+  assert.equal(nodeOf(found, 'source:step:0:0').renderer.type, 'operator-text');
+  assert.ok(found.diagram.connections.some((one) => one.id === 'source:step:0:0>logic:n1:in-s') && found.diagram.connections.some((one) => one.id === 'target:column:town>logic:n1:in-t'));
+  assert.ok(found.diagram.nodes.some((one) => one.data.title === 'When no single row is found'));
+  linesAreDrawable(found.diagram);
+  // the same id: one leaf, the ids of the two tables
+  const byId = scenes.checkPlanProviderBuild(plan, { act: actBuild() }).sceneGet('/plan/actions/a1/rows:found-by');
+  assert.deepEqual(['source:column:mid', 'target:column:m2id'].map((id) => Boolean(nodeOf(byId, id))), [true, true]);
+  assert.equal(nodeOf(byId, 'logic:n0').data.title, '＝ the same id');
+  // which rows of the source are checked: the set it reads AND its conditions, each from its column
+  const source = provider.sceneGet('/plan/actions/a1/rows:source');
+  assert.deepEqual(groupsOf(source), ['AND', 'AND', 'OR']);
+  assert.equal(nodeOf(source, 'logic:n1').data.title, 'A set of rows');
+  assert.ok(source.diagram.connections.some((one) => one.id === 'source:table>logic:n1:in'));
+  assert.ok(source.diagram.connections.some((one) => one.id === 'source:column:town>logic:n3:in'));
+  assert.equal(nodeOf(source, 'logic:result').data.title, 'Rows of the source checked');
+  linesAreDrawable(source.diagram);
+  // no condition: every row of the table
+  const target = provider.sceneGet('/plan/actions/a1/rows:target');
+  assert.equal(nodeOf(target, 'logic:n0').data.title, 'Every row');
+  linesAreDrawable(target.diagram);
+  // a row count finds no rows: its two sides counted alone
+  const count = structuredClone(plan);
+  Object.assign(count.actionList[0], { kind: 'row-count', targetFilter: { column: 'town', op: 'is-not-empty' } });
+  const countProvider = scenes.checkPlanProviderBuild(count, { act: actBuild() });
+  assert.deepEqual(countProvider.childListGet('/plan/actions/a1').map((one) => one.path.split('/').pop()), ['rows:source', 'rows:target']);
+  assert.equal(countProvider.sceneGet('/plan/actions/a1/rows:found-by'), null);
+  assert.equal(nodeOf(countProvider.sceneGet('/plan/actions/a1/rows:target'), 'logic:result').data.title, 'Rows of the target counted');
+  // shown alone (the dialog of the action): they are scenes under it, with their commands
+  const alone = scenes.actionProviderOf(provider, 'a1');
+  assert.ok(alone.sceneGet('/plan/actions/a1/rows:source'));
+  assert.equal(alone.commandListGet('/plan/actions/a1/rows:source', { kind: 'canvas' }).list[0].id, 'filter-form');
+  // every word said there has its Japanese (the names of the column types are said as the platform says them)
+  const { typeLabelOf } = await server.ssrLoadModule('/src/graph/mig-map-scenes.js');
+  const typeWordSet = new Set(['String', 'Picklist', 'Lookup', 'Uniqueidentifier', 'DateTime'].map(typeLabelOf));
+  const said = new Set();
+  const word = (text) => { said.add(text); return text; };
+  const wordProvider = scenes.checkPlanProviderBuild(variant, { word, act: actBuild() });
+  for (const one of wordProvider.childListGet('/plan/actions/a1').slice(0, 3)) wordProvider.sceneGet(one.path);
+  wordProvider.sceneGet('/plan/actions/a1');
+  assert.deepEqual([...said].filter((one) => !(one in ja.JA) && !typeWordSet.has(one)), []);
 });
 
 test('every word of the check pages and of the operators has its Japanese', () => {
