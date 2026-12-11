@@ -121,7 +121,7 @@ test('an entry is named by its type, kind and id, and a pack is drawn as a tree 
   assert.deepEqual(entry.entryRefOf(entry.entryIdOf('input', 'choice-map', 'm1')), { type: 'input', kind: 'choice-map', id: 'm1' });
   const tree = entry.packTreeOf([
     { id: 'resource:database:d1', type: 'resource', kind: 'database', key: 'd1', name: 'Legacy' },
-    { id: 'input:plan:p1', type: 'input', kind: 'plan', key: 'p1', name: 'Plan' },
+    { id: 'input:versioned-plan:p1', type: 'input', kind: 'versioned-plan', key: 'p1', name: 'Plan' },
     { id: 'resource:database:d2', type: 'resource', kind: 'database', key: 'd2', name: 'Cloud' },
     { id: 'input:action:a1', type: 'input', kind: 'action', key: 'a1', name: 'a1', isUnnamed: true },
     { id: 'plugin:query.query:q1', type: 'plugin', kind: 'query.query', key: 'q1', name: 'Members', kindLabel: 'Query' },

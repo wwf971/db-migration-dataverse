@@ -91,6 +91,16 @@ entryList:
     type: string-map
     default: {}
     description: the database of the input workspace a table of each side of an action was last looked for in (source, target) - offered first the next time
+  - key: version-panel.mode
+    type: enum
+    valueList: [versions, compare]
+    default: versions
+    description: what the panel of the versions of a plan shows when it opens (a versioned plan of Migration check input, a migration check plan, a migration plan) - its versions, or two of them compared
+  - key: version-compare.view
+    type: enum
+    valueList: [item, line]
+    default: item
+    description: how two versions of a plan are compared - its actions (or table maps) matched one to one, each pair's changes key by key, or the lines of their texts as git shows them
   - key: check-input.excelLanguage
     type: enum
     valueList: [ja, en]
@@ -155,7 +165,7 @@ entryList:
 
   - key: table.width.{id}
     type: number-map
-    idList: [plugin-query, plugin-query-result, plugin-table-compare, plugin-table-compare-result, plugin-table-compare-rule, check-exec, check-input-action, check-input-choice-map, check-input-column, check-input-database, check-input-item, check-input-pair, check-input-plan, check-input-plan-action, check-input-rule, check-input-scope, check-plan, check-plan-action, connection, database, database-scan, execution, plan, scope, scope-item, sql-group, sql-group-query, sql-playground, sql-query, table-order, table-order-table]
+    idList: [plugin-query, plugin-query-result, plugin-table-compare, plugin-table-compare-result, plugin-table-compare-rule, check-exec, check-input-action, check-input-choice-map, check-input-column, check-input-database, check-input-item, check-input-pair, check-input-plan, check-input-plan-action, check-input-rule, check-input-scope, check-input-version, check-plan, check-plan-action, connection, database, database-scan, execution, plan, plan-version, scope, scope-item, sql-group, sql-group-query, sql-playground, sql-query, table-order, table-order-table, version-compare-change, version-compare-item]
     default: null
     description: the widths a reader gave the columns of a table, by column; a table of the app keeps them by its tableId
 

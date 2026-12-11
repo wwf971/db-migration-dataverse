@@ -4,6 +4,8 @@ of the migration check shows a plan in (the doc page db-migration-doc: 基本情
 action, 選択肢の対応), in its words and its look, each a worksheet of its own here:
 
     plan         Basics · Actions · a sheet per action found · Option set mappings · a sheet per scope named
+    versioned    its latest version as a plan is written, its history after its basics: Basics · Versions ·
+                 Actions · …
     action       its sheet (· Option set mappings, when a rule of it goes through one kept as a resource)
     scope        its sheet
     choice-map   Option set mappings, holding it alone
@@ -25,7 +27,8 @@ import math
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from dmt.check_input.input_format import (CHECK_ROW_COMPARE, KIND_ACTION, KIND_CHOICE_MAP, KIND_PLAN, KIND_SCOPE, LOGIC_OP_LIST, SIDE_LIST, action_name_default, name_shown)
+from dmt.check_input.input_format import (CHECK_ROW_COMPARE, KIND_ACTION, KIND_CHOICE_MAP, KIND_PLAN, KIND_SCOPE, KIND_VERSIONED_PLAN, LOGIC_OP_LIST, SIDE_LIST, action_name_default,
+                                          name_shown, version_plan_of)
 from dmt.core.error import invalid
 from dmt.util.excel import language_check, workbook_bytes, workbook_new
 from dmt.util.excel_sheet import SHEET_NAME_FORBIDDEN, SHEET_NAME_MAX, UP, cell, sheet_name_safe, sheet_spec, sheet_write  # noqa: F401 (what others import of here)
@@ -40,7 +43,11 @@ ACTION_COLUMN_COUNT = 9
 
 WORD_JA = {
     # sheets and titles
-    'Basics': '基本情報', 'Actions': 'アクション', 'Option set mappings': '選択肢の対応', 'Action {number}': 'アクション{number}', 'Action {number}_{pair}': 'アクション{number}_{pair}',
+    'Basics': '基本情報', 'Versions': '改版履歴', 'Actions': 'アクション', 'Option set mappings': '選択肢の対応',
+    'Migration check plan: versions': '検証計画：改版履歴', 'Version': '版', 'Alias': '別名', 'Written': '更新日時', 'State': '状態', 'Kept as it is': '確定',
+    'Being written (the latest)': '作成中（最新）', 'Kept as it is (the latest)': '確定（最新）',
+    'The versions of the plan, the first first. Only the latest is ever changed; the sheets after this one are of the latest':
+        '計画の版（古い順）。変更できるのは最新の版だけ。このシートの後のシートは最新の版のもの', 'Action {number}': 'アクション{number}', 'Action {number}_{pair}': 'アクション{number}_{pair}',
     'Scope_{name}': '範囲_{name}', 'Migration check plan: basics': '検証計画：基本情報', 'Migration check plan: actions': '検証計画：アクション',
     'Migration check plan: option set mappings': '検証計画：選択肢の対応', 'Table scope: {name}': 'テーブルの範囲：{name}', 'Option set scope: {name}': '選択肢の範囲：{name}',
     'The name of the plan, its two databases, the options of its run': '計画の名前、2 つのデータベース、実行のオプション',
@@ -124,7 +131,7 @@ ON_MISSING_LABEL = {'fail': 'The row cannot be judged', 'null': 'Compared as emp
 OPTION_ROW_LIST = [('batchSize', 'Batch size', 'The rows of the source compared in one batch'), ('pageSize', 'Rows read at once', 'The rows read at once inside a batch'),
                    ('maxConcurrency', 'Batches at once', 'At most so many batches compared side by side'), ('sampleMax', 'Rows a result lists', 'The rows of each result a report lists'),
                    ('retryMax', 'Tries again', 'How often a batch that failed is tried again')]
-FILE_WORD = {KIND_PLAN: 'Migration check plan', KIND_ACTION: 'Check action', KIND_SCOPE: 'Scope', KIND_CHOICE_MAP: 'Option set mapping'}
+FILE_WORD = {KIND_VERSIONED_PLAN: 'Migration check plan', KIND_PLAN: 'Migration check plan', KIND_ACTION: 'Check action', KIND_SCOPE: 'Scope', KIND_CHOICE_MAP: 'Option set mapping'}
 
 # The tables of the values a cell may hold, beside a sheet: (title, [(value, meaning)], the heading of its two columns).
 # A value repeated on rows one after another is written once over them. In Japanese they are the notes of the design
@@ -390,6 +397,21 @@ def basics_sheet(plan: dict, name: str, scope_tab_of: Callable[[str], Optional[s
     return sheet_spec(name, 3, row_list)
 
 
+def version_sheet(resource: dict, name: str, word: Callable[..., str]) -> dict:
+    """改版履歴: the versions of a versioned plan, the first first: its alias, when it was written, whether it is
+    kept as it is, its note, how many actions it holds"""
+    row_list: list = [('title', word('Migration check plan: versions')),
+                      ('text', word('The versions of the plan, the first first. Only the latest is ever changed; the sheets after this one are of the latest')), None,
+                      ('head', [word('Version'), word('Alias'), word('Written'), word('State'), word('Actions'), word('Note')])]
+    version_list = resource.get('versionList') or []
+    for number, one in enumerate(version_list, 1):
+        is_latest = number == len(version_list)
+        state = word('Kept as it is (the latest)' if one.get('isLocked') else 'Being written (the latest)') if is_latest else word('Kept as it is')
+        row_list.append(('body', [cell(str(number), align='center'), one.get('alias') or '', str(one.get('time') or ''), state,
+                                  cell(number_text(len((one.get('plan') or {}).get('actionList') or [])), align='center'), one.get('note') or '']))
+    return sheet_spec(name, 6, row_list)
+
+
 def action_list_sheet(plan: dict, name: str, action_tab_by_id: Dict[str, str], resource_find, word: Callable[..., str], note_by: dict) -> dict:
     """アクション: the actions of a plan in the order they run, each leading to its sheet"""
     row_list: list = [('title', word('Migration check plan: actions')), ('text', word('Run from the top. What an action says in full is on its sheet')), None,
@@ -604,6 +626,14 @@ def sheet_spec_list(resource: dict, resource_find, language: str = 'ja') -> List
     def tab(name: str) -> str:
         out = sheet_name_safe(name, taken)
         taken.append(out)
+        return out
+    if kind == KIND_VERSIONED_PLAN:
+        # its latest version, written as a plan is, its actions found in it; its history after its basics
+        from dmt.check_input.input_problem import plan_action_find
+        latest = version_plan_of(resource)
+        flat = {**latest, 'kind': KIND_PLAN, 'id': resource['id'], 'actionList': [{'id': one['id'], 'name': one.get('name') or ''} for one in latest.get('actionList') or []]}
+        out = sheet_spec_list(flat, plan_action_find(latest, resource_find), language)
+        out.insert(1, version_sheet(resource, sheet_name_safe(word('Versions'), [one['name'] for one in out]), word))
         return out
     if kind == KIND_PLAN:
         basics_tab, list_tab = tab(word('Basics')), tab(word('Actions'))

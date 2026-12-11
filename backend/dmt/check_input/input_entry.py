@@ -3,7 +3,9 @@
 the panel managing the workspace lists are the same entries, in one tree.
 
     type      kind                              id                  what it is as a file
-    input     plan | action | scope | choice-map   its id           its file of the fixed format (input_format.py)
+    input     versioned-plan | plan | action | scope | choice-map
+                                                its id              its file of the fixed format (input_format.py; a
+                                                                    versioned plan: its history in it, input_version.py)
     resource  connection | pool | database | scope   its key        its resource file (dmt/file: dmt.resource/1)
     plugin    {plugin}.{what} (query.query)     its id              the file its plugin keeps of it (plugin_item.py)
 
@@ -40,7 +42,7 @@ RESOURCE_ORDER = ['connection', 'database', 'pool', 'scope']
 RESOURCE_SHOWN_ORDER = ['connection', 'pool', 'database', 'scope']
 RESOURCE_FOLDER = 'resource'
 PLUGIN_FOLDER = 'plugin'
-NODE_KIND = {'plan': 'input-plan', 'action': 'input-action', 'scope': 'input-scope', 'choice-map': 'input-choice-map'}
+NODE_KIND = {'versioned-plan': 'input-versioned-plan', 'plan': 'input-plan', 'action': 'input-action', 'scope': 'input-scope', 'choice-map': 'input-choice-map'}
 RESOURCE_LABEL_MANY = {'connection': 'Connections', 'pool': 'Connection pools', 'database': 'Databases', 'scope': 'Scopes of databases'}
 # the kinds of base resource a person puts in order (their own api: {kind}/move)
 RESOURCE_ORDERED_SET = {'connection', 'database'}
@@ -146,7 +148,8 @@ def source_tree(project) -> dict:
             item_list.append({'id': entry_id(TYPE_INPUT, kind, one['id']), 'parentId': folder, 'type': TYPE_INPUT, 'kind': kind, 'key': one['id'], 'name': name_shown(one) or '',
                               'isUnnamed': not name_shown(one), 'text': summary_text(one), 'nodeKind': NODE_KIND[kind], 'path': f'/check-input/{kind}/{one["id"]}',
                               'namedList': list(dict.fromkeys(named)), 'needList': [], 'missingList': missing, 'errorCount': count['error'], 'warningCount': count['warning'],
-                              'isOrdered': True, 'timeUpdated': one.get('timeUpdated'), **({'problem': one['problem']} if one.get('problem') else {})})
+                              'isOrdered': True, 'timeUpdated': one.get('timeUpdated'), **({'problem': one['problem']} if one.get('problem') else {}),
+                              **({'isExample': True} if kind == 'versioned-plan' and project.workspace.is_example(one['id']) else {})})
     # in the order of the side panel (a pool stands with the connections it is made of), not the order they are taken in
     kind_list = sorted(resource_kind_list(), key=lambda kind: RESOURCE_SHOWN_ORDER.index(kind) if kind in RESOURCE_SHOWN_ORDER else len(RESOURCE_SHOWN_ORDER))
     database_list = _resource_record_list(project, 'database')

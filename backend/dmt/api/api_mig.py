@@ -72,6 +72,20 @@ def api_plan_version_checkout(ctx, id: str, version: str, isDiscarded: bool = Fa
     return plan_version_checkout(ctx.project, id, version, isDiscarded)
 
 
+@api('mig-plan/version/alias/set', 'a version of a migration plan given a name for people (alias: 1 to 64 characters, one version each), renamed, or its name taken away (empty); it changes nothing of the version')
+def api_plan_version_alias_set(ctx, id: str, version: str, alias: str = ''):
+    from dmt.mig.mig_plan import MigPlan
+    plan = MigPlan(ctx.project, id)
+    return {'version': plan.version_alias_set(version, alias), 'versionList': list(reversed(plan.version_list()))}
+
+
+@api('mig-plan/version/compare', 'two versions of a migration plan compared: as lines of their text (git style), and its table maps matched one to one (the same id, else the same two tables, else alike), each pair compared key by key; a difference of spacing alone said apart. before, after: an id, v{number}, an alias, or unsaved; after not said: the version read, before: the version before it')
+def api_plan_version_compare(ctx, id: str, before: str = '', after: str = '', context: Optional[int] = 3):
+    from dmt.mig.mig_plan import MigPlan
+    from dmt.plan.plan_compare import plan_compare
+    return plan_compare(MigPlan, ctx.project, id, before, after, None if context is None or context < 0 else int(context))
+
+
 @api('mig-plan/param/set', 'a parameter of a migration plan (source, target) bound anew: { id, database?, tableScope?, choiceScope? }; its tables stay the plan\'s, held against the database bound now')
 def api_plan_param_set(ctx, id: str, param: dict):
     from dmt.mig.mig_plan import plan_param_set

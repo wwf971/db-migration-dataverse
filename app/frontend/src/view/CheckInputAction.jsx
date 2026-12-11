@@ -9,8 +9,9 @@
 // given the action in the shape they read (check-input-data.js actionDetailOf).
 //
 // **The sections and the forms work on an action whoever holds it** (an action holder, below): a resource of
-// the input tool here, or an action of the same format kept elsewhere (a comparison of the plugin Table
-// comparison, plugins/table-compare/), which registers how its action is read and written
+// the input tool here, an action a versioned plan holds (its page: CheckInputPlanActionDetail, below), or an
+// action of the same format kept elsewhere (a comparison of the plugin Table comparison,
+// plugins/table-compare/), which registers how its action is read and written
 // (actionHolderRegister) and draws the same sections (ActionRowSection, ActionIdentifySection,
 // ActionRuleSection, ActionColumnButtons) and opens the same forms. One way to say which rows are checked, how
 // a row finds its row and how a column is compared, wherever it is said.
@@ -34,7 +35,10 @@ import NumbersOutlined from '@mui/icons-material/NumbersOutlined';
 import TableChartOutlined from '@mui/icons-material/TableChartOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import ViewColumnOutlined from '@mui/icons-material/ViewColumnOutlined';
-import { ActionButton, DataTable, FormDialog, Page, SearchField, Section, SelectField, StatusChip, TwoLine } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, ActionMenu, DataTable, FormDialog, Page, SearchField, Section, SelectField, StatusChip, TwoLine } from '@wwf971/react-comp-misc/mui';
+import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
+import MoreHoriz from '@mui/icons-material/MoreHoriz';
+import RemoveCircleOutline from '@mui/icons-material/RemoveCircleOutline';
 import { FactTile, FactTileGrid } from '@wwf971/react-comp-misc/mui/FactTile.jsx';
 import { NumberField } from '@wwf971/react-comp-misc/mui/NumberField.jsx';
 import { ChoiceCards } from '@wwf971/react-comp-misc/mui/StepDialog.jsx';
@@ -47,7 +51,8 @@ import { uiState } from '../ui-state.js';
 import { CompareChip } from './CheckPlanDocument.jsx';
 import { FilterDialog, IdentifyFields, RuleEditor, identifyClean, identifyFormOf, identifyProblemOf, ruleRowList } from './CheckPlanDialog.jsx';
 import { InputPageAction, InputPageState, ProblemLines, TableSearchField, UsedBySection, useInputDetail } from './CheckInputPiece.jsx';
-import { INPUT_SAVE_KEY, inputUpdate } from './check-input-act.js';
+import { INPUT_SAVE_KEY } from './check-input-act.js';
+import { PlanActionVersionNote } from './CheckInputVersionedPlan.jsx';
 import {
   CHECK_LABEL, CHECK_WHAT, SIDE_LIST, actionDetailOf, inputIdentifyText, inputNameOf, inputPath, inputRuleText, problemListOfPart, ruleToFormat, ruleToTool, tableLabel,
 } from './check-input-data.js';
@@ -109,9 +114,25 @@ const inputHolderOf = ({ id }) => ({
 // the holders of another kind, by the name a form is opened with (param.holder): each a function of the param of the form
 const ACTION_HOLDER_BY_KEY = {};
 export const actionHolderRegister = (key, make) => { ACTION_HOLDER_BY_KEY[key] = make; };
+
+// an action a versioned plan holds, in its latest version (check-input/versioned-plan/action/*): the conveniences
+// of the input tool's own holder, its reading and writing the plan's. A change goes into the latest version of the
+// plan (a new version when the latest is kept as it is)
+const PLAN_HOLDER_KEY = 'versioned-plan';
+actionHolderRegister(PLAN_HOLDER_KEY, ({ planId, id }) => ({
+  ...inputHolderOf({ id }),
+  param: { holder: PLAN_HOLDER_KEY, planId, id },
+  read: () => store.call('check-input/versioned-plan/action/get', { id: planId, action: id }).then((out) => out.action),
+  write: async (patch, more = {}) => {
+    const out = await store.call('check-input/versioned-plan/action/update', { id: planId, action: id, patch });
+    if (more.databaseBySide) uiState.set('check-input.databaseBySide', { ...(uiState.get('check-input.databaseBySide') ?? {}), ...more.databaseBySide });
+    await store.refresh();
+    return out;
+  },
+}));
 export const actionHolderOf = (param) => (param?.holder ? ACTION_HOLDER_BY_KEY[param.holder](param) : inputHolderOf(param));
 // the holder of a form, the same while the form is of the same action
-const useHolder = (param) => useMemo(() => actionHolderOf(param), [param.holder, param.host, param.instance, param.id]); // eslint-disable-line react-hooks/exhaustive-deps
+const useHolder = (param) => useMemo(() => actionHolderOf(param), [param.holder, param.host, param.instance, param.id, param.planId]); // eslint-disable-line react-hooks/exhaustive-deps
 // what a form saves, once: busy while it is written, the form closed, said
 const holderUpdate = (holder, patch, { more = {}, success = 'Saved.' } = {}) => store.run(INPUT_SAVE_KEY, async () => {
   const out = await holder.write(patch, more);
@@ -221,10 +242,69 @@ export const CheckInputActionDetail = observer(function CheckInputActionDetail({
   const detail = useInputDetail('action', id);
   const holder = useHolder({ id });
   if (!detail || detail.error) return <InputPageState kind="action" id={id} detail={detail} />;
-  const action = detail.resource;
+  return <ActionPage action={detail.resource} detail={detail} holder={holder} path={inputPath('action', id)} pageAction={<InputPageAction detail={detail} />} />;
+});
+
+// an action a versioned plan holds, read from its latest version, again whenever everything is read again
+function usePlanAction(planId, id) {
+  const [detail, setDetail] = useState(null);
+  useEffect(() => { setDetail(null); }, [planId, id]);
+  useEffect(() => {
+    let isCurrent = true;
+    store.call('check-input/versioned-plan/action/get', { id: planId, action: id }).then((out) => { if (isCurrent) setDetail(out); }).catch((error) => { if (isCurrent) setDetail({ error: error.message }); });
+    return () => { isCurrent = false; };
+  }, [planId, id, store.refreshCount]);
+  return detail;
+}
+
+// the ⋯ of an action a plan holds: copied out as a check action of its own, taken out of the plan
+function PlanActionMore({ planId, id, name }) {
+  return (
+    <ActionMenu label="More" icon={<MoreHoriz />} itemList={[
+      { id: 'copy-out', label: 'Copy out as a check action of its own', icon: <ContentCopyOutlined fontSize="small" /> },
+      { id: 'remove', label: 'Take it out of the plan', icon: <RemoveCircleOutline fontSize="small" /> },
+    ]} onChoose={(item) => (item.id === 'copy-out'
+      ? store.run('check-input-copy-out', async () => { const out = await store.call('check-input/versioned-plan/action/copy-out', { id: planId, action: id }); await store.refresh(); store.go(inputPath('action', out.resource.id)); return out; },
+        t('Copied out as {name}', { name }))
+      : store.run('check-input-remove', async () => { await store.call('check-input/versioned-plan/action/remove', { id: planId, action: id }); store.go(inputPath('versioned-plan', planId)); await store.refresh(); }, 'Taken out of the plan.'))} />
+  );
+}
+
+// The page of an action a versioned plan holds (/check-input/versioned-plan/{plan}/action/{id}): the page of an
+// action, its sections and forms through the plan's holder, saying which plan holds it and which version a change goes into
+export const CheckInputPlanActionDetail = observer(function CheckInputPlanActionDetail({ planId, id }) {
+  const detail = usePlanAction(planId, id);
+  const holder = useHolder({ holder: PLAN_HOLDER_KEY, planId, id });
+  const path = `${inputPath('versioned-plan', planId)}/action/${id}`;
+  if (!detail || detail.error) {
+    const node = store.graph.get(path);
+    return <Page kind="input-plan-action" title={t(node?.label ?? 'Check action')} lead={detail?.error ?? t('Reading…')}
+      action={detail?.error ? <ActionButton onClick={() => store.go(inputPath('versioned-plan', planId))}>{t('The plan')}</ActionButton> : null} />;
+  }
+  const name = inputNameOf({ ...detail.action, kind: 'action', nameShown: detail.nameShown }, t);
+  const said = { ...detail, resource: detail.action, usedByList: [] };
+  return (
+    <ActionPage action={detail.action} detail={said} holder={holder} path={path} kind="input-plan-action"
+      head={(
+        <Stack spacing={0.75} sx={{ mb: 1 }}>
+          <Typography variant="body2" color="text.secondary">
+            {t('Action {number} of the plan {plan}, version {version}: the plan holds it, and keeps it in its versions.', { number: detail.index + 1, plan: detail.plan.name, version: detail.version.number })}
+          </Typography>
+          <PlanActionVersionNote version={detail.version} />
+        </Stack>
+      )}
+      pageAction={<>
+        <ActionButton onClick={() => store.go(inputPath('versioned-plan', planId))}>{t('The plan')}</ActionButton>
+        <PlanActionMore planId={planId} id={id} name={name} />
+      </>} />
+  );
+});
+
+// the sections of an action, whoever holds it: its basics, the rows checked, how a row finds its row, its rules
+const ActionPage = observer(function ActionPage({ action, detail, holder, path, pageAction, head = null, kind = 'input-action' }) {
   const { problemList } = detail;
   const isCompare = action.check === 'row-compare';
-  const open = (name, param = {}) => store.dialogOpen(name, { id, ...param });
+  const open = (name, param = {}) => store.dialogOpen(name, { ...holder.param, ...param });
   const tableTile = (side) => {
     const said = action[side] ?? {};
     return (
@@ -234,9 +314,10 @@ export const CheckInputActionDetail = observer(function CheckInputActionDetail({
     );
   };
   return (
-    <Page kind="input-action" path={inputPath('action', id)} title={inputNameOf({ ...action, nameShown: detail.nameShown }, t)} status={problemList.some((one) => one.level === 'error') ? 'failed' : ''}
+    <Page kind={kind} path={path} title={inputNameOf({ ...action, kind: 'action', nameShown: detail.nameShown }, t)} status={problemList.some((one) => one.level === 'error') ? 'failed' : ''}
       badge={<Stack direction="row" spacing={0.75}><StatusChip label={CHECK_LABEL[action.check]} />{action.isDisabled && <StatusChip status="warning" label="Switched off" />}</Stack>}
-      lead={action.description || t(CHECK_WHAT[action.check])} action={<InputPageAction detail={detail} />}>
+      lead={action.description || t(CHECK_WHAT[action.check])} action={pageAction}>
+      {head}
       <Section title={t('Basics')} lead={t('The two tables it reads, and what it checks of them. A table is a description copied in once: found in a database by its name, or written by hand.')}
         action={<ActionButton icon={<TuneOutlined />} onClick={() => open('check-input-action-edit')}>{t('Kind, name, settings…')}</ActionButton>}>
         <ProblemLines problemList={problemListOfPart(problemList, 'table')} />
@@ -266,8 +347,8 @@ function useAction(holder) {
 }
 
 // what it checks, its name, its settings
-function ActionEdit({ id, onClose }) {
-  const holder = useHolder({ id });
+function ActionEdit({ onClose, ...param }) {
+  const holder = useHolder(param);
   const action = useAction(holder);
   const [form, setForm] = useState(null);
   useEffect(() => { if (action && !form) setForm({ check: action.check, name: action.name ?? '', description: action.description ?? '', batchSize: action.batchSize ?? null, isDisabled: Boolean(action.isDisabled), note: action.note ?? '' }); }, [action, form]);
@@ -275,7 +356,7 @@ function ActionEdit({ id, onClose }) {
   const isRowSetLost = form.check === 'row-count' && Boolean(action.rowSet);
   return (
     <FormDialog title={t('Kind, name, settings')} width="md" actionLabel={t('Save')} busyKey={INPUT_SAVE_KEY} onClose={onClose}
-      onAction={() => inputUpdate('action', id, { check: form.check, name: form.name.trim(), description: form.description || null, note: form.note || null, isDisabled: form.isDisabled || null,
+      onAction={() => holderUpdate(holder, { check: form.check, name: form.name.trim(), description: form.description || null, note: form.note || null, isDisabled: form.isDisabled || null,
         batchSize: form.check === 'row-compare' && form.batchSize ? form.batchSize : null, ...(isRowSetLost ? { rowSet: null } : {}) })}>
       <ChoiceCards label={t('What it checks')} value={form.check} onChange={(check) => setForm({ ...form, check })}
         optionList={Object.keys(CHECK_LABEL).map((check) => ({ value: check, label: t(CHECK_LABEL[check]), description: t(CHECK_WHAT[check]), icon: CHECK_ICON[check] }))} />

@@ -26,7 +26,7 @@ import { leafListUnder, tickOfFolder } from '@wwf971/react-comp-misc/mui/tree-pi
 import { pathIsRenamable } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { INPUT_NEW_LABEL } from './check-input-data.js';
+import { INPUT_NAME_WORD, INPUT_NEW_LABEL } from './check-input-data.js';
 import { entryIsMadeAtOnce, entryKindLabel, entryMake, entryMakeDialogOf, entryMove, entryNameOf, entryRemove, entryRename, entryTextOf, entryTreeRead } from './check-input-entry.js';
 
 const MANAGE_KEY = 'check-input-manage';
@@ -66,7 +66,7 @@ export const CheckInputManage = observer(function CheckInputManage({ onClose }) 
   const make = (folder) => {
     if (!entryIsMadeAtOnce(folder)) { store.dialogOpen(entryMakeDialogOf(folder)); return; }
     const siblingList = shownList.filter((item) => item.parentId === folder.id);
-    const name = folder.make.type === 'input' && folder.make.kind === 'action' ? '' : nameDefault(folder.make.type === 'input' ? entryKindLabel(folder.make) : folder.make.label, siblingList);
+    const name = folder.make.type === 'input' && folder.make.kind === 'action' ? '' : nameDefault(folder.make.type === 'input' ? INPUT_NAME_WORD[folder.make.kind] ?? entryKindLabel(folder.make) : folder.make.label, siblingList);
     setFoldedIdList(foldedIdList.filter((id) => id !== folder.id && id !== folder.parentId));
     act(async () => { setRenameAskId(await entryMake(folder, name)); });
   };

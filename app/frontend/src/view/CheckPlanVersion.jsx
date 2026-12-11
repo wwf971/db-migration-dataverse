@@ -1,7 +1,8 @@
 // A plan as a document kept in versions (doc/dmt_core_plan.md#a-document-in-versions), of either kind (a
 // migration check plan, a migration plan: view/plan-kind.js): the line under its title saying which
 // version is read and whether it has changes not saved, with what saves them (into the version, or as a
-// new one), throws them away, and lists the versions; the dialogs of these (planVersionDialogsOf(kind));
+// new one), throws them away, and lists the versions (each named by an alias a person gives it, any two
+// compared: VersionCompare.jsx); the dialogs of these (planVersionDialogsOf(kind));
 // what Run asks when there are changes not saved. The plan of a check read whole, read only, in a large
 // dialog (a version of it, or the plan an execution froze: CheckPlanRead) is the check's own; a migration
 // plan's is MigPlanRead (MigPlanDialog.jsx).
@@ -13,6 +14,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
+import CompareArrowsOutlined from '@mui/icons-material/CompareArrowsOutlined';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import SaveOutlined from '@mui/icons-material/SaveOutlined';
@@ -32,6 +34,7 @@ import { CheckPlanDocument } from './CheckPlanDocument.jsx';
 import { planFromText, saveWhy, versionText } from './check-data.js';
 import { checkExecNew } from './check-act.js';
 import { planKindOf } from './plan-kind.js';
+import { AliasCell, VersionComparePane } from './VersionCompare.jsx';
 
 // the plan saved, then read again by whoever shows it (reload)
 const planSave = (kind, id, isNewVersion, note, reload) => store.run(isNewVersion ? `${planKindOf(kind).dialog}-save-new` : `${planKindOf(kind).dialog}-save`, async () => {
@@ -52,7 +55,7 @@ export const PlanVersionBar = observer(function PlanVersionBar({ plan, reload, k
     <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }}>
       {/* what is read: the version, when it was saved and what it was said to be (cut to one line, whole under the pointer) */}
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-        <Chip size="small" icon={version.isLocked ? <LockOutlined sx={{ fontSize: 15 }} /> : undefined} label={versionText(version, t)}
+        <Chip size="small" icon={version.isLocked ? <LockOutlined sx={{ fontSize: 15 }} /> : undefined} label={[versionText(version, t), version.alias ? `“${version.alias}”` : ''].filter(Boolean).join(' · ')}
           title={version.isLocked ? t('Kept as it was: an execution was made from it.') : undefined} sx={{ height: 24, flex: 'none', fontVariantNumeric: 'tabular-nums' }} />
         <Typography variant="body2" color="text.secondary" noWrap title={said} sx={{ minWidth: 0, maxWidth: 520, fontVariantNumeric: 'tabular-nums' }}>{said}</Typography>
         {version.isDirty && <Box sx={{ flex: 'none' }}><StatusChip status="warning" label="changes not saved" /></Box>}
@@ -97,12 +100,36 @@ function PlanDiscard({ kind, id, number, reload, onClose }) {
   );
 }
 
-// the versions of a plan, the latest first: one is read whole, or checked out
+// the two things the panel of the versions shows: the versions, or two of them compared (uiState version-panel.mode)
+const PANEL_MODE_LIST = [
+  { value: 'versions', label: 'Versions', icon: HistoryOutlined, tip: 'Its versions: each read whole, named, or checked out' },
+  { value: 'compare', label: 'Compare', icon: CompareArrowsOutlined, tip: 'Two of its versions compared' },
+];
+
+// the versions of a plan, the latest first: one is read whole, named (its alias), checked out, or compared with another
 const PlanVersions = observer(function PlanVersions({ kind, id, reload, onClose }) {
   const K = planKindOf(kind);
   const [data, setData] = useState(null);
-  useEffect(() => { store.call(`${K.api}/version/list`, { id }).then(setData).catch((error) => setData({ error: error.message })); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [mode, setMode] = useState(() => uiState.get('version-panel.mode'));
+  const [compareStart, setCompareStart] = useState(null);
+  useEffect(() => { store.call(`${K.api}/version/list`, { id }).then(setData).catch((error) => setData({ error: error.message })); }, [id, store.refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
   const version = data?.version ?? {};
+  const modeSet = (next) => { setMode(next); uiState.set('version-panel.mode', next); };
+  const aliasSet = (row, alias) => store.run(`${K.dialog}-alias`, async () => {
+    const out = await store.call(`${K.api}/version/alias/set`, { id, version: row.versionId, alias });
+    setData((before) => ({ ...before, versionList: out.versionList }));
+    await reload?.();
+    return out;
+  }, (out) => (out.version.alias ? t('Version {number} is called “{alias}”.', { number: out.version.number, alias: out.version.alias }) : t('Version {number} has no alias any more.', { number: out.version.number })));
+  // the versions to compare, the first first; the plan as read now when it has changes not saved
+  const countMax = Math.max(0, ...(data?.versionList ?? []).map((one) => one.number));
+  const compareList = [...(data?.versionList ?? [])].reverse().map((one) => ({ value: one.versionId, number: one.number, alias: one.alias, isLatest: one.number === countMax }));
+  if (version.isDirty) compareList.push({ value: 'unsaved', number: version.number, isUnsaved: true });
+  const compareOpen = (row) => {
+    const before = (data?.versionList ?? []).find((one) => one.number === row.number - 1);
+    setCompareStart({ before: before?.versionId ?? row.versionId, after: row.versionId });
+    modeSet('compare');
+  };
   const checkout = (row) => store.run(`${K.dialog}-checkout:${row.versionId}`, async () => {
     await store.call(`${K.api}/version/checkout`, { id, version: row.versionId });
     store.dialogClose();
@@ -111,12 +138,18 @@ const PlanVersions = observer(function PlanVersions({ kind, id, reload, onClose 
   }, t('Version {number} checked out.', { number: row.number }));
   const checkoutWhy = (row) => (row.isHead ? t('It is the version read already.') : version.isDirty ? t('The plan has changes not saved: save them or discard them first.') : '');
   return (
-    <DetailDialog title={t('Versions')} onClose={onClose} width="md"
-      lead={t('Each save as a new version is kept: one is read whole as it was, or checked out to be read and changed from then on. A version an execution was made from is kept as it was.')}>
-      {!data ? <Empty>{t('Reading…')}</Empty> : data.error ? <Empty>{data.error}</Empty> : (
-        <DataTable rowList={data.versionList} rowKey={(row) => row.versionId} onRowClick={(row) => store.dialogOpen(`${K.dialog}-read`, { planId: id, version: row.versionId })}
+    <DetailDialog title={t('Versions')} onClose={onClose} isLarge
+      lead={t('Each save as a new version is kept: one is read whole as it was, named by an alias, compared with another, or checked out to be read and changed from then on. A version an execution was made from is kept as it was.')}
+      headerActions={<PageModeSwitch value={mode} onChange={modeSet} label="What the panel shows" modeList={PANEL_MODE_LIST} />}>
+      {!data ? <Empty>{t('Reading…')}</Empty> : data.error ? <Empty>{data.error}</Empty> : mode === 'compare' ? (
+        <VersionComparePane key={JSON.stringify(compareStart)} start={compareStart ?? (version.isDirty ? { before: version.id, after: 'unsaved' } : undefined)} versionList={compareList} itemWord={K.who}
+          partWord="The plan itself (its name, parameters, tables, mappings, options)"
+          load={(before, after, context) => store.call(`${K.api}/version/compare`, { id, before, after, context })} />
+      ) : (
+        <DataTable tableId="plan-version" rowList={data.versionList} rowKey={(row) => row.versionId} onRowClick={(row) => store.dialogOpen(`${K.dialog}-read`, { planId: id, version: row.versionId })}
           columnList={[
             { key: 'number', title: 'Version', isNoWrap: true, isNum: true, render: (row) => row.number },
+            { key: 'alias', title: 'Alias', isNoWrap: true, render: (row) => <AliasCell alias={row.alias} busyKey={`${K.dialog}-alias`} onSave={(alias) => aliasSet(row, alias)} /> },
             { key: 'time', title: 'Saved', isNoWrap: true, render: (row) => timeShort(row.time) },
             { key: 'note', title: 'Note', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{row.note}</Typography> },
             { key: 'state', title: '', isNoWrap: true, render: (row) => (
@@ -127,6 +160,8 @@ const PlanVersions = observer(function PlanVersions({ kind, id, reload, onClose 
             { key: 'action', title: '', isNoWrap: true, render: (row) => (
               <RowActions slotList={[
                 { key: 'read', width: 72, node: <ActionButton size="small" onClick={() => store.dialogOpen(`${K.dialog}-read`, { planId: id, version: row.versionId })}>Read</ActionButton> },
+                { key: 'compare', width: 150, node: <ActionButton size="small" icon={<CompareArrowsOutlined />} disabled={row.number === 1} disabledWhy={t('The first version has none before it.')}
+                  onClick={(event) => { event.stopPropagation(); compareOpen(row); }}>{t('With the one before')}</ActionButton> },
                 { key: 'checkout', width: 104, node: <ActionButton size="small" busyKey={`${K.dialog}-checkout:${row.versionId}`} disabled={Boolean(checkoutWhy(row))} disabledWhy={checkoutWhy(row)}
                   onClick={() => checkout(row)}>Check out</ActionButton> },
               ]} />) },

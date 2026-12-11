@@ -154,7 +154,8 @@ class FrontendObject:
         return item_data_read(folder) if folder else None
 
     def version_list_of(self, key: str) -> List[dict]:
-        """the versions of an asset, the head first: [{ versionId, time, note, size, hash, isHead }]"""
+        """the versions of an asset, the head first: [{ versionId, time, note, alias?, size, hash, isHead, isLocked }]
+        (alias: the name a person gave it, react-doc main/doc_page_impl_asset.md#version-aliases)"""
         record = self.record_of(key)
         folder = self._item_dir_by_id.get(record['itemId']) if record else None
         if not folder:
@@ -163,7 +164,8 @@ class FrontendObject:
         head = meta.get('versionIdHead')
         out = [{'versionId': one.get('versionId'), 'time': one.get('time'), 'note': one.get('note') or '', 'size': one.get('size'),
                 'hash': one.get('hash'), 'isHead': one.get('versionId') == head, 'isLocked': bool(one.get('isLocked')),
-                'versionIdPrevList': list(one.get('versionIdPrevList') or [])} for one in meta.get('versionList') or []]
+                'versionIdPrevList': list(one.get('versionIdPrevList') or []), **({'alias': one['alias']} if one.get('alias') else {})}
+               for one in meta.get('versionList') or []]
         return list(reversed(out))
 
     def asset_head(self, item_id: str) -> dict:

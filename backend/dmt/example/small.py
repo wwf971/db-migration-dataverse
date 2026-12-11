@@ -236,6 +236,10 @@ def example_check_create(project: Project, mig_plan_id: str, is_run: bool = True
     plan_action_add(project, pid, {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_property'}, 'target': {'param': 'target', 'table': 'new_estate'}}})
     # version 1 is the plan as made from the migration plan; what was changed since is version 2, run (and so kept as it was)
     plan_save(project, pid, is_new_version=True, note='the users found by their sign-in name, the members through the mapping of the contact method, the properties counted')
+    # its two versions named for people, as a tag names a commit (doc/dmt_core_plan.md#a-document-in-versions)
+    from dmt.check.check_plan import CheckPlan
+    CheckPlan(project, pid).version_alias_set('v1', 'as derived')
+    CheckPlan(project, pid).version_alias_set('v2', 'reviewed')
     execution = exec_create(project, pid, name_of('Check execution'))
     if is_run:
         CheckExec(project, execution['id']).run()

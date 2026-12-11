@@ -177,6 +177,11 @@ def example_add(project: Project, type_id: str = 'small', is_webapi: bool = Fals
                                                           'timeMade': time_now(), 'isWebApi': build.is_webapi, 'isComplete': False})
     try:
         importlib.import_module(build.type['module']).build(build)
+        if project.data.get('role') == 'check-input':
+            # in the input workspace, what Migration check input writes too: a versioned check plan of the
+            # instance's tables (dmt/check_input/input_example.py)
+            from dmt.check_input.input_example import input_example_build
+            input_example_build(build)
     except Exception:
         try:
             example_remove(project, instance)

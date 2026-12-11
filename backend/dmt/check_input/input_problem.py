@@ -16,8 +16,8 @@ from __future__ import annotations
 
 from typing import Callable, Dict, List, Optional
 
-from dmt.check_input.input_format import (CHECK_ROW_COMPARE, CHOICE_TYPE_SET, KIND_ACTION, KIND_CHOICE_MAP, KIND_LABEL, KIND_PLAN, KIND_SCOPE, LOGIC_OP_LIST, LOOKUP_TYPE_SET,
-                                          SIDE_LIST, filter_leaf_list, name_shown)
+from dmt.check_input.input_format import (CHECK_ROW_COMPARE, CHOICE_TYPE_SET, KIND_ACTION, KIND_CHOICE_MAP, KIND_LABEL, KIND_PLAN, KIND_SCOPE, KIND_VERSIONED_PLAN, LOGIC_OP_LIST,
+                                          LOOKUP_TYPE_SET, SIDE_LIST, filter_leaf_list, name_shown, version_plan_of)
 
 SIDE_WORD = {'source': 'source', 'target': 'target'}
 
@@ -144,6 +144,25 @@ def plan_problem_list(plan: dict, resource_find: Optional[Callable[[str, str], O
     return out
 
 
+def plan_action_find(plan: dict, resource_find: Optional[Callable[[str, str], Optional[dict]]] = None) -> Callable[[str, str], Optional[dict]]:
+    """resource_find over a plan holding its actions (a version of a versioned plan): an action is one of
+    its own, anything else what resource_find finds (None: not looked for)"""
+    by_id = {one['id']: {**one, 'kind': KIND_ACTION} for one in plan.get('actionList') or []}
+    # nothing else looked for: what it names is taken as there (nothing is said of it)
+    return lambda kind, rid: by_id.get(rid) if kind == KIND_ACTION else (resource_find(kind, rid) if resource_find else {'kind': kind, 'id': rid})
+
+
+def versioned_plan_problem_list(resource: dict, resource_find: Optional[Callable[[str, str], Optional[dict]]] = None) -> List[dict]:
+    """what a versioned plan lacks: what its latest version lacks (a version kept as it is is history, said
+    by nothing); its actions are its own, so what each lacks is said with the plan"""
+    plan = version_plan_of(resource)
+    said = plan_problem_list({**plan, 'actionList': [{'id': one['id'], 'name': one.get('name') or ''} for one in plan.get('actionList') or []]}, plan_action_find(plan, resource_find))
+    if resource_find:
+        return said
+    # nothing of the workspace looked for: what its scopes are is not said
+    return [one for one in said if not (one.get('code') == 'reference-missing' and one.get('kind') == KIND_SCOPE) and one.get('code') != 'scope-type']
+
+
 def scope_problem_list(scope: dict) -> List[dict]:
     return [] if scope.get('itemList') else [_problem('warning', 'item-none', 'the scope names nothing yet: it narrows nothing')]
 
@@ -170,6 +189,8 @@ def problem_list_of(resource: dict, resource_find: Optional[Callable[[str, str],
         return action_problem_list(resource, resource_find)
     if kind == KIND_PLAN:
         return plan_problem_list(resource, resource_find)
+    if kind == KIND_VERSIONED_PLAN:
+        return versioned_plan_problem_list(resource, resource_find)
     if kind == KIND_SCOPE:
         return scope_problem_list(resource)
     if kind == KIND_CHOICE_MAP:

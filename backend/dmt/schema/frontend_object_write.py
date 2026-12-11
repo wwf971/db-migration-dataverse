@@ -247,6 +247,65 @@ def _item_version_lock_set(item_dir: str, version_id: str, is_locked: bool, note
     return version
 
 
+VERSION_ALIAS_LENGTH_MAX = 64
+
+
+def version_alias_check(alias_input, version_list: List[dict], version_id: str) -> str:
+    """an alias as it may be given to a version (react-doc main/doc_page_impl_asset.md#version-aliases,
+    assetVersionAliasCheck of its src/lib/doc-asset-version.js): a text of 1 to 64 characters, trimmed,
+    naming one version of its item alone, never the id of a version and never `head`; '' (or None) takes it
+    away. Answers the alias; invalid with why it cannot be"""
+    if alias_input is None:
+        return ''
+    if not isinstance(alias_input, str):
+        raise invalid('an alias is a text')
+    alias = alias_input.strip()
+    if not alias:
+        return ''
+    if len(alias) > VERSION_ALIAS_LENGTH_MAX:
+        raise invalid(f'an alias is at most {VERSION_ALIAS_LENGTH_MAX} characters')
+    if alias == 'head':
+        raise invalid('"head" names the head: it is no alias')
+    if any(one.get('versionId') == alias for one in version_list):
+        raise invalid(f'"{alias}" is the id of a version of the item')
+    holder = next((one for one in version_list if one.get('alias') == alias and one.get('versionId') != version_id), None)
+    if holder:
+        raise invalid(f'the alias "{alias}" names the version {holder.get("versionId")} already')
+    return alias
+
+
+def version_id_resolve(version_list: List[dict], head: Optional[str], said) -> str:
+    """the id of the version an id, `head` ('') or an alias names ('' when none does): assetVersionIdResolve
+    of react-doc, so a version is named by its alias wherever it is named"""
+    text = str(said or '')
+    if text in ('', 'head'):
+        return str(head or '')
+    if any(one.get('versionId') == text for one in version_list):
+        return text
+    return next((str(one.get('versionId')) for one in version_list if one.get('alias') and one.get('alias') == text), '')
+
+
+def _item_version_alias_set(item_dir: str, version_id: str, alias_input) -> dict:
+    """the alias of one version given, changed or taken away (the asset layer's versionAliasSet): it names,
+    it changes nothing of the version, so a locked version takes one; a locked item does not"""
+    meta = _item_meta(item_dir)
+    if meta.get('isLocked'):
+        raise invalid('the item is locked')
+    version = next((one for one in meta.get('versionList') or [] if one.get('versionId') == version_id), None)
+    if not version:
+        raise not_found(f'the item has no version {version_id}')
+    alias = version_alias_check(alias_input, meta.get('versionList') or [], version_id)
+    if (version.get('alias') or '') == alias:
+        return version
+    if alias:
+        version['alias'] = alias
+    else:
+        version.pop('alias', None)
+    _event_add(meta, {'eventType': 'versionAliasSet', 'time': time_stamp(), 'versionId': version_id})
+    yaml_write_atomic(os.path.join(item_dir, 'item.yaml'), meta)
+    return version
+
+
 def _item_write_in_place(item_dir: str, text: str, dependency_list: Optional[List[dict]] = None) -> None:
     """the head of an item rewritten where it is (the asset layer's save mode inPlace): the entry, and
     an asset whose head is not locked (ObjectWriter.asset_write). A locked version is never rewritten.
@@ -414,6 +473,11 @@ class ObjectWriter:
         write_guard()
         with _lock:
             return _item_version_lock_set(self._item_dir_require(key), version_id, is_locked, note)
+
+    def asset_version_alias_set(self, key: str, version_id: str, alias) -> dict:
+        write_guard()
+        with _lock:
+            return _item_version_alias_set(self._item_dir_require(key), version_id, alias)
 
     def _item_dir_require(self, key: str) -> str:
         record = self.obj.record_of(key)

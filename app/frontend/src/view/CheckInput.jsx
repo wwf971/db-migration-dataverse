@@ -3,15 +3,19 @@
 // /check-input, in the input mode (a workspace of its own); the databases and connections imported to find
 // tables by are the base resources, drawn by the pages every tool has for them (App.jsx).
 //
-//   /check-input                     the landing page: the four kinds, managing everything, sending and receiving,
+//   /check-input                     the landing page: the kinds, managing everything, sending and receiving,
 //                                    where tables come from
-//   /check-input/plan                the migration check plans        /check-input/plan/{id}         one (CheckInputPlan.jsx)
+//   /check-input/versioned-plan      the migration check plans, kept in versions (the plan a person makes)
+//                                    /check-input/versioned-plan/{id}   one (CheckInputVersionedPlan.jsx), its versions a panel of it
+//                                    /check-input/versioned-plan/{id}/action/{action}   an action it holds (CheckInputAction.jsx)
+//   /check-input/plan                the single migration check plans /check-input/plan/{id}         one (CheckInputPlan.jsx)
 //   /check-input/action              the check actions                /check-input/action/{id}       one (CheckInputAction.jsx)
 //   /check-input/scope               the scopes                       /check-input/scope/{id}        one (CheckInputScope.jsx)
 //   /check-input/choice-map          the option set mappings          /check-input/choice-map/{id}   one (CheckInputChoiceMap.jsx)
 //
 // It is kept simple on purpose: a kind is a list, a resource is a page of a few sections, each changed in a
-// form of its own and saved at once. No versions, no canvas: what is written here is run elsewhere.
+// form of its own and saved at once. No canvas: what is written here is run elsewhere. A plan keeps its
+// versions (a single plan does not): linear, the latest changed, any two compared.
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -23,7 +27,7 @@ import FileUploadOutlined from '@mui/icons-material/FileUploadOutlined';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
 import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { ActionButton, Empty, FormDialog, NameCell, Page, ResourceIcon, RowActions, Section, TimeText } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, Empty, ExampleMark, FormDialog, NameCell, Page, ResourceIcon, RowActions, Section, TimeText } from '@wwf971/react-comp-misc/mui';
 import { ItemGallery, viewModeListOf } from '@wwf971/react-comp-misc/mui/ItemGallery.jsx';
 import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
 import { isApp } from '../api.js';
@@ -34,7 +38,8 @@ import { pathSegmentList } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { uiState } from '../ui-state.js';
-import { CheckInputActionDetail, checkInputActionDialogs } from './CheckInputAction.jsx';
+import { CheckInputActionDetail, CheckInputPlanActionDetail, checkInputActionDialogs } from './CheckInputAction.jsx';
+import { CheckInputVersionedPlanDetail, checkInputVersionedPlanDialogs } from './CheckInputVersionedPlan.jsx';
 import { CheckInputChoiceMapDetail, checkInputChoiceMapDialogs } from './CheckInputChoiceMap.jsx';
 import { checkInputManageDialogs } from './CheckInputManage.jsx';
 import { checkInputPackDialogs } from './CheckInputPack.jsx';
@@ -113,14 +118,14 @@ const CheckInputHome = observer(function CheckInputHome() {
   const workspace = store.workspace;
   return (
     <Page kind="check-input" title={t('Migration check input')}
-      lead={t('Write here what a migration check runs: its plans, the actions they are made of, the scopes and the option set mappings they use. What is written is sent as a pack (one zip file) to whoever runs the check, and each resource can be written as an Excel workbook.')}
+      lead={t('Write here what a migration check runs: its plans (kept in versions), the actions they are made of, the scopes and the option set mappings they use. What is written is sent as a pack (one zip file) to whoever runs the check, and each resource can be written as an Excel workbook.')}
       action={<>
         <ActionButton icon={<TuneOutlined />} onClick={() => store.dialogOpen('check-input-manage')}>Manage…</ActionButton>
         <ResourceImportButton busyKey="check-input-pack-inspect" />
         <ActionButton icon={<SaveAltOutlined />} variant="contained" onClick={() => store.dialogOpen('check-input-pack-export')}>Export…</ActionButton>
       </>}>
       <Section title={t('What is written here')}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.5 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(5, minmax(0, 1fr))' }, gap: 1.5 }}>
           {INPUT_KIND_LIST.map((kind) => <KindTile key={kind} kind={kind} />)}
         </Box>
       </Section>
@@ -148,7 +153,13 @@ const CheckInputHome = observer(function CheckInputHome() {
 const LIST_MODE_LIST = viewModeListOf('Each as an icon', 'One a row, in columns');
 
 // the columns of the list of each kind, after the name
+const PLAN_SIDE_COLUMN = { key: 'side', title: 'Source → target', render: (row) => ([row.sideName?.source, row.sideName?.target].some(Boolean) ? `${row.sideName.source || '…'} → ${row.sideName.target || '…'}` : '') };
 const COLUMN_BY_KIND = {
+  'versioned-plan': [
+    PLAN_SIDE_COLUMN,
+    { key: 'actionCount', title: 'Actions', isNum: true },
+    { key: 'version', title: 'Version', isNoWrap: true, render: (row) => [String(row.versionCount ?? 1), row.version?.alias ? `“${row.version.alias}”` : '', t(row.version?.isLocked ? 'kept as it is' : 'being written')].filter(Boolean).join(' · ') },
+  ],
   plan: [
     { key: 'side', title: 'Source → target', render: (row) => ([row.sideName?.source, row.sideName?.target].some(Boolean) ? `${row.sideName.source || '…'} → ${row.sideName.target || '…'}` : '') },
     { key: 'actionCount', title: 'Actions', isNum: true },
@@ -184,15 +195,16 @@ const CheckInputList = observer(function CheckInputList({ kind }) {
           onClick={() => store.dialogOpen('check-input-pack-export', { chosenList: list.map((one) => ({ kind: one.kind, id: one.id })) })}>Export…</ActionButton>
       </>}>
       <Section>
-        <ItemGallery mode={mode} look={kind === 'plan' ? 'document' : 'card'} itemList={list} itemKey={(row) => row.id} onOpen={(row) => store.go(inputPath(kind, row.id))} tableId={`check-input-${kind}`}
+        <ItemGallery mode={mode} look={kind === 'plan' || kind === 'versioned-plan' ? 'document' : 'card'} itemList={list} itemKey={(row) => row.id} onOpen={(row) => store.go(inputPath(kind, row.id))} tableId={`check-input-${kind}`}
           empty={INPUT_KIND_EMPTY[kind]}
           tileOf={(row) => ({
-            title: inputNameOf(row, t), mark: <ResourceIcon kind={INPUT_NODE_KIND[kind]} status={problemStatusOf(row)} size={26} />, badge: <ProblemChip one={row} />,
+            title: inputNameOf(row, t), mark: <ResourceIcon kind={INPUT_NODE_KIND[kind]} status={problemStatusOf(row)} size={26} />,
+            badge: <Stack direction="row" spacing={0.5}>{row.isExample && <ExampleMark />}<ProblemChip one={row} /></Stack>,
             lineList: [inputSummaryText(row, t), row.description, row.usedByList?.length ? t('Used by {names}', { names: row.usedByList.map((one) => one.name).join(', ') }) : ''],
             foot: row.timeUpdated ? <TimeText value={row.timeUpdated} /> : '',
           })}
           columnList={[
-            { key: 'name', title: INPUT_KIND_LABEL[kind], render: (row) => <NameCell name={<InputName resource={row} />} isWrapAllowed /> },
+            { key: 'name', title: INPUT_KIND_LABEL[kind], render: (row) => <NameCell name={<InputName resource={row} />} isExample={row.isExample} isWrapAllowed /> },
             ...COLUMN_BY_KIND[kind],
             { key: 'problem', title: 'To put right', isNoWrap: true, render: (row) => <ProblemChip one={row} /> },
             { key: 'usedBy', title: 'Used by', isNoWrap: true, render: (row) => ((row.usedByList ?? []).length > 1 ? t('{name} and {count} more', { name: row.usedByList[0].name, count: row.usedByList.length - 1 }) : row.usedByList?.[0]?.name ?? '') },
@@ -209,7 +221,7 @@ const CheckInputList = observer(function CheckInputList({ kind }) {
 function CheckInputRemove({ kind, id, name, usedByList = [], onClose }) {
   return (
     <FormDialog title={t('Remove {name}?', { name })} actionLabel={t('Remove')} actionColor="error" actionIcon={<DeleteOutline />} busyKey="check-input-remove" onAction={() => inputRemove(kind, id)} onClose={onClose}
-      lead={t('Its file is taken away for good: this tool keeps no versions.')}>
+      lead={t(kind === 'versioned-plan' ? 'The plan is taken away with every version of it.' : 'Its file is taken away for good: it has no versions.')}>
       {usedByList.length > 0 && (
         <Typography variant="body2">
           {t('{names} name it: they will say it is not here, and go on without it.', { names: usedByList.map((one) => one.name).join(', ') })}
@@ -219,10 +231,11 @@ function CheckInputRemove({ kind, id, name, usedByList = [], onClose }) {
   );
 }
 
-export const checkInputDialogs = { 'check-input-remove': CheckInputRemove, ...checkInputPlanDialogs, ...checkInputActionDialogs, ...checkInputScopeDialogs, ...checkInputChoiceMapDialogs, ...checkInputPackDialogs, ...checkInputManageDialogs };
+export const checkInputDialogs = { 'check-input-remove': CheckInputRemove, ...checkInputPlanDialogs, ...checkInputVersionedPlanDialogs, ...checkInputActionDialogs, ...checkInputScopeDialogs, ...checkInputChoiceMapDialogs, ...checkInputPackDialogs, ...checkInputManageDialogs };
 
 export const CheckInputView = observer(function CheckInputView() {
-  const [, kind, id] = pathSegmentList(store.path);
+  const [, kind, id, sub, subId] = pathSegmentList(store.path);
+  if (kind === 'versioned-plan') return id ? (sub === 'action' && subId ? <CheckInputPlanActionDetail planId={id} id={subId} /> : <CheckInputVersionedPlanDetail id={id} />) : <CheckInputList kind="versioned-plan" />;
   if (kind === 'plan') return id ? <CheckInputPlanDetail id={id} /> : <CheckInputList kind="plan" />;
   if (kind === 'action') return id ? <CheckInputActionDetail id={id} /> : <CheckInputList kind="action" />;
   if (kind === 'scope') return id ? <CheckInputScopeDetail id={id} /> : <CheckInputList kind="scope" />;

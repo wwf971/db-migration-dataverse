@@ -1,4 +1,4 @@
-<!-- A plan, whatever kind it is (a migration plan, a migration check plan): one document kept in versions, working on tables of its own copied in once, depending on what it names by name and tolerating what is not found, resolved each time it is read, frozen by an execution. The shared layer dmt/plan/ and what the two kinds put on it. Parent document: dmt_core.md -->
+<!-- A plan, whatever kind it is (a migration plan, a migration check plan): one document kept in versions, working on tables of its own copied in once, depending on what it names by name and tolerating what is not found, resolved each time it is read, frozen by an execution. The shared layer dmt/plan/ and what the two kinds put on it. Any two versions compared, as lines and by what reads its tables, a difference of spacing alone told apart; a version named by an alias. Parent document: dmt_core.md -->
 
 # Plans
 
@@ -20,6 +20,7 @@ The tool has two kinds of plan, and they are built the same way:
 | what | module | section |
 | --- | --- | --- |
 | one document kept in versions | `plan_document.py` (`PlanDocument`) | [A document in versions](#a-document-in-versions) |
+| two of its versions compared: as lines, and what reads its tables matched one to one | `plan_compare.py` (on `dmt/util/doc_diff.py`) | [Two versions compared](#two-versions-compared) |
 | its tables: a definition, versions, what it is against its database as read | `plan_table.py` | [The tables of a plan](#the-tables-of-a-plan) |
 | a table taken in, changed, moved; what its users read moved | `plan_take.py` | [The tables of a plan](#the-tables-of-a-plan) |
 | what it expects of what it names; abnormalities | `plan_depend.py` | [Dependencies](#dependencies) |
@@ -52,15 +53,30 @@ execution ────── the plan as it was, run by the engine (dmt_impl_exe
 | **Save** | `{api}/save { id }` | into the version read, in place. **Refused for a version kept as it was** (locked: an execution was made from it) |
 | **Save as a new version** | `{api}/save { id, isNewVersion, note? }` | a new version, the head from then on; the one read before stays as it was. Refused when nothing changed |
 | Discard | `{api}/discard { id }` | what is not saved thrown away |
-| the versions | `{api}/version/list { id }` | each numbered by its place (1, 2, …), when it was saved, its note, whether it is read now, whether it is kept as it was |
-| **Check out** | `{api}/version/checkout { id, version, isDiscarded? }` | another version made the head: read and changed from then on (its id, or `v{number}`); refused with changes not saved, unless they are thrown away |
+| the versions | `{api}/version/list { id }` | each numbered by its place (1, 2, …), when it was saved, its note, its alias, whether it is read now, whether it is kept as it was |
+| **Check out** | `{api}/version/checkout { id, version, isDiscarded? }` | another version made the head: read and changed from then on (its id, `v{number}` or its alias); refused with changes not saved, unless they are thrown away |
 | a version read | `{api}/get { id, version }` | that version alone, as it was saved, resolved now: read, never written |
+| **an alias** | `{api}/version/alias/set { id, version, alias }` | a version named for people, as a tag names a commit (*as derived*, *reviewed*): the general version system's alias (react-doc `main/doc_page_impl_asset.md#version-aliases`: 1 to 64 characters, one version each, never an id nor `head`; empty takes it away). It changes nothing of the version, so a version kept as it was takes one; a version is named by it wherever a version is named |
+| **two compared** | `{api}/version/compare { id, before?, after?, context? }` | [Two versions compared](#two-versions-compared); `unsaved` names the plan as read now, its changes not saved included |
 
-- A plan made is its first version; the examples save what they change as a second. A version is never removed (its number is its place among them).
+- A plan made is its first version; the examples save what they change as a second, and name the two (the migration check plan of the small example: *as derived*, *reviewed*). A version is never removed (its number is its place among them).
 - **The scopes of a plan** (`{id}.scope.{scope}`) are kept beside its versions, not in them: a version names a scope by its id, and holds it against what it is given each time.
 - **Where a plan stands among the plans of its kind** is kept beside its versions too: `rank` of its draft (`{ base, document, rank? }`), written in place by `{api}/move { id, before?, after? }` and kept whatever is saved, discarded or checked out, so putting plans in order makes no version and no change not saved ([The order of a list](dmt_core.md#the-order-of-a-list)). The plans of each data folder are ordered among themselves; a plan never moved has none and comes after those that have one, in the order the plans were made.
 - **A plan opened from a file** (External, [dmt_impl_file.md](dmt_impl_file.md)) is its file: one version, saved into the file (its back kept), refused a new version, locked by no execution.
 - **What a plan computes is never kept in it.** A migration plan's operator nodes and actions, a check plan's specs, what is of concern, what is not found as expected: each is computed when the plan is read, so nothing derived goes stale and nothing asks to be derived again. What must not change is frozen by the execution that runs it ([Frozen by an execution](#frozen-by-an-execution)).
+
+## Two versions compared
+
+**Any two versions of a plan are compared, two ways at once** (`dmt/plan/plan_compare.py` on the generic `dmt/util/doc_diff.py`, which knows nothing of a plan), and the reader chooses which to read:
+
+| way | what it answers |
+| --- | --- |
+| **as lines** | the texts of the two versions (their YAML, keys in the order the document writes them, a text of several lines a block of them) line by line, **as git shows a change**: hunks of the lines kept, taken out and put in, each numbered on the side it is of, what changed inside a line whose words stayed (`text`) |
+| **by what reads its tables** | **its actions (a migration plan: its table maps) matched one to one**, as a person would pair them: the same id (`how: id`), else **the same two tables** (another id: made again, `how: key`), else **alike**, the most alike first (`how: alike`: the share of what the two say that both say, from one half on, and only between two of a table in common); each pair said the same, changed, of spacing alone, added or taken out, `isMoved` when it runs at another place, and **what changed of it, key by key** (`changeList`: where, as a path; the value before and after; the pieces of a text changed). The rest of the plan (its name, parameters, tables, mappings, options) is compared the same way (`part`) |
+
+- **The lists of a plan are compared item by item where their items have a key** (`plan_list_key_of`: its tables and parameters by their ids, the columns of a table by their logical names, the rules of an action by their columns, the options of an option set by their values, a mapping by its key), so a column added reads as one column added, never as every column after it moved; a list without one is compared by the places of what stayed alike.
+- **A difference of spacing alone is told apart and said, never counted as a change of what the plan says**: a space more, a tab for spaces, an empty line more. A text changed so is `isSpacing`; a pair of items all of whose changes are so is `spacing`, never `changed`; a line put in again with other spacing, and an empty line put in or taken out, are lines of spacing. The app draws them grey, their spaces made visible (`TextDiff` of the kit).
+- **It answers data and decides nothing**: where a change is, as a path, and what it was and is; how they are worded is the app's (`view/VersionCompare.jsx`). The same comparison serves the versioned plans of Migration check input ([A versioned plan](chk_impl_input.md#a-versioned-plan)), whose versions are documents of its format.
 
 ## Parameters
 
@@ -195,4 +211,4 @@ A plan with an error is not frozen, nor one with nothing to run. **The version a
 
 ## Tests
 
-`backend/tests/test_mig_plan.py` (the migration plan as a document: versions, its tables, its maps, what is not found as expected, what it compiles to, frozen by an execution), `backend/tests/test_check_depend.py` (the same of a check plan), `backend/tests/test_pipeline.py` (a migration plan made, run, its report), `backend/tests/test_mig_report.py` (a migration execution report at any moment and as a file).
+`backend/tests/test_mig_plan.py` (the migration plan as a document: versions, its tables, its maps, what is not found as expected, what it compiles to, frozen by an execution), `backend/tests/test_check_depend.py` (the same of a check plan), `backend/tests/test_pipeline.py` (a migration plan made, run, its report), `backend/tests/test_mig_report.py` (a migration execution report at any moment and as a file), `backend/tests/test_check_input_version.py` (two versions compared as lines and as matched items, spacing told apart: `TestDiff`; the versions of a check plan named and compared: `TestReadByTheCheck`).

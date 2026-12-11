@@ -166,19 +166,21 @@ class PlanDocument:
 
     # ----- its versions
     def version_list(self) -> List[dict]:
-        """its versions, the first first, each numbered: [{ versionId, number, time, note, isHead, isLocked }]"""
+        """its versions, the first first, each numbered: [{ versionId, number, time, note, alias?, isHead, isLocked }]
+        (alias: a name a person gave it, as a tag names a commit: version_alias_set)"""
         out = []
         for number, one in enumerate(reversed(self.workspace.version_list(self.id)), 1):
             out.append({'versionId': one['versionId'], 'number': number, 'time': one.get('time'), 'note': one.get('note') or '', 'isHead': bool(one.get('isHead')),
-                        'isLocked': bool(one.get('isLocked'))})
+                        'isLocked': bool(one.get('isLocked')), **({'alias': one['alias']} if one.get('alias') else {})})
         return out
 
     def version_id_of(self, said: str) -> str:
-        """a version by its id, or by v{number}"""
+        """a version by its id, by v{number}, or by its alias"""
         found = self.version_list()
         text = str(said or '')
         number = int(text[1:]) if text[:1] == 'v' and text[1:].isdigit() else None
-        one = next((one for one in found if one['versionId'] == text or (number is not None and one['number'] == number)), None)
+        one = next((one for one in found if one['versionId'] == text or (number is not None and one['number'] == number)), None) \
+            or next((one for one in found if one.get('alias') and one['alias'] == text), None)
         if not one:
             raise not_found(f'the {self.WORD} {self.data.get("name") if hasattr(self, "data") else self.id} has no version {said}')
         return one['versionId']
@@ -189,7 +191,8 @@ class PlanDocument:
         chosen = self.version_view or self.head
         one = next((one for one in found if one['versionId'] == chosen), found[-1] if found else {})
         return {'id': one.get('versionId'), 'number': one.get('number') or 0, 'count': len(found), 'time': one.get('time'), 'note': one.get('note') or '',
-                'isLocked': bool(one.get('isLocked')), 'isHead': chosen == self.head, 'isDirty': self.is_dirty, 'isView': bool(self.version_view)}
+                'isLocked': bool(one.get('isLocked')), 'isHead': chosen == self.head, 'isDirty': self.is_dirty, 'isView': bool(self.version_view),
+                **({'alias': one['alias']} if one.get('alias') else {})}
 
     # ----- writes
     def _writable(self) -> None:
@@ -280,6 +283,16 @@ class PlanDocument:
         self._draft_clear()
         self.data = self._document_read(self.workspace.data(self.id) or {})
         self.workspace.meta_set(self.id, name=self.data.get('name') or self.id)
+
+    def version_alias_set(self, version: str, alias: Optional[str]) -> dict:
+        """a version named for people (alias, as a tag names a commit), renamed, or its name taken away ('' or
+        None): it changes nothing of the version, so a version kept as it was takes one too. A plan kept in a
+        file has its one version and no alias"""
+        if self.workspace.is_external(self.id):
+            raise invalid(f'{self.data.get("name") or self.id} is kept in a file, which holds one version: import it into the workspace to name its versions')
+        version_id = self.version_id_of(version)
+        self.workspace.version_alias_set(self.id, version_id, alias or None)
+        return next(one for one in self.version_list() if one['versionId'] == version_id)
 
     def version_lock(self, version_id: str) -> None:
         """a version kept as it was from now on: an execution was made from it, and says so. A plan kept in a

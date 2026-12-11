@@ -83,6 +83,20 @@ def api_check_plan_version_checkout(ctx, id: str, version: str, isDiscarded: boo
     return plan_version_checkout(ctx.project, id, version, isDiscarded)
 
 
+@api('check/plan/version/alias/set', 'a version of a check plan given a name for people (alias: 1 to 64 characters, one version each, as a tag names a commit), renamed, or its name taken away (empty); it changes nothing of the version. version: its id, v{number} or its alias')
+def api_check_plan_version_alias_set(ctx, id: str, version: str, alias: str = ''):
+    from dmt.check.check_plan import CheckPlan
+    plan = CheckPlan(ctx.project, id)
+    return {'version': plan.version_alias_set(version, alias), 'versionList': list(reversed(plan.version_list()))}
+
+
+@api('check/plan/version/compare', 'two versions of a check plan compared: as lines of their text (git style), and its actions matched one to one (the same id, else the same kind of two tables, else alike), each pair compared key by key; a difference of spacing alone said apart (isSpacing). before, after: an id, v{number}, an alias, or unsaved (the plan as read now); after not said: the version read (its changes not saved, when it has some), before: the version before it. context: lines kept around a change (null: every line)')
+def api_check_plan_version_compare(ctx, id: str, before: str = '', after: str = '', context: Optional[int] = 3):
+    from dmt.check.check_plan import CheckPlan
+    from dmt.plan.plan_compare import plan_compare
+    return plan_compare(CheckPlan, ctx.project, id, before, after, None if context is None or context < 0 else int(context))
+
+
 @api('check/plan/localize', 'what a check plan takes from a parameter copied into it: of a database (whose tables are the plan\'s already), the option sets their columns use (choiceList; none named: all) and the scopes of the database it is narrowed by; of a migration plan, the rules and mappings its actions take from it. No action changes')
 def api_check_plan_localize(ctx, id: str, param: str, tableList: Optional[List[str]] = None, choiceList: Optional[List[str]] = None, isScopeTaken: bool = True):
     from dmt.check.check_plan import plan_localize

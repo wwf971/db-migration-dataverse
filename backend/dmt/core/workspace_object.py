@@ -298,12 +298,13 @@ class WorkspaceObject:
 
     # ---------- the writes
     def put(self, kind: str, key: str, data: Any, partition: Optional[str] = None, lang: str = 'yaml', name: Optional[str] = None,
-            path_list: Optional[List[str]] = None, note: str = '', mode: str = 'version') -> dict:
+            path_list: Optional[List[str]] = None, note: str = '', mode: str = 'version', is_note_exact: bool = False) -> dict:
         """an item written: made when absent (in the data folder named, else real), else a new version
         when its text changed (mode version), or its head rewritten where it is (mode in-place, the asset
         layer's save in place: a new version only when the head is locked). Answers { key, versionId,
         isChanged }. Every write passes the rule of the data folders: what it names lies in its own
-        folder when either is an example (dmt/core/isolation.py)"""
+        folder when either is an example (dmt/core/isolation.py). is_note_exact: the note of a version made
+        is the one given, even empty (else a word of the tool: made, changed)"""
         if mode not in ('version', 'in-place'):
             raise invalid(f'an item is written as a new version or in place, not {mode}')
         text = text_of(data, lang)
@@ -321,17 +322,18 @@ class WorkspaceObject:
         if record is None:
             partition = folder
             partition_ensure(writer.obj, partition)
-            writer.asset_create(kind, key, text, lang=lang, name=name or '', path_list=path_list, partition=partition, note=note or 'made')
+            writer.asset_create(kind, key, text, lang=lang, name=name or '', path_list=path_list, partition=partition, note=note if is_note_exact else (note or 'made'))
             self.reread(writer)
             return {'key': key, 'versionId': self.version_head(key), 'isChanged': True}
         if record.get('kind') != kind:
             raise invalid(f'the item {key} is a {record.get("kind")}, not a {kind}')
         folder = writer.obj.item_dir_of(record['itemId'])
         head_before = (yaml_read(os.path.join(folder, 'item.yaml'), {}) or {}).get('versionIdHead') if folder else None
+        said = note if is_note_exact else (note or 'changed')
         if mode == 'in-place':
-            version = writer.asset_write(key, text, note=note or 'changed')['version']
+            version = writer.asset_write(key, text, note=said)['version']
         else:
-            version = writer.asset_update(key, text, note=note or 'changed')
+            version = writer.asset_update(key, text, note=said)
         if (name is not None and name != (record.get('name') or '')) or (path_list is not None and list(path_list) != list(record.get('pathList') or [])):
             writer.asset_meta_set(key, name=name, path_list=path_list)
         self.reread(writer)
@@ -356,6 +358,14 @@ class WorkspaceObject:
         writer = self.writer()
         writer.asset_version_lock_set(key, version_id, is_locked, note)
         self.reread(writer)
+
+    def version_alias_set(self, key: str, version_id: str, alias) -> dict:
+        """the alias of a version of an item given ('' or None: taken away): a name for people, as a tag
+        names a commit, changing nothing of the version (react-doc main/doc_page_impl_asset.md#version-aliases)"""
+        writer = self.writer()
+        version = writer.asset_version_alias_set(key, version_id, alias)
+        self.reread(writer)
+        return version
 
     def head_set(self, key: str, version_id: str) -> None:
         writer = self.writer()

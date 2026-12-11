@@ -7,11 +7,14 @@ Migration check reads a pack and makes its own resources of it (dmt/check/check_
     input_format.py    the format: what a resource of each kind may say, checked and put in its form
     input_home.py      the input workspace: where it is, the project it is
     input_store.py     the resources of the input workspace: made, read, changed, copied, removed
+    input_version.py   a plan kept in versions (the plan a person makes): its history on the general version
+                       system, linear by this tool's constraints; two versions compared
     input_problem.py   what keeps a resource from being used: said, never refused
     input_pack.py      a pack: resources chosen written as one zip, read, taken into the workspace
     input_table.py     a table found by words and its columns copied in once, from a database as read
     input_excel.py     a resource as an Excel workbook
     input_graph.py     the resources of the tool as a graph of its own root
+    input_example.py   what an example added to the input workspace writes there: a plan in three versions
 
 Nothing of dmt/check is imported by the format: the format stays while the tool behind it is changed.
 """

@@ -6,28 +6,39 @@
 import { identifyText, ruleText } from './check-data.js';
 
 export const INPUT_ROOT = '/check-input';
-// the kinds, in the order a person meets them (backend input_format.KIND_LIST)
-export const INPUT_KIND_LIST = ['plan', 'action', 'scope', 'choice-map'];
+// the kinds, in the order a person meets them (backend input_format.KIND_LIST): a plan kept in versions is the
+// plan a person makes; a single plan (no versions, its actions named) is said so in its kind
+export const INPUT_KIND_LIST = ['versioned-plan', 'plan', 'action', 'scope', 'choice-map'];
+// the kinds that are plans
+export const INPUT_PLAN_KIND_LIST = ['versioned-plan', 'plan'];
 // the kind of the node of each in the graph (backend input_graph.NODE_KIND; resource.js KIND)
-export const INPUT_NODE_KIND = { plan: 'input-plan', action: 'input-action', scope: 'input-scope', 'choice-map': 'input-choice-map' };
-export const INPUT_KIND_LABEL = { plan: 'Migration check plan', action: 'Check action', scope: 'Scope', 'choice-map': 'Option set mapping' };
-export const INPUT_KIND_LABEL_MANY = { plan: 'Migration check plans', action: 'Check actions', scope: 'Scopes', 'choice-map': 'Option set mappings' };
+export const INPUT_NODE_KIND = { 'versioned-plan': 'input-versioned-plan', plan: 'input-plan', action: 'input-action', scope: 'input-scope', 'choice-map': 'input-choice-map' };
+// an action a versioned plan holds (backend input_graph.NODE_KIND_PLAN_ACTION)
+export const INPUT_PLAN_ACTION_NODE_KIND = 'input-plan-action';
+export const INPUT_KIND_LABEL = { 'versioned-plan': 'Migration check plan', plan: 'Migration check plan (single)', action: 'Check action', scope: 'Scope', 'choice-map': 'Option set mapping' };
+export const INPUT_KIND_LABEL_MANY = { 'versioned-plan': 'Migration check plans', plan: 'Migration check plans (single)', action: 'Check actions', scope: 'Scopes', 'choice-map': 'Option set mappings' };
+// the word a resource made without a name is named by (a plan of either kind: a migration check plan; backend input_store.NAME_WORD)
+export const INPUT_NAME_WORD = { 'versioned-plan': 'Migration check plan', plan: 'Migration check plan', action: 'Check action', scope: 'Scope', 'choice-map': 'Option set mapping' };
 // what each kind is, in a sentence, on the landing page and on the page of its list
 export const INPUT_KIND_WHAT = {
-  plan: 'What a migration check runs: the names of its two sides, its options, and its actions in the order they run.',
+  'versioned-plan': 'What a migration check runs, kept in versions: its two sides, its options, and the actions it holds in the order they run. Only the latest version is changed; any two are compared.',
+  plan: 'A plan of one version: the names of its two sides, its options, and the actions it names (each a resource of its own), in the order they run.',
   action: 'One check of one pair of tables: a row count, or a row comparison saying which rows are checked, how a row finds its row, and how each column is judged the same.',
   scope: 'A set of tables, or of option sets: what is of concern on a side of a plan.',
   'choice-map': 'The values of an option set of the source written as those of the target, for the columns compared through it.',
 };
 export const INPUT_KIND_EMPTY = {
-  plan: 'No migration check plan yet: make one, then put actions into it.',
+  'versioned-plan': 'No migration check plan yet: make one, then make its actions in it.',
+  plan: 'No single migration check plan yet. A plan is made in versions unless a single one is wanted.',
   action: 'No check action yet: make one, choose its two tables, and say how they are compared.',
   scope: 'No scope yet.',
   'choice-map': 'No option set mapping yet.',
 };
-export const INPUT_NEW_LABEL = { plan: 'New migration check plan', action: 'New check action', scope: 'New scope', 'choice-map': 'New option set mapping' };
+export const INPUT_NEW_LABEL = { 'versioned-plan': 'New migration check plan', plan: 'New single plan', action: 'New check action', scope: 'New scope', 'choice-map': 'New option set mapping' };
 
 export const inputPath = (kind, id = '') => `${INPUT_ROOT}/${kind}${id ? `/${id}` : ''}`;
+// the page of an action a versioned plan holds
+export const inputPlanActionPath = (planId, actionId) => `${INPUT_ROOT}/versioned-plan/${planId}/action/${actionId}`;
 
 export const CHECK_LABEL = { 'row-compare': 'Row comparison', 'row-count': 'Row count' };
 export const CHECK_WHAT = {
@@ -62,6 +73,7 @@ export const tableLabel = (table) => (table ? (table.name && table.name !== tabl
 export function inputSummaryText(one, word) {
   if (one.problem) return word('Its file is not read');
   if (one.kind === 'plan') return word('{count} actions', { count: one.actionCount ?? 0 });
+  if (one.kind === 'versioned-plan') return word('{count} actions · version {number}', { count: one.actionCount ?? 0, number: one.versionCount ?? 1 });
   if (one.kind === 'action') return one.check === 'row-count' ? word('Row count') : word('Row comparison · {count} columns compared', { count: one.comparedCount ?? 0 });
   if (one.kind === 'scope') return word(one.type === 'choice' ? '{count} option sets' : '{count} tables', { count: one.itemCount ?? 0 });
   if (one.kind === 'choice-map') return word('{count} pairs', { count: one.pairCount ?? 0 });
@@ -164,9 +176,12 @@ export function problemText(problem, word) {
 
 // ---------- a pack
 
-export const PACK_STATE_LABEL = { new: 'New here', same: 'The same as here', differs: 'Here already, and different' };
-export const PACK_STATE_STATUS = { new: 'completed', same: 'pending', differs: 'warning' };
-export const PACK_IMPORTED_LABEL = { added: 'Added', replaced: 'Replaced', copied: 'Taken in beside the one here', same: 'The same: left', skipped: 'Left as it is here' };
+// a versioned plan whose history here the pack goes on from: its later versions are added (continues); one
+// whose history here goes on from the pack's: nothing to take (earlier)
+export const PACK_STATE_LABEL = { new: 'New here', same: 'The same as here', differs: 'Here already, and different', continues: 'Here with fewer versions: the later ones are added',
+  earlier: 'Here already, with later versions' };
+export const PACK_STATE_STATUS = { new: 'completed', same: 'pending', differs: 'warning', continues: 'completed', earlier: 'pending' };
+export const PACK_IMPORTED_LABEL = { added: 'Added', replaced: 'Replaced', copied: 'Taken in beside the one here', same: 'The same: left', skipped: 'Left as it is here', extended: 'Its later versions added' };
 export const CONFLICT_CHOICE_LIST = [
   { value: 'copy', label: 'Keep both', description: 'What the pack holds is taken in beside the one here, under an id of its own; what the pack names of it follows.' },
   { value: 'replace', label: 'Take the pack\'s', description: 'What the pack holds replaces the one here: what was written here of it is gone.' },

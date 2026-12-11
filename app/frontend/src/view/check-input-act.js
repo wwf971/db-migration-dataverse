@@ -15,17 +15,18 @@ import { exportFileDownload, fileNameOf } from '../plugins/export-file.jsx';
 import { nameDefault } from '@wwf971/react-comp-misc/mui/FormFields.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { INPUT_KIND_LABEL, inputNameOf, inputPath } from './check-input-data.js';
+import { INPUT_KIND_LABEL, INPUT_NAME_WORD, INPUT_PLAN_KIND_LIST, inputNameOf, inputPath, inputPlanActionPath } from './check-input-data.js';
 
 // the busy key of every form saving a part of a resource (the forms of the Migration check reused here save under theirs)
 export const INPUT_SAVE_KEY = 'check-plan-action-set';
 
-const listOfKind = (kind) => store.inputResourceList.filter((one) => one.kind === kind);
+// what a name made for a resource must not be: the names of its kind (of a plan: of either kind of plan)
+const listOfKind = (kind) => store.inputResourceList.filter((one) => one.kind === kind || (INPUT_PLAN_KIND_LIST.includes(kind) && INPUT_PLAN_KIND_LIST.includes(one.kind)));
 
 // A resource made at once: a plan, a scope and a mapping get a name of their own in the language shown
 // ("Migration check plan 2"); an action stays without one, and is shown by its two tables once it has them
 export const inputResourceNew = (kind, data = {}, option = {}) => store.run('check-input-create', async () => {
-  const name = data.name ?? (kind === 'action' ? '' : nameDefault(INPUT_KIND_LABEL[kind], listOfKind(kind)));
+  const name = data.name ?? (kind === 'action' ? '' : nameDefault(INPUT_NAME_WORD[kind], listOfKind(kind)));
   const out = await store.call('check-input/resource/create', { kind, name, data });
   await store.refresh();
   if (!option.isStaying) {
@@ -143,3 +144,37 @@ export async function inputPackTry(source, fileName = '') {
   store.dialogOpen('check-input-pack-import', { seen, source });
   return true;
 }
+
+// ---------- a versioned plan: the actions it holds, its versions (check-input/versioned-plan/*)
+
+// what is changed of the actions of a versioned plan: an api, everything read again. A change goes into its
+// latest version (a new version when the latest is kept as it is: the backend says which it is)
+export const planActionCall = (api, param, { success = 'Saved.', busyKey = INPUT_SAVE_KEY, isDialogKept = false } = {}) => store.run(busyKey, async () => {
+  const out = await store.call(`check-input/versioned-plan/action/${api}`, param);
+  await store.refresh();
+  if (!isDialogKept) store.dialogClose();
+  return out;
+}, success);
+
+// an action made in a versioned plan, at once, its page shown
+export const planActionNew = (planId, data = {}) => store.run('check-input-create', async () => {
+  const out = await store.call('check-input/versioned-plan/action/create', { id: planId, data });
+  await store.refresh();
+  store.dialogClose();
+  store.go(inputPlanActionPath(planId, out.action.id));
+  return out;
+});
+
+// Save as a new version: the latest kept as it is, with what is said of it; the next change makes the next version
+export const planVersionSave = (planId, { note, alias }) => store.run('check-input-version-save', async () => {
+  const out = await store.call('check-input/versioned-plan/version/save', { id: planId, note, alias });
+  await store.refresh();
+  return out;
+}, (out) => t('Version {number} is kept as it is.', { number: out.version.number }));
+
+export const planVersionAliasSet = (planId, version, alias) => store.run('check-input-version-alias', async () => {
+  const out = await store.call('check-input/versioned-plan/version/alias/set', { id: planId, version: String(version), alias });
+  await store.refresh();
+  return out;
+}, (out) => (out.version.alias ? t('Version {number} is called “{alias}”.', { number: out.version.number, alias: out.version.alias }) : t('Version {number} has no alias any more.', { number: out.version.number })));
+

@@ -6,7 +6,8 @@ Migration check (its own resources made of it: dmt/check/check_input_import.py).
       pack.yaml                 { format: dmt.check-input-pack/1, name, description, written: { time, by,
                                   version }, resourceList: [{ kind, id, name, file }],
                                   entryList: [{ type, kind, id, name, file }] }
-      plan/{id}.yaml            each resource of the tool as its file in the input workspace: the same text
+      versioned-plan/{id}.yaml  each resource of the tool as its file in the input workspace: the same text
+      plan/{id}.yaml            (a versioned plan: its history in it, as input_version.find writes it)
       action/{id}.yaml
       scope/{id}.yaml
       choice-map/{id}.yaml
@@ -42,8 +43,8 @@ import zipfile
 from typing import Any, Dict, List, Optional, Tuple
 
 from dmt import __version__
-from dmt.check_input.input_format import (KIND_ACTION, KIND_CHOICE_MAP, KIND_LABEL, KIND_LIST, KIND_PLAN, KIND_SCOPE, id_check, kind_check, name_shown, reference_list,
-                                          resource_check, resource_unknown_key_list)
+from dmt.check_input.input_format import (KIND_ACTION, KIND_CHOICE_MAP, KIND_LABEL, KIND_LIST, KIND_PLAN, KIND_SCOPE, KIND_VERSIONED_PLAN, id_check, kind_check, name_shown,
+                                          reference_list, resource_check, resource_unknown_key_list, version_plan_of)
 from dmt.check_input.input_problem import problem_count_of, problem_list_of
 from dmt.check_input.input_store import InputStore, _ref_name_set, resource_body, resource_text
 from dmt.core.error import invalid
@@ -66,6 +67,14 @@ ENTRY_COUNT_MAX = 20000
 CONFLICT_LIST = ['copy', 'replace', 'skip']
 MANIFEST_HEADER = ('A pack of Migration check input (doc/chk_impl_input_format.md): resources written with the input tool,\n'
                    'each a YAML file beside this one. Read by the input tool, or by the Migration check to make its plans of.')
+
+
+def _name_set(resource: dict, name: str) -> None:
+    """a resource given another name (for a pack, or where it is taken in); a versioned plan: its latest
+    version says it, the versions before keep theirs"""
+    resource['name'] = name
+    if resource.get('kind') == KIND_VERSIONED_PLAN and resource.get('versionList'):
+        resource['versionList'][-1]['plan']['name'] = name
 
 
 def ref_check(ref: Any) -> Tuple[str, str]:
@@ -170,7 +179,7 @@ def pack_build_entries(store: InputStore, entry_list: List[dict], name: str = ''
         if resource.get('problem'):
             raise invalid(f'{name_shown(resource) or rid}: {resource["problem"]}. Put it right or leave it out, then write the pack')
         if said and said != name_shown(resource):
-            resource['name'] = said
+            _name_set(resource, said)
             renamed.append((kind, rid, said))
         resource_by[(kind, rid)] = resource
     # a name given for the pack is the name the other resources of the pack name it by
@@ -357,9 +366,11 @@ def pack_describe(pack: dict, store: Optional[InputStore] = None, project=None, 
         said = {'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id'], 'summary': summary_text(one), **count}
         if store is not None:
             here = store.find(one['kind'], one['id'])
-            said['state'] = 'new' if not here else 'same' if not here.get('problem') and resource_body(here) == resource_body(one) else 'differs'
+            said['state'] = state_against(here, one)
             if here:
                 said['nameHere'] = name_shown(here) or here['id']
+                if one['kind'] == KIND_VERSIONED_PLAN and not here.get('problem'):
+                    said['versionCountHere'] = len(here['versionList'])
         out.append(said)
         named = [entry.entry_id(entry.TYPE_INPUT, ref_kind, ref_id) for ref_kind, ref_id, _name, _where in reference_list(one) if find(ref_kind, ref_id)]
         by_id[entry.entry_id(entry.TYPE_INPUT, one['kind'], one['id'])] = {**said, 'id': entry.entry_id(entry.TYPE_INPUT, one['kind'], one['id']), 'type': entry.TYPE_INPUT, 'key': one['id'],
@@ -392,6 +403,25 @@ def pack_describe(pack: dict, store: Optional[InputStore] = None, project=None, 
             'entryList': [by_id[one] for one in order if one in by_id]}
 
 
+def state_against(here: Optional[dict], one: dict) -> str:
+    """what a resource of a pack is to the one of its id here: new, same, differs; of a versioned plan also
+    continues (the pack holds its history here and more versions: they are added) and earlier (here holds
+    the pack's history and more: nothing to take)"""
+    if not here:
+        return 'new'
+    if here.get('problem'):
+        return 'differs'
+    if one['kind'] == KIND_VERSIONED_PLAN:
+        from dmt.check_input.input_version import history_relation
+        relation = history_relation(here, one)
+        if relation in ('continues', 'earlier'):
+            return relation
+        if relation == 'same':
+            return 'same' if resource_body(here) == resource_body(one) else 'differs'
+        return 'differs'
+    return 'same' if resource_body(here) == resource_body(one) else 'differs'
+
+
 def summary_text(resource: dict) -> str:
     """what a resource holds, in a few words (English: the app words lists itself from the counts)"""
     kind = resource.get('kind')
@@ -400,6 +430,10 @@ def summary_text(resource: dict) -> str:
     if kind == KIND_PLAN:
         count = len(resource.get('actionList') or [])
         return f'{count} action{"" if count == 1 else "s"}'
+    if kind == KIND_VERSIONED_PLAN:
+        count = len(version_plan_of(resource).get('actionList') or [])
+        version = len(resource.get('versionList') or [])
+        return f'{count} action{"" if count == 1 else "s"} · {version} version{"" if version == 1 else "s"}'
     if kind == KIND_ACTION:
         if resource.get('check') != 'row-compare':
             return 'row count'
@@ -446,7 +480,7 @@ def pack_import(store: InputStore, pack: dict, on_conflict: str = 'copy', pick_l
     for one in taken:
         said = name_by.get(input_id(one))
         if said and said != name_shown(one):
-            one['name'] = said
+            _name_set(one, said)
             for other in taken:
                 _ref_name_set(other, one['kind'], one['id'], said)
     # first what each becomes, so that what names a resource taken in under another id follows it
@@ -454,10 +488,15 @@ def pack_import(store: InputStore, pack: dict, on_conflict: str = 'copy', pick_l
     id_after: Dict[Tuple[str, str], str] = {}
     for one in taken:
         here = store.find(one['kind'], one['id'])
+        relation = state_against(here, one)
         if not here:
             state = 'added'
-        elif not here.get('problem') and resource_body(here) == resource_body(one):
+        elif relation in ('same', 'earlier'):
             state = 'same'
+        elif relation == 'continues':
+            # a versioned plan whose history here the pack goes on from: its later versions added, whatever
+            # is chosen for what differs (nothing here is lost)
+            state = 'extended'
         elif on_conflict == 'replace':
             state = 'replaced'
         elif on_conflict == 'skip':
@@ -490,12 +529,22 @@ def pack_import(store: InputStore, pack: dict, on_conflict: str = 'copy', pick_l
     order = picked if picked is not None else (pack.get('entryOrder') or list(done))
     out = [done[one] for one in order if one in done] + [one for key, one in done.items() if key not in order]
     return {'importedList': out, 'refusedList': pack['refusedList'], 'noteList': note_list,
-            'count': {state: sum(1 for one in out if one['state'] == state) for state in ('added', 'replaced', 'copied', 'same', 'skipped')}}
+            'count': {state: sum(1 for one in out if one['state'] == state) for state in ('added', 'replaced', 'copied', 'same', 'skipped', 'extended')}}
 
 
 def _reference_follow(resource: dict, id_after: Dict[Tuple[str, str], str]) -> None:
-    """what a resource names of the resources taken in under another id, named by that id from now on"""
+    """what a resource names of the resources taken in under another id, named by that id from now on (a
+    versioned plan: in every version)"""
     if not id_after:
+        return
+    if resource['kind'] == KIND_VERSIONED_PLAN:
+        for version in resource.get('versionList') or []:
+            plan = version['plan']
+            for said in (plan.get('scope') or {}).values():
+                for ref in said.values():
+                    ref['id'] = id_after.get((KIND_SCOPE, ref['id']), ref['id'])
+            for action in plan.get('actionList') or []:
+                _rule_map_follow(action, id_after)
         return
     if resource['kind'] == KIND_PLAN:
         for one in resource.get('actionList') or []:
@@ -504,10 +553,14 @@ def _reference_follow(resource: dict, id_after: Dict[Tuple[str, str], str]) -> N
             for ref in said.values():
                 ref['id'] = id_after.get((KIND_SCOPE, ref['id']), ref['id'])
     if resource['kind'] == KIND_ACTION:
-        for rule in resource.get('columnList') or []:
-            ref = (rule.get('choice') or {}).get('map') or {}
-            if ref.get('ref'):
-                ref['ref'] = id_after.get((KIND_CHOICE_MAP, ref['ref']), ref['ref'])
+        _rule_map_follow(resource, id_after)
+
+
+def _rule_map_follow(action: dict, id_after: Dict[Tuple[str, str], str]) -> None:
+    for rule in action.get('columnList') or []:
+        ref = (rule.get('choice') or {}).get('map') or {}
+        if ref.get('ref'):
+            ref['ref'] = id_after.get((KIND_CHOICE_MAP, ref['ref']), ref['ref'])
 
 
 def pack_file_name(name: str, resource_list: List[dict]) -> str:

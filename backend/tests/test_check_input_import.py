@@ -95,8 +95,8 @@ class TestPlanOfPack(InputImportCase):
         pack = self.pack([('plan', plan['id'])])
         # looked at first: what it holds, its plans, nothing loose
         seen = self.call('check/input/inspect', **pack)
-        self.assertEqual(seen['countByKind'], {'plan': 1, 'action': 2, 'scope': 1, 'choice-map': 1})
-        self.assertEqual(seen['planList'], [{'id': plan['id'], 'name': 'Legacy against Cloud', 'actionCount': 2}])
+        self.assertEqual(seen['countByKind'], {'versioned-plan': 0, 'plan': 1, 'action': 2, 'scope': 1, 'choice-map': 1})
+        self.assertEqual(seen['planList'], [{'id': plan['id'], 'kind': 'plan', 'name': 'Legacy against Cloud', 'actionCount': 2}])
         self.assertEqual((seen['looseActionList'], seen['missingList'], seen['refusedList']), ([], [], []))
         self.assertTrue(all(one['error'] == 0 for one in seen['resourceList']))
         # made a check plan: nothing of the workspace changed but it

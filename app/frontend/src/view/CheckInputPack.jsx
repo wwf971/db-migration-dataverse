@@ -109,7 +109,7 @@ const PackExport = observer(function PackExport({ chosenList: given = [], name: 
 
 // ---------- a pack read
 
-const STATE_NOTE = { same: 'The same as here: there is nothing to take.' };
+const STATE_NOTE = { same: 'The same as here: there is nothing to take.', earlier: 'Here already, with later versions of it: there is nothing to take.' };
 
 // What a pack holds, before anything of it is written: on the left each thing with what it is to the
 // workspace, on the right what is taken in. What is new, or here and different, is chosen to start with;
@@ -181,8 +181,9 @@ function ExcelExport({ resource, onClose }) {
   return (
     <FormDialog title={t('Export as Excel')} actionLabel={t('Export')} actionIcon={<GridOnOutlined />} busyKey="check-input-excel" onClose={onClose}
       onAction={() => { uiState.set('check-input.excelLanguage', language); return inputExcelExport(resource, language); }}
-      lead={t(resource.kind === 'plan' ? 'A workbook of the plan: its basics, its actions, a sheet an action, its option set mappings and its scopes, laid out as the design document of the migration check lays them out.'
-        : 'A workbook of it, laid out as the design document of the migration check lays it out.')}>
+      lead={t(resource.kind === 'versioned-plan' ? 'A workbook of the plan as its latest version holds it (its basics, its actions, a sheet an action, its option set mappings and its scopes), with a sheet of its versions after its basics, laid out as the design document of the migration check lays them out.'
+        : resource.kind === 'plan' ? 'A workbook of the plan: its basics, its actions, a sheet an action, its option set mappings and its scopes, laid out as the design document of the migration check lays them out.'
+          : 'A workbook of it, laid out as the design document of the migration check lays it out.')}>
       <Typography variant="body2">{inputNameOf(resource, t)}</Typography>
       <ExcelLanguageField value={language} onChange={setLanguage} helperText={t('The words of its sheets and headings. The names of tables and columns stay as they are.')} />
     </FormDialog>

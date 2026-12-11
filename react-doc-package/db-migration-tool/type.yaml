@@ -376,6 +376,22 @@ typeList:
       # what is changed of a plan and not saved yet: written in place, never in versions; document null when nothing is
       - { id: check-plan-draft, label: 移行検証計画の未保存の変更, content: { form: data, langList: [json] }, isIncomingRefused: true, isInternal: true }
       - { id: check-exec, label: 移行検証実行, content: { form: data, langList: [yaml] }, pathPrefix: /check/exec/, isIncomingRefused: true }
+      # a migration check plan of Migration check input kept in versions (doc/chk_impl_input.md#a-versioned-plan): an item of the
+      # object of the input workspace, a version per version of the plan; the history linear, only the latest written
+      - id: input-versioned-plan
+        label: 移行検証計画（移行検証入力）
+        content:
+          form: data
+          langList: [yaml]
+          schema:
+            type: object
+            required: [plan]
+            properties:
+              timeCreated: { type: string }
+              timeUpdated: { type: string }
+              plan: { type: object, required: [name, actionList], properties: { name: { type: string }, actionList: { type: array, items: { type: object, required: [id, check] } } } }
+        pathPrefix: /check-input/versioned-plan/
+        isIncomingRefused: true
       # the plan an execution froze: a resource of its own, depending on nothing (where it came from is said)
       - { id: check-plan-frozen, label: 固定した移行検証計画, content: { form: data, langList: [json] }, pathPrefix: /check/exec/, isIncomingRefused: true, isInternal: true }
       # what an execution found: the report of an execution here ({exec}.report, /check/exec/{id}/report), or

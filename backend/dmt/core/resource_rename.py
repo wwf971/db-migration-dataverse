@@ -74,6 +74,16 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
         # a table of a plan's own: the name its latest version says (the versions before keep theirs)
         from dmt.check.check_plan import plan_table_set
         plan_table_set(project, part[2], part[4], {'name': name})
+    elif len(part) == 5 and kind == 'check-input' and part[1] == 'versioned-plan' and part[3] == 'action':
+        # an action a versioned plan holds: its name in the latest version of the plan
+        from dmt.check_input.input_store import InputStore
+        store = InputStore(project)
+        plan = store.versioned.latest(part[2])
+        action = next((one for one in plan.get('actionList') or [] if one['id'] == part[4]), None)
+        if not action:
+            raise not_found(f'the plan holds no action {part[4]} in its latest version')
+        action['name'] = name
+        store.versioned.write_latest(part[2], plan)
     elif len(part) == 3 and kind == 'check-input':
         # a resource of the input tool: its name in its file, and where the others name it
         from dmt.check_input.input_format import name_shown

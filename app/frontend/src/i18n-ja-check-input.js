@@ -186,6 +186,84 @@ export const JA_CHECK_INPUT = {
   '{compared} columns would be compared, {ignored} left out.': '比較する列 {compared}、比較しない列 {ignored} になります。',
   'The {count} rules written now are replaced.': '現在の {count} 件のルールは置き換えられます。',
   'No database to read {table} from: import one on the landing page of this tool.': '{table} を読むデータベースがありません。このツールの最初のページで取り込んでください。',
+  // a plan kept in versions, the plan a person makes, and a single plan (check-input-data.js, resource.js, view/CheckInputVersionedPlan.jsx)
+  'Migration check plan (single)': '移行検証計画（単一）',
+  'Migration check plans (single)': '移行検証計画（単一）',
+  'What a migration check runs, kept in versions: its two sides, its options, and the actions it holds in the order they run. Only the latest version is changed; any two are compared.':
+    '移行検証で実行する内容をバージョンで管理します：移行元と移行先、オプション、計画が持つ実行順のアクション。変更できるのは最新のバージョンだけで、任意の 2 つのバージョンを比較できます。',
+  'A plan of one version: the names of its two sides, its options, and the actions it names (each a resource of its own), in the order they run.':
+    'バージョンを持たない計画：移行元と移行先の名前、オプション、実行順に名前で指定するアクション（それぞれ独立したリソース）。',
+  'What a migration check runs, kept in versions: its two sides by their names, its options, the actions it holds in the order they run. Only the latest version is changed; any two are compared.':
+    '移行検証で実行する内容をバージョンで管理します：移行元と移行先の名前、オプション、計画が持つ実行順のアクション。変更できるのは最新のバージョンだけで、任意の 2 つのバージョンを比較できます。',
+  'A plan of one version: its two sides by their names, its options, the actions it names (each a resource of its own) in the order they run.':
+    'バージョンを持たない計画：移行元と移行先の名前、オプション、実行順に名前で指定するアクション（それぞれ独立したリソース）。',
+  'An action a migration check plan holds: kept in its versions.': '移行検証計画が持つアクション。計画のバージョンとともに残ります。',
+  'No migration check plan yet: make one, then make its actions in it.': '移行検証計画はまだありません。計画を作成し、その中にアクションを作成してください。',
+  'No single migration check plan yet. A plan is made in versions unless a single one is wanted.': '単一の移行検証計画はまだありません。計画は、単一を選ばない限りバージョン付きで作成します。',
+  'New single plan': '新しい単一の計画',
+  '{count} actions · version {number}': 'アクション {count} 件 · バージョン {number}',
+  'Write here what a migration check runs: its plans (kept in versions), the actions they are made of, the scopes and the option set mappings they use. What is written is sent as a pack (one zip file) to whoever runs the check, and each resource can be written as an Excel workbook.':
+    '移行検証で実行する内容をここで書きます：計画（バージョン付き）、計画を構成するアクション、使用するスコープと選択肢セットの対応。書いた内容はパック（1 つの zip ファイル）として検証を実行する人に渡し、リソースごとに Excel ブックとしても書き出せます。',
+  'The plan is taken away with every version of it.': '計画は、そのすべてのバージョンとともに削除されます。',
+  'Its file is taken away for good: it has no versions.': 'ファイルは完全に削除されます。バージョンはありません。',
+  'kept as it is': '確定',
+  'being written': '作成中',
+  // the page of a versioned plan (view/CheckInputVersionedPlan.jsx)
+  'The latest, kept as it is: the next change makes version {next}.': '最新のバージョンで、確定済みです。次に変更すると、バージョン {next} が作られます。',
+  'The latest, being written: every change goes into it.': '最新のバージョンで、作成中です。変更はすべてこのバージョンに入ります。',
+  'What the migration check runs: its two sides by their names, its options, and the actions it holds, in the order they run. Whoever runs the check binds the two sides to databases there.':
+    '移行検証で実行する内容：移行元と移行先の名前、オプション、計画が持つ実行順のアクションです。実際のデータベースは、検証を実行する人が実行側のツールで割り当てます。',
+  'In the order they run. The plan holds its actions: one made here, or copied in from a check action written alone, is its own, and changes with its versions.':
+    '実行順に並びます。アクションは計画が持ちます。ここで作成したもの、単独で書いたアクションからコピーしたものは計画自身のもので、計画のバージョンとともに変わります。',
+  'Copy actions in…': 'アクションをコピーして追加…',
+  'Take it out of this plan': 'この計画から外す',
+  'Take it out of the plan': '計画から外す',
+  'Version {number} is kept as it is: a change here makes version {next}.': 'バージョン {number} は確定済みです。ここで変更すると、バージョン {next} が作られます。',
+  'Version {number} of the plan is kept as it is: a change here makes version {next}.': '計画のバージョン {number} は確定済みです。ここで変更すると、バージョン {next} が作られます。',
+  'No action yet: make one in this plan, or copy one in.': 'アクションはまだありません。この計画に作成するか、コピーして追加してください。',
+  'Copy actions into the plan': 'アクションを計画にコピーして追加',
+  'Copy {count}': '{count} 件をコピー',
+  'Tick the actions to copy in.': 'コピーするアクションにチェックを入れてください。',
+  'The check actions written alone in this tool. Those ticked are copied to the end of the plan, in the order they stand here: each is the plan\'s own from then on, and follows nothing of the action it was copied from.':
+    'このツールで単独で書いたアクション。チェックを入れたものを、ここに並ぶ順で計画の最後にコピーします。コピーしたものはそれ以降計画自身のもので、コピー元のアクションには連動しません。',
+  'No check action is written alone yet.': '単独で書いたアクションはまだありません。',
+  'Copied in.': 'コピーして追加しました。',
+  'Action {number} of the plan {plan}, version {version}: the plan holds it, and keeps it in its versions.': '計画「{plan}」のアクション {number}（バージョン {version}）。計画が持ち、計画のバージョンとともに残ります。',
+  'Copy out as a check action of its own': '単独のアクションとしてコピー',
+  'Copied out as {name}': '「{name}」としてコピーしました',
+  'The plan': '計画',
+  // the panel of its versions
+  'Versions of {name}': '{name} のバージョン',
+  'The history of the plan, the latest first. It is linear: only the latest version is changed; once saved as a new version it is kept as it is, and the next change makes the version after it.':
+    '計画の履歴（新しい順）。履歴は一本で、変更できるのは最新のバージョンだけです。新しいバージョンとして保存すると、そのバージョンは確定し、次の変更で次のバージョンが作られます。',
+  'Its versions: each with its alias and note, one read, the latest saved as a new version': 'バージョンの一覧：別名とメモ、内容の表示、最新のバージョンを新しいバージョンとして保存',
+  'Version {number} is kept as it is': 'バージョン {number} は確定済み',
+  'Version {number} is being written': 'バージョン {number} は作成中',
+  'Every version is kept as it is. The next change of the plan makes version {next}, from this one.': 'すべてのバージョンが確定しています。次に計画を変更すると、このバージョンをもとにバージョン {next} が作られます。',
+  'Every change of the plan goes into it. Saved as a new version, it is kept as it is from then on, read and compared, never changed; the next change makes version {next}.':
+    '計画の変更はすべてこのバージョンに入ります。新しいバージョンとして保存すると、それ以降は確定し、表示・比較はできても変更はされません。次の変更でバージョン {next} が作られます。',
+  'Alias (optional)': '別名（任意）',
+  'as sent, after review…': '提出版、レビュー後…',
+  'What it is (optional)': 'このバージョンの説明（任意）',
+  'Save as a new version': '新しいバージョンとして保存',
+  'Version {number} is kept as it is.': 'バージョン {number} を確定しました。',
+  'Last written': '最終更新',
+  'Read the version': '内容を表示',
+  '{version}, as it was: read only': '{version}（保存したときのまま、読み取り専用）',
+  'The plan of the version': 'このバージョンの計画',
+  // the Excel of a versioned plan, a pack holding one (view/CheckInputPack.jsx)
+  'A workbook of the plan as its latest version holds it (its basics, its actions, a sheet an action, its option set mappings and its scopes), with a sheet of its versions after its basics, laid out as the design document of the migration check lays them out.':
+    '最新のバージョンの計画のブック（基本情報、アクション、アクションごとのシート、選択肢セットの対応、スコープ）。基本情報の後に改版履歴のシートが入り、移行検証の設計書と同じ形でレイアウトします。',
+  'Here with fewer versions: the later ones are added': 'ここにあり、バージョンが少ない：新しいバージョンを追加します',
+  'Here already, with later versions': 'ここにあり、より新しいバージョンがあります',
+  'Its later versions added': '新しいバージョンを追加しました',
+  'Here already, with later versions of it: there is nothing to take.': 'ここにすでにあり、より新しいバージョンもあります。取り込むものはありません。',
+  // a pack of the input tool read by the Migration check (view/CheckInputImport.jsx)
+  'The actions of {name}': '{name} のアクション',
+  '{count} actions, of its version {number}': 'アクション {count} 件（バージョン {number}）',
+  '{count} actions · {versions} versions, each a version of the plan made': 'アクション {count} 件 · バージョン {versions} 件（それぞれ作成する計画のバージョンになります）',
+  'A new migration check plan for each plan of the pack, with its actions, tables, option set mappings and scopes, and its versions when it has some. Its two databases are bound on its page.':
+    'パックの計画ごとに新しい移行検証計画を作成します。アクション、テーブル、選択肢セットの対応、スコープ、バージョンがあればそのバージョンも含みます。2 つのデータベースは計画のページで割り当てます。',
   // a plan (view/CheckInputPlan.jsx)
   'What the migration check runs: its two sides by their names, its options, and its actions in the order they run. Whoever runs the check binds the two sides to databases there.':
     '移行検証で実行する内容：移行元と移行先の名前、オプション、実行順のアクションです。実際のデータベースは、検証を実行する人が実行側のツールで割り当てます。',
@@ -440,6 +518,7 @@ export const JA_CHECK_INPUT_PATTERN_LIST = [
   [/^(\d+) option sets?$/, '選択肢セット $1 個'],
   [/^row comparison · (\d+) columns? compared$/, '行の比較 · $1 列を比較'],
   [/^row count$/, '件数の比較'],
+  [/^(\d+) actions? · (\d+) versions?$/, 'アクション $1 件 · バージョン $2 件'],
   [/^its file is not read: (.*)$/, 'ファイルを読み込めません：$1'],
   // why a thing a pack carries cannot be taken (dmt/check_input/input_entry.py), and what an import said on its way
   [/^(.+) does not take a (.+)$/, '$1 では $2 を取り込めません'],

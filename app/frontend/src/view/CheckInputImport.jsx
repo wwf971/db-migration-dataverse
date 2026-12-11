@@ -66,7 +66,11 @@ const databaseParamListOf = (plan) => (plan?.paramList ?? []).filter((one) => on
 
 const CheckInputImport = observer(function CheckInputImport({ seen, source, into = '', onClose }) {
   const planList = store.checkPlanList.filter((one) => !one.isExample && !one.problem);
-  const actionList = seen.resourceList.filter((one) => one.kind === 'action');
+  // what can be added to a plan here: the actions of the pack, and every action a versioned plan of it holds in its
+  // latest version (picked by the plan: vp:{id})
+  const versionedList = seen.planList.filter((one) => one.kind === 'versioned-plan');
+  const actionList = [...seen.resourceList.filter((one) => one.kind === 'action'),
+    ...versionedList.map((one) => ({ id: `vp:${one.id}`, name: t('The actions of {name}', { name: one.name }), summary: t('{count} actions, of its version {number}', { count: one.actionCount, number: one.versionCount }), error: 0 }))];
   const [mode, setMode] = useState(into || !seen.planList.length ? 'into' : 'plan');
   const [planPickList, setPlanPickList] = useState(() => seen.planList.map((one) => one.id));
   const [actionPickList, setActionPickList] = useState(() => (seen.looseActionList.length ? seen.looseActionList : actionList).map((one) => one.id));
@@ -87,8 +91,9 @@ const CheckInputImport = observer(function CheckInputImport({ seen, source, into
   const run = () => store.run('check-input-import', async () => {
     const carried = carriedPickList.length ? { carriedList: carriedPickList } : {};
     const out = await store.call('check/input/import', isBaseOnly ? { ...source, mode: 'base', ...carried } : mode === 'plan'
-      ? { ...source, mode: 'plan', pickList: planPickList.map((id) => ({ kind: 'plan', id })), ...carried }
-      : { ...source, mode: 'into', into: target, pickList: actionPickList.map((id) => ({ kind: 'action', id })), paramBySide: { source: paramOf('source'), target: paramOf('target') }, ...carried });
+      ? { ...source, mode: 'plan', pickList: planPickList.map((id) => ({ kind: seen.planList.find((one) => one.id === id)?.kind ?? 'plan', id })), ...carried }
+      : { ...source, mode: 'into', into: target, pickList: actionPickList.map((id) => (id.startsWith('vp:') ? { kind: 'versioned-plan', id: id.slice(3) } : { kind: 'action', id })),
+        paramBySide: { source: paramOf('source'), target: paramOf('target') }, ...carried });
     await store.refresh();
     const path = out.into?.path ?? out.planList[0]?.path ?? out.carriedList?.find((one) => one.path)?.path;
     if (out.noteList?.length) store.dialogOpen('check-input-import-note', { result: out, path });
@@ -116,13 +121,15 @@ const CheckInputImport = observer(function CheckInputImport({ seen, source, into
         </Typography>
       )}
       {!isBaseOnly && <ChoiceCards label={t('What is made of it')} value={mode} onChange={setMode} columnCount={2} optionList={[
-        { value: 'plan', label: t('New plans'), description: t('A new migration check plan for each plan of the pack, with its actions, tables, option set mappings and scopes. Its two databases are bound on its page.'),
+        { value: 'plan', label: t('New plans'), description: t('A new migration check plan for each plan of the pack, with its actions, tables, option set mappings and scopes, and its versions when it has some. Its two databases are bound on its page.'),
           isDisabled: !seen.planList.length, why: t('The pack holds no plan: its actions are added to a plan here.') },
         { value: 'into', label: t('Actions into a plan here'), description: t('The actions of the pack added to a migration check plan of this workspace, with the option set mappings they go through. A table the plan holds already is reused.'),
           isDisabled: !planList.length || !actionList.length, why: t(!actionList.length ? 'The pack holds no action.' : 'There is no migration check plan here yet: make the plans of the pack, or a plan first.') },
       ]} />}
       {isBaseOnly ? null : mode === 'plan' ? (
-        <NameTickList itemList={seen.planList.map((one) => ({ id: one.id, name: one.name, note: t('{count} actions', { count: one.actionCount }) }))} valueList={planPickList} onChange={setPlanPickList} height={150} placeholder="Find a plan" />
+        <NameTickList itemList={seen.planList.map((one) => ({ id: one.id, name: one.name,
+          note: one.kind === 'versioned-plan' ? t('{count} actions · {versions} versions, each a version of the plan made', { count: one.actionCount, versions: one.versionCount }) : t('{count} actions', { count: one.actionCount }) }))}
+          valueList={planPickList} onChange={setPlanPickList} height={150} placeholder="Find a plan" />
       ) : (
         <Stack spacing={1.5}>
           <SelectField label={t('Added to')} value={target} onChange={(next) => { setTarget(next); setParamBySide({ source: '', target: '' }); }} emptyLabel={t('choose a plan')} optionList={planList.map((one) => ({ value: one.id, label: one.name }))} />

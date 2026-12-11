@@ -28,7 +28,9 @@ export const KIND = {
   'check-report': { icon: 'file-check', tone: 'green', one: 'Migration check execution report', many: 'Migration check execution reports', what: 'What an execution found, at any moment of it: the receipt of every action, the runs, the log, the errors met. Written as a file, read again here.' },
   // the tool Migration check input (doc/chk_impl_input.md): its root, and what is written with it, each a file of the fixed format
   'check-input': { icon: 'file', tone: 'violet', one: 'Migration check input' },
-  'input-plan': { icon: 'list-todo', tone: 'violet', one: 'Migration check plan', many: 'Migration check plans', what: 'What a migration check runs: its two sides by their names, its options, its actions in the order they run.' },
+  'input-versioned-plan': { icon: 'list-todo', tone: 'violet', one: 'Migration check plan', many: 'Migration check plans', what: 'What a migration check runs, kept in versions: its two sides by their names, its options, the actions it holds in the order they run. Only the latest version is changed; any two are compared.' },
+  'input-plan': { icon: 'list-checks', tone: 'violet', one: 'Migration check plan (single)', many: 'Migration check plans (single)', what: 'A plan of one version: its two sides by their names, its options, the actions it names (each a resource of its own) in the order they run.' },
+  'input-plan-action': { icon: 'table-properties', tone: 'teal', one: 'Check action', many: 'Check actions', what: 'An action a migration check plan holds: kept in its versions.' },
   'input-action': { icon: 'table-properties', tone: 'teal', one: 'Check action', many: 'Check actions', what: 'One check of one pair of tables: a row count, or a row comparison (which rows, how a row finds its row, how each column is judged the same). A resource of its own, put into plans.' },
   'input-scope': { icon: 'filter', tone: 'blue', one: 'Scope', many: 'Scopes', what: 'A set of tables, or a set of option sets: what is of concern, named by logical name, display name, or both.' },
   'input-choice-map': { icon: 'arrow-right-left', tone: 'amber', one: 'Option set mapping', many: 'Option set mappings', what: 'The values of an option set of the source written as those of the target: what a column compared through a mapping goes through.' },
@@ -80,7 +82,8 @@ export const pathIsRenamable = (path) => {
   const [kind, id, sub, subId, held, heldId] = pathSegmentList(path);
   if (kind === 'sql2fetchxml') return (id === 'query' || id === 'group' || id === 'tsql') && Boolean(sub) && !subId;
   // a resource of the input tool: /check-input/{kind}/{id}
-  if (kind === 'check-input') return ['plan', 'action', 'scope', 'choice-map'].includes(id) && Boolean(sub) && !subId;
+  // an action a versioned plan holds: /check-input/versioned-plan/{id}/action/{action}
+  if (kind === 'check-input') return (['versioned-plan', 'plan', 'action', 'scope', 'choice-map'].includes(id) && Boolean(sub) && !subId) || (id === 'versioned-plan' && subId === 'action' && Boolean(held) && !heldId);
   // a plan, an execution, a scope and a table of a plan (/check/plan/{id}/scope/{id}, /check/plan/{id}/table/{id})
   if (kind === 'check') return (id === 'plan' || id === 'exec') && Boolean(sub) && (!subId || (id === 'plan' && (subId === 'scope' || subId === 'table') && Boolean(held) && !heldId));
   if (!id || kind === 'api') return false;

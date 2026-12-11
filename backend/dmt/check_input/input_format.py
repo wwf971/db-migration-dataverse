@@ -7,7 +7,12 @@ hold. What the tool of today names otherwise is translated in one place, where a
 (dmt/check/check_input_import.py); tests/test_check_input.py holds the two together.
 
     a resource   { format, kind, id, name, description?, note?, timeCreated, timeUpdated, ...its kind }
-    kinds        plan · action · scope · choice-map
+    kinds        versioned-plan · plan · action · scope · choice-map
+
+A versioned plan (an addition of /1) is a migration check plan holding its history: { versionList:
+[{ time?, alias?, note?, isLocked?, plan }] }, linear, every version but the last kept as it is; a version
+holds the plan whole as it was then, its actions in it (each an action of the format with an id of its
+own). A plan of the kind `plan` (the plan of /1, called a single plan) names actions kept as resources.
 
 A change of the format keeps every file written before readable:
 
@@ -31,14 +36,20 @@ FORMAT_PREFIX = 'dmt.check-input/'
 FORMAT_NUMBER = 1
 FORMAT = f'{FORMAT_PREFIX}{FORMAT_NUMBER}'
 
+KIND_VERSIONED_PLAN = 'versioned-plan'
 KIND_PLAN = 'plan'
 KIND_ACTION = 'action'
 KIND_SCOPE = 'scope'
 KIND_CHOICE_MAP = 'choice-map'
-# in the order a person meets them: what is run, what it is made of, what narrows it, what its values go through
-KIND_LIST = [KIND_PLAN, KIND_ACTION, KIND_SCOPE, KIND_CHOICE_MAP]
-KIND_LABEL = {KIND_PLAN: 'Migration check plan', KIND_ACTION: 'Check action', KIND_SCOPE: 'Scope', KIND_CHOICE_MAP: 'Option set mapping'}
-KIND_LABEL_MANY = {KIND_PLAN: 'Migration check plans', KIND_ACTION: 'Check actions', KIND_SCOPE: 'Scopes', KIND_CHOICE_MAP: 'Option set mappings'}
+# in the order a person meets them: what is run (a plan kept in versions first: the plan a person makes
+# unless they ask for a single one), what it is made of, what narrows it, what its values go through
+KIND_LIST = [KIND_VERSIONED_PLAN, KIND_PLAN, KIND_ACTION, KIND_SCOPE, KIND_CHOICE_MAP]
+# the kinds that are plans: what the Migration check makes a plan of
+PLAN_KIND_SET = {KIND_VERSIONED_PLAN, KIND_PLAN}
+KIND_LABEL = {KIND_VERSIONED_PLAN: 'Migration check plan', KIND_PLAN: 'Migration check plan (single)', KIND_ACTION: 'Check action', KIND_SCOPE: 'Scope',
+              KIND_CHOICE_MAP: 'Option set mapping'}
+KIND_LABEL_MANY = {KIND_VERSIONED_PLAN: 'Migration check plans', KIND_PLAN: 'Migration check plans (single)', KIND_ACTION: 'Check actions', KIND_SCOPE: 'Scopes',
+                   KIND_CHOICE_MAP: 'Option set mappings'}
 
 ID_REGEX = re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
 SIDE_LIST = ['source', 'target']
@@ -81,6 +92,8 @@ SCOPE_TYPE_LIST = ['table', 'choice']
 PLAN_OPTION_LIMIT = {'batchSize': (1, 100000), 'pageSize': (1, 5000), 'maxConcurrency': (1, 64), 'sampleMax': (0, 5000), 'retryMax': (1, 10)}
 # where a table of an action was copied from: said, never followed
 TABLE_FROM_KIND_LIST = ['database', 'typed', 'file']
+# a name a person gives a version of a versioned plan (as react-doc's asset layer takes one)
+VERSION_ALIAS_MAX = 64
 
 LOGICAL_REGEX = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,127}$')
 TYPE_REGEX = re.compile(r'^[A-Za-z][A-Za-z0-9]{0,63}$')
@@ -482,6 +495,30 @@ def _ref_check(ref: Any, what: str) -> Optional[dict]:
 
 
 def _plan_check(data: dict) -> dict:
+    out = _plan_part_check(data)
+    seen = set()
+    action_list = []
+    for one in _list(data.get('actionList'), 'the actions of a plan'):
+        ref = _ref_check(one, 'an action of a plan')
+        if not ref:
+            raise invalid('an action of a plan is named by its id: { id, name }')
+        if ref['id'] in seen:
+            raise invalid(f'a plan names the action {ref["name"] or ref["id"]} twice')
+        seen.add(ref['id'])
+        action_list.append(ref)
+    out['actionList'] = action_list
+    return _plan_scope_last(out)
+
+
+def _plan_scope_last(out: dict) -> dict:
+    """the keys of a plan in the order the format writes them: its scopes after its actions"""
+    if 'scope' in out:
+        out['scope'] = out.pop('scope')
+    return out
+
+
+def _plan_part_check(data: dict) -> Dict[str, Any]:
+    """what every plan says beside its actions: the names of its two sides, its options, its scopes"""
     out: Dict[str, Any] = {}
     for side in SIDE_LIST:
         said = _mapping(data.get(side), f'the {side} of a plan')
@@ -498,17 +535,6 @@ def _plan_check(data: dict) -> dict:
         option[key] = value
     if option:
         out['option'] = option
-    seen = set()
-    action_list = []
-    for one in _list(data.get('actionList'), 'the actions of a plan'):
-        ref = _ref_check(one, 'an action of a plan')
-        if not ref:
-            raise invalid('an action of a plan is named by its id: { id, name }')
-        if ref['id'] in seen:
-            raise invalid(f'a plan names the action {ref["name"] or ref["id"]} twice')
-        seen.add(ref['id'])
-        action_list.append(ref)
-    out['actionList'] = action_list
     scope = {}
     for side, said in _mapping(data.get('scope'), 'the scopes of a plan').items():
         if side not in SIDE_LIST:
@@ -519,6 +545,78 @@ def _plan_check(data: dict) -> dict:
     if scope:
         out['scope'] = scope
     return out
+
+
+def inline_action_check(data: Any) -> dict:
+    """an action a versioned plan holds in a version: { id, name, description?, note?, ...the keys of an
+    action }, its id its own within the plan (given by the tool)"""
+    data = _mapping(data, 'an action of a plan')
+    out: Dict[str, Any] = {'id': id_check(data.get('id'), 'the id of an action of a plan'), 'name': _text(data.get('name'), 'the name of an action', 400).strip()}
+    for key in ('description', 'note'):
+        if data.get(key):
+            out[key] = _text(data[key], f'the {key} of an action')
+    out.update(_action_check(data))
+    return out
+
+
+def version_plan_check(data: Any) -> dict:
+    """a plan as a version of a versioned plan holds it: { name, description?, note?, source, target, option?,
+    actionList: [action whole], scope? }"""
+    data = _mapping(data, 'the plan of a version')
+    out: Dict[str, Any] = {'name': _text(data.get('name'), 'the name of a plan', 400).strip()}
+    for key in ('description', 'note'):
+        if data.get(key):
+            out[key] = _text(data[key], f'the {key} of a plan')
+    out.update(_plan_part_check(data))
+    seen = set()
+    action_list = []
+    for one in _list(data.get('actionList'), 'the actions of a plan'):
+        action = inline_action_check(one)
+        if action['id'] in seen:
+            raise invalid(f'a plan holds two actions of the id {action["id"]}')
+        seen.add(action['id'])
+        action_list.append(action)
+    out['actionList'] = action_list
+    return _plan_scope_last(out)
+
+
+def version_alias_check(value: Any, what: str = 'the alias of a version') -> str:
+    """an alias as a version takes it: a text of 1 to 64 characters, trimmed, never "head" ('' : none)"""
+    alias = _text(value, what, 400).strip()
+    if len(alias) > VERSION_ALIAS_MAX:
+        raise invalid(f'{what} is at most {VERSION_ALIAS_MAX} characters')
+    if alias == 'head':
+        raise invalid('"head" names the latest version: it is no alias')
+    return alias
+
+
+def _versioned_plan_check(data: dict) -> dict:
+    """a plan with its history: versionList, the first first, linear; every version but the last kept as it is
+    (put so when a file says otherwise); an alias names one version alone"""
+    version_list = []
+    alias_seen: Dict[str, int] = {}
+    said = _list(data.get('versionList'), 'the versions of a plan')
+    if not said:
+        raise invalid('a versioned plan holds one version at least')
+    for number, one in enumerate(said, 1):
+        one = _mapping(one, f'version {number} of a plan')
+        version: Dict[str, Any] = {}
+        if one.get('time'):
+            version['time'] = _text(one['time'], f'when version {number} was written', 64)
+        alias = version_alias_check(one.get('alias'), f'the alias of version {number}')
+        if alias:
+            if alias in alias_seen:
+                raise invalid(f'the alias "{alias}" names version {alias_seen[alias]} and version {number}: an alias names one version')
+            alias_seen[alias] = number
+            version['alias'] = alias
+        if one.get('note'):
+            version['note'] = _text(one['note'], f'the note of version {number}')
+        # the history is linear: only the last version is ever changed, the others are kept as they are
+        if number < len(said) or one.get('isLocked'):
+            version['isLocked'] = True
+        version['plan'] = version_plan_check(one.get('plan'))
+        version_list.append(version)
+    return {'versionList': version_list}
 
 
 def _scope_check(data: dict) -> dict:
@@ -569,10 +667,11 @@ def _choice_map_check(data: dict) -> dict:
     return out
 
 
-_CHECK_BY_KIND = {KIND_ACTION: _action_check, KIND_PLAN: _plan_check, KIND_SCOPE: _scope_check, KIND_CHOICE_MAP: _choice_map_check}
+_CHECK_BY_KIND = {KIND_ACTION: _action_check, KIND_PLAN: _plan_check, KIND_SCOPE: _scope_check, KIND_CHOICE_MAP: _choice_map_check, KIND_VERSIONED_PLAN: _versioned_plan_check}
 # the keys every resource has, then those of each kind: what /1 says. Anything else in a file is not of the format
 ENVELOPE_KEY_LIST = ['format', 'kind', 'id', 'name', 'description', 'note', 'timeCreated', 'timeUpdated']
 KEY_BY_KIND = {
+    KIND_VERSIONED_PLAN: ['versionList'],
     KIND_PLAN: ['source', 'target', 'option', 'actionList', 'scope'],
     KIND_ACTION: ['check', 'source', 'target', 'rowSet', 'filter', 'targetFilter', 'identify', 'columnList', 'batchSize', 'isDisabled'],
     KIND_SCOPE: ['type', 'itemList', 'groupList'],
@@ -615,6 +714,16 @@ def resource_check(data: Any, kind: str = '') -> dict:
         if data.get(key):
             out[key] = _text(data[key], key, 64)
     out.update(_CHECK_BY_KIND[said_kind](data))
+    if said_kind == KIND_VERSIONED_PLAN:
+        # what the plan is called and said to be now is what its latest version says
+        latest = out['versionList'][-1]['plan']
+        out['name'] = latest['name'] or out['name']
+        for key in ('description', 'note'):
+            if latest.get(key):
+                out[key] = latest[key]
+            else:
+                out.pop(key, None)
+        out = {key: out[key] for key in [*ENVELOPE_KEY_LIST, 'versionList'] if key in out}
     return out
 
 
@@ -627,9 +736,42 @@ def resource_unknown_key_list(data: Any) -> List[str]:
     return sorted(key for key in data if key not in known and data[key] not in (None, '', [], {}))
 
 
-def reference_list(resource: dict) -> List[Tuple[str, str, str, str]]:
-    """what a resource names of other resources: [(kind, id, the name it had, where it names it)]"""
+def _plan_body_reference_list(plan: dict, prefix: str = '') -> List[Tuple[str, str, str, str]]:
+    """what the plan of a version names: its scopes, the option set mappings its actions go through"""
     out: List[Tuple[str, str, str, str]] = []
+    for side, said in (plan.get('scope') or {}).items():
+        for scope_type, ref in said.items():
+            out.append((KIND_SCOPE, ref['id'], ref.get('name') or '', f'{prefix}{side} {scope_type} scope'))
+    for action in plan.get('actionList') or []:
+        for rule in action.get('columnList') or []:
+            ref = ((rule.get('choice') or {}).get('map') or {}).get('ref')
+            if ref:
+                out.append((KIND_CHOICE_MAP, ref, (rule['choice']['map'].get('name') or ''), f'{prefix}the rule of {rule.get("source") or rule.get("target")} ({action_name_default(action) or action["id"]})'))
+    return out
+
+
+def version_plan_of(resource: dict, number: Optional[int] = None) -> dict:
+    """the plan a version of a versioned plan holds (number: 1, 2, …; None: the latest)"""
+    version_list = resource.get('versionList') or []
+    if not version_list:
+        return {}
+    return (version_list[-1] if number is None else version_list[number - 1]).get('plan') or {}
+
+
+def reference_list(resource: dict) -> List[Tuple[str, str, str, str]]:
+    """what a resource names of other resources: [(kind, id, the name it had, where it names it)]. A versioned
+    plan names what any of its versions names, each once, as the latest version naming it says it"""
+    out: List[Tuple[str, str, str, str]] = []
+    if resource.get('kind') == KIND_VERSIONED_PLAN:
+        seen = set()
+        version_list = resource.get('versionList') or []
+        for number in range(len(version_list), 0, -1):
+            prefix = '' if number == len(version_list) else f'version {number}: '
+            for one in _plan_body_reference_list(version_list[number - 1].get('plan') or {}, prefix):
+                if (one[0], one[1]) not in seen:
+                    seen.add((one[0], one[1]))
+                    out.append(one)
+        return out
     if resource.get('kind') == KIND_PLAN:
         for one in resource.get('actionList') or []:
             out.append((KIND_ACTION, one['id'], one.get('name') or '', 'action'))

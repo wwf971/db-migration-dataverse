@@ -30,6 +30,7 @@ The app is a client of the http transport ([Transports](dmt_impl_api.md#transpor
 - lines a reader picks and copies (a log, hints) → `LogList`; a text put on the clipboard → `textCopy`
 - small badges saying what a thing is besides its state (*not critical* on a warning) → `TagList`, with a registry of the tags ([Tags](#tags))
 - code written or read (SQL, XML, C#) → `CodeEditor`
+- **two versions of something compared** → the kit's `TextDiff` (lines as git shows a change), `DiffPieces` (a value changed, its pieces), drawing what the backend compared (`dmt/util/doc_diff.py`); **two versions of a plan** → `VersionComparePane` of `src/view/VersionCompare.jsx` (by action or as lines, a difference of spacing alone said apart), with `AliasCell` (the alias of a version typed in its place): [Two versions compared](dmt_core_plan.md#two-versions-compared)
 - **a view that draws tables (or option sets alone), narrowed by a scope** → `ScopeViewChip` and `useScopeSelect` of `src/scope/ScopeViewChip.jsx`, in the bar of the view; the choice remembered with `scope-view.js` ([Narrowing a view](dmt_core_scope.md#narrowing-a-view)): **every view of tables has it**
 - a chip in the bar of a viewport, opening a menu or a panel → `BarChip` (`isActive` while it narrows what is drawn)
 - conditions joined by AND / OR / NOT (anything saying all of, any of, not) edited and drawn → `LogicEditor`, `LogicDiagram` and the pure `logic-expr.js`, the leaves given by the caller; **never a second and/or/not tree** ([dmt_impl_logic.md](dmt_impl_logic.md))

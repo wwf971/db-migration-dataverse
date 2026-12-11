@@ -5,6 +5,11 @@ resources, packs, the tables found for an action, a resource as an Excel workboo
     check-input/format                  what the format says: its kinds and the values each list holds
     check-input/graph                   the resources of the tool as a graph of the root /check-input
     check-input/resource/list|get|create|update|duplicate|remove|move
+    check-input/versioned-plan/version/list|get|save|alias/set|compare
+                                        a versioned plan's history: its versions, one read, the latest kept
+                                        as it is (Save as a new version), a name of a version, two compared
+    check-input/versioned-plan/action/get|create|update|remove|order|take|copy-out
+                                        the actions a versioned plan holds, in its latest version
     check-input/entry/tree              everything the workspace holds that is handed on, as one tree: the
                                         resources of the tool, the base resources, the things of its plugins
     check-input/pack/select|export|download|inspect|import
@@ -81,6 +86,14 @@ def _summary(store, resource: dict, everything: dict) -> dict:
     if resource['kind'] == 'plan':
         out['actionCount'] = len(resource.get('actionList') or [])
         out['sideName'] = {side: (resource.get(side) or {}).get('name') or '' for side in ('source', 'target')}
+    if resource['kind'] == 'versioned-plan' and not resource.get('problem'):
+        latest = resource['versionList'][-1]
+        out['actionCount'] = len(latest['plan'].get('actionList') or [])
+        out['sideName'] = {side: (latest['plan'].get(side) or {}).get('name') or '' for side in ('source', 'target')}
+        out['versionCount'] = len(resource['versionList'])
+        out['version'] = {'number': len(resource['versionList']), 'isLocked': bool(latest.get('isLocked')), **({'alias': latest['alias']} if latest.get('alias') else {})}
+        if store.versioned.has(resource['id']) and store.project.workspace.is_example(resource['id']):
+            out['isExample'] = True
     if resource['kind'] == 'scope':
         out['type'] = resource.get('type')
         out['itemCount'] = len(resource.get('itemList') or [])
@@ -103,6 +116,8 @@ def api_resource_list(ctx, kind: Optional[str] = None):
 def _detail(store, resource: dict) -> dict:
     from dmt.check_input.input_format import name_shown, reference_list
     from dmt.check_input.input_problem import problem_list_of
+    if resource.get('kind') == 'versioned-plan' and not resource.get('problem'):
+        return _versioned_detail(store, resource)
     named = []
     ref_list = [] if resource.get('problem') else reference_list(resource)
     # what every resource named is to the others is told from one reading of the workspace
@@ -112,6 +127,35 @@ def _detail(store, resource: dict) -> dict:
         named.append({'kind': ref_kind, 'id': ref_id, 'name': (name_shown(found) or ref_id) if found else (ref_name or ref_id), 'where': where, 'isFound': bool(found),
                       **({'summary': _summary(store, found, everything)} if found else {})})
     return {'resource': resource, 'nameShown': name_shown(resource) or '', 'problemList': problem_list_of(resource, store.find), 'usedByList': store.used_by(resource['kind'], resource['id']), 'namedList': named}
+
+
+def _versioned_detail(store, resource: dict) -> dict:
+    """a versioned plan as its page shows it: the plan of its latest version (its actions whole), what it lacks,
+    what it names, and its history in short (no plan of a version: check-input/versioned-plan/version/get)"""
+    from dmt.check_input.input_format import name_shown, reference_list
+    from dmt.check_input.input_problem import action_problem_list, problem_count_of, problem_list_of
+    from dmt.check_input.input_version import latest_view
+    view = latest_view(resource)
+    named = []
+    everything = store.everything()
+    latest_ref = {(kind, rid) for kind, rid, _name, where in reference_list(resource) if not where.startswith('version ')}
+    for ref_kind, ref_id, ref_name, where in reference_list(resource):
+        if (ref_kind, ref_id) not in latest_ref:
+            continue
+        found = store.find(ref_kind, ref_id)
+        named.append({'kind': ref_kind, 'id': ref_id, 'name': (name_shown(found) or ref_id) if found else (ref_name or ref_id), 'where': where, 'isFound': bool(found),
+                      **({'summary': _summary(store, found, everything)} if found else {})})
+    # each action it holds, in short: what the list of its actions says of it
+    action_list = []
+    for one in view.get('actionList') or []:
+        count = problem_count_of(action_problem_list(one, store.find))
+        action_list.append({'id': one['id'], 'name': one.get('name') or '', 'nameShown': name_shown({**one, 'kind': 'action'}) or '', 'check': one.get('check'),
+                            'tableBySide': {side: {key: ((one.get(side) or {}).get('table') or {}).get(key) or '' for key in ('logical', 'name')} for side in ('source', 'target')},
+                            'identifyBy': (one.get('identify') or {}).get('by'), 'comparedCount': sum(1 for rule in one.get('columnList') or [] if rule.get('compare') != 'ignore'),
+                            'isDisabled': bool(one.get('isDisabled')), 'errorCount': count['error'], 'warningCount': count['warning']})
+    record_list = store.versioned.version_record_list(resource['id'])
+    return {'resource': view, 'nameShown': name_shown(resource) or '', 'problemList': problem_list_of(resource, store.find), 'usedByList': [], 'namedList': named,
+            'actionList': action_list, 'versionList': record_list, 'version': record_list[-1], 'isExample': store.project.workspace.is_example(resource['id'])}
 
 
 @api('check-input/resource/get', 'one resource as its file says it, with what it lacks (problemList), what names it and what it names (found here or not)')
@@ -151,6 +195,181 @@ def api_resource_remove(ctx, kind: str, id: str):
 @api('check-input/resource/move', 'a resource put in another place among those of its kind: right before one (before), right after one (after), or last; its rank is written beside the files (and, the first time, those of the resources it passes), nothing of any resource')
 def api_resource_move(ctx, kind: str, id: str, before: str = '', after: str = ''):
     return _store(ctx).move(kind, id, before, after)
+
+
+# ---------- a versioned plan: its history, and the actions it holds
+
+def _versioned(ctx, id: str):
+    """the store and the versioned plan id names (refused when there is none)"""
+    store = _store(ctx)
+    if not store.versioned.has(id):
+        raise not_found(f'no migration check plan {id}')
+    return store
+
+
+@api('check-input/versioned-plan/version/list', 'the versions of a versioned plan, the first first: each numbered, its alias, when it was made (time) and last written (timeWritten), its note, whether it is kept as it is (every one but the latest is), how many actions it holds')
+def api_version_list(ctx, id: str):
+    store = _versioned(ctx, id)
+    record_list = store.versioned.version_record_list(id)
+    out = []
+    for one in record_list:
+        data = store.versioned.version_data(id, one['versionId'])
+        plan = data.get('plan') or {}
+        # time: when the version was made; timeWritten: when it was last written (the latest is written in place)
+        out.append({**one, 'timeWritten': data.get('timeUpdated') or one.get('time'), 'actionCount': len(plan.get('actionList') or []), 'name': plan.get('name') or ''})
+    return {'versionList': out, 'latest': out[-1]}
+
+
+@api('check-input/versioned-plan/version/get', 'one version of a versioned plan as it was, read only: its plan (its actions whole), and its text as the format writes it. version: its number (3, v3), its alias or its id; none: the latest')
+def api_version_get(ctx, id: str, version: str = ''):
+    from dmt.check_input.input_format import version_plan_check
+    from dmt.plan.plan_compare import dump_text
+    store = _versioned(ctx, id)
+    version_id = store.versioned.version_id_of(id, version)
+    record = next(one for one in store.versioned.version_record_list(id) if one['versionId'] == version_id)
+    plan = version_plan_check(store.versioned.version_data(id, version_id).get('plan') or {})
+    return {'version': record, 'plan': plan, 'text': dump_text(plan)}
+
+
+@api('check-input/versioned-plan/version/save', 'Save as a new version: the latest version of a versioned plan kept as it is from now on (never changed again), with a note of what it is and an alias; the next change makes the version after it')
+def api_version_save(ctx, id: str, note: str = '', alias: Optional[str] = None):
+    store = _versioned(ctx, id)
+    return {'version': store.versioned.keep(id, note, alias), 'versionList': store.versioned.version_record_list(id)}
+
+
+@api('check-input/versioned-plan/version/alias/set', 'a version of a versioned plan given a name for people (alias: 1 to 64 characters, one version each), renamed, or its name taken away (empty); it changes nothing of the version')
+def api_version_alias_set(ctx, id: str, version: str, alias: str = ''):
+    store = _versioned(ctx, id)
+    return {'version': store.versioned.alias_set(id, version, alias), 'versionList': store.versioned.version_record_list(id)}
+
+
+@api('check-input/versioned-plan/version/compare', 'two versions of a versioned plan compared: as lines of their text (git style: hunks of lines kept, taken out, put in), and its actions matched one to one (the same id, else the same two tables, else alike), each pair compared key by key; a difference of spacing alone said apart (isSpacing). after: the latest when not said; before: the version before after. context: lines kept around a change (null: every line)')
+def api_version_compare(ctx, id: str, before: str = '', after: str = '', context: Optional[int] = 3):
+    from dmt.check_input.input_version import version_compare
+    store = _versioned(ctx, id)
+    return version_compare(store.versioned, id, before or None, after or None, None if context is None or context < 0 else int(context))
+
+
+def _plan_action_detail(store, id: str, action_id: str) -> dict:
+    """an action a versioned plan holds, as its page shows it: the action, what it lacks, the plan and its latest version"""
+    from dmt.check_input.input_format import name_shown
+    from dmt.check_input.input_problem import action_problem_list
+    plan = store.versioned.latest(id)
+    action = next((one for one in plan.get('actionList') or [] if one['id'] == action_id), None)
+    if not action:
+        raise not_found(f'the plan {plan.get("name") or id} holds no action {action_id} in its latest version')
+    record_list = store.versioned.version_record_list(id)
+    return {'action': action, 'nameShown': name_shown({**action, 'kind': 'action'}) or '', 'problemList': action_problem_list(action, store.find),
+            'plan': {'id': id, 'name': plan.get('name') or '', 'actionCount': len(plan.get('actionList') or [])}, 'version': record_list[-1],
+            'index': next(index for index, one in enumerate(plan['actionList']) if one['id'] == action_id)}
+
+
+def _plan_action_list_set(store, id: str, change) -> dict:
+    """the actions of the latest version of a plan changed by change(list) -> list, written (a new version when the latest is kept)"""
+    plan = store.versioned.latest(id)
+    plan['actionList'] = change(list(plan.get('actionList') or []))
+    store.versioned.write_latest(id, plan)
+    return plan
+
+
+@api('check-input/versioned-plan/action/get', 'an action a versioned plan holds (in its latest version), with what it lacks')
+def api_plan_action_get(ctx, id: str, action: str):
+    return _plan_action_detail(_versioned(ctx, id), id, action)
+
+
+@api('check-input/versioned-plan/action/create', 'an action made in a versioned plan, at once, after its others (or after the action named by after): an id of its own in the plan, what is given of it')
+def api_plan_action_create(ctx, id: str, data: Optional[dict] = None, after: str = ''):
+    from dmt.check_input.input_version import action_new
+    store = _versioned(ctx, id)
+    made = {}
+
+    def change(action_list):
+        made['action'] = action_new(data, {one['id'] for one in action_list})
+        at = next((index + 1 for index, one in enumerate(action_list) if one['id'] == after), len(action_list))
+        return [*action_list[:at], made['action'], *action_list[at:]]
+    _plan_action_list_set(store, id, change)
+    return _plan_action_detail(store, id, made['action']['id'])
+
+
+@api('check-input/versioned-plan/action/update', 'keys of an action a versioned plan holds replaced (null takes one away); what it becomes is put in the form of the format, refused whole when the format does not say it; written into the latest version of the plan (a new version when the latest is kept as it is)')
+def api_plan_action_update(ctx, id: str, action: str, patch: dict):
+    store = _versioned(ctx, id)
+    if not isinstance(patch, dict):
+        raise invalid('a change of an action is a mapping of its keys')
+
+    def change(action_list):
+        found = False
+        out = []
+        for one in action_list:
+            if one['id'] == action:
+                found = True
+                one = dict(one)
+                for key, value in patch.items():
+                    if key == 'id':
+                        continue
+                    if value is None:
+                        one.pop(key, None)
+                    else:
+                        one[key] = value
+            out.append(one)
+        if not found:
+            raise not_found(f'the plan holds no action {action} in its latest version')
+        return out
+    _plan_action_list_set(store, id, change)
+    return _plan_action_detail(store, id, action)
+
+
+@api('check-input/versioned-plan/action/remove', 'an action taken out of a versioned plan (of its latest version: the versions before keep it)')
+def api_plan_action_remove(ctx, id: str, action: str):
+    store = _versioned(ctx, id)
+    _plan_action_list_set(store, id, lambda action_list: [one for one in action_list if one['id'] != action])
+    return {'id': id, 'action': action}
+
+
+@api('check-input/versioned-plan/action/order', 'the actions of a versioned plan in the order given (idList: their ids, every one once): the order they run in')
+def api_plan_action_order(ctx, id: str, idList: List[str]):
+    store = _versioned(ctx, id)
+
+    def change(action_list):
+        by_id = {one['id']: one for one in action_list}
+        if sorted(by_id) != sorted(set(idList)) or len(idList) != len(by_id):
+            raise invalid('an order names every action of the plan once')
+        return [by_id[one] for one in idList]
+    _plan_action_list_set(store, id, change)
+    return {'id': id, 'idList': idList}
+
+
+@api('check-input/versioned-plan/action/take', 'check actions written as resources of their own copied into a versioned plan, after its others: each a copy following nothing afterwards (actionList: their ids)')
+def api_plan_action_take(ctx, id: str, actionList: List[str]):
+    from dmt.check_input.input_version import action_new
+    store = _versioned(ctx, id)
+    source_list = [store.get('action', one) for one in actionList]
+    for one in source_list:
+        if one.get('problem'):
+            raise invalid(f'{one["id"]}: {one["problem"]}')
+    taken = []
+
+    def change(action_list):
+        ids = {one['id'] for one in action_list}
+        for one in source_list:
+            body = {key: value for key, value in one.items() if key not in ('format', 'kind', 'timeCreated', 'timeUpdated')}
+            made = action_new(body, ids)
+            ids.add(made['id'])
+            taken.append(made['id'])
+            action_list.append(made)
+        return action_list
+    _plan_action_list_set(store, id, change)
+    return {'id': id, 'takenList': taken}
+
+
+@api('check-input/versioned-plan/action/copy-out', 'an action a versioned plan holds copied out as a check action of its own (a resource of the tool, following nothing of the plan)')
+def api_plan_action_copy_out(ctx, id: str, action: str, name: str = ''):
+    store = _versioned(ctx, id)
+    found = next((one for one in store.versioned.latest(id).get('actionList') or [] if one['id'] == action), None)
+    if not found:
+        raise not_found(f'the plan holds no action {action} in its latest version')
+    body = {key: value for key, value in found.items() if key != 'id'}
+    return _detail(store, store.create('action', body, name or found.get('name') or ''))
 
 
 # ---------- packs

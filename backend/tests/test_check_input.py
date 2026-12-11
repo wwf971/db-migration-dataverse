@@ -285,7 +285,7 @@ class TestPack(InputCase):
         said = pack_describe(pack, self.store)
         self.assertEqual({one['state'] for one in said['resourceList']}, {'same'})
         self.assertEqual([(one['id'], one['isHere']) for one in said['missingList']], [('gone', False)])
-        self.assertEqual(said['countByKind'], {'plan': 1, 'action': 1, 'scope': 1, 'choice-map': 1})
+        self.assertEqual(said['countByKind'], {'versioned-plan': 0, 'plan': 1, 'action': 1, 'scope': 1, 'choice-map': 1})
 
     def test_what_a_pack_may_not_be(self):
         with self.assertRaises(DmtError):
@@ -319,12 +319,12 @@ class TestPack(InputCase):
         plan, action, mapping, scope = self.plan_make()
         data = pack_build(self.store, [{'kind': 'plan', 'id': plan['id']}])['data']
         # the same as here: left
-        self.assertEqual(pack_import(self.store, pack_read(data), 'copy')['count'], {'added': 0, 'replaced': 0, 'copied': 0, 'same': 4, 'skipped': 0})
+        self.assertEqual(pack_import(self.store, pack_read(data), 'copy')['count'], {'added': 0, 'replaced': 0, 'copied': 0, 'same': 4, 'skipped': 0, 'extended': 0})
         # one changed here since: kept beside (what the pack names of it follows), replaced, or left
         self.store.update('action', action['id'], {'note': 'changed here'})
         self.store.remove('scope', scope['id'])
         kept = pack_import(self.store, pack_read(data), 'copy')
-        self.assertEqual(kept['count'], {'added': 1, 'replaced': 0, 'copied': 1, 'same': 2, 'skipped': 0})
+        self.assertEqual(kept['count'], {'added': 1, 'replaced': 0, 'copied': 1, 'same': 2, 'skipped': 0, 'extended': 0})
         copied = next(one for one in kept['importedList'] if one['state'] == 'copied')
         self.assertEqual((copied['kind'], copied['idBefore']), ('action', action['id']))
         self.assertEqual(self.store.get('action', action['id'])['note'], 'changed here')
@@ -440,7 +440,7 @@ class TestApi(InputCase):
         detail = self.call('check-input/resource/get', kind='plan', id=plan['resource']['id'])
         self.assertEqual([(one['kind'], one['isFound'], one['summary']['tableBySide']['source']['logical']) for one in detail['namedList']], [('action', True, 'new_member')])
         listed = self.call('check-input/resource/list')
-        self.assertEqual(listed['countByKind'], {'plan': 1, 'action': 1, 'scope': 0, 'choice-map': 0})
+        self.assertEqual(listed['countByKind'], {'versioned-plan': 0, 'plan': 1, 'action': 1, 'scope': 0, 'choice-map': 0})
         self.assertEqual(next(one for one in listed['resourceList'] if one['kind'] == 'action')['usedByList'][0]['id'], plan['resource']['id'])
         self.assertEqual(api_call('check-input/resource/update', {'project': self.project.root, 'kind': 'action', 'id': action['resource']['id'], 'patch': {'check': 'row-sum'}})['code'], -1)
         # a pack: written for a browser to download, looked at, taken in
@@ -523,7 +523,7 @@ class TestEntry(InputCase):
         tree = self.call('check-input/entry/tree')['itemList']
         by_id = {one['id']: one for one in tree}
         folder_list = [one['id'] for one in tree if one.get('isFolder') and one['parentId'] is None]
-        self.assertEqual(folder_list, ['input:plan', 'input:action', 'input:scope', 'input:choice-map', 'resource:connection', 'resource:pool', 'resource:database', 'resource:scope', 'plugin'])
+        self.assertEqual(folder_list, ['input:versioned-plan', 'input:plan', 'input:action', 'input:scope', 'input:choice-map', 'resource:connection', 'resource:pool', 'resource:database', 'resource:scope', 'plugin'])
         plan = by_id[f'input:plan:{self.plan["id"]}']
         self.assertEqual((plan['parentId'], plan['name'], plan['namedList']), ('input:plan', 'Plan A', [f'input:action:{self.action["id"]}']))
         self.assertEqual(by_id['resource:database:legacy']['needList'], [])

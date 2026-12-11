@@ -1,7 +1,10 @@
-// A migration check plan of Migration check input (doc/chk_impl_input_ui.md#a-plan): the names of its two
-// sides, its options, and its actions in the order they run. **Its actions are resources of their own**: the
-// plan names them (by id, with the name each had), so one action stands in several plans and a plan is put
+// A single migration check plan of Migration check input (doc/chk_impl_input_ui.md#a-plan): the names of its
+// two sides, its options, and its actions in the order they run. **Its actions are resources of their own**:
+// the plan names them (by id, with the name each had), so one action stands in several plans and a plan is put
 // together from what is there. A reference that finds nothing is said, never an error: the rest goes on.
+//
+// The forms of its basics, its options and its scopes serve a versioned plan too (CheckInputVersionedPlan.jsx):
+// opened with { id, kind }, they read and write the plan of that kind (a versioned plan: its latest version).
 import { observer } from 'mobx-react-lite';
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
@@ -33,7 +36,7 @@ const SIDE_ICON = { source: <StorageOutlined />, target: <CloudOutlined /> };
 const NONE = '';
 
 // the scopes a side of a plan names, in a line
-const scopeLineOf = (plan, side) => ['table', 'choice'].map((type) => (plan.scope?.[side]?.[type] ? `${t(SCOPE_TYPE_LABEL[type])}: ${plan.scope[side][type].name || plan.scope[side][type].id}` : '')).filter(Boolean).join(' · ');
+export const scopeLineOf = (plan, side) => ['table', 'choice'].map((type) => (plan.scope?.[side]?.[type] ? `${t(SCOPE_TYPE_LABEL[type])}: ${plan.scope[side][type].name || plan.scope[side][type].id}` : '')).filter(Boolean).join(' · ');
 
 export const CheckInputPlanDetail = observer(function CheckInputPlanDetail({ id }) {
   const detail = useInputDetail('plan', id);
@@ -102,15 +105,15 @@ export const CheckInputPlanDetail = observer(function CheckInputPlanDetail({ id 
 
 // ---------- forms
 
-function usePlan(id) {
+function usePlan(id, kind = 'plan') {
   const [plan, setPlan] = useState(null);
-  useEffect(() => { store.call('check-input/resource/get', { kind: 'plan', id }).then((out) => setPlan(out.resource)).catch((error) => { store.errorNote(error, { action: 'check-input-plan-read' }); store.dialogClose(); }); }, [id]);
+  useEffect(() => { store.call('check-input/resource/get', { kind, id }).then((out) => setPlan(out.resource)).catch((error) => { store.errorNote(error, { action: 'check-input-plan-read' }); store.dialogClose(); }); }, [id, kind]);
   return plan;
 }
 
 // its name, what it is for, and what its two sides are called
-function PlanEdit({ id, onClose }) {
-  const plan = usePlan(id);
+function PlanEdit({ id, kind = 'plan', onClose }) {
+  const plan = usePlan(id, kind);
   const [form, setForm] = useState(null);
   useEffect(() => { if (plan && !form) setForm({ name: plan.name ?? '', description: plan.description ?? '', note: plan.note ?? '', source: { name: plan.source?.name ?? '', note: plan.source?.note ?? '' }, target: { name: plan.target?.name ?? '', note: plan.target?.note ?? '' } }); }, [plan, form]);
   if (!form) return null;
@@ -118,7 +121,7 @@ function PlanEdit({ id, onClose }) {
   return (
     <FormDialog title={t('The basics of the plan')} width="md" actionLabel={t('Save')} busyKey={INPUT_SAVE_KEY} isDisabled={!form.name.trim()} actionWhy={t('A plan has a name.')} onClose={onClose}
       lead={t('The two sides are said by name only: the databases themselves are bound where the check is run.')}
-      onAction={() => inputUpdate('plan', id, { name: form.name.trim(), description: form.description || null, note: form.note || null,
+      onAction={() => inputUpdate(kind, id, { name: form.name.trim(), description: form.description || null, note: form.note || null,
         ...Object.fromEntries(SIDE_LIST.map((side) => [side, { name: form[side].name.trim(), ...(form[side].note ? { note: form[side].note } : {}) }])) })}>
       <TextField autoFocus label={t('Name')} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
       <TextField label={t('Description')} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} multiline minRows={2} />
@@ -136,8 +139,8 @@ function PlanEdit({ id, onClose }) {
   );
 }
 
-function PlanOption({ id, onClose }) {
-  const plan = usePlan(id);
+function PlanOption({ id, kind = 'plan', onClose }) {
+  const plan = usePlan(id, kind);
   const [option, setOption] = useState(null);
   const [limit, setLimit] = useState({});
   useEffect(() => { if (plan && !option) setOption({ ...(plan.option ?? {}) }); }, [plan, option]);
@@ -145,7 +148,7 @@ function PlanOption({ id, onClose }) {
   if (!option) return null;
   return (
     <FormDialog title={t('Options of the plan')} actionLabel={t('Save')} busyKey={INPUT_SAVE_KEY} onClose={onClose} lead={t('Each left empty is decided by the tool running the check.')}
-      onAction={() => inputUpdate('plan', id, { option: Object.fromEntries(Object.entries(option).filter(([, value]) => value !== null && value !== undefined && value !== '')) })}>
+      onAction={() => inputUpdate(kind, id, { option: Object.fromEntries(Object.entries(option).filter(([, value]) => value !== null && value !== undefined && value !== '')) })}>
       {PLAN_OPTION_LIST.map(([key, label, what]) => (
         <NumberField key={key} label={t(label)} value={option[key] ?? null} onChange={(value) => setOption({ ...option, [key]: value })} min={limit[key]?.min} max={limit[key]?.max} isEmptyAllowed
           placeholder={t('as the tool says')} helperText={t(what)} />
@@ -172,8 +175,8 @@ const PlanActionAdd = observer(function PlanActionAdd({ id, onClose }) {
 });
 
 // the scopes of each side: a table scope and an option set scope, each one of those written here, or none
-const PlanScope = observer(function PlanScope({ id, onClose }) {
-  const plan = usePlan(id);
+const PlanScope = observer(function PlanScope({ id, kind = 'plan', onClose }) {
+  const plan = usePlan(id, kind);
   const [scope, setScope] = useState(null);
   useEffect(() => { if (plan && !scope) setScope(Object.fromEntries(SIDE_LIST.map((side) => [side, { table: plan.scope?.[side]?.table?.id ?? NONE, choice: plan.scope?.[side]?.choice?.id ?? NONE }]))); }, [plan, scope]);
   if (!scope) return null;
@@ -190,7 +193,7 @@ const PlanScope = observer(function PlanScope({ id, onClose }) {
   return (
     <FormDialog title={t('Scopes of the plan')} width="md" actionLabel={t('Save')} busyKey={INPUT_SAVE_KEY} onClose={onClose}
       lead={t('A scope is a set of names written in this tool (Scopes). Both sides may name the same one: each keeps what it finds of it.')}
-      onAction={() => inputUpdate('plan', id, { scope: Object.keys(written).length ? written : null })}>
+      onAction={() => inputUpdate(kind, id, { scope: Object.keys(written).length ? written : null })}>
       {scopeList.length === 0 && <Typography variant="body2" color="text.secondary">{t('No scope is written yet: make one under Scopes, then name it here.')}</Typography>}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
         {SIDE_LIST.map((side) => (

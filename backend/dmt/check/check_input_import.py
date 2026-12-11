@@ -9,8 +9,11 @@ the tool, so a change the format does not say fails there and is decided here.
 
     input_inspect   what a pack holds, nothing written: its resources with their problems, its plans, the
                     actions no plan of it names
-    input_import    mode plan   every plan of the pack (or those picked) becomes a new migration check plan
-                    mode into   the actions picked are added to a migration check plan there is
+    input_import    mode plan   every plan of the pack (or those picked) becomes a new migration check plan;
+                                a versioned plan one in as many versions, each the translation of one
+                                of its own, in their order, with their aliases and notes
+                    mode into   the actions picked are added to a migration check plan there is (a
+                                versioned plan picked: the actions of its latest version)
 
 How a plan of the pack becomes a migration check plan (_plan_make):
 
@@ -42,7 +45,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from dmt.check.check_plan import (KIND_PLAN, OPTION_LIMIT, SCOPE_KEY_BY_TYPE, CheckPlan, _choice_put, _param_check, action_check, action_write, document_of, plan_param_set,
                                   plan_path)
-from dmt.check_input.input_format import (CHECK_ROW_COMPARE, KIND_ACTION, KIND_CHOICE_MAP, KIND_PLAN as INPUT_KIND_PLAN, KIND_SCOPE, LOGIC_OP_LIST, SIDE_LIST, name_shown)
+from dmt.check_input.input_format import (CHECK_ROW_COMPARE, KIND_ACTION, KIND_CHOICE_MAP, KIND_PLAN as INPUT_KIND_PLAN, KIND_SCOPE, KIND_VERSIONED_PLAN, LOGIC_OP_LIST, PLAN_KIND_SET,
+                                          SIDE_LIST, name_shown, version_plan_of)
 from dmt.check_input.input_pack import pack_describe, pack_find, pack_read
 from dmt.core.error import DmtError, invalid, not_found
 from dmt.core.isolation import folder_for, references_of
@@ -97,10 +101,18 @@ def input_inspect(data: bytes, file_name: str = '', project=None) -> dict:
     pack = pack_read(data, file_name)
     out = pack_describe(pack, project=project, tool=TOOL_ID)
     named = {ref['id'] for one in pack['resourceList'] if one['kind'] == INPUT_KIND_PLAN for ref in one.get('actionList') or []}
-    out['planList'] = [{'id': one['id'], 'name': _label(one), 'actionCount': len(one.get('actionList') or [])} for one in pack['resourceList'] if one['kind'] == INPUT_KIND_PLAN]
+    out['planList'] = [{'id': one['id'], 'kind': one['kind'], 'name': _label(one), 'actionCount': len(_plan_action_refs(one)),
+                        **({'versionCount': len(one['versionList'])} if one['kind'] == KIND_VERSIONED_PLAN else {})} for one in pack['resourceList'] if one['kind'] in PLAN_KIND_SET]
     out['looseActionList'] = [{'id': one['id'], 'name': _label(one)} for one in pack['resourceList'] if one['kind'] == KIND_ACTION and one['id'] not in named]
     out['carriedList'] = [one for one in out['entryList'] if one['type'] != 'input']
     return out
+
+
+def _plan_action_refs(plan: dict) -> List[dict]:
+    """the actions a plan of a pack runs: those a single plan names, those the latest version of a versioned plan holds"""
+    if plan.get('kind') == KIND_VERSIONED_PLAN:
+        return list(version_plan_of(plan).get('actionList') or [])
+    return list(plan.get('actionList') or [])
 
 
 def carried_import(project, pack: dict, carried_list: Optional[List[str]], note_list: List[str]) -> List[dict]:
@@ -193,6 +205,11 @@ class _Translation:
         self.table_reused: List[str] = []
         self.map_key_by_id: Dict[str, Optional[str]] = {}
         self.added: List[str] = []
+        # a versioned plan made version by version (_versioned_plan_make): a table keeps the id it had in the
+        # version before, an action the id it has in the input, so the versions of the plan differ where the
+        # input's do
+        self.table_id_given: Dict[Tuple[str, str], str] = {}
+        self.is_id_kept = False
 
     def note(self, text: str) -> None:
         if text not in self.note_list:
@@ -230,7 +247,7 @@ class _Translation:
                 self.note(f'the plan holds {logical} in {param} already: reused as it is' + (f' ({len(lacking)} column{"" if len(lacking) == 1 else "s"} the pack names and it lacks: said by what the plan depends on)' if lacking else ''))
                 continue
             try:
-                table = table_put(self.plan, self.resolver, table_new(param, definition, dict(self.from_said)))
+                table = table_put(self.plan, self.resolver, table_new(param, definition, dict(self.from_said), table_id=self.table_id_given.get((param, logical), '')))
                 self.table_id[(param, logical)] = table['id']
             except DmtError as error:
                 self.note(f'the table {logical} ({param}) was not taken: {error.message}')
@@ -344,7 +361,8 @@ class _Translation:
             if not action:
                 continue
             try:
-                aid = id_new()
+                taken = {one.get('id') for one in self.plan.data.get('actionList') or []}
+                aid = resource['id'] if self.is_id_kept and resource.get('id') and resource['id'] not in taken else id_new()
                 action_write(self.plan, aid, action_check(action), self.resolver)
                 self.added.append(aid)
             except (DmtError, ValueError, KeyError, TypeError) as error:
@@ -433,14 +451,15 @@ def _plan_make(project, pack: dict, resource: dict, file_name: str, note_list: L
             'choiceMapCount': len(made.data.get('choiceMapList') or []), 'scopeCount': scope_count}
 
 
-def _scopes_make(project, pid: str, pack: dict, resource: dict, file_name: str, note_list: List[str]) -> int:
+def _scopes_make(project, pid: str, pack: dict, resource: dict, file_name: str, note_list: List[str], made_by_id: Optional[Dict[str, str]] = None) -> int:
     """the scopes a plan of the pack names made scopes of the new plan's own, named by its parameters; saved
-    into its first version, so the plan is as made with nothing left unsaved. A scope the pack lacks: said,
-    nothing narrowed. Answers how many were made"""
+    into the version just made, so the plan is as made with nothing left unsaved. A scope the pack lacks:
+    said, nothing narrowed. made_by_id: those made for a version before (a versioned plan), made once.
+    Answers how many were made"""
     from dmt.scope.scope_store import scope_create
     find = pack_find(pack)
     label = _label(resource)
-    made_by_id: Dict[str, str] = {}
+    made_by_id = made_by_id if made_by_id is not None else {}
     patch_by_side: Dict[str, dict] = {}
     for side, said in (resource.get('scope') or {}).items():
         for scope_type, ref in said.items():
@@ -468,6 +487,52 @@ def _scopes_make(project, pid: str, pack: dict, resource: dict, file_name: str, 
     # the parameters naming them go into the version just made: nothing is left as changes not saved
     CheckPlan(project, pid).save(note='imported')
     return len(made_by_id)
+
+
+def _versioned_plan_make(project, pack: dict, resource: dict, file_name: str, note_list: List[str]) -> dict:
+    """A versioned plan of the pack made a migration check plan in as many versions (the general version
+    system keeps both): each version the translation of one of the input's, in their order, with its alias
+    and its note. A table keeps its id from version to version, an action the id it has in the input, a
+    scope is made once: the versions differ where the input's do. The latest is the version read"""
+    from dmt.check.check_plan import plan_path as check_plan_path
+    label = _label(resource)
+    version_list = resource['versionList']
+    pid = id_new()
+    table_id_kept: Dict[Tuple[str, str], str] = {}
+    scope_made: Dict[str, str] = {}
+    partition = ''
+    scope_count = 0
+    for number, version in enumerate(version_list, 1):
+        body = version['plan']
+        flat = {**body, 'kind': INPUT_KIND_PLAN, 'id': resource['id'], 'name': body.get('name') or label}
+        side_name = {side: str((body.get(side) or {}).get('name') or '') for side in SIDE_LIST}
+        param_list: List[dict] = []
+        for side in SIDE_LIST:
+            param_list.append(_param_check(project, {'id': side, 'type': 'database', 'database': None, **({'label': side_name[side]} if side_name[side] else {})}, [one['id'] for one in param_list]))
+        side_text = ' · '.join(f'{side}: {side_name[side]}' + (f' ({body[side]["note"]})' if (body.get(side) or {}).get('note') else '') for side in SIDE_LIST if side_name[side])
+        description = '\n'.join(part for part in (body.get('description') or '', f'As the input names its databases: {side_text}' if side_text else '') if part)
+        note = '\n'.join(part for part in (body.get('note') or '', f'Imported from {file_name or "a pack"} (Migration check input).') if part)
+        partition = partition or folder_for(project, references_of(KIND_PLAN, {'paramList': param_list}), f'the check plan {label}')
+        data = document_of({'name': flat['name'], 'description': description, 'note': note, 'paramList': param_list,
+                            'option': _option_of(body.get('option'), note_list, label), 'timeCreated': time_now()})
+        plan = CheckPlan.of_new(project, pid, partition, data)
+        translation = _Translation(plan, pack, file_name, {side: side for side in SIDE_LIST}, note_list)
+        translation.table_id_given = table_id_kept
+        translation.is_id_kept = True
+        translation.actions_write(body.get('actionList') or [])
+        table_id_kept.update(translation.table_id)
+        said_note = version.get('note') or (f'imported from {file_name or "a pack"}' if number == 1 else '')
+        project.workspace.put(KIND_PLAN, pid, document_of(plan.data), partition=partition, lang='json', name=flat['name'], path_list=[check_plan_path(pid)],
+                              note=said_note or f'version {number} of the input', mode='version')
+        scope_count = _scopes_make(project, pid, pack, flat, file_name, note_list, scope_made) or scope_count
+        if version.get('alias'):
+            try:
+                project.workspace.version_alias_set(pid, project.workspace.version_head(pid), version['alias'])
+            except DmtError as error:
+                note_list.append(f'{label}: the alias {version["alias"]} of version {number} was not given: {error.message}')
+    made = CheckPlan(project, pid)
+    return {'id': pid, 'name': made.data.get('name') or label, 'path': check_plan_path(pid), 'actionCount': len(made.data.get('actionList') or []), 'tableCount': len(made.table_list),
+            'choiceMapCount': len(made.data.get('choiceMapList') or []), 'scopeCount': len(scope_made), 'versionCount': len(made.version_list())}
 
 
 # ---------- actions of the pack added to a plan there is
@@ -509,7 +574,11 @@ def _into_add(project, pack: dict, into: str, picked: Optional[set], param_by_si
     for one in pack['resourceList']:
         if picked is not None and (one['kind'], one['id']) not in picked:
             continue
-        if one['kind'] == INPUT_KIND_PLAN and picked is not None:
+        if one['kind'] == KIND_VERSIONED_PLAN and picked is not None:
+            # the actions its latest version holds
+            for action in version_plan_of(one).get('actionList') or []:
+                take({**action, 'kind': KIND_ACTION})
+        elif one['kind'] == INPUT_KIND_PLAN and picked is not None:
             for ref in one.get('actionList') or []:
                 found = find(KIND_ACTION, ref['id'])
                 if not found:
@@ -546,7 +615,7 @@ def input_import(project, data: bytes, file_name: str = '', mode: str = MODE_PLA
         raise invalid('nothing of the pack was chosen')
     if mode == MODE_INTO and not into:
         raise invalid('the actions of a pack are added to a migration check plan: name it (into)')
-    plan_list = [one for one in pack['resourceList'] if one['kind'] == INPUT_KIND_PLAN and (picked is None or (one['kind'], one['id']) in picked)]
+    plan_list = [one for one in pack['resourceList'] if one['kind'] in PLAN_KIND_SET and (picked is None or (one['kind'], one['id']) in picked)]
     if mode == MODE_PLAN and not plan_list:
         raise invalid('the pack holds no plan to make a migration check plan of: add its actions to a plan there is instead (mode: into)')
     carried = carried_import(project, pack, carried_list, note_list)
@@ -554,4 +623,6 @@ def input_import(project, data: bytes, file_name: str = '', mode: str = MODE_PLA
         return {'planList': [], 'carriedList': carried, 'noteList': note_list}
     if mode == MODE_INTO:
         return {'planList': [], 'into': _into_add(project, pack, into, picked, param_by_side, file_name, note_list), 'carriedList': carried, 'noteList': note_list}
-    return {'planList': [_plan_make(project, pack, one, file_name, note_list) for one in plan_list], 'carriedList': carried, 'noteList': note_list}
+    made_list = [_versioned_plan_make(project, pack, one, file_name, note_list) if one['kind'] == KIND_VERSIONED_PLAN else _plan_make(project, pack, one, file_name, note_list)
+                 for one in plan_list]
+    return {'planList': made_list, 'carriedList': carried, 'noteList': note_list}

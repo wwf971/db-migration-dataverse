@@ -1,4 +1,4 @@
-<!-- The fixed format of the resources of Migration check input: dmt.check-input/1. What a file of each kind (a migration check plan, a check action, a scope, an option set mapping) may hold, key by key; how a resource names another; a pack (dmt.check-input-pack/1); the rules a change of the format keeps, so a file written once is read by every version after it. The tool writing them: chk_impl_input.md. Parent document: chk_impl.md -->
+<!-- The fixed format of the resources of Migration check input: dmt.check-input/1. What a file of each kind (a migration check plan kept in versions, a single one, a check action, a scope, an option set mapping) may hold, key by key; how a resource names another; a pack (dmt.check-input-pack/1); the rules a change of the format keeps, so a file written once is read by every version after it. The tool writing them: chk_impl_input.md. Parent document: chk_impl.md -->
 
 # The Input Format: `dmt.check-input/1`
 
@@ -7,7 +7,7 @@
 | | |
 | --- | --- |
 | a resource | one YAML file: `{kind}/{id}.yaml`, in the input workspace (`input/`) and in a pack alike: **the same text** |
-| kinds | `plan` · `action` · `scope` · `choice-map` |
+| kinds | `versioned-plan` · `plan` · `action` · `scope` · `choice-map` (`versioned-plan`: an addition of `/1`) |
 | a pack | a zip of resource files and a manifest, `pack.yaml`; beside them what else the tool holds, each as its own file ([A pack](#a-pack)) |
 | checked by | `resource_check` (a resource put in its form, refused where no list of the format holds what it says), `pack_read` (`input_pack.py`) |
 
@@ -24,7 +24,7 @@
 
 ```yaml
 format: dmt.check-input/1
-kind: action                 # plan | action | scope | choice-map
+kind: action                 # versioned-plan | plan | action | scope | choice-map
 id: hotl94n1rs               # given by the tool, never typed: lowercase letters, digits, "-"
 name: Members                # a person's; may be empty (an action is then shown by its two tables)
 description: ''              # optional
@@ -84,7 +84,42 @@ isDisabled: true                        # optional: left out when a plan runs
 
 What each of these means when it runs is the Migration check's to say ([chk_impl_action.md](chk_impl_action.md), [dmt_impl_etl_ops.md](dmt_impl_etl_ops.md)); the format fixes how it is written.
 
+## A versioned migration check plan: `versioned-plan`
+
+**A plan holding its history: the plan a person makes** (an addition of `/1`: a reader that does not know the kind leaves its file out with a note, and reads the rest). It holds its actions, each whole, in every version, so a version is the plan as it was and nothing beside it.
+
+```yaml
+format: dmt.check-input/1
+kind: versioned-plan
+id: hozamh69rt
+name: Members and areas            # what its latest version calls it (description, note: the same)
+timeCreated: '…'
+timeUpdated: '…'                   # when its latest version was written last
+versionList:                       # its history, the first first: linear, each made from the one before it
+  - time: '…'                      # when it was written last
+    alias: first draft             # optional: a name people give it, 1 to 64 characters, one version each, never "head"
+    note: ''                       # optional: what it is, said when it was kept as it is
+    isLocked: true                 # kept as it is: every version but the last is (a file saying otherwise is put so);
+                                   #   the last too once it is kept, until a change makes the next one
+    plan:                          # the plan as it was then
+      name: Members and areas
+      description: ''              # optional, as is note
+      source: { name: Legacy }     # as a single plan says them: its two sides, its options, its scopes
+      target: { name: Cloud }
+      option: { batchSize: 1000 }
+      actionList:                  # its actions, in the order they run, each whole
+        - { id: hozamh6abc, name: Members, check: row-compare, source: {…}, target: {…}, identify: {…}, columnList: […] }
+      scope: { source: { table: { id: …, name: … } } }
+  - …
+```
+
+- **An action of a version is an action of the format** ([A check action](#a-check-action-action)) with its `id`, its `name`, `description?`, `note?` beside its keys: an id its own within the plan, given by the tool, and the same from version to version (what two versions are matched by). A plan holds an id once.
+- **The history is linear and only its last version is ever changed**: what the format says of it, so whoever reads the file knows the versions before the last as they were kept. How a tool keeps them is its own (Migration check input: the general version system, [A versioned plan](chk_impl_input.md#a-versioned-plan)).
+- What it names (its scopes, the mappings its rules go through) is what any of its versions names.
+
 ## A migration check plan: `plan`
+
+**A single plan** (*Migration check plan (single)*): one version, naming the actions it runs, each kept as a resource of its own.
 
 ```yaml
 source: { name: Legacy, note: '' }       # what each side is called: words only
@@ -139,6 +174,7 @@ onMissing: fail              # a source value the list lacks: fail (the row cann
                             written: { time, by, version },
                             resourceList: [{ kind, id, name, file }],
                             entryList: [{ type, kind, id, name, file }] }
+  versioned-plan/{id}.yaml  a versioned plan, its history in it
   plan/{id}.yaml          each resource as its file in the input workspace
   action/{id}.yaml
   scope/{id}.yaml
@@ -156,4 +192,4 @@ onMissing: fail              # a source value the list lacks: fail (the row cann
 
 ## Tests
 
-`backend/tests/test_check_input.py` (`TestFormat`: a resource put in its form and staying so when read and written again, what no list holds refused, a later format said, the other kinds; `TestPack`: what a pack may not be; `TestEntry`: a pack carrying base resources and things of plugins) and `backend/tests/test_check_input_import.py` (the lists of the format held against the tool's).
+`backend/tests/test_check_input.py` (`TestFormat`: a resource put in its form and staying so when read and written again, what no list holds refused, a later format said, the other kinds; `TestPack`: what a pack may not be; `TestEntry`: a pack carrying base resources and things of plugins) and `backend/tests/test_check_input_import.py` (the lists of the format held against the tool's); `backend/tests/test_check_input_version.py` (`TestHistory`: a versioned plan put in its form, every version but the last kept, an alias one version's; `TestPackOfHistory`: its history carried by a pack).
