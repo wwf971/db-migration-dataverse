@@ -148,6 +148,11 @@ One folder per target and per version, `app/icon/{target}/{YYYYMMDD}/`: the icon
 | `migration-check` | a source database (outlined) and a target database (filled) side by side, and over them the mark of a check that found them the same |
 | `sql2fetchxml` | the letters SQL (outlined), the same right-angled line, the angle brackets of the FetchXML it becomes |
 | `migrationcheck-input` | the two databases of the migration check, and over them a pencil: what is checked between them is written here |
+| `migration-check-exec` | the two databases of the migration check, and over them the mark of something run. Not a build target of the app: the icon of the Migration check execution tool, which is built by itself ([below](#the-migration-check-execution-tool)) |
+
+## The Migration check execution tool
+
+**It is not a build target of the app and shares nothing of this build**: a Rust workspace of its own in `check-exec-rust/`, its window Tauri, built into **one file** by `check-exec-rust/app/script-build/run-build.js` (`win`: cross-compiled on macOS; `mac`), with no Electron, no python and no data folder. Its build, what it needs and what the machine needs: [chk_impl_exec_tool.md](chk_impl_exec_tool.md#building-and-delivering). It takes from here the icon script, the rule that a file made again with the same bytes keeps its time, and where a build is delivered.
 
 ## Delivering a build to a test machine
 
@@ -164,6 +169,8 @@ The app is tried on a Windows machine other than the one it is built on. A build
     project/example/           with --example: an example project, when none is there
   data-input/                  the input workspace of Migration check input, made by the tool the first time
                                it is opened there: beside data/, as every executable finds it
+  check-exec/                  the Migration check execution tool, one file   python3 ../copy_to_dest-check-exec.py
+    MigrationCheckExec.exe     (after node script-build/run-build.js win in check-exec-rust/app); it finds no data folder
 ```
 
 The rules:

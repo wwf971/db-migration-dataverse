@@ -1,0 +1,12 @@
+# The Migration check execution tool (doc/chk_impl_exec_tool.md): the core, which holds every capability
+# (core/), and the window over it (app/src-tauri/, a Tauri app whose page is app/frontend/).
+[workspace]
+resolver = "2"
+members = ["core", "app/src-tauri"]
+
+[profile.release]
+# what runs on a production machine: checked arithmetic kept, the binary small
+overflow-checks = true
+opt-level = 3
+lto = "thin"
+strip = true

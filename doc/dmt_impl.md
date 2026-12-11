@@ -49,6 +49,7 @@ the workspace folder (dmt_impl_project.md)
 | cli | the command line over the apis | [dmt_impl_cli.md](dmt_impl_cli.md) |
 | ui | the Electron app: a shell starting the backend, a React renderer over the http transport, whose pages are structure first (a path system, the graph around a resource, diagrams of react-doc's card diagram framework); the tools it holds (the migration, the migration check, SQL to FetchXML) | [dmt_impl_ui.md](dmt_impl_ui.md), [dmt_impl_ui_side.md](dmt_impl_ui_side.md) (the side panel) |
 | migration check input | what a migration check runs, written by other people in a small tool of a mode of its own (its data a folder apart) and sent as a pack: plans, check actions as resources of their own, scopes, option set mappings, in a format of its own that stays fixed while the tools are refactored; each written as an Excel workbook. An executable of its own | [chk_impl_input.md](chk_impl_input.md), [chk_impl_input_format.md](chk_impl_input_format.md), [chk_impl_input_ui.md](chk_impl_input_ui.md) |
+| migration check execution tool | a plan file of the input format run where the check is run, by a tool of its own that needs nothing of the rest: Rust (the core a crate, the window Tauri), one file, no data of its own; the actions one by one at a person's press, an output folder whose results say the hash of the plan they came from, examined and exported later. The actions mean what they mean in the migration check, held against it row by row | [chk_impl_exec_tool.md](chk_impl_exec_tool.md), [chk_impl_exec_tool_output.md](chk_impl_exec_tool_output.md) |
 | sql2fetchxml | SQL to FetchXML: a SELECT statement written as the FetchXML query asking for the same rows; T-SQL beyond one query written as a C# program that runs as a batch (tsql2csharp); the queries a person keeps. A tool of the app beside the migration, and an executable of its own | [s2f_impl.md](s2f_impl.md), and its parts `s2f_impl_{part}.md` |
 | resource files | every major resource as a file: one YAML file, or a zip of a folder of YAML files; exported, imported, or opened as External (worked on where the file is, the file staying the truth: a temp beside it until Save, a back of what it held); the tool takes what it shows and says which tool takes the rest | [dmt_impl_file.md](dmt_impl_file.md) |
 | yaml text | a YAML file a person may edit, written keeping their comments and layout: only what changed rewritten, by react-doc's YAML utilities run through their runner (Node.js, or the app's own Electron), else the backend's own dump, said | [dmt_impl_yaml_text.md](dmt_impl_yaml_text.md) |
@@ -110,5 +111,9 @@ db-migration/
     electron/           main process, preload
     frontend/           the renderer: React, mobx, vite
   react-doc-package/db-migration-tool/   the react-doc package declaring the types of the tool's frontend objects
+  check-exec-rust/      the Migration check execution tool (chk_impl_exec_tool.md): Rust, apart from backend/ and app/
+    core/               the crate chkexec: the plan read and compiled, the actions run, the output folder; its command line
+    app/                the window (src-tauri/, Tauri) and its page (frontend/: React, mobx, vite, the kit)
+    tests/              held against the migration check itself (python: the backend as the reference, its mock Web API)
   doc/                  these documents
 ```

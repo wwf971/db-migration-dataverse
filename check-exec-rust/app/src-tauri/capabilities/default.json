@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the page of the tool may ask of its window: its own command (api_call); the window moved by its head, minimized, maximized and closed by the page's own buttons (it has no title bar of the system); the system's dialogs to choose a file or a folder, a folder shown in the file manager, a link opened in the browser",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "dialog:default",
+    "opener:default"
+  ]
+}

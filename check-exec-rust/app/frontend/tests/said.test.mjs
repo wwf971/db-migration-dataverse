@@ -1,0 +1,21 @@
+// What the core says in English is said in Japanese by its form (src/i18n-ja.js JA_PATTERN_LIST): how a
+// column is compared, the steps of a pipeline.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { patternSay } from '../src/i18n-ja.js';
+
+test('the label of a compiled rule is said in Japanese', () => {
+  assert.equal(patternSay('the same value'), '同じ値');
+  assert.equal(patternSay('the same record (id and name)'), '同じ参照先（ID と主名）');
+  assert.equal(patternSay('through the option set map new-structure'), '選択肢セットの対応「new-structure」');
+  assert.equal(patternSay('not compared: the same value'), '比較しない：同じ値');
+  assert.equal(patternSay('Trim spaces → Cut to a length (20) = Trim spaces of the target'), '前後の空白を除く → 長さで切る（20） = 移行先の値に 前後の空白を除く');
+  assert.equal(patternSay('Full-width to half-width (Katakana too)'), '全角→半角（カタカナも）');
+  // what has no form is left as the core said it
+  assert.equal(patternSay('a sentence of no known form'), undefined);
+});
+
+test('a folder open in another window is refused in Japanese', () => {
+  const refused = 'D:\\out\\run-1 is open in another window of the tool (or in a run of its command line), on this machine or another: a folder is written by one run at a time. Close it there first';
+  assert.match(patternSay(refused), /^D:\\out\\run-1 は、このツールの別のウィンドウ/);
+});

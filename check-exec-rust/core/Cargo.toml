@@ -1,0 +1,28 @@
+[package]
+name = "chkexec"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+base64 = "0.23.1"
+chrono = "0.4.46"
+fancy-regex = "0.21.0"
+hex = "0.4.3"
+ntlmclient = "0.2.0"
+percent-encoding = "2.3.2"
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "form", "native-tls", "gzip", "system-proxy"] }
+rust_xlsxwriter = "0.105.0"
+serde = { version = "1.0.230", features = ["derive"] }
+# preserve_order: a file is written with its keys in the order they are said (format first); a hash never
+# depends on it (value::canonical_json sorts the keys itself)
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde_yaml = "0.9.34"
+sha2 = "0.11.3"
+tiny_http = { version = "0.12.0", optional = true }
+unicode-normalization = "0.1.26"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[features]
+# the dev server of the command line (chkexec serve): the apis over http, for a browser
+dev-server = ["dep:tiny_http"]

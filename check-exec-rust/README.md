@@ -1,0 +1,67 @@
+# Migration check execution tool
+
+Runs a migration check plan where the check is run (production), one action at a time, and writes what it found into an output folder. Rust, with a window of Tauri: one executable, `MigrationCheckExec`, that keeps no data and needs neither python nor node on the machine.
+
+A person sets three things and starts:
+
+1. **the check plan file**: a pack (zip) or a versioned plan file written by Migration check input (`dmt.check-input/1`);
+2. **the database connections**: a connection file of each side, as the other tools export it (`dmt.resource/1`; it holds no secret, the secret is typed and kept nowhere);
+3. **the output folder**: empty, or not there yet.
+
+Then one press an action (件数比較, データ比較), the bar at the top showing where the run stands; what is done stays to be looked at. *Examine an output folder…* reads a folder written earlier, says whether its results came from its plan, and exports it as one file (xlsx, json).
+
+Its design: [`doc/chk_impl_exec_tool.md`](../doc/chk_impl_exec_tool.md); the output folder: [`doc/chk_impl_exec_tool_output.md`](../doc/chk_impl_exec_tool_output.md).
+
+```text
+Cargo.toml     the workspace
+core/          the crate chkexec: the plan read and compiled, the actions run, the output folder written,
+               examined and exported; every capability an api (src/api.rs); a command line (src/bin/chkexec.rs)
+app/           the window: src-tauri/ (Tauri, one command handing the page's calls to the core),
+               frontend/ (the page: React, mobx, vite, the Material UI kit of react-comp-misc),
+               script-build/ (run-build.js: mac, win)
+tests/         held against the Migration check itself (python)
+```
+
+## Running it from the source
+
+Needs Rust (rustup, stable), node, and a checkout of react-comp-misc (`CHK_REACT_COMP_MISC`, else `{workspace}/2025/react-comp-misc`).
+
+```sh
+cd app && npm install
+npm run dev                    # the window, over the page of vite (45411)
+
+# or in a browser: the core answering over http, and the page
+cargo run -p chkexec --features dev-server --bin chkexec -- serve --port 45410
+npm run dev:frontend           # http://localhost:45411/?backend=http://127.0.0.1:45410
+```
+
+Without the window:
+
+```sh
+cargo build -p chkexec --bin chkexec
+target/debug/chkexec run --plan pack.zip --source legacy.yaml --target cloud.yaml --out out/ --export out/export/result.xlsx
+target/debug/chkexec examine out/
+```
+
+## Building it
+
+```sh
+cd app
+node script-build/run-build.js win     # build/win/MigrationCheckExec.exe: one file, cross-built on macOS
+node script-build/run-build.js mac     # build/mac/MigrationCheckExec.app
+```
+
+The Windows build needs the Rust target `x86_64-pc-windows-msvc`, `cargo-xwin` (`cargo install cargo-xwin --locked`) and LLVM (`brew install llvm lld`). On the machine the exe needs the WebView2 runtime (part of Windows 11, and of an updated Windows 10) and nothing else.
+
+## Tests
+
+```sh
+cargo test -p chkexec                           # what is pure
+cd app && npm run test:frontend                 # the words of the page
+# against the Migration check and its mock Web API: the python of ../backend, and target/debug/chkexec
+python3 tests/reference_test.py                 # one plan run by both: every row the same
+python3 tests/ntlm_test.py                      # the ntlm sign-in
+python3 tests/format_test.py                    # the lists of the input format in both
+```
+
+**A check action means here exactly what it means in the Migration check.** After a change of either that touches an operator, a condition, a comparison, how a row finds its row or the format, change the other and run `tests/reference_test.py`.

@@ -195,6 +195,8 @@ Beside a sheet stand the tables of the values it may hold (種類, 行の特定�
 
 **One module translates the format into what the Migration check keeps today** (`dmt/check/check_input_import.py`), and it is the only place the two meet. Its apis work on the workspace of the tools:
 
+**A pack is also run as it is, without this translation**: the [Migration check execution tool](chk_impl_exec_tool.md) reads a pack (or a versioned plan file) by itself, on the machine the check is run on, and writes an output folder; nothing of it comes back into a workspace. The two readers are held together by tests ([How the format changes](chk_impl_input_format.md#how-the-format-changes)).
+
 | api | does |
 | --- | --- |
 | `check/input/inspect { path \| content + name }` | what a pack holds, nothing written: its resources with their problems, its plans, the actions no plan of it names, and what it carries beside them (`carriedList`: each base resource with what it is to this workspace) |

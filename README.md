@@ -35,6 +35,8 @@ Needs python 3.8+ with `pyyaml` and `requests>=2.32.3` (`python -m pip install -
 
 **Migration check input.** What a migration check runs is written by the people who know the tables, in a small tool of its own: plans, check actions (each a resource of its own), scopes and option set mappings, kept as YAML files of a format that stays fixed while the tools are refactored ([`doc/chk_impl_input_format.md`](doc/chk_impl_input_format.md)), in a folder apart from every other workspace (`data-input` beside `data`). They are sent as a pack (one zip) the Migration check reads, and each is written as an Excel workbook ([`doc/chk_impl_input.md`](doc/chk_impl_input.md)). It is a mode of the app (the header line switches to it; `app.modeDefault` of `config.yaml` says which mode an executable opens in) and an executable of its own.
 
+**Migration check execution tool.** Where the check is run (production), a tool of its own does only that: it reads a pack or a plan file of Migration check input and a connection file of each database, runs the actions of the plan one by one at a person's press (件数比較, データ比較), and writes an output folder: per action its result and every row it read (the id alone for a row that is the same, the details for one that is not), per worker and batch a temporary file that says an attempt failed or was done again, the plan frozen beside them, and in every result the hash of the plan it came from. An output folder is examined later (did its results come from its plan?) and exported as one file (xlsx, json). It is Rust with a window of Tauri, one executable (`MigrationCheckExec`), in [`check-exec-rust/`](check-exec-rust/README.md); it keeps no data and needs neither python nor node on the machine ([`doc/chk_impl_exec_tool.md`](doc/chk_impl_exec_tool.md), its folder [`doc/chk_impl_exec_tool_output.md`](doc/chk_impl_exec_tool_output.md)).
+
 App-wide settings live in the data folder's `config.yaml`, exposed by `config/get` and `config/update`. `network.trustWindowsCertificates` defaults to `false`; set it to `true` to opt into Windows trust instead of Requests' normal CA bundle. Certificate and hostname verification remain enabled either way. Restart the app after changing it. See [Application configuration](doc/dmt_impl_config.md).
 
 ## Tests
@@ -42,6 +44,8 @@ App-wide settings live in the data folder's `config.yaml`, exposed by `config/ge
 ```sh
 cd db-migration/backend && python3 -m unittest discover -s tests -t .
 ```
+
+The Migration check execution tool (`check-exec-rust/`, Rust): `cargo test -p chkexec` there, and held against the Migration check itself by `python3 check-exec-rust/tests/reference_test.py` (after `cargo build -p chkexec --bin chkexec`; [`check-exec-rust/README.md`](check-exec-rust/README.md)).
 
 App frontend regressions: from `app`, run `npm run test:frontend` (or `npm run test:diagrams` for diagrams alone). Electron data-location checks: `npm run test:electron`. These use existing tooling without changing the react-doc checkout.
 
@@ -67,6 +71,7 @@ They build a workspace on disk (no react-doc needed), and make migration plans (
 | [dmt_impl_api.md](doc/dmt_impl_api.md), [dmt_impl_cli.md](doc/dmt_impl_cli.md) | the apis and their transports; the command line |
 | [dmt_impl_etl_ops.md](doc/dmt_impl_etl_ops.md) | the ETL operators: pipelines of steps on a value, values compared, row filters; used by the migration and by the migration check |
 | [chk_impl.md](doc/chk_impl.md) | the migration check: migration check plans, their executions, their reports; its parts [actions](doc/chk_impl_action.md), [the tool](doc/chk_impl_ui.md) |
+| [chk_impl_exec_tool.md](doc/chk_impl_exec_tool.md) | the Migration check execution tool (Rust, Tauri): a plan file run action by action into an output folder; [the output folder](doc/chk_impl_exec_tool_output.md) |
 | [s2f_impl.md](doc/s2f_impl.md) | SQL to FetchXML, and its parts `s2f_impl_{part}.md` |
 | [dmt_impl_ui.md](doc/dmt_impl_ui.md) | the Electron app: its start, the path system, the diagrams, the side panel and the overview, canvases, the forms, packaging |
 | [dmt_impl_example.md](doc/dmt_impl_example.md) | the example data: types of example, instances of them each a data folder the app manages, isolated from everything else |

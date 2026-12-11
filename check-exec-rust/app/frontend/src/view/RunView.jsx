@@ -1,0 +1,186 @@
+// A run, worked action by action (doc/chk_impl_exec_tool.md#a-run-in-the-window), and an output folder
+// examined (the same page, read only): the head saying which plan it is of, the bar of its actions (a
+// segment an action, in the color of where it stands), the one action shown, and at the foot the one
+// thing to do next. A click on a segment shows that action: what is done stays to be looked at.
+import { observer } from 'mobx-react-lite';
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
+import Chip from '@mui/material/Chip';
+import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
+import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
+import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
+import IosShareOutlined from '@mui/icons-material/IosShareOutlined';
+import PlayArrowRounded from '@mui/icons-material/PlayArrowRounded';
+import StopRounded from '@mui/icons-material/StopRounded';
+import { ActionButton, useInterval } from '@wwf971/react-comp-misc/mui';
+import { isWindow, pathReveal } from '../api.js';
+import { t } from '../i18n.js';
+import { actionStart, actionStop, runRefresh, store } from '../store.js';
+import { ActionPanel } from './ActionPanel.jsx';
+import { KIND_LABEL, STATE_LABEL, TONE_COLOR, actionTone, hashShort, numberText } from './words.js';
+
+const folderShow = async (path) => {
+  if (!(await pathReveal(path))) store.noticeSet('info', path);
+};
+
+// ---------- the head: which plan, where it is written, how it stands
+
+const RunHead = observer(function RunHead() {
+  const view = store.view;
+  const plan = view.plan;
+  // how the run stands as a whole, once that says more than the bar under it does
+  const state = view.going ? { label: 'Running', color: 'info' }
+    : view.isComplete ? (view.isClean ? { label: 'Complete: clean', color: 'success' } : { label: 'Complete: with differences', color: 'warning' })
+      : null;
+  const side = (name) => (view.side?.[name]?.connectionList ?? []).map((one) => one.name).join(', ');
+  return (
+    <Box sx={{ flex: 'none', px: 2, pt: 1.25, pb: 1, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+        <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600, minWidth: 0 }} noWrap title={plan.name}>{plan.name}</Typography>
+        {plan.version != null && <Chip label={`${t('Version {number}', { number: plan.version })}${plan.alias ? ` · ${plan.alias}` : ''}`} sx={{ height: 22, flex: 'none' }} />}
+        <Tooltip title={`${t('Hash of the plan')}: ${plan.hash}`} disableInteractive>
+          <Typography color="text.secondary" sx={{ fontSize: 12.5, flex: 'none', userSelect: 'all' }}>{hashShort(plan.hash)}</Typography>
+        </Tooltip>
+        <Box sx={{ flex: 1 }} />
+        {state && <Chip label={t(state.label)} color={state.color} sx={{ height: 24, flex: 'none', fontWeight: 600 }} />}
+      </Box>
+      <Typography color="text.secondary" sx={{ fontSize: 12.5, display: 'flex', gap: 1, minWidth: 0 }}>
+        <Box component="span" sx={{ flex: 'none' }}>{side('source')} → {side('target')}</Box>
+        <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'left' }} title={view.outDir}>
+          <bdi>{view.outDir}</bdi>
+        </Box>
+      </Typography>
+    </Box>
+  );
+});
+
+// ---------- the bar of the actions
+
+const PULSE = { '@keyframes chk-pulse': { '0%, 100%': { opacity: 1 }, '50%': { opacity: 0.45 } } };
+
+const ActionStrip = observer(function ActionStrip() {
+  const view = store.view;
+  const count = view.actionList.length;
+  const shown = store.shownAction;
+  // a number in each segment while they are wide enough to hold one
+  const isNumbered = count <= 40;
+  return (
+    <Box sx={{ flex: 'none', px: 2, pb: 1, ...PULSE }}>
+      <Box role="tablist" aria-label={t('The actions of the run')} sx={{ display: 'flex', gap: count > 80 ? '1px' : count > 40 ? '2px' : '3px', height: 26, alignItems: 'stretch' }}>
+        {view.actionList.map((action) => {
+          const tone = actionTone(action);
+          const isShown = shown?.order === action.order;
+          const isFilled = tone !== 'pending';
+          return (
+            <Tooltip key={action.order} disableInteractive enterDelay={150}
+              title={<Box><Box sx={{ fontWeight: 600 }}>{action.order} · {action.name}</Box><Box>{t(KIND_LABEL[action.kind])} · {t(STATE_LABEL[action.state])}{action.state === 'done' ? ` · ${t(action.isClean ? 'clean' : 'with differences')}` : ''}</Box></Box>}>
+              <ButtonBase role="tab" aria-selected={isShown} aria-label={`${action.order} ${action.name}: ${t(STATE_LABEL[action.state])}`} onClick={() => { store.shownOrder = action.order; }}
+                sx={{ flex: '1 1 0', minWidth: 2, borderRadius: count > 80 ? '2px' : '4px', bgcolor: TONE_COLOR[tone], color: isFilled ? '#fff' : 'text.secondary', fontSize: 11.5, fontWeight: 600,
+                  ...(tone === 'running' ? { animation: 'chk-pulse 1.2s ease-in-out infinite' } : {}),
+                  // the action shown: a frame exactly on its segment
+                  outline: isShown ? '2px solid' : 'none', outlineColor: 'text.primary', outlineOffset: 1,
+                  '&:hover': { filter: 'brightness(0.92)' } }}>
+                {isNumbered ? action.order : ''}
+              </ButtonBase>
+            </Tooltip>
+          );
+        })}
+      </Box>
+      <Box sx={{ mt: 0.75, display: 'flex', gap: 1.5, fontSize: 12.5, color: 'text.secondary', whiteSpace: 'nowrap' }}>
+        <span>{t('{done} of {count} actions done', { done: view.actionDoneCount, count })}</span>
+        {view.actionDoneCount > 0 && <span>{t('{clean} clean', { clean: view.actionCleanCount })}</span>}
+        {view.actionDoneCount - view.actionCleanCount > 0 && <Box component="span" sx={{ color: 'warning.main' }}>{t('{count} with differences', { count: view.actionDoneCount - view.actionCleanCount })}</Box>}
+        <Box sx={{ flex: 1 }} />
+        {view.count.checked > 0 && <span>{t('{checked} rows checked · {same} the same · {problem} not', { checked: numberText(view.count.checked), same: numberText(view.count.same), problem: numberText(view.count.checked - view.count.same) })}</span>}
+      </Box>
+    </Box>
+  );
+});
+
+// ---------- an output folder examined: whether its results came from its plan
+
+const Integrity = observer(function Integrity() {
+  const integrity = store.examine?.integrity;
+  if (!integrity) return null;
+  const badList = integrity.checkList.filter((one) => one.level !== 'ok');
+  return (
+    <Box sx={{ flex: 'none', px: 2, pb: 1 }}>
+      <Alert severity={integrity.isSound ? (badList.length ? 'warning' : 'success') : 'error'} sx={{ py: 0, '& .MuiAlert-message': { minWidth: 0, width: '100%' } }}>
+        <Box sx={{ fontWeight: 600 }}>
+          {t(integrity.isSound ? 'Every result of this folder came from the plan it holds: the plan, the result of each action, its rows and its batch files say the same hashes.'
+            : 'Some results of this folder did not come from its plan, or were changed since they were written:')}
+        </Box>
+        {badList.length > 0 && (
+          <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5, maxHeight: 96, overflowY: 'auto', overscrollBehaviorY: 'contain', userSelect: 'text' }}>
+            {badList.map((one, index) => <li key={index}>{one.where}: {one.message}</li>)}
+          </Box>
+        )}
+      </Alert>
+    </Box>
+  );
+});
+
+// ---------- the foot: the action shown moved, and the one thing to do next
+
+const RunFoot = observer(function RunFoot() {
+  const view = store.view;
+  const shown = store.shownAction;
+  const count = view.actionList.length;
+  const isExamined = store.mode === 'examine';
+  const next = view.nextOrder ? view.actionList[view.nextOrder - 1] : null;
+  const going = view.going;
+  const move = (step) => { store.shownOrder = Math.min(count, Math.max(1, (shown?.order ?? 1) + step)); };
+  const exportOpen = () => store.dialogOpen('export');
+  return (
+    <Box component="footer" sx={{ flex: 'none', px: 2, py: 1, display: 'flex', alignItems: 'center', gap: 1, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
+      <ActionButton aria-label={t('The action before')} disabled={!shown || shown.order <= 1} disabledWhy={t('This is the first action.')} onClick={() => move(-1)} sx={{ minWidth: 34, px: 0 }}><ChevronLeftRounded /></ActionButton>
+      <ActionButton aria-label={t('The action after')} disabled={!shown || shown.order >= count} disabledWhy={t('This is the last action.')} onClick={() => move(1)} sx={{ minWidth: 34, px: 0 }}><ChevronRightRounded /></ActionButton>
+      <Typography color="text.secondary" sx={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{shown ? t('Action {order} of {count} shown', { order: shown.order, count }) : ''}</Typography>
+      <Box sx={{ flex: 1 }} />
+      {(isExamined || !going) && view.actionDoneCount > 0 && (
+        <>
+          <ActionButton icon={<FolderOpenOutlined />} onClick={() => folderShow(view.outDir)}>{isWindow ? 'Show the folder' : 'The folder'}</ActionButton>
+          <ActionButton icon={<IosShareOutlined />} variant={view.isComplete ? 'contained' : 'outlined'} onClick={exportOpen}>Export…</ActionButton>
+        </>
+      )}
+      {!isExamined && going && (
+        <>
+          <Typography color="text.secondary" sx={{ fontSize: 12.5, minWidth: 0 }} noWrap>{t('Action {order} is running', { order: going.order })}</Typography>
+          <ActionButton color="warning" icon={<StopRounded />} busyKey="action-stop" disabled={going.isStopping} disabledWhy={t('It is stopping: its batches end at their next page.')} onClick={actionStop} sx={{ minWidth: 110 }}>
+            {going.isStopping ? 'Stopping…' : 'Stop'}
+          </ActionButton>
+        </>
+      )}
+      {!isExamined && !going && next && (
+        <>
+          <Typography color="text.secondary" sx={{ fontSize: 12.5, minWidth: 0, maxWidth: 300 }} noWrap title={next.name}>{t('Next action')}: {next.order} · {next.name}</Typography>
+          <ActionButton variant="contained" busyKey="action" icon={<PlayArrowRounded />} onClick={() => actionStart(next.order)} sx={{ minWidth: 170, height: 36 }}>
+            {t(next.state === 'pending' ? 'Run action {order}' : 'Run action {order} again', { order: next.order })}
+          </ActionButton>
+        </>
+      )}
+    </Box>
+  );
+});
+
+export const RunView = observer(function RunView() {
+  // while an action goes, where it stands is read again and again
+  useInterval(runRefresh, 400, store.mode === 'run' && store.isGoing);
+  const view = store.view;
+  if (!view) return null;
+  const shown = store.shownAction;
+  return (
+    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <RunHead />
+      <ActionStrip />
+      <Integrity />
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain', borderTop: 1, borderColor: 'divider' }}>
+        {shown ? <ActionPanel key={`${view.runId}-${shown.order}`} action={shown} count={view.actionList.length} /> : null}
+      </Box>
+      <RunFoot />
+    </Box>
+  );
+});
