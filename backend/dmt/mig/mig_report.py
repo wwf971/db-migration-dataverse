@@ -174,8 +174,8 @@ def report_path(key: str, *part: str) -> str:
 
 
 def report_export(project, eid: str, is_plan: bool = False, is_exec: bool = False, container: Optional[str] = None, path: Optional[str] = None,
-                  file_name: Optional[str] = None) -> dict:
-    return report_file.report_export(SPEC, project, eid, is_plan, is_exec, container, path, file_name)
+                  file_name: Optional[str] = None, is_locked: bool = False) -> dict:
+    return report_file.report_export(SPEC, project, eid, is_plan, is_exec, container, path, file_name, is_locked)
 
 
 def export_size(project, eid: str) -> dict:

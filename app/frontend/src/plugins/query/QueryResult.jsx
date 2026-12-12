@@ -15,9 +15,8 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import BookmarkAddOutlined from '@mui/icons-material/BookmarkAddOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
-import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import StopOutlined from '@mui/icons-material/StopOutlined';
-import { ActionButton, DataTable, DetailDialog, Empty, FormDialog, FormStack, StatusChip, timeShort, useInterval } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, DataTable, DetailDialog, Empty, ExportIcon, FormDialog, FormStack, StatusChip, timeShort, useInterval } from '@wwf971/react-comp-misc/mui';
 import { CodeEditor } from '@wwf971/react-comp-misc/mui/CodeEditor.jsx';
 import { PagerBar } from '@wwf971/react-comp-misc/mui/PagerBar.jsx';
 import { store } from '../../store.js';
@@ -118,7 +117,7 @@ export const ResultView = observer(function ResultView({ ctx, resultId, isKeptPa
           <ActionButton size="small" icon={<BookmarkAddOutlined />} disabled={isRunning || result.state === 'failed'} disabledWhy={isRunning ? t('It is still running: a moment.') : t('A run that failed holds nothing to keep.')}
             onClick={() => store.dialogOpen('plugin-query-keep', { ctx, result })}>Keep this result…</ActionButton>
         )}
-        <ActionButton size="small" icon={<FileDownloadOutlined />} disabled={!isReadable} disabledWhy={whyNot} onClick={() => store.dialogOpen('plugin-query-excel', { ctx, result })}>Excel…</ActionButton>
+        <ActionButton size="small" icon={<ExportIcon />} disabled={!isReadable} disabledWhy={whyNot} onClick={() => store.dialogOpen('plugin-query-excel', { ctx, result })}>Excel…</ActionButton>
       </Stack>
       {isRunning && <LinearProgress variant={result.progress?.total ? 'determinate' : 'indeterminate'} value={result.progress?.total ? Math.min(100, (100 * (result.progress.done ?? 0)) / result.progress.total) : undefined} />}
       {result.state === 'failed' && <Typography variant="body2" color="error" sx={{ overflowWrap: 'anywhere' }}>{t('The database refused the query: {why}', { why: result.error ?? '' })}</Typography>}
@@ -162,7 +161,7 @@ function ResultKeep({ ctx, result, onClose }) {
 const ResultExcel = observer(function ResultExcel({ ctx, result, onClose }) {
   const language = uiState.get('plugin.excelLanguage');
   return (
-    <FormDialog title={t('Export as Excel')} actionLabel={t('Export')} actionIcon={<FileDownloadOutlined />} busyKey="plugin-query-excel" onAction={() => resultExcel(ctx, result, language)} onClose={onClose}
+    <FormDialog title={t('Export as Excel')} actionLabel={t('Export')} actionIcon={<ExportIcon />} busyKey="plugin-query-excel" onAction={() => resultExcel(ctx, result, language)} onClose={onClose}
       lead={t('A workbook of this result: what was asked (the query as written, the FetchXML sent), then its {count} rows as the database shows them, and as it holds them.', { count: Number(result.rowCount ?? 0).toLocaleString('en-US') })}>
       <FormStack>
         <ExcelLanguageField value={language} onChange={(next) => uiState.set('plugin.excelLanguage', next)} />

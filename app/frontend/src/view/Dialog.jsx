@@ -38,6 +38,7 @@ import { checkInputDialogs } from './CheckInput.jsx';
 import { scopeDialogs } from '../scope/ScopeDialog.jsx';
 import { tableOrderDialogs } from './MigTableOrder.jsx';
 import { fileDialogs } from '../file/FileDialog.jsx';
+import { packDialogs } from '../file/PackDialog.jsx';
 import { TutorialDialog } from './Tutorial.jsx';
 
 // does it, reads everything again, closes, and goes to what was made (dialog-act.js)
@@ -649,6 +650,7 @@ const DIALOG_BY_ID = {
   ...pluginDialogs,
   ...pluginPanelDialogs,
   ...fileDialogs,
+  ...packDialogs,
   ...sql2FetchXmlDialogs,
   'ui-state': UiStateDetail, 'message-clear': MessageClear,
   'workspace-open': WorkspaceOpen,

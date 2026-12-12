@@ -1,17 +1,17 @@
 """A check report as a file (doc/chk_impl.md#a-report-as-a-file, dmt/check/check_report.py): written at
-any moment of its execution (not run yet, failed, complete), carrying what its runs did (runs, the log,
-every error met), with the plan as frozen and the execution as it was each as asked; read again as a
-resource of its own (opened as External, or imported), read only, relating to nothing; a file of the
-format before read too; a zip naming a file outside its folder refused."""
+any moment of its execution (not run yet, failed, complete) as a pack of one (doc/dmt_impl_pack.md), its
+entry the report's resource file, carrying what its runs did (runs, the log, every error met), with the
+plan as frozen and the execution as it was each as asked; read again as a resource of its own (the pack
+opened as External, or imported), read only, relating to nothing; a report of the format before read too,
+as a pack of one; a zip naming a file outside its folder refused, whether the pack or its entry."""
 from __future__ import annotations
 
-import io
 import json
 import os
 import shutil
 import tempfile
-import zipfile
 
+from tests.fixture import entry_read, zip_bytes, zip_files, zip_write
 from tests.test_check import CheckCase
 
 from dmt.check.check_action import RowCompare
@@ -19,7 +19,6 @@ from dmt.check.check_exec import CheckExec, exec_create, key_frozen
 from dmt.check.check_graph import check_graph
 from dmt.check.check_log import journal_log
 from dmt.check.check_plan import plan_update
-from dmt.file.file_pack import pack_read
 from dmt.util.fileio import Journal
 
 
@@ -65,9 +64,11 @@ class TestWhatTheRunsDid(ReportCase):
         self.assertEqual((report['state'], report['isComplete'], report['runList']), ('before', False, []))
         self.assertEqual([line['kind'] for line in report['logList']], ['made'])
         self.assertEqual(report['actionList'][0]['state'], 'pending')
-        # written all the same
-        out = self.call('check/exec/export', id=eid, path=os.path.join(self.out, 'before.yaml'))
-        self.assertEqual((out['state'], out['container']), ('before', 'yaml'))
+        # written all the same: a pack of one, its entry one YAML file as asked (it carries no file of a run)
+        out = self.call('check/exec/export', id=eid, container='yaml', path=os.path.join(self.out, 'before.zip'))
+        self.assertEqual((out['state'], out['container'], out['entryContainer']), ('before', 'pack', 'yaml'))
+        report, container, _name = entry_read(out['path'])
+        self.assertEqual((report['kind'], container, report['itemList'][0]['data']['state']), ('check-report', 'yaml', 'before'))
 
     def test_a_failed_run_says_its_errors_and_its_log(self):
         eid = self.failed_exec()
@@ -133,21 +134,25 @@ class TestWhatTheRunsDid(ReportCase):
         self.assertIn('lost the plan', report['problem'])
         self.assertEqual((report['actionList'], [run['reason'] for run in report['runList']]), ([], ['failed']))
         self.assertTrue(report['errorList'])
-        self.assertIn('lost the plan', self.refused('check/exec/export', id=eid, isPlan=True, path=os.path.join(self.out, 'x.yaml')))
-        self.assertEqual(self.call('check/exec/export', id=eid, path=os.path.join(self.out, 'x.yaml'))['state'], 'paused')
+        self.assertIn('lost the plan', self.refused('check/exec/export', id=eid, isPlan=True, path=os.path.join(self.out, 'x.zip')))
+        self.assertEqual(self.call('check/exec/export', id=eid, path=os.path.join(self.out, 'x.zip'))['state'], 'paused')
 
 
 class TestReportFile(ReportCase):
     def test_written_with_the_plan_and_the_execution_then_opened(self):
         eid = self.failed_exec()
-        # the execution as it was carries files: a zip, never one YAML file
-        self.assertIn('zip', self.refused('check/exec/export', id=eid, isExec=True, path=os.path.join(self.out, 'r.yaml')))
+        # the execution as it was carries files: its entry is a zip, never one YAML file, whatever was asked
+        asked = self.call('check/exec/export', id=eid, isExec=True, container='yaml', path=os.path.join(self.out, 'r.zip'))
+        self.assertEqual((asked['container'], asked['entryContainer']), ('pack', 'zip'))
+        self.assertEqual(entry_read(asked['path'])[1], 'zip')
         size = self.call('check/exec/export/size', id=eid)
         self.assertGreater(size['fileCount'], 2)
         path = os.path.join(self.out, 'units.zip')
         out = self.call('check/exec/export', id=eid, isPlan=True, isExec=True, path=path)
-        self.assertEqual((out['container'], out['state'], out['reason'], out['fileCount']), ('zip', 'paused', 'failed', size['fileCount']))
-        pack, container, _data = pack_read(path)
+        self.assertEqual((out['container'], out['entryContainer'], out['state'], out['reason'], out['fileCount']), ('pack', 'zip', 'paused', 'failed', size['fileCount']))
+        self.assertEqual(out['integrity']['isLocked'], False)
+        pack, container, _name = entry_read(path)
+        self.assertEqual((pack['kind'], container), ('check-report', 'zip'))
         self.assertEqual([one['part'] for one in pack['itemList']], ['', '.plan', '.exec'])
         self.assertEqual(pack['needList'], [], 'a report names nothing: it says')
         path_set = {one['path'] for one in pack['fileList']}
@@ -157,7 +162,7 @@ class TestReportFile(ReportCase):
         # opened: a resource of its own, under the reports of the tool
         opened = self.call('file/open', path=path, tool='check')
         key = opened['key']
-        self.assertEqual((opened['kind'], opened['resourcePath'], opened['isReadOnly']), ('check-report', f'/check/report/{key}', True))
+        self.assertEqual((opened['kind'], opened['resourcePath'], opened['isReadOnly'], opened['format']), ('check-report', f'/check/report/{key}', True, 'pack'))
         node = {one['path']: one for one in check_graph(self.project)['nodeList']}
         self.assertEqual(node[f'/check/report/{key}']['parent'], '/check/report')
         self.assertTrue(node[f'/check/report/{key}']['isExternal'])
@@ -176,11 +181,11 @@ class TestReportFile(ReportCase):
         action = held['view']['actionList'][0]['id']
         self.assertEqual(self.call('check/report/outcome/list', key=key, action=action, outcome='missing')['total'],
                          self.call('check/exec/outcome/list', id=eid, action=action, outcome='missing')['total'])
-        # read only: nothing to save into it; written as another file, its run folder with it
+        # read only: nothing to save into it; written as another pack, its run folder with it
         self.assertIn('read only', self.refused('file/save', key=key))
         copy = os.path.join(self.out, 'copy.zip')
         self.call('file/save', key=key, path=copy)
-        self.assertEqual({one['path'] for one in pack_read(copy)[0]['fileList']}, path_set)
+        self.assertEqual({one['path'] for one in entry_read(copy)[0]['fileList']}, path_set)
         # closed: its items and its run folder gone; the file stays
         folder = self.project.path('run', *opened['folder'].split('/'))
         self.assertTrue(os.path.isdir(folder))
@@ -191,10 +196,19 @@ class TestReportFile(ReportCase):
 
     def test_written_alone_imported_and_removed(self):
         eid = self.failed_exec()
+        # for a browser: into the export folder, downloaded by its id
         out = self.call('check/exec/export', id=eid, container='yaml')
-        made = self.call('file/import', path=self.project.path('export', 'resource', out['exportId'] + '.yaml'))
-        key = made['key']
-        self.assertEqual((made['folder'], made['path']), ('real', f'/check/report/{key}'))
+        self.assertEqual((out['container'], out['entryContainer']), ('pack', 'yaml'))
+        self.assertTrue(out['fileName'].endswith('.zip'))
+        downloaded = self.call('pack/download', exportId=out['exportId'])
+        self.assertEqual((downloaded['fileName'], downloaded['mimeType']), (out['fileName'], 'application/zip'))
+        path = self.project.path('export', 'pack', out['exportId'] + '.zip')
+        seen = self.call('pack/inspect', path=path, toolList=['check'])['entryList']
+        self.assertEqual([(one['kind'], one['state']) for one in seen], [('check-report', 'new')])
+        made = self.call('pack/import', path=path, toolList=['check'])['importedList'][0]
+        key = made['id']
+        self.assertEqual((made['state'], made['path']), ('added', f'/check/report/{key}'))
+        self.assertEqual(self.project.workspace.record(key)['partition'], 'real')
         report = self.call('check/report/get', key=key)
         self.assertEqual((report['hasPlan'], report['hasExec']), (False, False))
         self.assertIn('without it', self.refused('check/report/plan', key=key))
@@ -224,28 +238,50 @@ class TestReportFile(ReportCase):
         path = os.path.join(self.out, 'old.json')
         with open(path, 'w', encoding='utf-8') as stream:
             json.dump(before, stream, ensure_ascii=False, indent=1)
-        seen = self.call('file/inspect', path=path, tool='check')
-        self.assertEqual((seen['kind'], seen['name']), ('check-report', 'areas'))
+        # read as a pack of one, its entry the file itself
+        seen = self.call('pack/inspect', path=path, toolList=['check'])
+        self.assertEqual((seen['isResourceFile'], [(one['kind'], one['name']) for one in seen['entryList']]), (True, [('check-report', 'areas')]))
         opened = self.call('file/open', path=path, tool='check')
+        self.assertEqual((opened['format'], opened['isReadOnly']), ('resource-file', True))
         report = self.call('check/report/get', key=opened['key'])
         self.assertEqual((report['format'], report['isFormatBefore'], report['isComplete']), ('dmt.check-report/1', True, True))
         self.assertNotIn('runList', report)
+        self.call('file/close', key=opened['key'])
+        # imported too
+        made = self.call('pack/import', path=path, toolList=['check'])['importedList'][0]
+        self.assertEqual(made['state'], 'added')
+        self.assertTrue(self.call('check/report/get', key=made['id'])['isFormatBefore'])
 
     def test_a_zip_naming_a_file_outside_its_folder_is_refused(self):
+        """the report's own zip naming a file outside its run folder: refused, read alone (a file of the format
+        before) or as the entry of a pack; a pack naming a file outside itself: refused whole; nothing written
+        anywhere"""
         eid = self.failed_exec()
         path = os.path.join(self.out, 'r.zip')
         self.call('check/exec/export', id=eid, isExec=True, path=path)
-        with zipfile.ZipFile(path) as archive:
-            entry = {name: archive.read(name) for name in archive.namelist()}
+        pack_file_by = zip_files(path)
+        _report, _container, name = entry_read(path)
+        entry = zip_files(pack_file_by[name])
         manifest = entry['resource.yaml'].decode('utf-8').replace('path: journal.jsonl', 'path: ../../journal.jsonl')
         self.assertIn('../../journal.jsonl', manifest)
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, 'w') as archive:
-            for name, data in entry.items():
-                archive.writestr(name, manifest if name == 'resource.yaml' else data)
-            archive.writestr('run/../../journal.jsonl', b'{}\n')
-        evil = os.path.join(self.out, 'evil.zip')
-        with open(evil, 'wb') as stream:
-            stream.write(buffer.getvalue())
-        self.assertIn('no path of a file', self.refused('file/open', path=evil, tool='check'))
+        evil_entry = zip_bytes({**entry, 'resource.yaml': manifest.encode('utf-8'), 'run/../../journal.jsonl': b'{}\n'})
+        # alone: a resource file as a version before packs wrote it
+        alone = os.path.join(self.out, 'evil-alone.zip')
+        with open(alone, 'wb') as stream:
+            stream.write(evil_entry)
+        self.assertIn('no path of a file', self.refused('file/open', path=alone, tool='check'))
+        self.assertIn('no path of a file', self.refused('pack/inspect', path=alone, toolList=['check']))
+        # the entry of a pack: said, never read
+        in_pack = os.path.join(self.out, 'evil-entry.zip')
+        zip_write(in_pack, {**pack_file_by, name: evil_entry})
+        self.assertIn('no path of a file', self.refused('file/open', path=in_pack, tool='check'))
+        refused = self.call('pack/inspect', path=in_pack, toolList=['check'])['refusedList']
+        self.assertEqual([one['file'] for one in refused], [name])
+        self.assertIn('no path of a file', refused[0]['why'])
+        # a pack naming a file outside itself
+        outside = os.path.join(self.out, 'evil-pack.zip')
+        zip_write(outside, {**pack_file_by, '../../journal.jsonl': b'{}\n'})
+        self.assertIn('outside itself', self.refused('file/open', path=outside, tool='check'))
+        self.assertIn('outside itself', self.refused('pack/import', path=outside, toolList=['check']))
         self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.project.root), 'journal.jsonl')))
+        self.assertEqual(self.call('check/report/list')['reportList'], [])

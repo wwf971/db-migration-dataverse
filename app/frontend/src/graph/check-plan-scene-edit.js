@@ -10,7 +10,7 @@
 //                Settings; why a column is not compared, a property of its row; the value of a
 //                constant, the words of its card
 //   a mapping    what each option of the source is written as: a choice in its row, and its line.
-//                Its settings (name, a value without a pair) are the properties of the label
+//                Its settings (name, a value the mapping lacks) are the properties of the label
 //
 // **How its rows are found and which rows are checked are drawn, not changed there**: each a label of
 // its own beside the settings (IDENTIFY_ID, FILTER_ID), and how a row finds its row as lines in a look
@@ -557,7 +557,7 @@ export function mappingDraftReact(value, before) {
   return endsSignature(connections) !== endsSignature(before?.connections) ? sceneRouteApply(next) : next;
 }
 
-// The draft of a mapping as the map the plan keeps: its name, what a value without a pair does,
+// The draft of a mapping as the map the plan keeps: its name, what a value the mapping lacks does,
 // and for every option of the source the option of the target it is written as (none: null).
 // valueByRow: the value of each option by the id of its row, as its option set has it (a number)
 export function mappingDraftRead(diagram, map, { word = (text) => text, valueByRow } = {}) {

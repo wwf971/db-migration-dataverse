@@ -274,7 +274,7 @@ run/{partition}/{id}/      journal.jsonl, run.lock, control.json, run.log     th
 
 ### Workers
 
-**A worker is one account working for one database parameter, one task at a time** (`dmt/run/worker.py`, nothing of a check in it). The workers of a run are made when it starts, from the frozen parameters: the connection of a parameter (or of its database), or each connection of its pool, each `workerPerConnection` times; one driver per connection, shared by its workers.
+**A worker is one account working for one database parameter, one task at a time** (`dmt/run/worker.py`, nothing of a check in it). Why several at once, and when several accounts: [Requests at once](dmt_core_connection.md#requests-at-once). A batch going shows on its block the number of its first worker (its place among the workers of its parameter, as the map of workers lists them; every worker of it under the pointer). The workers of a run are made when it starts, from the frozen parameters: the connection of a parameter (or of its database), or each connection of its pool, each `workerPerConnection` times; one driver per connection, shared by its workers.
 
 ```text
 batch 7 of Members ── hires ──▶ a worker of source  (Legacy, #1)     one task at a time each

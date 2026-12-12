@@ -22,14 +22,13 @@ import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
-import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import PauseOutlined from '@mui/icons-material/PauseOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import { isApp } from '../api.js';
-import { ActionButton, ActionMenu, Bar, DataTable, DetailDialog, Empty, FormDialog, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, countPad, timeShort, useInterval } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, ActionMenu, Bar, DataTable, DetailDialog, Empty, ExportIcon, FormDialog, NameCell, Page, ResourceLink, Section, StatusChip, TwoLine, countPad, timeShort, useInterval } from '@wwf971/react-comp-misc/mui';
 import { BlockMap, BlockMapGroup } from '@wwf971/react-comp-misc/mui/BlockMap.jsx';
 import { WORKER_STATE_LIST, workerBlockMap, workerWaitList } from '../blockmap/block-data.js';
 import { store } from '../store.js';
@@ -91,7 +90,7 @@ export function stateSentence(exec) {
 // a report of the execution written as a file, at any moment of it: what goes in is asked step by step
 // (CheckReport.jsx, the dialog check-report-export)
 export const ReportExportButton = ({ id, name, variant }) => (
-  <ActionButton icon={<FileDownloadOutlined />} variant={variant} onClick={() => store.dialogOpen('check-report-export', { id, name })}>Export a report…</ActionButton>
+  <ActionButton icon={<ExportIcon />} variant={variant} onClick={() => store.dialogOpen('check-report-export', { id, name })}>Export a report…</ActionButton>
 );
 
 export const CheckExecList = observer(function CheckExecList() {
@@ -261,7 +260,7 @@ export function ExecBody({ data, id, reportKey, planWhy = '', isOngoing = false 
   const dialogOf = (param) => (reportKey ? { ...param, reportKey } : param);
   // the workers and the batches: two maps of one execution, their blocks of one size (BlockMapGroup)
   const workerSectionList = workerBlockMap(data.workerList ?? [], data.paramList, t);
-  const batchSectionList = checkBlockMap(data.actionList.filter((one) => !shownSet || shownSet.has(one.id)), t);
+  const batchSectionList = checkBlockMap(data.actionList.filter((one) => !shownSet || shownSet.has(one.id)), t, data.workerList);
   return (
     <>
       {data.problem && !data.isEarlierVersion && <Alert severity="error" sx={{ mt: 2 }}>{data.problem}</Alert>}

@@ -14,7 +14,7 @@ export const JA_VERSION = {
   'name': '名前', 'description': '説明', 'note': 'メモ', 'source': '移行元', 'target': '移行先', 'options': 'オプション', 'scopes': 'スコープ', 'what it checks': '比較の種類',
   'table': 'テーブル', 'columns': '列', 'tables its lookups refer to': '参照先テーブル', 'option sets': '選択肢セット', 'where it was copied from': 'コピー元', 'rows given': '指定した行',
   'rows of the source': '移行元の比べる行', 'rows of the target': '移行先の比べる行', 'how a row finds its row': '行の特定方法', 'compared': '比べ方', 'steps': '変換',
-  'steps of the target value': '移行先の値の変換', 'lookup': 'ルックアップ', 'option set': '選択肢', 'mapping': '対応表', 'values': '値', 'a value without a pair': '対応がない値',
+  'steps of the target value': '移行先の値の変換', 'lookup': 'ルックアップ', 'option set': '選択肢', 'mapping': '対応表', 'values': '値', 'a value the mapping lacks': '対応表にない値',
   'why it is not compared': '比べない理由', 'rows per batch': 'バッチの行数', 'switched off': '無効', 'the conditions': '条件', 'condition': '条件', 'value': '値', 'column': '列',
   'expression': '条件式', 'columns of the records': '参照先レコードの列', 'logical name': '論理名', 'type': '型', 'parameters': 'パラメーター', 'tables of the plan': '計画のテーブル',
   'versions': 'バージョン', 'definition': '定義', 'what it expects': '期待する内容', 'option set mappings': '選択肢セットの対応', 'steps done by hand': '手動の手順', 'table maps': 'テーブルマップ',

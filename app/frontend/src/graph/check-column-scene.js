@@ -13,7 +13,13 @@
 // leaves one under another, a card of AND / OR / NOT joining each group), each leaf reached by a line
 // from each side: a lookup held together by the records it refers to is the record of each side, then a
 // leaf per pair of their columns, joined as its expression says; a lookup by its id and its name is two
-// leaves joined by AND; anything else is one leaf. A column not compared ends on 廃棄, with why.
+// leaves joined by AND; anything else is one leaf. A column not compared ends on 廃棄, with why. Through a
+// mapping, a value the mapping lacks leaves it by a way of its own, to a card saying what becomes of it:
+//
+//   [source column] ─▶ [mapping] ──────────────────────────▶ [＝ the same option value] ─▶ …
+//                             └─▶ [a value the mapping lacks:          ▲   (as empty, as it is: joins it;
+//                                  the row cannot be judged]           │    cannot be judged: ends there)
+//   [target column] ───────────────────────────────────────────────────┘
 //
 // Read only: it is changed in the scene of its action (its edit), or in the form of the action.
 //
@@ -25,7 +31,7 @@
 import { logicLeafList, logicMap } from '@wwf971/react-comp-misc/mui/logic-expr.js';
 import { etlStepNodeBuild } from '../etl/etl-diagram.js';
 import { stepListIsAbandoned, typeClassOf } from '../etl/etl-op.js';
-import { CHOICE_ON_MISSING_LABEL, sideOf, tableOf } from '../view/check-data.js';
+import { CHOICE_ON_MISSING_LABEL, OUTCOME_TONE, sideOf, tableOf } from '../view/check-data.js';
 import { PIPE_MAP_ROW_MAX, PIPE_PART_WIDTH, pipeColumnCardOf, pipeHandleListOf, pipelineDrawingBuild } from './check-pipeline-drawing.js';
 import { typeLabelOf } from './mig-map-scenes.js';
 
@@ -115,6 +121,7 @@ export function columnSceneBuild(plan, action, segment, { word = (text) => text,
   const lookup = rule.lookup ?? {};
   const choice = rule.choice ?? {};
   let tree;
+  let branchList = [];
   let resultTitle = word('The column is judged the same');
   if (compare === 'lookup' && lookup.by === 'record') {
     const recordCard = (side) => {
@@ -144,8 +151,18 @@ export function columnSceneBuild(plan, action, segment, { word = (text) => text,
     const mapPart = sourcePath.find((id) => id.startsWith('source:step:'));
     if (mapOfPlan && mapPart && mappingPathOf) partBy.set(mapPart, { ...partBy.get(mapPart), link: mappingPathOf(mapOfPlan.key) });
     const onMissing = (rule.stepList ?? []).find((step) => step.op === 'map')?.onMissing ?? mapOfPlan?.onMissing ?? 'fail';
-    noteAdd(word('A value without a pair'), word(CHOICE_ON_MISSING_LABEL[onMissing] ?? onMissing));
+    const missingText = word(CHOICE_ON_MISSING_LABEL[onMissing] ?? onMissing);
     tree = leafOf(sourcePath, targetStart, word('the same option value'), word('What the option of the source is written as, against the option of the target'));
+    // a value the mapping lacks takes a way of its own off the mapping: the row ends there (it cannot be
+    // judged), or the value goes on into the comparison (as empty, as it is)
+    if (mapPart) {
+      const isEnd = onMissing === 'fail';
+      const missingPart = part('source:missing', { renderer: { type: 'card-note' }, size: { width: PIPE_PART_WIDTH, height: 'auto' },
+        handles: pipeHandleListOf(false).slice(0, isEnd ? 1 : 2), data: { title: word('A value the mapping lacks'), text: missingText, tone: isEnd ? OUTCOME_TONE.failed : 'slate' } }, 'source');
+      // it leaves the mapping under its pairs, not beside one of them
+      partBy.set(mapPart, { ...partBy.get(mapPart), handles: [...(partBy.get(mapPart).handles ?? []), { id: 'missing', direction: 'out', anchor: { target: 'body', side: 'right', offset: 1 } }] });
+      branchList = [{ path: [...sourcePath.slice(0, sourcePath.indexOf(mapPart) + 1), missingPart], fromHandle: 'missing', ...(isEnd ? {} : { leafIndex: 0 }) }];
+    } else noteAdd(word('A value the mapping lacks'), missingText);
   } else if (compare === 'choice' && choice.by === 'label') {
     const labelStep = (step) => ({ ...step, name: word('Its label') });
     tree = leafOf([...sourceStart, ...stepPartList('source', (rule.stepList ?? []).map(labelStep))], [...targetStart, ...stepPartList('target', (rule.targetStepList ?? []).map(labelStep))],
@@ -160,5 +177,5 @@ export function columnSceneBuild(plan, action, segment, { word = (text) => text,
   }
   const leafList = tree ? logicLeafList(tree) : [];
   const result = { title: resultTitle, text: word('Not the same: the row is different, this column said.'), tone: 'green' };
-  return { label, title, diagram: pipelineDrawingBuild({ partBy, leafList, tree, result, noteList, word }) };
+  return { label, title, diagram: pipelineDrawingBuild({ partBy, leafList, tree, result, branchList, noteList, word }) };
 }

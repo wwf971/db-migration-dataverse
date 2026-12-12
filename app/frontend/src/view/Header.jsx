@@ -28,22 +28,15 @@ import ChevronRight from '@mui/icons-material/ChevronRight';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import AspectRatioOutlined from '@mui/icons-material/AspectRatioOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import CheckOutlined from '@mui/icons-material/CheckOutlined';
-import ExpandMore from '@mui/icons-material/ExpandMore';
 import ForumOutlined from '@mui/icons-material/ForumOutlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
-import Popover from '@mui/material/Popover';
-import TranslateOutlined from '@mui/icons-material/TranslateOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
 import SchoolOutlined from '@mui/icons-material/SchoolOutlined';
 import FileOpenOutlined from '@mui/icons-material/FileOpenOutlined';
-import FileUploadOutlined from '@mui/icons-material/FileUploadOutlined';
-import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
-import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import { CARD_ICON_BY_NAME } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram/CompactCard.jsx';
-import { ResourceIcon } from '@wwf971/react-comp-misc/mui';
+import { ExportIcon, ImportIcon, ResourceIcon } from '@wwf971/react-comp-misc/mui';
 import { LANGUAGE_LIST, language, t } from '../i18n.js';
 import { KIND } from '../resource.js';
 import { sqlStore } from '../sql2fetchxml-store.js';
@@ -51,13 +44,15 @@ import { store } from '../store.js';
 import { target, targetIconUrl } from '../target.js';
 import { MODE, TOOL } from '../tool.js';
 import { checkPlanNew } from './check-act.js';
-import { inputPackImportPick, inputResourceNew } from './check-input-act.js';
+import { inputResourceNew } from './check-input-act.js';
+import { packExportOpen } from '../file/pack-act.js';
 
 // the height, the drag regions and the room of the window's buttons: view/window-chrome.js
 import { DRAG, HEADER_HEIGHT, NO_DRAG, PAD_LEFT, PAD_RIGHT } from './window-chrome.js';
 import { SteadyText } from '@wwf971/react-comp-misc/mui/SteadyText.jsx';
+import { LanguageButton } from '@wwf971/react-comp-misc/mui/LanguageButton.jsx';
 import { isApp } from '../api.js';
-import { exportOfPath, fileImportPick, fileKindList, fileKindLoad, fileOpenPick, kindOfPath } from '../file/file-act.js';
+import { fileImportPick, fileKindLoad, fileOpenPick } from '../file/file-act.js';
 
 export { HEADER_HEIGHT };
 
@@ -203,12 +198,6 @@ const HeaderMenus = observer(function HeaderMenus() {
   const [moreAnchor, setMoreAnchor] = useState(null);
   const { workspace, backend } = store;
   useEffect(() => { if (store.isBackendUp) fileKindLoad(); }, [store.isBackendUp]);
-  // the resource the page shown is of, when its kind is written as a file
-  const shownKind = moreAnchor ? kindOfPath(store.path, fileKindList.list) : null;
-  const shownPath = shownKind ? shownKind.path ?? `${shownKind.pathPrefix}${shownKind.key}` : '';
-  const shownName = shownKind ? t(store.graph.get(shownPath)?.label ?? shownKind.key) : '';
-  // a page whose resource is no file of its own may still write one (a check execution: a report of it)
-  const otherExport = moreAnchor && !shownKind ? exportOfPath(store.path) : null;
   return (
     <>
       <HeaderButton title={t('New…')} disabled={!workspace} onClick={(event) => setNewAnchor(event.currentTarget)}><AddOutlined sx={{ fontSize: 18 }} /></HeaderButton>
@@ -243,19 +232,17 @@ const HeaderMenus = observer(function HeaderMenus() {
           </MenuItem>
         )}
         {workspace && <MenuItem dense onClick={() => store.dialogOpen('app-config', { section: 'example' })}><ListItemIcon><ScienceOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Example data…')}</MenuItem>}
-        {/* resource files: a file is opened where it is (External), imported as a copy, or written (doc/dmt_impl_file.md) */}
+        {/* packs, whatever is handed on as a file (doc/dmt_impl_pack.md): opened where it is (External, the main
+            mode), read and taken in, or prepared from nothing chosen; never an entry exporting what the page shows:
+            its own page has Export… */}
         {workspace && <Divider />}
-        {workspace && <FileMenuItem icon={<FileOpenOutlined sx={{ fontSize: 18 }} />} label={t('Open a file as External…')} onClick={fileOpenPick}
+        {workspace && store.tool !== 'check-input' && <FileMenuItem icon={<FileOpenOutlined sx={{ fontSize: 18 }} />} label={t('Open a pack as External…')} onClick={fileOpenPick}
           why={isApp() ? '' : t('A browser gives no path of a file: import it instead, or drop it on the window')} />}
-        {workspace && <FileMenuItem icon={<FileUploadOutlined sx={{ fontSize: 18 }} />} label={t('Import a file…')} onClick={fileImportPick} />}
-        {/* a pack of Migration check input: taken into its workspace here; read by the migration check from its own pages */}
-        {workspace && store.tool === 'check-input' && <FileMenuItem icon={<Inventory2Outlined sx={{ fontSize: 18 }} />} label={t('Import a pack…')} onClick={() => inputPackImportPick()} />}
-        {workspace && store.tool === 'check-input' && <FileMenuItem icon={<Inventory2Outlined sx={{ fontSize: 18 }} />} label={t('Export a pack…')} onClick={() => store.dialogOpen('check-input-pack-export')} />}
+        {workspace && <FileMenuItem icon={<ImportIcon sx={{ fontSize: 18 }} />} label={t('Import a pack…')} onClick={fileImportPick} />}
+        {workspace && <FileMenuItem icon={<ExportIcon sx={{ fontSize: 18 }} />} label={t('Export a pack…')}
+          onClick={() => (store.tool === 'check-input' ? store.dialogOpen('check-input-pack-export') : packExportOpen())} />}
         {/* everything the input tool holds, managed in one panel: made, named, put in order, removed, put into a pack */}
         {workspace && store.tool === 'check-input' && <FileMenuItem icon={<TuneOutlined sx={{ fontSize: 18 }} />} label={t('Manage resources…')} onClick={() => store.dialogOpen('check-input-manage')} />}
-        {workspace && <FileMenuItem icon={<SaveAltOutlined sx={{ fontSize: 18 }} />} label={shownKind ? t('Export {name}…', { name: shownName }) : otherExport ? otherExport.label : t('Export…')}
-          why={shownKind || otherExport ? '' : t('Shown on the page of a resource kept as a file (a database, a connection, a pool, a migration plan, a migration check plan, a diagram, a report), or of an execution: a report of it')}
-          onClick={() => (shownKind ? store.dialogOpen('file-export', { resourceKey: shownKind.key, name: shownName, container: shownKind.container, path: shownPath }) : otherExport.onClick())} />}
         <Divider />
         <MenuItem dense onClick={() => store.dialogOpen('app-config')}><ListItemIcon><TuneOutlined sx={{ fontSize: 18 }} /></ListItemIcon>{t('Settings…')}</MenuItem>
         {/* the shape the app was left in, and its stale entries (doc/dmt_impl_config.md#remembered-state) */}
@@ -265,34 +252,9 @@ const HeaderMenus = observer(function HeaderMenus() {
   );
 });
 
-// the language of the app: a button naming it, and the list of them under it
+// the language of the app: a button naming it, and the list of them under it (the kit's, as every app has it)
 const HeaderLanguage = observer(function HeaderLanguage() {
-  const [anchor, setAnchor] = useState(null);
-  const current = LANGUAGE_LIST.find((one) => one.code === language.code) ?? LANGUAGE_LIST[0];
-  return (
-    <>
-      <Tooltip title={t('Language')} disableInteractive>
-        <ButtonBase onClick={(event) => setAnchor(event.currentTarget)} aria-haspopup="listbox" aria-expanded={Boolean(anchor)}
-          sx={{ ...NO_DRAG, height: 26, pl: 0.75, pr: 0.25, ml: 0.5, gap: 0.5, borderRadius: 1, border: 1, borderColor: 'divider', color: 'text.secondary', fontSize: 12, fontWeight: 500, '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } }}>
-          <TranslateOutlined sx={{ fontSize: 14 }} />
-          {current.short}
-          <ExpandMore sx={{ fontSize: 15, transform: anchor ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
-        </ButtonBase>
-      </Tooltip>
-      <Popover open={Boolean(anchor)} anchorEl={anchor} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { mt: 0.75, p: 0.5, minWidth: 168, border: 1, borderColor: 'divider', boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)' } } }}>
-        <Box role="listbox" aria-label={t('Language')}>
-          {LANGUAGE_LIST.map((one) => (
-            <ButtonBase key={one.code} role="option" aria-selected={one.code === language.code} onClick={() => { setAnchor(null); language.set(one.code); }}
-              sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, px: 1, py: 0.75, borderRadius: 1, fontSize: 13, '&:hover': { bgcolor: 'action.hover' } }}>
-              <Box sx={{ width: 16, display: 'flex' }}>{one.code === language.code && <CheckOutlined sx={{ fontSize: 15 }} />}</Box>
-              <SteadyText isBold={one.code === language.code}>{one.label}</SteadyText>
-            </ButtonBase>
-          ))}
-        </Box>
-      </Popover>
-    </>
-  );
+  return <LanguageButton languageList={LANGUAGE_LIST} code={language.code} onChoose={(code) => language.set(code)} sx={{ ...NO_DRAG, ml: 0.5 }} />;
 });
 
 export const Header = observer(function Header() {

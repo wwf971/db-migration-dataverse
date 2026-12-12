@@ -640,7 +640,7 @@ export function mappingSceneBuild(plan, map, { word }) {
       title: word('Settings'), icon: 'settings', tone: 'violet',
       propertyList: [
         { id: 'name', label: word('Name'), kind: 'text' },
-        { id: 'onMissing', label: word('A value without a pair'), kind: 'enum', values: Object.keys(ON_MISSING_WORD), valueLabels: Object.fromEntries(Object.entries(ON_MISSING_WORD).map(([key, text]) => [key, word(text)])) },
+        { id: 'onMissing', label: word('A value the mapping lacks'), kind: 'enum', values: Object.keys(ON_MISSING_WORD), valueLabels: Object.fromEntries(Object.entries(ON_MISSING_WORD).map(([key, text]) => [key, word(text)])) },
         { id: 'sourceText', label: word('Option set of the source'), kind: 'text', isReadOnly: true },
         { id: 'targetText', label: word('Written as one of'), kind: 'text', isReadOnly: true },
         ...(map.from ? [{ id: 'fromText', label: word('Imported'), kind: 'text', isReadOnly: true, isMultiline: true }] : []),

@@ -12,6 +12,7 @@ import Typography from '@mui/material/Typography';
 import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
 import { ActionButton, FormDialog, KeyValue, SelectField, timeShort } from '@wwf971/react-comp-misc/mui';
 import { NameTickList } from '@wwf971/react-comp-misc/mui/NameTickList.jsx';
+import { PackLock } from '@wwf971/react-comp-misc/mui/PackLock.jsx';
 import { ChoiceCards } from '@wwf971/react-comp-misc/mui/StepDialog.jsx';
 import { isApp } from '../api.js';
 import { base64Of, fileTakerRegister } from '../file/file-act.js';
@@ -52,7 +53,8 @@ export async function checkInputPackPick(into = '') {
 fileTakerRegister(async (source) => {
   if (store.tool !== 'check' || !/\.zip$/i.test(source.path ?? source.name ?? '')) return false;
   const seen = await store.call('check/input/inspect', source).catch(() => null);
-  if (!seen) return false;
+  // a pack holding no resource of the input tool is the main mode's: read as any pack (file/PackDialog.jsx)
+  if (!seen || !seen.resourceList?.length) return false;
   const [, , kind, id] = store.path.split('/');
   store.dialogOpen('check-input-import', { seen, source, into: kind === 'plan' && id ? id : '' });
   return true;
@@ -106,6 +108,8 @@ const CheckInputImport = observer(function CheckInputImport({ seen, source, into
     <FormDialog title={t('Import a pack of the input tool')} width="md" actionLabel={t(isBaseOnly ? 'Import' : mode === 'plan' ? 'Make the plans' : 'Add the actions')} actionIcon={<Inventory2Outlined />} busyKey="check-input-import"
       isDisabled={Boolean(why)} actionWhy={why} onAction={run} onClose={onClose}
       lead={[seen.manifest?.name || seen.fileName, written.time ? t('written {time}', { time: timeShort(written.time) }) : '', seen.manifest?.description].filter(Boolean).join(' · ')}>
+      {/* a locked pack: its lock, or the red warning of one changed since it was locked (doc/dmt_impl_pack.md#the-check) */}
+      <PackLock integrity={seen.integrity} />
       <KeyValue item={INPUT_KIND_LIST.map((kind) => [INPUT_KIND_LABEL_MANY[kind], String(seen.countByKind?.[kind] ?? 0)])} />
       {seen.refusedList.map((one) => <Alert key={one.file} severity="warning" sx={{ py: 0 }}>{t('{file} is not read: {why}', { file: one.file, why: one.why })}</Alert>)}
       {carriedList.length > 0 && (

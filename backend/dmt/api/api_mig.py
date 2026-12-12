@@ -326,10 +326,11 @@ def api_exec_report(ctx, id: str):
     return MigExec(ctx.project, id).report()
 
 
-@api('mig-exec/export', 'the migration execution report written as a file of its own at any moment: with the plan as frozen (isPlan), with the execution as it was and its run folder (isExec, a zip); to path, else for a browser to download')
-def api_exec_export(ctx, id: str, isPlan: bool = False, isExec: bool = False, container: Optional[str] = None, path: Optional[str] = None, fileName: Optional[str] = None):
+@api('mig-exec/export', 'the migration execution report written as a pack of one at any moment: with the plan as frozen (isPlan), with the execution as it was and its run folder (isExec); isLocked: the pack locked; to path, else for a browser to download (pack/download)')
+def api_exec_export(ctx, id: str, isPlan: bool = False, isExec: bool = False, container: Optional[str] = None, path: Optional[str] = None, fileName: Optional[str] = None,
+                    isLocked: bool = False):
     from dmt.mig.mig_report import report_export
-    return report_export(ctx.project, id, isPlan, isExec, container, path, fileName)
+    return report_export(ctx.project, id, isPlan, isExec, container, path, fileName, bool(isLocked))
 
 
 @api('mig-exec/export/size', 'what the execution as it was would add to a report file: its run folder, { fileCount, size, rowCount }')

@@ -137,6 +137,7 @@ export const DiagramList = observer(function DiagramList() {
       action={<>
         <ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('diagram-create')}>{t('New diagram')}</ActionButton>
         <ResourceImportButton />
+        <ResourceExportButton resourceList={diagramList.map((one) => ({ kind: 'diagram', key: one.id, name: one.name, path: `/diagram/${one.id}` }))} />
       </>}>
       <Section>
         {/* in the order a person gives them, those of each data folder among themselves (doc/dmt_core.md#the-order-of-a-list) */}

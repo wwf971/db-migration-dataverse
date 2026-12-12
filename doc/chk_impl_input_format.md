@@ -1,4 +1,4 @@
-<!-- The fixed format of the resources of Migration check input: dmt.check-input/1. What a file of each kind (a migration check plan kept in versions, a single one, a check action, a scope, an option set mapping) may hold, key by key; how a resource names another; a pack (dmt.check-input-pack/1); the rules a change of the format keeps, so a file written once is read by every version after it. The tool writing them: chk_impl_input.md. Parent document: chk_impl.md -->
+<!-- The fixed format of the resources of Migration check input: dmt.check-input/1. What a file of each kind (a migration check plan kept in versions, a single one, a check action, a scope, an option set mapping) may hold, key by key; how a resource names another; a pack (dmt.pack/1, the container of every tool; dmt.check-input-pack/1 before); the rules a change of the format keeps, so a file written once is read by every version after it. The tool writing them: chk_impl_input.md. Parent document: chk_impl.md -->
 
 # The Input Format: `dmt.check-input/1`
 
@@ -167,14 +167,13 @@ onMissing: fail              # a source value the list lacks: fail (the row cann
 
 ## A pack
 
-**What a person chose of the input workspace, written as one zip they send** (`dmt.check-input-pack/1`, `input_pack.py`):
+**What a person chose of the input workspace, written as one zip they send: a pack, the container every tool writes** (`dmt.pack/1`, [dmt_impl_pack.md](dmt_impl_pack.md); its resources of the tool written by `input_pack.py`):
 
 ```text
 {name}.zip
-  pack.yaml               { format: dmt.check-input-pack/1, name, description,
-                            written: { time, by, version },
-                            resourceList: [{ kind, id, name, file }],
-                            entryList: [{ type, kind, id, name, file }] }
+  pack.yaml               { format: dmt.pack/1, name, description, written: { time, by, version },
+                            entryList: [{ type, kind, id, name, file }], lock? }
+  lock.yaml               a locked pack: the hash of every other file (dmt_impl_pack.md#a-locked-pack)
   versioned-plan/{id}.yaml  a versioned plan, its history in it
   plan/{id}.yaml          each resource as its file in the input workspace
   action/{id}.yaml
@@ -185,8 +184,10 @@ onMissing: fail              # a source value the list lacks: fail (the row cann
 ```
 
 - **The files are the truth, the manifest a table of contents**: a resource the manifest names and the zip lacks (or the reverse) is a note, never a refusal.
-- **`entryList` says everything the pack holds, in the order the person put it, each under the name it was given for the pack** (`type`: `input`, a resource of the tool; `resource`, a base resource; `plugin`, a thing of a plugin: [Entries](chk_impl_input.md#entries)). `resourceList` says the resources of the tool alone, as every version wrote it. A pack without `entryList` is read in the order of its kinds.
-- **Beside the resources of the tool it may carry files of two other formats**, each read by what owns the format and never by this one: a base resource under `resource/` (a connection, a pool, a database with what was read of it, a scope of a database), a thing of a plugin under `plugin/`. They are additions of `/1`: a reader that does not know them leaves them out with a note, as it does any entry that is no resource.
+- **`entryList` says everything the pack holds, in the order the person put it, each under the name it was given for the pack** (`type`: `input`, a resource of the tool; `resource`, a base resource; `plugin`, a thing of a plugin: [Entries](chk_impl_input.md#entries)). A pack without `entryList` is read in the order of its kinds.
+- **A pack of the format before, `dmt.check-input-pack/1`**, has the same layout (its `resourceList` the resources of the tool alone) and is read as one; a later number of either is refused, saying to update the tool. The resources of the tool inside keep their fixed format, `dmt.check-input/1`, whatever the container.
+- **Beside the resources of the tool it may carry files of two other formats**, each read by what owns the format and never by this one: a base resource under `resource/` (a connection, a pool, a database with what was read of it, a scope of a database), a thing of a plugin under `plugin/`. A reader that does not know them leaves them out with a note, as it does any entry that is no resource.
+- **A pack may be locked** (`isLocked` of `check-input/pack/export`): then every reader checks the hash of every file and says, in red, when one does not hold: the input tool, the Migration check (*From an input pack…*), the Migration check execution tool ([The check](dmt_impl_pack.md#the-check)). A locked pack is never changed; only an unlocked copy of it is made.
 - **Read entry by entry**: a file the format refuses is said with why and the others are read; an entry that is no resource is a note.
 - **Refused whole**: no zip, no `pack.yaml`, a manifest of another format or of a later number, an entry naming a place outside the pack.
 - What a resource of a pack names and the pack lacks is said by whoever reads it, and nothing is refused for it.

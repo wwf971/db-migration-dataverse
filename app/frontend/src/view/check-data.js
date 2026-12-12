@@ -287,11 +287,14 @@ export const BATCH_STATE_LIST = [
   { id: 'running', label: 'going', tone: 'blue', look: 'pulse' },
   { id: 'clean', label: 'done, every row the same', tone: 'green', look: 'fill' },
   { id: 'problem', label: 'done, with rows that are not the same', tone: 'amber', look: 'stripe' },
+  { id: 'retry', label: 'failed, to be tried again', tone: 'red', look: 'soft' },
   { id: 'failed', label: 'failed', tone: 'red', look: 'fill' },
 ];
 
-// batch: { state, result?: { count } } of an execution, or { state, count } of a receipt
+// batch: { state, result?: { count }, error? } of an execution, or { state, count } of a receipt. A batch waiting
+// again after an attempt failed (its error kept) is taken, once its wait is over, before the batches after it
 export function batchStateOf(batch) {
+  if (batch.state === 'pending' && batch.error) return 'retry';
   if (batch.state !== 'done') return ['running', 'failed'].includes(batch.state) ? batch.state : 'pending';
   const count = batch.count ?? batch.result?.count ?? {};
   if (count.sourceCount !== undefined) return count.sourceCount === count.targetCount ? 'clean' : 'problem';
@@ -337,7 +340,29 @@ export function actionStatusPartList(action, word = (text) => text) {
 // the blocks of the map of an execution, as a table (BlockMap columnTitle): a row an action (its name over
 // its two tables, its status, a block per batch). A row count has no batches by nature: said in their place
 export const CHECK_BLOCK_COLUMN = { name: 'Check action', status: 'Status', block: 'Batches' };
-export function checkBlockMap(actionList, word = (text) => text) {
+// the workers on each batch going, by `${action}\t${index}`: their labels, and the place of the first of them
+// among the workers of its database (1, 2, …: as the map of workers lists them), drawn on the block
+function workerOnBatchBy(workerList) {
+  const placeBy = new Map();
+  const countBy = new Map();
+  for (const worker of workerList ?? []) {
+    countBy.set(worker.param, (countBy.get(worker.param) ?? 0) + 1);
+    placeBy.set(worker.id, countBy.get(worker.param));
+  }
+  const out = new Map();
+  for (const worker of workerList ?? []) {
+    if (worker.doing?.kind !== 'batch') continue;
+    const key = `${worker.doing.action}\t${worker.doing.index}`;
+    const one = out.get(key) ?? { mark: String(placeBy.get(worker.id)), labelList: [] };
+    one.labelList.push(worker.label || worker.connectionName || worker.id);
+    out.set(key, one);
+  }
+  return out;
+}
+
+// workerList (optional): the workers of the run going (check/exec/get), whose numbers are drawn on the batches they work on
+export function checkBlockMap(actionList, word = (text) => text, workerList = []) {
+  const workerOnBatch = workerOnBatchBy(workerList);
   return [{
     id: 'batches',
     groupList: (actionList ?? []).map((action) => ({
@@ -348,9 +373,11 @@ export function checkBlockMap(actionList, word = (text) => text) {
       // (the one pass of a row count is no batch of rows: it is not drawn as a block, nor counted in the legend)
       blockList: (action.kind === 'row-count' ? [] : action.batchList ?? []).map((batch) => {
         const count = batch.count ?? batch.result?.count ?? {};
+        const state = batchStateOf(batch);
+        const worker = state === 'running' ? workerOnBatch.get(`${action.id}\t${batch.index}`) : undefined;
         return {
-          id: String(batch.index), state: batchStateOf(batch), title: word('Batch {index} of {count}', { index: batch.index + 1, count: action.batchList.length }),
-          fieldList: [{ label: 'Rows', value: batch.rowCount ?? count.read }, { label: 'Filtered out', value: count.filtered || undefined }, { label: 'Left out by the target', value: count.filteredTarget || undefined },
+          id: String(batch.index), state, mark: worker?.mark, title: word('Batch {index} of {count}', { index: batch.index + 1, count: action.batchList.length }),
+          fieldList: [{ label: 'Workers', value: worker ? worker.labelList.join(', ') : undefined }, { label: 'Rows', value: batch.rowCount ?? count.read }, { label: 'Filtered out', value: count.filtered || undefined }, { label: 'Left out by the target', value: count.filteredTarget || undefined },
             ...OUTCOME_LIST.map((key) => ({ label: OUTCOME_LABEL[key], value: count[key] || undefined })), { label: 'Error', value: batch.error ? String(batch.error).slice(0, 200) : undefined }],
         };
       }),

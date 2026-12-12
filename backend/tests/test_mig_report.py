@@ -1,8 +1,8 @@
 """The migration execution report (doc/dmt_core_mig_exec.md#its-report): built at any state of its execution
 (before any run, paused, over), what the runs did told from the journal (the runs, the log, every error
 met, the records that failed or are in conflict), kept as an item once the execution is over; written as
-a file of its own with the plan as frozen and the execution as it was (its run folder), read again as a
-resource of its own, read only, naming nothing (doc/dmt_impl_execution.md#a-report-as-a-file)."""
+a pack of one (doc/dmt_impl_pack.md) with the plan as frozen and the execution as it was (its run folder),
+read again as a resource of its own, read only, naming nothing (doc/dmt_impl_execution.md#a-report-as-a-file)."""
 from __future__ import annotations
 
 import os
@@ -10,7 +10,7 @@ import shutil
 import tempfile
 import unittest
 
-from tests.fixture import ExampleProject
+from tests.fixture import ExampleProject, entry_read
 from tests.test_pipeline import OUTCOME_EXPECTED
 
 from dmt.api.registry import ApiContext, api_call
@@ -85,11 +85,15 @@ class TestReportFile(ReportCase):
         one.run({'stepLimit': 20})
         size = self.call('mig-exec/export/size', id=one.id)
         self.assertGreater(size['fileCount'], 1)
-        # one YAML file carries no files: refused with the execution
-        self.assertNotEqual(api_call('mig-exec/export', {'id': one.id, 'isExec': True, 'path': os.path.join(self.out, 'r.yaml')}, ApiContext(self.project.root))['code'], 0)
+        # one YAML file carries no files: with the execution, the entry is a zip whatever was asked
+        asked = self.call('mig-exec/export', id=one.id, isExec=True, container='yaml', path=os.path.join(self.out, 'r.zip'))
+        self.assertEqual((asked['container'], asked['entryContainer']), ('pack', 'zip'))
         path = os.path.join(self.out, 'report.zip')
         written = self.call('mig-exec/export', id=one.id, isPlan=True, isExec=True, path=path)
-        self.assertEqual((written['container'], written['state']), ('zip', 'paused'))
+        self.assertEqual((written['container'], written['entryContainer'], written['state']), ('pack', 'zip', 'paused'))
+        pack, container, _name = entry_read(path)
+        self.assertEqual((pack['kind'], container, [item['part'] for item in pack['itemList']]), ('mig-report', 'zip', ['', '.plan', '.exec']))
+        self.assertEqual(len(pack['fileList']), size['fileCount'])
         opened = self.call('file/open', path=path)
         key = opened['key']
         read = self.call('mig-report/get', key=key)
@@ -104,15 +108,22 @@ class TestReportFile(ReportCase):
         done = next(action_id for action_id, info in held['view']['actionById'].items() if info['status'] == 'done' and action_id.startswith('migrate.'))
         self.assertGreater(self.call('mig-report/outcome/list', key=key, action=done)['total'], 0)
         # read only: saved, refused; listed under /mig-report
-        self.assertNotEqual(api_call('file/save', {'id': opened['id']}, ApiContext(self.project.root))['code'], 0)
+        self.assertTrue(opened['isReadOnly'])
+        refused = api_call('file/save', {'key': key}, ApiContext(self.project.root))
+        self.assertNotEqual(refused['code'], 0)
+        self.assertIn('read only', refused['message'])
         self.assertIn(key, [one_report['key'] for one_report in self.call('mig-report/list')['reportList']])
         self.assertIn(f'/mig-report/{key}/exec', {node['path'] for node in self.call('project/graph')['nodeList']})
 
     def test_written_alone_and_imported(self):
         one = self.made()
         written = self.call('mig-exec/export', id=one.id, container='yaml')
-        self.assertEqual(written['container'], 'yaml')
-        key = self.call('file/import', path=self.project.path('export', 'resource', written['exportId'] + '.yaml'))['key']
+        self.assertEqual((written['container'], written['entryContainer']), ('pack', 'yaml'))
+        path = self.project.path('export', 'pack', written['exportId'] + '.zip')
+        self.assertEqual(entry_read(path)[1], 'yaml')
+        made = self.call('pack/import', path=path)['importedList'][0]
+        self.assertEqual((made['kind'], made['state']), ('mig-report', 'added'))
+        key = made['id']
         self.assertEqual(self.call('mig-report/get', key=key)['state'], 'before')
         self.assertNotEqual(api_call('mig-report/plan', {'key': key}, ApiContext(self.project.root))['code'], 0)
         self.call('mig-report/remove', key=key)

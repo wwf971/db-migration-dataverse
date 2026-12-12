@@ -13,8 +13,7 @@ import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import GridOnOutlined from '@mui/icons-material/GridOnOutlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
-import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
-import { ActionButton, ActionMenu, Page, ResourceIcon, Section, StatusChip, TwoLine } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, ActionMenu, ExportIcon, Page, ResourceIcon, Section, StatusChip, TwoLine } from '@wwf971/react-comp-misc/mui';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { inputDuplicate } from './check-input-act.js';
@@ -51,7 +50,7 @@ export function InputPageAction({ detail }) {
   return (
     <>
       <ActionButton icon={<GridOnOutlined />} onClick={() => store.dialogOpen('check-input-excel', { resource: { ...resource, nameShown: detail.nameShown } })}>Excel…</ActionButton>
-      <ActionButton icon={<SaveAltOutlined />} onClick={() => store.dialogOpen('check-input-pack-export', { chosenList: [{ kind: resource.kind, id: resource.id }], name })}>Export…</ActionButton>
+      <ActionButton icon={<ExportIcon />} onClick={() => store.dialogOpen('check-input-pack-export', { chosenList: [{ kind: resource.kind, id: resource.id }], name })}>Export…</ActionButton>
       <InputMoreMenu kind={resource.kind} id={resource.id} name={name} usedByList={detail.usedByList} />
     </>
   );

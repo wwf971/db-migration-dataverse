@@ -284,17 +284,19 @@ class TestTable(DependCase):
 
 class TestFile(DependCase):
     def test_a_plan_in_a_file_holds_its_tables_and_is_saved_into_it(self):
-        """a plan exported holds its own tables: opened as External elsewhere, it is resolved from them,
-        saved into its file (its one version), and asked for no new version"""
+        """a plan exported (a pack of one) holds its own tables: opened as External elsewhere, it is resolved from
+        them, saved into its pack (its one version), and asked for no new version"""
         import os
+        import shutil
         import tempfile
-        from dmt.file.file_pack import pack_read
+        from tests.fixture import entry_read
         pid = self.plan_of_area()
         plan_save(self.project, pid)
         out = tempfile.mkdtemp(prefix='dmt-test-plan-file-')
-        path = os.path.join(out, 'areas.yaml')
-        self.call('file/export', key=pid, path=path)
-        document = pack_read(path)[0]['itemList'][0]['data']
+        self.addCleanup(shutil.rmtree, out, True)
+        path = os.path.join(out, 'areas.zip')
+        self.call('pack/export', entryList=[{'type': 'resource', 'kind': 'check-plan', 'id': pid}], path=path)
+        document = entry_read(path)[0]['itemList'][0]['data']
         self.assertEqual(sorted(table['param'] for table in document['tableList']), ['source', 'target'])
         plan_remove(self.project, pid)
         key = self.call('file/open', path=path, tool='check')['key']
@@ -309,7 +311,7 @@ class TestFile(DependCase):
         saved = plan_save(self.project, key)
         self.assertFalse(saved['version']['isDirty'])
         self.assertFalse(self.call('file/get', key=key)['isUnsaved'])
-        written = pack_read(path)[0]['itemList'][0]['data']
+        written = entry_read(path)[0]['itemList'][0]['data']
         self.assertEqual(len(next(table for table in written['tableList'] if table['id'] == target['id'])['versionList']), 2)
         # an execution of it locks nothing of the file, and runs
         made = exec_create(self.project, key)

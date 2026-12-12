@@ -103,10 +103,16 @@ fn yaml_time_quote(text: &str) -> String {
     regex.replace_all(text, "$1'$2'").into_owned()
 }
 
+/// a value as YAML, its times quoted
+pub fn yaml_text(value: &Value) -> Result<String> {
+    let text = serde_yaml::to_string(value).map_err(|error| external(format!("a value could not be written as YAML: {error}")))?;
+    Ok(yaml_time_quote(&text))
+}
+
 pub fn yaml_write(path: &Path, value: &Value, header: &str) -> Result<()> {
-    let text = serde_yaml::to_string(value).map_err(|error| external(format!("{} could not be written as YAML: {error}", path.display())))?;
+    let text = yaml_text(value).map_err(|error| external(format!("{}: {}", path.display(), error.message)))?;
     let comment: String = header.lines().map(|line| format!("# {line}\n")).collect();
-    file_write(path, format!("{comment}{}", yaml_time_quote(&text)).as_bytes())
+    file_write(path, format!("{comment}{text}").as_bytes())
 }
 
 pub fn json_write(path: &Path, value: &Value) -> Result<()> {

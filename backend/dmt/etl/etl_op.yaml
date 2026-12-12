@@ -192,7 +192,7 @@ opList:
     isOffered: false
     paramList:
       - { key: map, label: 'Values (from=to, …)', type: map, isRequired: true }
-      - { key: onMissing, label: A value the map lacks, type: text }
+      - { key: onMissing, label: A value the mapping lacks, type: text }
     does: 'a value written as another by a table { from: to }: what an option set mapping becomes; a value the table lacks fails the row, is written empty (null) or kept (keep)'
     example: { in: 2, out: 20, step: { map: { '1': 10, '2': 20 } } }
   - id: mapping

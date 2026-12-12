@@ -175,7 +175,7 @@ The database may be removed the moment after: an action is as it was (`test_a_ta
 | an action | its sheet: ■ アクションの情報 · ■ 比べる行の条件 (the groups drawn as a tree) · ■ 列の対応 (a row per setting of a rule, the rest merged down); 選択肢の対応 when a rule goes through a mapping |
 | a scope, a mapping | its sheet |
 
-Beside a sheet stand the tables of the values it may hold (種類, 行の特定方法, 比べる行, 条件, 比べ方, 変換, 対応がない値). In Japanese or English (`language`). It is written for people to read and review: nothing reads a workbook back.
+Beside a sheet stand the tables of the values it may hold (種類, 行の特定方法, 比べる行, 条件, 比べ方, 変換, 対応表にない値). In Japanese or English (`language`). It is written for people to read and review: nothing reads a workbook back.
 
 ## Plugins
 

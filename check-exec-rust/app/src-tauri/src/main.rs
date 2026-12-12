@@ -53,12 +53,20 @@ fn window_make(app: &tauri::App) -> tauri::Result<()> {
 }
 
 fn main() {
+    let api = Arc::new(Api::new());
+    let api_at_exit = Arc::clone(&api);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(Arc::new(Api::new()))
+        .manage(api)
         .invoke_handler(tauri::generate_handler![api_call])
         .setup(|app| Ok(window_make(app)?))
-        .run(tauri::generate_context!())
-        .expect("the window of the Migration check execution tool could not be opened");
+        .build(tauri::generate_context!())
+        .expect("the window of the Migration check execution tool could not be opened")
+        // as it ends: what the tool put into the temporary folder of the system removed
+        .run(move |_, event| {
+            if let tauri::RunEvent::Exit = event {
+                api_at_exit.exit();
+            }
+        });
 }

@@ -7,7 +7,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
-import { ActionButton, FormDialog, SelectField, timeShort } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, ExportIcon, FormDialog, SelectField, timeShort } from '@wwf971/react-comp-misc/mui';
 import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
 import { language, t } from '../i18n.js';
 import { store } from '../store.js';
@@ -112,7 +112,7 @@ const ExcelDialog = observer(function ExcelDialog({ database, onClose }) {
   return (
     <FormDialog title={t(TITLE)} width="md" onClose={onClose} isCloseDisabled={busy}
       lead={t('Choose a saved scan version. No database connection is used unless you choose to scan again first.')}
-      busyKey={busyKey} actionLabel={t('Export Excel')} actionIcon={<FileDownloadOutlined />} onAction={submit}
+      busyKey={busyKey} actionLabel={t('Export Excel')} actionIcon={<ExportIcon />} onAction={submit}
       isDisabled={!input || !selected.length || !kindsUsed.length || Boolean(fileNameError) || (refresh ? !input.canScan : !chosen || isColumnsMissing)}
       actionWhy={!input ? t('Reading…') : !selected.length ? t('Include at least one column.') : !kindsUsed.length ? t('Include global or local option sets.') : fileNameError ? t('The name of the file is not right yet.')
         : refresh && !input.canScan ? t('The database is reached by no connection yet: bind one on its page.') : !chosen ? t('Choose a saved scan version first.') : t('This version cannot fill “Used in”: choose another, or leave the column out.')}>
@@ -165,7 +165,7 @@ const ExcelDialog = observer(function ExcelDialog({ database, onClose }) {
 
 export const optionSetExcel = {
   id: 'option-set-excel',
-  actions: [{ id: 'database.option-sets.export', resource: 'database', slot: 'option-sets', label: 'Export as Excel', dialog: 'option-set-excel', icon: <FileDownloadOutlined /> }],
+  actions: [{ id: 'database.option-sets.export', resource: 'database', slot: 'option-sets', label: 'Export as Excel', dialog: 'option-set-excel', icon: <ExportIcon /> }],
   dialogs: { 'option-set-excel': ExcelDialog },
   messageComponents: { 'option-set-excel': ExcelResult },
 };

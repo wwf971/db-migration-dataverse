@@ -37,6 +37,44 @@ export function actionTone(action) {
   return 'pending';
 }
 
+// the states of a batch as a block of the map of an action's batches (BlockMap of the kit, as the
+// Migration check draws them): where the engine says it is, a done one with rows that are not the same apart
+export const BATCH_STATE_LIST = [
+  { id: 'pending', label: 'waiting', tone: 'slate', look: 'outline' },
+  { id: 'running', label: 'going', tone: 'blue', look: 'pulse' },
+  { id: 'clean', label: 'done, every row the same', tone: 'green', look: 'fill' },
+  { id: 'problem', label: 'done, with rows that are not the same', tone: 'amber', look: 'stripe' },
+  { id: 'retry', label: 'failed, to be tried again', tone: 'red', look: 'soft' },
+  { id: 'failed', label: 'failed', tone: 'red', look: 'fill' },
+  { id: 'stopped', label: 'stopped', tone: 'slate', look: 'soft' },
+];
+
+export function batchStateOf(batch) {
+  // waiting again after an attempt failed: its wait (2 s, 4 s, …), then the next free worker takes it before the later ones
+  if (batch.state === 'pending' && (batch.error || (batch.attemptList ?? []).some((one) => one.state === 'failed'))) return 'retry';
+  if (batch.state !== 'done') return ['running', 'failed', 'stopped'].includes(batch.state) ? batch.state : 'pending';
+  const count = batch.count ?? {};
+  return OUTCOME_PROBLEM_LIST.some((one) => Number(count[one.id] ?? 0) > 0) ? 'problem' : 'clean';
+}
+
+// the name a person knows a column of an action by, as the plan describes its table (the display name
+// of the target column, else of the source one); '' when the plan gives none
+export function columnNameOf(action, logical) {
+  const ruleList = action?.spec?.columnList ?? [];
+  const rule = ruleList.find((one) => one.target === logical) ?? ruleList.find((one) => one.source === logical);
+  const name = !rule ? '' : rule.target === logical ? rule.targetName : rule.sourceName;
+  return name && name !== logical ? name : '';
+}
+
+// a column in one line: its display name, its logical name after it
+export const columnText = (action, logical) => {
+  const name = columnNameOf(action, logical);
+  return name ? `${name} (${logical})` : String(logical ?? '');
+};
+
+// whence the workers of a connection come (core throughput.rs: said | hint | default)
+export const workerFromSaid = (from) => ({ said: 'said', hint: 'as the database recommends', default: 'the default' }[from] ?? from ?? '');
+
 export const TONE_COLOR = { pending: 'action.disabledBackground', running: 'info.main', clean: 'success.main', unclean: 'warning.main', failed: 'error.main', stopped: 'text.disabled' };
 
 // a hash as a person reads it: its first 12 characters
@@ -66,9 +104,9 @@ const valueShown = (value) => (value === null || value === undefined ? '–' : t
 
 // Why a row was not judged, in the language shown: by its cause and what the cause concerns
 // (doc/chk_impl_action.md#a-row-not-judged); a row saying no cause says its reason as the core wrote it
-export function notJudgedSaid(row) {
+export function notJudgedSaid(row, action) {
   const step = row.step ? row.step.name || said(OP_LABEL[row.step.op] ?? row.step.op ?? '') : '';
-  const about = { column: row.column ?? '', value: valueShown(row.value), step, columns: (row.columnList ?? []).join(', '), record: row.record ?? '', table: row.table ?? '' };
+  const about = { column: row.column ? columnText(action, row.column) : '', value: valueShown(row.value), step, columns: (row.columnList ?? []).map((one) => columnText(action, one)).join(', '), record: row.record ?? '', table: row.table ?? '' };
   if (row.cause === 'key-not-made') return t('Its key could not be made: {column} = {value}, refused by {step}', about);
   if (row.cause === 'key-empty') return t('Its key is empty: {columns}', about);
   if (row.cause === 'step-refused') return t('A step refused its value: {column} = {value}, refused by {step}', about);

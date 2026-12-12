@@ -8,6 +8,7 @@
 //!                                                 a plan run whole, action after action
 //! chkexec examine DIR                             an output folder read and held against its plan
 //! chkexec export DIR --out FILE [--format xlsx|json] [--language ja]
+//! chkexec pack-check FILE                         a pack held against its lock, as JSON (exit 1: locked and changed since)
 //! chkexec serve [--port N]                        the apis over http, for the page in a browser (feature dev-server)
 //! ```
 
@@ -213,9 +214,18 @@ fn main() {
             println!("{}", serde_json::to_string_pretty(&said).unwrap_or_default());
             0
         }
+        Some("pack-check") => {
+            let Some(file) = rest.first() else {
+                eprintln!("chkexec pack-check FILE");
+                std::process::exit(2)
+            };
+            let said = ask(&Api::new(), "pack/check", json!({ "path": absolute(file) }));
+            println!("{}", serde_json::to_string_pretty(&said).unwrap_or_default());
+            if said["isLocked"] == json!(true) && said["isIntact"] != json!(true) { 1 } else { 0 }
+        }
         Some("serve") => serve(rest),
         _ => {
-            eprintln!("chkexec call | run | examine | export | serve (doc/chk_impl_exec_tool.md#the-command-line)");
+            eprintln!("chkexec call | run | examine | export | pack-check | serve (doc/chk_impl_exec_tool.md#the-command-line)");
             2
         }
     };

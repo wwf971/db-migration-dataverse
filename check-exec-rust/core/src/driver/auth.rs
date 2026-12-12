@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use super::DriverError;
 use super::connection::{ConnectionConfig, SecretMap};
+use crate::throughput::Throughput;
 use crate::value::text_at;
 
 /// the app a sign-in is made as, when the connection names none: the public client Microsoft
@@ -58,6 +59,10 @@ pub struct Connection {
     secret: Mutex<SecretMap>,
     token: Mutex<Option<(String, Instant)>>,
     pub stat: Stat,
+    /// how much a run asks of it at once (throughput.rs): as its file says, changed in the window
+    throughput: Mutex<Throughput>,
+    /// the parallelism its database recommends, as it answered who the connection is (x-ms-dop-hint)
+    dop_hint: Mutex<Option<usize>>,
 }
 
 fn http_client() -> Result<reqwest::blocking::Client, DriverError> {
@@ -69,7 +74,28 @@ fn http_client() -> Result<reqwest::blocking::Client, DriverError> {
 
 impl Connection {
     pub fn new(config: ConnectionConfig, secret: SecretMap) -> Connection {
-        Connection { config, secret: Mutex::new(secret), token: Mutex::new(None), stat: Stat::default() }
+        let throughput = Throughput::of_option(&config.option);
+        Connection { config, secret: Mutex::new(secret), token: Mutex::new(None), stat: Stat::default(), throughput: Mutex::new(throughput), dop_hint: Mutex::new(None) }
+    }
+
+    pub fn throughput(&self) -> Throughput {
+        self.throughput.lock().map(|said| *said).unwrap_or_default()
+    }
+
+    pub fn throughput_set(&self, throughput: Throughput) {
+        if let Ok(mut said) = self.throughput.lock() {
+            *said = throughput;
+        }
+    }
+
+    pub fn dop_hint(&self) -> Option<usize> {
+        self.dop_hint.lock().ok().and_then(|said| *said)
+    }
+
+    pub fn dop_hint_set(&self, hint: Option<usize>) {
+        if let Ok(mut said) = self.dop_hint.lock() {
+            *said = hint;
+        }
     }
 
     pub fn secret_get(&self, key: &str) -> Option<String> {

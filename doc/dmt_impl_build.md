@@ -152,7 +152,7 @@ One folder per target and per version, `app/icon/{target}/{YYYYMMDD}/`: the icon
 
 ## The Migration check execution tool
 
-**It is not a build target of the app and shares nothing of this build**: a Rust workspace of its own in `check-exec-rust/`, its window Tauri, built into **one file** by `check-exec-rust/app/script-build/run-build.js` (`win`: cross-compiled on macOS; `mac`), with no Electron, no python and no data folder. Its build, what it needs and what the machine needs: [chk_impl_exec_tool.md](chk_impl_exec_tool.md#building-and-delivering). It takes from here the icon script, the rule that a file made again with the same bytes keeps its time, and where a build is delivered.
+**It is not a build target of the app and shares nothing of this build**: a Rust workspace of its own in `check-exec-rust/`, its window Tauri, built into **one file** by `check-exec-rust/app/script-build/run-build.js` (`win`: cross-compiled on macOS; `mac`), with no Electron, no python and no data folder. Its build, what it needs and what the machine needs: [chk_impl_exec_tool.md](chk_impl_exec_tool.md#building-and-delivering). It takes from here the icon script, the rule that a file made again with the same bytes keeps its time, and where a build is delivered. `launch-dev dmt-win` builds and sends it after the app's build targets; the tools named after it, only those (`launch-dev dmt-win check-exec`: it alone; `launch-dev dmt-win sql2fetchxml`: that build target alone, without it).
 
 ## Delivering a build to a test machine
 

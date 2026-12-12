@@ -403,10 +403,10 @@ class TestExecution(CheckCase):
         self.assertEqual([line['kind'] for line in report['logList']][:2], ['made', 'run-start'])
         self.assertEqual(report['logList'][-1]['kind'], 'run-end')
         self.assertEqual(report['errorList'], [])
-        # written as a file of its own (tests/test_check_report.py says the rest): for a browser, into the export folder
-        from dmt.file.file_pack import pack_read
+        # written as a pack of its own (tests/test_check_report.py says the rest): for a browser, into the export folder
+        from tests.fixture import entry_read
         out = self.call('check/exec/export', id=made['id'], container='yaml')
-        pack, container, _data = pack_read(self.project.path('export', 'resource', out['exportId'] + '.yaml'))
+        pack, container, _name = entry_read(self.project.path('export', 'pack', out['exportId'] + '.zip'))
         self.assertEqual((pack['kind'], container, out['isComplete']), ('check-report', 'yaml', True))
         self.assertEqual(pack['itemList'][0]['data']['actionList'][0]['count'], report['actionList'][0]['count'])
         self.assertEqual(pack['itemList'][0]['data']['exec']['key'], made['id'])

@@ -18,11 +18,10 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import BookmarkAddOutlined from '@mui/icons-material/BookmarkAddOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
-import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import KeyOutlined from '@mui/icons-material/KeyOutlined';
 import StopOutlined from '@mui/icons-material/StopOutlined';
 import TableChartOutlined from '@mui/icons-material/TableChartOutlined';
-import { ActionButton, DataTable, DetailDialog, Empty, FormDialog, FormStack, StatusChip, TwoLine, timeShort, useInterval } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, DataTable, DetailDialog, Empty, ExportIcon, FormDialog, FormStack, StatusChip, TwoLine, timeShort, useInterval } from '@wwf971/react-comp-misc/mui';
 import { FactTile, FactTileGrid } from '@wwf971/react-comp-misc/mui/FactTile.jsx';
 import { PagerBar } from '@wwf971/react-comp-misc/mui/PagerBar.jsx';
 import { store } from '../../store.js';
@@ -157,7 +156,7 @@ export const ResultView = observer(function ResultView({ ctx, resultId, isKeptPa
           <ActionButton size="small" icon={<BookmarkAddOutlined />} disabled={isRunning || result.state === 'failed'} disabledWhy={isRunning ? t('It is still running: a moment.') : t('A run that failed holds nothing to keep.')}
             onClick={() => store.dialogOpen('plugin-compare-keep', { ctx, result })}>Keep this result…</ActionButton>
         )}
-        <ActionButton size="small" icon={<FileDownloadOutlined />} disabled={isRunning || result.state === 'failed'} disabledWhy={whyNot} onClick={() => store.dialogOpen('plugin-compare-excel', { ctx, result })}>Excel…</ActionButton>
+        <ActionButton size="small" icon={<ExportIcon />} disabled={isRunning || result.state === 'failed'} disabledWhy={whyNot} onClick={() => store.dialogOpen('plugin-compare-excel', { ctx, result })}>Excel…</ActionButton>
       </Stack>
       {isRunning && <LinearProgress variant={result.progress?.total ? 'determinate' : 'indeterminate'} value={result.progress?.total ? Math.min(100, (100 * (result.progress.done ?? 0)) / result.progress.total) : undefined} />}
       {result.state === 'failed' && <Typography variant="body2" color="error" sx={{ overflowWrap: 'anywhere' }}>{t('The run failed: {why}', { why: result.error ?? '' })}</Typography>}
@@ -235,7 +234,7 @@ function ResultKeep({ ctx, result, onClose }) {
 const ResultExcel = observer(function ResultExcel({ ctx, result, onClose }) {
   const language = uiState.get('plugin.excelLanguage');
   return (
-    <FormDialog title={t('Export as Excel')} actionLabel={t('Export')} actionIcon={<FileDownloadOutlined />} busyKey="plugin-compare-excel" onAction={() => resultExcel(ctx, result, language)} onClose={onClose}
+    <FormDialog title={t('Export as Excel')} actionLabel={t('Export')} actionIcon={<ExportIcon />} busyKey="plugin-compare-excel" onAction={() => resultExcel(ctx, result, language)} onClose={onClose}
       lead={t('A workbook of this result: what was compared and found, a sheet of rows per outcome (the cells that differ filled), and the comparison as it was when it ran.')}>
       <FormStack>
         <ExcelLanguageField value={language} onChange={(next) => uiState.set('plugin.excelLanguage', next)} />

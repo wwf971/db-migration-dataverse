@@ -19,11 +19,11 @@ import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import ErrorOutlineOutlined from '@mui/icons-material/ErrorOutlineOutlined';
 import PlayArrowRounded from '@mui/icons-material/PlayArrowRounded';
 import { ActionButton, SelectField } from '@wwf971/react-comp-misc/mui';
-import { NumberField } from '@wwf971/react-comp-misc/mui/NumberField.jsx';
 import { filePick, folderPick, isWindow } from '../api.js';
 import { t } from '../i18n.js';
 import { connectionAdd, connectionRemove, connectionSecretSet, connectionTest, outDirSet, planChoose, planOpen, runStart, startWhyList, store } from '../store.js';
-import { hashShort } from './words.js';
+import { hashShort, numberText, workerFromSaid } from './words.js';
+import { PackLockAlert, PackLockLine } from './PackLock.jsx';
 
 // a step of the setup: its number, what it is, what is set of it
 const StepCard = observer(function StepCard({ number, title, lead, action, children }) {
@@ -76,6 +76,9 @@ const PlanStep = observer(function PlanStep() {
       <PathField value={plan?.file.path ?? ''} label="Check plan file" busyKey="plan" onCommit={(path) => path && planOpen(path)} onChoose={choose} />
       {plan && (
         <Box sx={{ mt: 1.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
+          {/* a pack and its lock: changed since it was locked, a red warning above the rest; intact, a quiet line */}
+          <PackLockAlert integrity={plan.file.integrity} />
+          <PackLockLine integrity={plan.file.integrity} />
           {plan.planList.length > 1 && (
             <SelectField label={t('Plan of the file')} value={chosen ? `${chosen.kind}:${chosen.id}` : ''} emptyLabel={t('Choose a plan')}
               optionList={plan.planList.map((one) => ({ value: `${one.kind}:${one.id}`, label: `${one.name || one.id}${one.kind === 'plan' ? ` (${t('single')})` : ''}` }))}
@@ -143,6 +146,23 @@ const SecretField = observer(function SecretField({ connection, name }) {
   );
 });
 
+// how much a run asks of the connection's database: the batches it carries at once, the rows a request
+// reads; changed in a dialog
+const ThroughputLine = observer(function ThroughputLine({ connection }) {
+  const throughput = connection.throughput ?? {};
+  const workers = connection.workers;
+  const rows = throughput.rowsPerRequest === 'auto' ? t('auto') : numberText(throughput.rowsPerRequest);
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+      <Typography color="text.secondary" sx={{ fontSize: 12.5, minWidth: 0, flex: 1 }}>
+        {workers ? t('{count} batches at once ({from})', { count: workers.workerCount, from: t(workerFromSaid(workers.from)) }) : t('Batches at once: {said}', { said: throughput.workerPerConnection === 'auto' ? t('auto') : throughput.workerPerConnection })}
+        {' · '}{t('rows per request: {said}', { said: rows })}
+      </Typography>
+      <ActionButton variant="text" isCompact onClick={() => store.dialogOpen('connection-option', { id: connection.id })} sx={{ flex: 'none' }}>Change…</ActionButton>
+    </Box>
+  );
+});
+
 const ConnectionRow = observer(function ConnectionRow({ connection }) {
   const who = connection.who;
   const hasSecret = connection.secretList.length > 0 || connection.isSignIn;
@@ -166,6 +186,7 @@ const ConnectionRow = observer(function ConnectionRow({ connection }) {
           {connection.isSignIn && <ActionButton onClick={() => store.dialogOpen('signin', { id: connection.id, name: connection.name })}>{connection.secretGiven.includes('refreshToken') ? 'Sign in again…' : 'Sign in…'}</ActionButton>}
         </Box>
       )}
+      <ThroughputLine connection={connection} />
       {who && (
         <Typography sx={{ fontSize: 12.5, display: 'flex', alignItems: 'flex-start', gap: 0.5, color: 'success.main' }}>
           <CheckCircleOutlined sx={{ fontSize: 15, mt: '1px' }} />
@@ -218,13 +239,27 @@ const SideColumn = observer(function SideColumn({ side }) {
   );
 });
 
+// what holds the batches at once of a run to their number
+const LIMIT_SAID = {
+  source: 'what the connections of the source carry',
+  target: 'what the connections of the target carry',
+  plan: 'the most the plan allows (maxConcurrency)',
+  asked: 'as asked',
+};
+
 const DatabaseStep = observer(function DatabaseStep() {
+  const plan = store.setup?.workerPlan;
   return (
     <StepCard number={2} title="Database connections" lead="A connection file of each side, as the other tools export it; its secret is typed here and kept nowhere">
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2 }}>
         <SideColumn side="source" />
         <SideColumn side="target" />
       </Box>
+      {plan && (
+        <Typography color="text.secondary" sx={{ mt: 1.25, fontSize: 12.5 }}>
+          {t('Batches at once in the run: {count}, held to {limit}.', { count: plan.count, limit: t(LIMIT_SAID[plan.limitBy] ?? plan.limitBy) })}
+        </Typography>
+      )}
     </StepCard>
   );
 });
@@ -245,17 +280,10 @@ const OutputStep = observer(function OutputStep() {
           : state.state === 'taken' ? { tone: 'error.main', text: t('Not empty: a run is written into a folder that is empty, or not there yet.') }
             : run?.isSamePlan ? { tone: 'info.main', text: t('It holds a run of this plan, {done} of {count} actions done: the run is gone on with, what is done is kept.', { done: run.actionDoneCount, count: run.actionCount }) }
               : { tone: 'error.main', text: t('It holds a run of another plan: {name} · {hash}.', { name: run?.planName, hash: hashShort(run?.planHash) }) };
-  const chosen = store.setup?.plan?.chosen;
   return (
     <StepCard number={3} title="Output folder" lead="Where the results are written: empty, or not there yet">
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 150px', gap: 1.5, alignItems: 'start' }}>
-        <Box>
-          <PathField value={store.outDir} label="Output folder" onCommit={outDirSet} onChoose={choose} />
-          {line && <Typography sx={{ mt: 0.75, fontSize: 12.5, color: line.tone, overflowWrap: 'anywhere' }}>{line.text}</Typography>}
-        </Box>
-        <NumberField label={t('Batches at once')} value={store.workerCount} min={1} max={store.info?.workerCountMax ?? 64} isEmptyAllowed
-          placeholder={String(chosen?.workerCount ?? 4)} onChange={(next) => { store.workerCount = next; }} />
-      </Box>
+      <PathField value={store.outDir} label="Output folder" onCommit={outDirSet} onChoose={choose} />
+      {line && <Typography sx={{ mt: 0.75, fontSize: 12.5, color: line.tone, overflowWrap: 'anywhere' }}>{line.text}</Typography>}
     </StepCard>
   );
 });

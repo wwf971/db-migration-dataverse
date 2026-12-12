@@ -4,11 +4,11 @@ Runs a migration check plan where the check is run (production), one action at a
 
 A person sets three things and starts:
 
-1. **the check plan file**: a pack (zip) or a versioned plan file written by Migration check input (`dmt.check-input/1`);
+1. **the check plan file**: a pack (zip, `dmt.pack/1`; a pack of Migration check input written before, `dmt.check-input-pack/1`, is read the same) or a versioned plan file written by Migration check input (`dmt.check-input/1`). A locked pack is checked against its lock as it is read: intact, its lock and its hash are said quietly; changed since it was locked, a red warning, which the run keeps among its problems (a warning, never a refusal);
 2. **the database connections**: a connection file of each side, as the other tools export it (`dmt.resource/1`; it holds no secret, the secret is typed and kept nowhere);
 3. **the output folder**: empty, or not there yet.
 
-Then one press an action (件数比較, データ比較), the bar at the top showing where the run stands; what is done stays to be looked at. *Examine an output folder…* reads a folder written earlier, says whether its results came from its plan, and exports it as one file (xlsx, json).
+Then one press an action (件数比較, データ比較), the bar at the top showing where the run stands; what is done stays to be looked at. Without a plan file at hand, *Try the demonstration* sets up an example plan and two databases simulated inside the tool: only the output folder is chosen ([`doc/chk_impl_exec_tool_demo.md`](../doc/chk_impl_exec_tool_demo.md)). *Examine an output folder…* (in the menu ⋯ of the head) reads a folder written earlier, says whether its results came from its plan, and exports it as one file (xlsx, json).
 
 Its design: [`doc/chk_impl_exec_tool.md`](../doc/chk_impl_exec_tool.md); the output folder: [`doc/chk_impl_exec_tool_output.md`](../doc/chk_impl_exec_tool_output.md).
 
@@ -41,6 +41,7 @@ Without the window:
 cargo build -p chkexec --bin chkexec
 target/debug/chkexec run --plan pack.zip --source legacy.yaml --target cloud.yaml --out out/ --export out/export/result.xlsx
 target/debug/chkexec examine out/
+target/debug/chkexec pack-check pack.zip       # a pack held against its lock, as JSON (ends 1: locked and changed since)
 ```
 
 ## Building it
@@ -56,12 +57,12 @@ The Windows build needs the Rust target `x86_64-pc-windows-msvc`, `cargo-xwin` (
 ## Tests
 
 ```sh
-cargo test -p chkexec                           # what is pure
+cargo test -p chkexec                           # what is pure, and the demonstration run whole by the apis
 cd app && npm run test:frontend                 # the words of the page
 # against the Migration check and its mock Web API: the python of ../backend, and target/debug/chkexec
 python3 tests/reference_test.py                 # one plan run by both: every row the same
 python3 tests/ntlm_test.py                      # the ntlm sign-in
-python3 tests/format_test.py                    # the lists of the input format in both
+python3 tests/format_test.py                    # the lists of the input format in both; a locked pack checked the same by both
 ```
 
 **A check action means here exactly what it means in the Migration check.** After a change of either that touches an operator, a condition, a comparison, how a row finds its row or the format, change the other and run `tests/reference_test.py`.

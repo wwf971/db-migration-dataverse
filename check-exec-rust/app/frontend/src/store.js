@@ -15,8 +15,6 @@ export const store = makeAutoObservable({
   // the output folder typed or chosen, and what it is to a run (output/check; { error } when it cannot be one)
   outDir: '',
   outState: null,
-  // how many batches go at once; '': what the plan says
-  workerCount: '',
   // run/state while a run is open; examine/open while a folder is examined
   run: null,
   examine: null,
@@ -110,6 +108,8 @@ export const planClose = () => act('plan', async () => {
 export const connectionAdd = (side, from) => act(`connection-add-${side}`, async () => setupTake(await call('connection/add', { side, ...from })));
 export const connectionRemove = (id) => act(null, async () => setupTake(await call('connection/remove', { id })));
 export const connectionSecretSet = (id, secret) => act(null, async () => setupTake(await call('connection/secret/set', { id, secret })));
+// how much a run asks of a connection's database: answers true once it is kept
+export const connectionOptionSet = (id, option) => act(`connection-option-${id}`, async () => { setupTake(await call('connection/option/set', { id, ...option })); return true; });
 export const connectionTest = (id) => act(`connection-test-${id}`, async () => setupTake(await call('connection/test', { id })));
 
 // ---------- the output folder
@@ -159,7 +159,7 @@ export function startWhyList() {
 // ---------- a run
 
 export const runStart = () => act('run-start', async () => {
-  const run = await call('run/start', { outDir: store.outDir.trim(), ...(store.workerCount === '' ? {} : { workerCount: Number(store.workerCount) }) });
+  const run = await call('run/start', { outDir: store.outDir.trim() });
   runInAction(() => {
     store.run = run;
     store.shownOrder = null;

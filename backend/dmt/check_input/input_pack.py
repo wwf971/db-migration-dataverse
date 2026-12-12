@@ -1,11 +1,12 @@
-"""A pack of Migration check input (doc/chk_impl_input_format.md#a-pack): what a person chose of the input
-workspace, written as one zip they send; read again by the input tool (taken into its workspace) or by the
-Migration check (its own resources made of it: dmt/check/check_input_import.py).
+"""The resources of Migration check input in a pack (doc/chk_impl_input_format.md#a-pack; the container, every
+tool's: doc/dmt_impl_pack.md): what a person chose of the input workspace, written as one zip they send;
+read again by the input tool (taken into its workspace), by the Migration check (its own resources made of
+it: dmt/check/check_input_import.py), and by the tools of the main mode (the resources of theirs it carries).
 
     {name}.zip
-      pack.yaml                 { format: dmt.check-input-pack/1, name, description, written: { time, by,
-                                  version }, resourceList: [{ kind, id, name, file }],
-                                  entryList: [{ type, kind, id, name, file }] }
+      pack.yaml                 { format: dmt.pack/1, name, description, written: { time, by, version },
+                                  entryList: [{ type, kind, id, name, file }], lock? }
+      lock.yaml                 a locked pack: the hash of every other file (dmt/pack/pack_container.py)
       versioned-plan/{id}.yaml  each resource of the tool as its file in the input workspace: the same text
       plan/{id}.yaml            (a versioned plan: its history in it, as input_version.find writes it)
       action/{id}.yaml
@@ -19,8 +20,9 @@ Migration check (its own resources made of it: dmt/check/check_input_import.py).
 **A pack carries entries of three types** (input_entry.py): the resources of the tool (`input`), the base
 resources tables are found through (`resource`) and the things of its plugins (`plugin`). `entryList` says
 all of them **in the order the person put them**, each under **the name it was given for the pack** (its
-own, unless changed there); `resourceList` says the resources of the tool alone, as every version wrote
-it. Both are optional tables of contents: the files are the truth.
+own, unless changed there): a table of contents, the files being the truth. A pack of the format before
+(dmt.check-input-pack/1, its resourceList the resources of the tool) is read as one; so is a resource file
+of the tools (dmt.resource/1): a pack of one.
 
 - **What a resource chosen names goes with it** (pack_select, a pack made of references alone): the actions
   and scopes of a plan, the option set mappings its actions go through, so a pack is read without anything
@@ -37,25 +39,22 @@ it. Both are optional tables of contents: the files are the truth.
 from __future__ import annotations
 
 import copy
-import io
 import re
-import zipfile
 from typing import Any, Dict, List, Optional, Tuple
 
 from dmt import __version__
+from dmt.pack import pack_container as container
 from dmt.check_input.input_format import (KIND_ACTION, KIND_CHOICE_MAP, KIND_LABEL, KIND_LIST, KIND_PLAN, KIND_SCOPE, KIND_VERSIONED_PLAN, id_check, kind_check, name_shown,
                                           reference_list, resource_check, resource_unknown_key_list, version_plan_of)
 from dmt.check_input.input_problem import problem_count_of, problem_list_of
 from dmt.check_input.input_store import InputStore, _ref_name_set, resource_body, resource_text
 from dmt.core.error import invalid
-from dmt.util.fileio import yaml_dump, yaml_parse
+from dmt.util.fileio import yaml_parse
 from dmt.util.ids import id_new, time_now
 
-PACK_FORMAT_PREFIX = 'dmt.check-input-pack/'
-PACK_FORMAT_NUMBER = 1
-PACK_FORMAT = f'{PACK_FORMAT_PREFIX}{PACK_FORMAT_NUMBER}'
-MANIFEST_NAME = 'pack.yaml'
-EXTENSION = '.zip'
+PACK_FORMAT = container.PACK_FORMAT
+MANIFEST_NAME = container.MANIFEST_NAME
+EXTENSION = container.EXTENSION
 ENTRY_REGEX = re.compile(r'^(?P<kind>[a-z][a-z-]*)/(?P<id>[a-z0-9][a-z0-9-]{0,63})\.yaml$')
 # a base resource (its resource file) and a thing of a plugin (its file): input_entry.py
 RESOURCE_ENTRY_REGEX = re.compile(r'^resource/(?P<kind>[a-z][a-z-]*)/(?P<key>[A-Za-z0-9][A-Za-z0-9_.-]{0,127})\.(?:yaml|zip)$')
@@ -65,8 +64,8 @@ ENTRY_SIZE_MAX = 32 * 1024 * 1024
 RESOURCE_ENTRY_SIZE_MAX = 1024 * 1024 * 1024
 ENTRY_COUNT_MAX = 20000
 CONFLICT_LIST = ['copy', 'replace', 'skip']
-MANIFEST_HEADER = ('A pack of Migration check input (doc/chk_impl_input_format.md): resources written with the input tool,\n'
-                   'each a YAML file beside this one. Read by the input tool, or by the Migration check to make its plans of.')
+MANIFEST_HEADER = ('A pack of db-migration-tool (doc/dmt_impl_pack.md), written by Migration check input (doc/chk_impl_input_format.md):\n'
+                   'each thing a file beside this one. Read by the input tool, or by the Migration check to make its plans of.')
 
 
 def _name_set(resource: dict, name: str) -> None:
@@ -112,26 +111,22 @@ def pack_select(store: InputStore, ref_list: List[dict], is_named_taken: bool = 
     return {'resourceList': ordered, 'addedList': added, 'missingList': missing}
 
 
-def pack_bytes(resource_list: List[dict], name: str = '', description: str = '', file_list: Optional[List[dict]] = None, entry_list: Optional[List[dict]] = None) -> Tuple[bytes, dict]:
+def pack_bytes(resource_list: List[dict], name: str = '', description: str = '', file_list: Optional[List[dict]] = None, entry_list: Optional[List[dict]] = None,
+               is_locked: bool = False) -> Tuple[bytes, dict]:
     """resources written as the bytes of a pack, with its manifest. file_list: what it carries beside them,
     each written as it is ([{ file, data (bytes) }]: a base resource, a thing of a plugin); entry_list:
-    everything it holds in the order the person put it ([{ type, kind, id, name, file }]), else the resources"""
-    listed = [{'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id'], 'file': f'{one["kind"]}/{one["id"]}.yaml'} for one in resource_list]
+    everything it holds in the order the person put it ([{ type, kind, id, name, file }]), else the resources.
+    is_locked: the pack locked (doc/dmt_impl_pack.md#a-locked-pack)"""
+    listed = [{'type': 'input', 'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id'], 'file': f'{one["kind"]}/{one["id"]}.yaml'} for one in resource_list]
     manifest = {'format': PACK_FORMAT, 'name': str(name or ''), 'description': str(description or ''),
                 'written': {'time': time_now(), 'by': 'db-migration-tool', 'version': __version__},
-                'resourceList': listed, 'entryList': entry_list if entry_list is not None else [{'type': 'input', **one} for one in listed]}
-    stream = io.BytesIO()
-    with zipfile.ZipFile(stream, 'w', zipfile.ZIP_DEFLATED) as archive:
-        head = ''.join(f'# {line}\n' for line in MANIFEST_HEADER.splitlines())
-        archive.writestr(MANIFEST_NAME, head + yaml_dump(manifest))
-        for one in resource_list:
-            archive.writestr(f'{one["kind"]}/{one["id"]}.yaml', resource_text(one))
-        for one in file_list or []:
-            archive.writestr(one['file'], one['data'])
-    return stream.getvalue(), manifest
+                'entryList': entry_list if entry_list is not None else listed}
+    data = container.pack_zip_write(manifest, [(f'{one["kind"]}/{one["id"]}.yaml', resource_text(one).encode('utf-8')) for one in resource_list]
+                                    + [(one['file'], one['data']) for one in file_list or []], is_locked, MANIFEST_HEADER)
+    return data, container.manifest_of(data)['manifest']
 
 
-def pack_build(store: InputStore, ref_list: List[dict], name: str = '', description: str = '', is_named_taken: bool = True) -> dict:
+def pack_build(store: InputStore, ref_list: List[dict], name: str = '', description: str = '', is_named_taken: bool = True, is_locked: bool = False) -> dict:
     """a pack of the resources chosen: { data (its bytes), manifest, addedList, missingList, problemList }.
     A resource the format refused is not written (it is no resource); one with problems is, and said"""
     selected = pack_select(store, ref_list, is_named_taken)
@@ -140,7 +135,7 @@ def pack_build(store: InputStore, ref_list: List[dict], name: str = '', descript
         raise invalid(f'{name_shown(unread[0]) or unread[0]["id"]}: {unread[0]["problem"]}. Put it right or leave it out, then write the pack')
     if not selected['resourceList']:
         raise invalid('a pack holds at least one resource: choose what goes into it')
-    data, manifest = pack_bytes(selected['resourceList'], name, description)
+    data, manifest = pack_bytes(selected['resourceList'], name, description, is_locked=is_locked)
     problem_list = []
     for one in selected['resourceList']:
         count = problem_count_of(problem_list_of(one, store.find))
@@ -149,7 +144,7 @@ def pack_build(store: InputStore, ref_list: List[dict], name: str = '', descript
     return {'data': data, 'manifest': manifest, 'addedList': selected['addedList'], 'missingList': selected['missingList'], 'problemList': problem_list}
 
 
-def pack_build_entries(store: InputStore, entry_list: List[dict], name: str = '', description: str = '') -> dict:
+def pack_build_entries(store: InputStore, entry_list: List[dict], name: str = '', description: str = '', is_locked: bool = False) -> dict:
     """A pack of exactly the entries listed, in their order, each under the name given for the pack:
     { data, manifest, entryList, missingList, problemList }.
 
@@ -194,11 +189,11 @@ def pack_build_entries(store: InputStore, entry_list: List[dict], name: str = ''
             resource = resource_by[(kind, rid)]
             listed.append({'type': entry_type, 'kind': kind, 'id': rid, 'name': name_shown(resource) or rid, 'file': f'{kind}/{rid}.yaml'})
             continue
-        built = entry.resource_file_build(project, kind, rid, said) if entry_type == entry.TYPE_RESOURCE else entry.plugin_file_build(project, kind, rid, said)
+        built = entry.resource_file_build(project, kind, rid, said, entry.TOOL_ID) if entry_type == entry.TYPE_RESOURCE else entry.plugin_file_build(project, kind, rid, said)
         file_list.append({'file': built['file'], 'data': built['data']})
         listed.append({'type': entry_type, 'kind': kind, 'id': rid, 'name': built['name'], 'file': built['file']})
     resource_list = [resource_by[(one['kind'], one['id'])] for one in listed if one['type'] == entry.TYPE_INPUT]
-    data, manifest = pack_bytes(resource_list, name, description, file_list, listed)
+    data, manifest = pack_bytes(resource_list, name, description, file_list, listed, is_locked)
     missing: List[dict] = []
     problem_list: List[dict] = []
     for one in resource_list:
@@ -213,99 +208,114 @@ def pack_build_entries(store: InputStore, entry_list: List[dict], name: str = ''
 
 
 def pack_is(data: bytes) -> bool:
-    """whether bytes are a pack of the input tool: a zip holding its manifest"""
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            return MANIFEST_NAME in archive.namelist()
-    except Exception:
-        return False
+    """whether bytes are a pack: a zip holding pack.yaml"""
+    return container.is_pack(data)
 
 
 def pack_read(data: bytes, file_name: str = '') -> dict:
-    """A pack read: { fileName, manifest, resourceList, refusedList: [{ file, why }], noteList }. Refused
-    whole: no zip, no manifest, a manifest of another format or of a later one, an entry naming a place
-    outside the pack. An entry the format refuses is said in refusedList, the others read; a resource the
-    manifest names and the zip lacks, or the reverse, is a note"""
+    """A pack read: { fileName, manifest, integrity, resourceList, carriedList, refusedList, noteList,
+    entryOrder, isLegacy }. Refused whole: no zip, no manifest, a manifest of another format or of a later
+    one, an entry naming a place outside the pack. An entry the format refuses is said in refusedList, the
+    others read; what the manifest names and the zip lacks is a note.
+
+    A resource file of the tools (dmt.resource/1, YAML or zip: what a version before packs wrote) is read as
+    a pack of one, its entry the file itself. integrity: what dmt/pack/pack_container.py says of the zip
+    (a locked pack checked: doc/dmt_impl_pack.md#the-check)"""
+    what = file_name or 'the file'
+    if not container.is_pack(data):
+        return _pack_of_resource_file(data, file_name)
+    file_list = container.zip_file_list(data, what)
+    file_by = dict(file_list)
     try:
-        archive = zipfile.ZipFile(io.BytesIO(data))
-    except Exception:
-        raise invalid(f'{file_name or "the file"} is no pack of Migration check input: a pack is a zip written by its Export')
-    with archive:
-        info_list = archive.infolist()
-        if len(info_list) > ENTRY_COUNT_MAX:
-            raise invalid(f'the pack holds more than {ENTRY_COUNT_MAX} entries')
-        name_set = {info.filename for info in info_list}
-        if MANIFEST_NAME not in name_set:
-            raise invalid(f'{file_name or "the file"} is no pack of Migration check input: it holds no {MANIFEST_NAME}')
-        manifest = yaml_parse(_entry_text(archive, MANIFEST_NAME)) or {}
-        if not isinstance(manifest, dict) or not str(manifest.get('format') or '').startswith(PACK_FORMAT_PREFIX):
-            raise invalid(f'{MANIFEST_NAME} says the format {manifest.get("format") if isinstance(manifest, dict) else None}, not {PACK_FORMAT}')
+        raw = yaml_parse(file_by[MANIFEST_NAME].decode('utf-8-sig')) or {}
+    except Exception as error:
+        raise invalid(f'{what}: {MANIFEST_NAME} does not read: {error}')
+    checked = container.format_check(raw, what)
+    manifest = checked['manifest']
+    resource_list, refused_list, note_list = [], [], []
+    carried_by: Dict[str, dict] = {}
+    seen = set()
+    for name, entry_data in file_list:
+        if name in (MANIFEST_NAME, container.LOCK_NAME):
+            continue
+        found = ENTRY_REGEX.match(name)
+        if not found or found.group('kind') not in KIND_LIST:
+            # a base resource or a thing of a plugin the pack carries: read as its own file says it
+            carried = _carried_read(entry_data, name)
+            if carried is None:
+                note_list.append(f'{name} is nothing a pack holds: left out')
+            elif carried.get('why'):
+                refused_list.append(carried)
+            else:
+                carried_by[carried['id']] = carried
+            continue
+        kind, rid = found.group('kind'), found.group('id')
         try:
-            number = int(str(manifest['format'])[len(PACK_FORMAT_PREFIX):])
-        except ValueError:
-            raise invalid(f'{MANIFEST_NAME} says the format {manifest["format"]}, not {PACK_FORMAT}')
-        if number > PACK_FORMAT_NUMBER:
-            raise invalid(f'the pack is written in the format {manifest["format"]}, which this version of the tool does not read yet (it reads up to {PACK_FORMAT}): update the tool')
-        resource_list, refused_list, note_list = [], [], []
-        carried_by: Dict[str, dict] = {}
-        seen = set()
-        for info in info_list:
-            name = info.filename
-            if name == MANIFEST_NAME or name.endswith('/'):
-                continue
-            if name.startswith('/') or '..' in name.split('/') or '\\' in name or ':' in name:
-                raise invalid(f'the pack names a file outside itself ({name}): it is not read')
-            found = ENTRY_REGEX.match(name)
-            if not found or found.group('kind') not in KIND_LIST:
-                # a base resource or a thing of a plugin the pack carries: read as its own file says it
-                carried = _carried_read(archive, info, name)
-                if carried is None:
-                    note_list.append(f'{name} is no resource of the input tool: left out')
-                elif carried.get('why'):
-                    refused_list.append(carried)
-                else:
-                    carried_by[carried['id']] = carried
-                continue
-            kind, rid = found.group('kind'), found.group('id')
-            try:
-                raw = yaml_parse(_entry_text(archive, name)) or {}
-                resource = resource_check({**raw, 'kind': raw.get('kind') or kind, 'id': raw.get('id') or rid} if isinstance(raw, dict) else raw, kind)
-                if resource['id'] != rid:
-                    raise invalid(f'it says the id {resource["id"]}, and stands as {rid}')
-            except Exception as error:
-                refused_list.append({'file': name, 'kind': kind, 'id': rid, 'why': str(getattr(error, 'message', None) or error)})
-                continue
-            unknown = resource_unknown_key_list({**raw, 'kind': kind})
-            if unknown:
-                note_list.append(f'{name}: {", ".join(unknown)} {"is" if len(unknown) == 1 else "are"} not of the format this version reads: left out')
-            seen.add((kind, rid))
-            resource_list.append(resource)
-    for one in manifest.get('resourceList') or []:
-        if isinstance(one, dict) and (one.get('kind'), one.get('id')) not in seen and not any(refused['kind'] == one.get('kind') and refused['id'] == one.get('id') for refused in refused_list):
-            note_list.append(f'the pack says it holds {one.get("name") or one.get("id")} ({one.get("kind")}), and does not')
+            raw_one = yaml_parse(_entry_text(entry_data, name)) or {}
+            resource = resource_check({**raw_one, 'kind': raw_one.get('kind') or kind, 'id': raw_one.get('id') or rid} if isinstance(raw_one, dict) else raw_one, kind)
+            if resource['id'] != rid:
+                raise invalid(f'it says the id {resource["id"]}, and stands as {rid}')
+        except Exception as error:
+            refused_list.append({'file': name, 'kind': kind, 'id': rid, 'why': str(getattr(error, 'message', None) or error)})
+            continue
+        unknown = resource_unknown_key_list({**raw_one, 'kind': kind})
+        if unknown:
+            note_list.append(f'{name}: {", ".join(unknown)} {"is" if len(unknown) == 1 else "are"} not of the format this version reads: left out')
+        seen.add((kind, rid))
+        resource_list.append(resource)
+    # what the manifest says it holds and the zip lacks (entryList; resourceList of the format before)
+    file_set = set(file_by)
+    for one in [*(manifest.get('entryList') or []), *(manifest.get('resourceList') or [])]:
+        if not isinstance(one, dict):
+            continue
+        said_file = str(one.get('file') or '')
+        if said_file and said_file not in file_set and not any(refused.get('file') == said_file for refused in refused_list):
+            note = f'the pack says it holds {one.get("name") or one.get("id")} ({one.get("kind")}), and does not'
+            if note not in note_list:
+                note_list.append(note)
     resource_list.sort(key=lambda one: (KIND_LIST.index(one['kind']), str(one.get('timeCreated') or ''), one['id']))
-    return {'fileName': file_name, 'manifest': {key: manifest.get(key) for key in ('format', 'name', 'description', 'written')}, 'resourceList': resource_list,
+    return {'fileName': file_name, 'manifest': {key: manifest.get(key) for key in ('format', 'name', 'description', 'written', 'lock', 'copiedFrom', 'base') if manifest.get(key) is not None},
+            'integrity': container.pack_integrity(data, what), 'isLegacy': checked['isLegacy'], 'resourceList': resource_list,
             'refusedList': refused_list, 'noteList': note_list, 'carriedList': list(carried_by.values()),
             'entryOrder': _entry_order(manifest, resource_list, list(carried_by.values()))}
 
 
-def _carried_read(archive: zipfile.ZipFile, info: zipfile.ZipInfo, name: str) -> Optional[dict]:
+def _pack_of_resource_file(data: bytes, file_name: str) -> dict:
+    """a resource file of the tools (dmt.resource/1; a report a version before wrote as JSON) read as a pack
+    of one: its entry the file itself. Refused, in words, when it is no such file either"""
+    from dmt.check_input import input_entry as entry
+    from dmt.file.file_pack import container_of, pack_from_bytes
+    what = file_name or 'the file'
+    try:
+        pack, container_said = pack_from_bytes(data, what)
+    except Exception as error:
+        raise invalid(f'{what} is no pack (a zip holding {MANIFEST_NAME}), nor a resource file of an earlier version: {getattr(error, "message", None) or error}')
+    kind, key = str(pack['kind']), str(pack['key'])
+    file = entry.resource_file_name(kind, key, container_said if container_said else container_of('', data))
+    carried = {'id': entry.entry_id(entry.TYPE_RESOURCE, kind, key), 'type': entry.TYPE_RESOURCE, 'kind': kind, 'key': key, 'name': pack.get('name') or key, 'file': file, 'pack': pack}
+    return {'fileName': file_name, 'manifest': {'format': (pack.get('written') or {}).get('format') or 'dmt.resource/1', 'name': pack.get('name') or '', 'description': '',
+                                                'written': {key: value for key, value in (pack.get('written') or {}).items() if key in ('time', 'by', 'version')}},
+            'integrity': {'isLocked': False, 'packHash': container.sha256_hex(data)}, 'isLegacy': True, 'isResourceFile': True, 'resourceList': [], 'refusedList': [],
+            'noteList': [f'{what} is a resource file of a version before packs: read as a pack of one'], 'carriedList': [carried], 'entryOrder': [carried['id']]}
+
+
+def _carried_read(data: bytes, name: str) -> Optional[dict]:
     """a base resource (resource/{kind}/{key}.yaml|zip) or a thing of a plugin (plugin/{plugin}/{what}/{id}.yaml)
-    a pack carries, read: its entry (input_entry.py); { file, kind, id, why } when its file is not read;
+    a pack carries, read: its entry (dmt/pack/pack_entry.py); { file, kind, id, why } when its file is not read;
     None when the entry is neither"""
     from dmt.check_input import input_entry as entry
     found = RESOURCE_ENTRY_REGEX.match(name)
     if found:
         try:
-            if info.file_size > RESOURCE_ENTRY_SIZE_MAX:
+            if len(data) > RESOURCE_ENTRY_SIZE_MAX:
                 raise invalid('it is larger than a file of a resource may be')
-            return entry.resource_entry_read(name, archive.read(name))
+            return entry.resource_entry_read(name, data)
         except Exception as error:
             return {'file': name, 'kind': found.group('kind'), 'id': found.group('key'), 'why': str(getattr(error, 'message', None) or error)}
     found = PLUGIN_ENTRY_REGEX.match(name)
     if found:
         try:
-            return entry.plugin_entry_read(name, found.group('plugin'), found.group('what'), found.group('id'), yaml_parse(_entry_text(archive, name)))
+            return entry.plugin_entry_read(name, found.group('plugin'), found.group('what'), found.group('id'), yaml_parse(_entry_text(data, name)))
         except Exception as error:
             return {'file': name, 'kind': f'{found.group("plugin")}.{found.group("what")}', 'id': found.group('id'), 'why': str(getattr(error, 'message', None) or error)}
     return None
@@ -321,22 +331,19 @@ def _entry_order(manifest: dict, resource_list: List[dict], carried_list: List[d
     for one in manifest.get('entryList') or []:
         if not isinstance(one, dict):
             continue
-        try:
-            entry_type, kind, rid = entry.ref_check(one)
-        except Exception:
-            continue
-        said = entry.entry_id(entry_type, kind, rid)
+        # matched against what the pack holds alone: a kind the input tool does not take (a plan of the main
+        # mode, a diagram, a report) keeps its place in the order too
+        said = entry.entry_id(str(one.get('type') or entry.TYPE_INPUT), str(one.get('kind') or ''), str(one.get('id') or ''))
         if said in held_set and said not in out:
             out.append(said)
     return out + [one for one in held if one not in out]
 
 
-def _entry_text(archive: zipfile.ZipFile, name: str) -> str:
-    info = archive.getinfo(name)
-    if info.file_size > ENTRY_SIZE_MAX:
+def _entry_text(data: bytes, name: str) -> str:
+    if len(data) > ENTRY_SIZE_MAX:
         raise invalid(f'{name} of the pack is larger than a resource may be')
     try:
-        return archive.read(name).decode('utf-8')
+        return data.decode('utf-8')
     except UnicodeDecodeError:
         raise invalid(f'{name} of the pack is no UTF-8 text')
 
@@ -347,14 +354,15 @@ def pack_find(pack: dict):
     return lambda kind, rid: by.get((kind, rid))
 
 
-def pack_describe(pack: dict, store: Optional[InputStore] = None, project=None, tool: str = 'check-input') -> dict:
+def pack_describe(pack: dict, store: Optional[InputStore] = None, project=None, tool: Any = 'check-input', is_read_only_taken: bool = False, holder: str = '') -> dict:
     """what a pack holds, for a person to look at before anything is written: each resource with what it
     is, its problems, and (store given) what it is to the workspace: new, the same as here, or differing.
 
     entryList says everything the pack holds in its order, the base resources and the things of plugins
     it carries too: [{ id, type, kind, key, name, summary, state?, nameHere?, why?, error, warning,
     namedList }]. state and why (it cannot be taken, in words) are said against a workspace: the input
-    one (store), or the one of another tool reading the pack (project, tool)"""
+    one (store), or the one of another tool reading the pack (project, tool: an id, or the ids of a mode).
+    integrity: whether it is locked, and a locked one whether its files hold (doc/dmt_impl_pack.md#the-check)"""
     from dmt.check_input import input_entry as entry
     find = pack_find(pack)
     project = project if project is not None else (store.project if store is not None else None)
@@ -383,8 +391,13 @@ def pack_describe(pack: dict, store: Optional[InputStore] = None, project=None, 
             if held:
                 said['heldBy'] = {'kind': held.get('kind') or '', 'key': held.get('key') or '', 'name': held.get('name') or ''}
             said['itemCount'] = len(one['pack'].get('itemList') or [])
+            if one['kind'] == 'scope':
+                # what a scope holds, in numbers: what is asked before it is taken into a database or a plan
+                main = (one['pack'].get('itemList') or [{}])[0].get('data') or {}
+                if isinstance(main, dict):
+                    said['scope'] = {'type': main.get('type'), 'itemCount': len(main.get('itemList') or []), 'groupCount': len(main.get('groupList') or [])}
             if project is not None:
-                said.update(entry.resource_entry_state(project, one, tool, carried_id_set))
+                said.update(entry.resource_entry_state(project, one, tool, carried_id_set, is_read_only_taken, holder))
         else:
             said.update({'plugin': one['plugin'], 'what': one['what']})
             if project is not None:
@@ -398,7 +411,8 @@ def pack_describe(pack: dict, store: Optional[InputStore] = None, project=None, 
                 is_here = bool(store and store.find(ref_kind, ref_id))
                 missing.append({'kind': ref_kind, 'id': ref_id, 'name': ref_name or ref_id, 'where': where, 'isHere': is_here, 'by': {'kind': one['kind'], 'id': one['id'], 'name': name_shown(one) or one['id']}})
     order = pack.get('entryOrder') or list(by_id)
-    return {'fileName': pack.get('fileName') or '', 'manifest': pack['manifest'], 'resourceList': out, 'refusedList': pack['refusedList'], 'noteList': pack['noteList'], 'missingList': missing,
+    return {'fileName': pack.get('fileName') or '', 'manifest': pack['manifest'], 'integrity': pack.get('integrity') or {'isLocked': False},
+            'isLegacy': bool(pack.get('isLegacy')), 'isResourceFile': bool(pack.get('isResourceFile')), 'resourceList': out, 'refusedList': pack['refusedList'], 'noteList': pack['noteList'], 'missingList': missing,
             'countByKind': {kind: sum(1 for one in out if one['kind'] == kind) for kind in KIND_LIST},
             'entryList': [by_id[one] for one in order if one in by_id]}
 
@@ -522,7 +536,8 @@ def pack_import(store: InputStore, pack: dict, on_conflict: str = 'copy', pick_l
     note_list = list(pack['noteList'])
     if carried:
         project = store.project
-        resource_out, key_after = entry.resource_entry_import(project, [one for one in carried if one['type'] == entry.TYPE_RESOURCE], entry.TOOL_ID, on_conflict, name_by, note_list)
+        resource_out, key_after = entry.resource_entry_import(project, [one for one in carried if one['type'] == entry.TYPE_RESOURCE], entry.TOOL_ID, on_conflict, name_by, note_list,
+                                                              file_name=pack.get('fileName') or '')
         plugin_out = entry.plugin_entry_import(project, [one for one in carried if one['type'] == entry.TYPE_PLUGIN], entry.TOOL_ID, on_conflict, name_by, key_after, note_list)
         for one in resource_out + plugin_out:
             done[one['entryId']] = one

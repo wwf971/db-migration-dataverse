@@ -113,7 +113,6 @@ export const JA_MIG_PLAN = {
   'Steps, in order': 'ステップ（順に適用）',
   'Its own mapping': 'インライン対照表',
   'another option set': '別の選択肢セット',
-  'A value the map lacks': '対応にない値',
   'Why it is not migrated': '移管対象外の理由',
   'A record it refers to and is not found': '参照先のレコードが見つからないとき',
   // the map of a table
@@ -173,7 +172,6 @@ export const JA_MIG_PLAN = {
   'New migration plan…': '新しい移行計画…',
   'No migration plan names it yet: a plan makes a database its source or its target.': 'まだどの移行計画にも含まれていません。データベースを移行元・移行先にするのは計画です。',
   'In migration plans': '移行計画',
-  'Shown on the page of a resource kept as a file (a database, a connection, a pool, a migration plan, a migration check plan, a diagram, a report), or of an execution: a report of it': 'ファイルとして扱えるリソース（データベース、接続、プール、移行計画、移行検証計画、図、レポート）のページ、または実行のページで使えます（実行の場合はそのレポート）',
   'A migration plan frozen into a resource of its own and run: paused at any moment, given other accounts and run again, as many times as needed, until it is over. It says which version of which plan it was made from, and follows none of it. What it did is the log of its actions and the outcome of every record.': '移行計画を独立したリソースとして凍結し、実行したもの。いつでも一時停止でき、別のアカウントを割り当てて、終わるまで何度でも再実行できます。どの計画のどのバージョンから作られたかを示し、以後どれにも追従しません。行ったことは、アクションのログと各レコードの結果です。',
   'There is no migration plan yet: make one first.': '移行計画がまだありません。先に作成してください。',
   'New execution…': '新しい実行…',

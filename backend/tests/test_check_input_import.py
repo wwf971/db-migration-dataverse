@@ -218,7 +218,7 @@ class TestPlanOfPack(InputImportCase):
         self.assertIn('holds no plan', refused['message'])
         refused = api_call('check/input/inspect', {'content': base64.b64encode(b'not a zip').decode('ascii'), 'name': 'x.zip'}, self.ctx)
         self.assertEqual(refused['code'], -1)
-        self.assertIn('no pack of Migration check input', refused['message'])
+        self.assertIn('is no pack', refused['message'])
 
 
 class TestActionsIntoPlan(InputImportCase):

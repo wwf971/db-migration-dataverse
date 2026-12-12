@@ -6,12 +6,12 @@ import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Snackbar from '@mui/material/Snackbar';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
-import { ActionButton } from '@wwf971/react-comp-misc/mui';
+import MoreHoriz from '@mui/icons-material/MoreHoriz';
+import { ActionButton, ActionMenu } from '@wwf971/react-comp-misc/mui';
 import { WindowButtons } from '@wwf971/react-comp-misc/mui/WindowButtons.jsx';
+import { LanguageButton } from '@wwf971/react-comp-misc/mui/LanguageButton.jsx';
 import { closeGuard, confirmAsk, folderPick, windowClose, windowMaximizeToggle, windowMaximizedWatch, windowMinimize, windowSystem } from './api.js';
 import { LANGUAGE_LIST, language, t } from './i18n.js';
 import { appStart, examineClose, examineOpen, runClose, store } from './store.js';
@@ -21,6 +21,9 @@ import { PlanDialog } from './view/PlanDialog.jsx';
 import { ExportDialog } from './view/ExportDialog.jsx';
 import { SignInDialog } from './view/SignInDialog.jsx';
 import { RowDialog } from './view/RowDialog.jsx';
+import { ConnectionOptionDialog } from './view/ConnectionOptionDialog.jsx';
+import { DemoBanner } from './view/Demo.jsx';
+import { demoMenuItemList, demoRefresh } from './demo.js';
 
 export const HEAD_HEIGHT = 44;
 
@@ -42,6 +45,19 @@ async function examineAsk() {
   const path = await folderPick({ title: t('The output folder of a run') });
   if (path) await examineOpen(path);
 }
+
+// the menu of the head, in the setup: what is offered beside the one thing the setup is for (an output
+// folder examined, the demonstration), quiet on purpose; the demonstration gives its own entries
+const HeadMenu = observer(function HeadMenu() {
+  // what the demonstration left in the temporary folder, asked again each time the setup is shown
+  useEffect(() => { if (store.mode === 'setup') demoRefresh(); }, [store.mode]);
+  if (store.mode !== 'setup') return null;
+  const itemList = [
+    { id: 'examine', label: 'Examine an output folder…', icon: <FolderOpenOutlined fontSize="small" />, run: examineAsk },
+    ...demoMenuItemList(),
+  ];
+  return <ActionMenu label="More" icon={<MoreHoriz fontSize="small" />} itemList={itemList} onChoose={(item) => item.run()} />;
+});
 
 // whether the window fills the screen now (the middle button of the window restores it then)
 function useMaximized() {
@@ -66,25 +82,19 @@ const Head = observer(function Head() {
   return (
     <Box component="header" data-tauri-drag-region="deep"
       sx={{ flex: 'none', height: HEAD_HEIGHT, pl: windowSystem === 'mac' ? '80px' : 2, pr: windowSystem === 'win' ? 0 : 2, display: 'flex', alignItems: 'center', gap: 1.25, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper', userSelect: 'none' }}>
-      <AppIcon />
-      <Typography component="h1" sx={{ fontSize: 14.5, fontWeight: 600, whiteSpace: 'nowrap' }}>{t('Migration check execution')}</Typography>
-      <Typography color="text.secondary" sx={{ fontSize: 13, whiteSpace: 'nowrap' }}>{face}</Typography>
+      <Box sx={{ flex: 'none', display: 'flex' }}><AppIcon /></Box>
+      {/* the title gives way first in a narrow window: cut with an ellipsis, never pushing the buttons out */}
+      <Typography component="h1" noWrap title={t('Migration check execution')} sx={{ fontSize: 14.5, fontWeight: 600, minWidth: 0, flexShrink: 1 }}>{t('Migration check execution')}</Typography>
+      <Typography color="text.secondary" noWrap sx={{ fontSize: 13, minWidth: 0, flexShrink: 2 }}>{face}</Typography>
       <Box sx={{ flex: 1 }} />
-      {store.mode === 'setup' && (
-        <ActionButton variant="text" isCompact busyKey="examine" icon={<FolderOpenOutlined sx={{ fontSize: '15px !important' }} />} onClick={examineAsk} sx={{ color: 'text.secondary' }}>
-          Examine an output folder…
-        </ActionButton>
-      )}
       {store.mode === 'run' && (
         <ActionButton variant="text" isCompact busyKey="run-close" disabled={store.isGoing} disabledWhy={t('An action is going: stop it first, or let it end.')} onClick={runClose} sx={{ color: 'text.secondary' }}>
           Close the run
         </ActionButton>
       )}
       {store.mode === 'examine' && <ActionButton variant="text" isCompact onClick={examineClose} sx={{ color: 'text.secondary' }}>Close the folder</ActionButton>}
-      <ToggleButtonGroup exclusive size="small" value={language.id} aria-label={t('Language')} onChange={(event, next) => { if (next) language.id = next; }}
-        sx={{ '& .MuiToggleButton-root': { height: 24, px: 1, fontSize: 12 } }}>
-        {LANGUAGE_LIST.map((one) => <ToggleButton key={one.id} value={one.id}>{one.label}</ToggleButton>)}
-      </ToggleButtonGroup>
+      <HeadMenu />
+      <LanguageButton languageList={LANGUAGE_LIST.map((one) => ({ code: one.id, label: one.label, short: one.short }))} code={language.id} onChoose={(code) => { language.id = code; }} sx={{ ml: 0.25 }} />
       {windowSystem === 'win' && (
         <Box sx={{ alignSelf: 'stretch', display: 'flex', ml: 0.75 }}>
           <WindowButtons height={HEAD_HEIGHT - 1} isMaximized={isMaximized} onMinimize={windowMinimize} onMaximizeToggle={windowMaximizeToggle} onClose={windowClose} />
@@ -116,6 +126,7 @@ const Dialogs = observer(function Dialogs() {
   if (dialog.kind === 'export') return <ExportDialog {...dialog.param} />;
   if (dialog.kind === 'signin') return <SignInDialog {...dialog.param} />;
   if (dialog.kind === 'row') return <RowDialog {...dialog.param} />;
+  if (dialog.kind === 'connection-option') return <ConnectionOptionDialog {...dialog.param} />;
   return null;
 });
 
@@ -160,6 +171,7 @@ export const App = observer(function App() {
   return (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', fontVariantNumeric: 'tabular-nums' }}>
       <Head />
+      <DrawGuard><DemoBanner /></DrawGuard>
       <Box component="main" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <DrawGuard>{store.mode === 'setup' ? <SetupView /> : <RunView />}</DrawGuard>
       </Box>

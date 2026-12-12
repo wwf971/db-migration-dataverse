@@ -7,7 +7,7 @@ import { observer } from 'mobx-react-lite';
 import { DataTable, DetailDialog } from '@wwf971/react-comp-misc/mui';
 import { t } from '../i18n.js';
 import { store } from '../store.js';
-import { OUTCOME_BY_ID, notJudgedSaid } from './words.js';
+import { OUTCOME_BY_ID, columnText, notJudgedSaid } from './words.js';
 
 // a value of a database as a person reads it: nothing is said so, a text as it is
 const valueText = (value) => (value === null || value === undefined ? t('(nothing)') : value === '' ? t('(empty text)') : typeof value === 'object' ? JSON.stringify(value) : String(value));
@@ -33,9 +33,9 @@ export const RowDialog = observer(function RowDialog({ row, action }) {
         <Line label="Target row id">{row.targetId}</Line>
         <Line label="Key it was looked for with">{row.key}</Line>
         <Line label="Rows of the target found">{row.targetCount ? `${row.targetCount}: ${(row.targetIdList ?? []).join(', ')}${row.targetCount > (row.targetIdList ?? []).length ? ' …' : ''}` : ''}</Line>
-        <Line label="Why it was not judged">{row.outcome === 'failed' ? notJudgedSaid(row) : ''}</Line>
-        <Line label="As the tool wrote it">{row.outcome === 'failed' && notJudgedSaid(row) !== row.reason ? row.reason : ''}</Line>
-        <Line label="Column">{row.column ?? (row.columnList ?? []).join(', ')}</Line>
+        <Line label="Why it was not judged">{row.outcome === 'failed' ? notJudgedSaid(row, action) : ''}</Line>
+        <Line label="As the tool wrote it">{row.outcome === 'failed' && notJudgedSaid(row, action) !== row.reason ? row.reason : ''}</Line>
+        <Line label="Column">{row.column ? columnText(action, row.column) : (row.columnList ?? []).map((one) => columnText(action, one)).join(', ')}</Line>
         <Line label="Side">{row.side ? t(row.side === 'target' ? 'Target' : 'Source') : ''}</Line>
         <Line label="Value the step was given">{row.value !== undefined ? valueText(row.value) : ''}</Line>
         <Line label="Step that refused it">{step}</Line>
@@ -45,7 +45,7 @@ export const RowDialog = observer(function RowDialog({ row, action }) {
         <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
           <DataTable rowKey={(one) => one.column} rowList={row.diff}
             columnList={[
-              { key: 'column', title: 'Column', isNoWrap: true, render: (one) => one.column + (one.part ? ` (${t(one.part)})` : '') },
+              { key: 'column', title: 'Column', isNoWrap: true, render: (one) => columnText(action, one.column) + (one.part ? ` (${t(one.part)})` : '') },
               { key: 'source', title: 'Source value', render: (one) => valueText(one.source) },
               { key: 'expected', title: 'Expected in the target', render: (one) => ('expected' in one ? valueText(one.expected) : '') },
               { key: 'target', title: 'Target value', render: (one) => valueText(one.target) },

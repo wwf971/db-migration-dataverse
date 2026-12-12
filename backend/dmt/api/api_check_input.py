@@ -399,15 +399,18 @@ def api_pack_select(ctx, refList: List[dict], isNamedTaken: bool = True):
     return {'resourceList': [_summary(store, one, everything) for one in selected['resourceList']], 'addedList': selected['addedList'], 'missingList': selected['missingList']}
 
 
-@api('check-input/pack/export', 'what was chosen written as one pack (a zip): to a path, or into the export folder for a browser to download (check-input/pack/download). entryList: exactly these, in this order, each under the name given for the pack ([{ type?, kind, id, name? }]: a resource of the tool, a base resource, a thing of a plugin); or refList: resources of the tool ([{ kind, id }]), with what they name (isNamedTaken)')
+@api('check-input/pack/export', 'what was chosen written as one pack (a zip): to a path, or into the export folder for a browser to download (check-input/pack/download). entryList: exactly these, in this order, each under the name given for the pack ([{ type?, kind, id, name? }]: a resource of the tool, a base resource, a thing of a plugin); or refList: resources of the tool ([{ kind, id }]), with what they name (isNamedTaken). isLocked: the pack locked (doc/dmt_impl_pack.md#a-locked-pack)')
 def api_pack_export(ctx, refList: Optional[List[dict]] = None, name: str = '', description: str = '', isNamedTaken: bool = True, path: Optional[str] = None, fileName: Optional[str] = None,
-                    entryList: Optional[List[dict]] = None):
+                    entryList: Optional[List[dict]] = None, isLocked: bool = False):
     from dmt.check_input.input_pack import EXTENSION, pack_build, pack_build_entries, pack_file_name
     from dmt.file.file_pack import file_write_whole
     store = _store(ctx)
-    built = pack_build_entries(store, entryList, name, description) if entryList is not None else pack_build(store, refList or [], name, description, bool(isNamedTaken))
+    built = (pack_build_entries(store, entryList, name, description, bool(isLocked)) if entryList is not None
+             else pack_build(store, refList or [], name, description, bool(isNamedTaken), bool(isLocked)))
     listed = built['manifest'].get('entryList') or []
-    said = {'manifest': built['manifest'], 'addedList': built['addedList'], 'missingList': built['missingList'], 'problemList': built['problemList'], 'resourceCount': len(listed)}
+    from dmt.pack.pack_container import pack_integrity
+    said = {'manifest': built['manifest'], 'addedList': built['addedList'], 'missingList': built['missingList'], 'problemList': built['problemList'], 'resourceCount': len(listed),
+            'integrity': pack_integrity(built['data'])}
     if path:
         target = os.path.realpath(os.path.expanduser(str(path)))
         if not os.path.splitext(target)[1]:
@@ -426,7 +429,7 @@ def api_pack_download(ctx, exportId: str):
     return {**out, 'mimeType': 'application/zip'}
 
 
-@api('check-input/pack/inspect', 'what a pack holds, nothing written: each resource with its problems and what it is to the workspace (new, the same, differing), what the format refused, what it names and lacks')
+@api('check-input/pack/inspect', 'what a pack holds, nothing written: each resource with its problems and what it is to the workspace (new, the same, differing), what the format refused, what it names and lacks, and its integrity (a locked pack: whether its files hold)')
 def api_pack_inspect(ctx, path: Optional[str] = None, content: Optional[str] = None, name: Optional[str] = None):
     from dmt.check_input.input_pack import pack_describe, pack_read
     data, file_name = _bytes_of(path, content, name)

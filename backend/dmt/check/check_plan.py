@@ -1373,7 +1373,7 @@ def plan_choice_import(project, pid: str, param: str, key: str, name: str = '') 
     """an option set mapping of a migration plan given to the plan, copied into the plan under a name of
     its own (name: its alias; else the migration plan's name): its two option sets are those of the
     database parameters of the plan standing for the migration plan's two databases, its pairs and what a
-    value without a pair does as the migration plan has them; it remembers where it came from (from:
+    value the mapping lacks does as the migration plan has them; it remembers where it came from (from:
     { param, key, plan })"""
     plan = CheckPlan(project, pid)
     body = _choice_import(plan, plan.resolver(), param, key, name)

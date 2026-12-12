@@ -41,6 +41,9 @@ fn word<'a>(language: &str, english: &'a str) -> &'a str {
         "Alias" => "別名",
         "Hash of the plan" => "計画のハッシュ",
         "Plan file" => "計画ファイル",
+        "Locked" => "ロック日時",
+        "Hash of the pack" => "パックのハッシュ",
+        "Changed since it was locked" => "ロック後に変更されています",
         "Run" => "実行 ID",
         "Made" => "作成日時",
         "Made by" => "実行者",
@@ -93,6 +96,7 @@ fn word<'a>(language: &str, english: &'a str) -> &'a str {
         "Outcome" => "判定",
         "Target row id" => "移行先の行 ID",
         "Column" => "列",
+        "Column name" => "列の表示名",
         "Part" => "比較対象",
         "Source value" => "移行元の値",
         "Expected" => "期待値",
@@ -271,6 +275,15 @@ fn export_xlsx(out_dir: &Path, view: &Value, path: &Path, language: &str) -> Res
         }
         sheet.pair(w("Hash of the plan"), text_at(plan, "hash"))?;
         sheet.pair(w("Plan file"), text_at(&plan["file"], "name"))?;
+        // a locked pack: when it was locked and its hash; changed since, how (doc/dmt_impl_pack.md#the-check)
+        let lock = &plan["file"]["integrity"];
+        if lock["isLocked"] == json!(true) {
+            sheet.pair(w("Locked"), text_at(lock, "lockTime"))?;
+            sheet.pair(w("Hash of the pack"), text_at(lock, "packHash"))?;
+            if lock["isIntact"] != json!(true) {
+                sheet.pair(w("Changed since it was locked"), list_at(lock, "problemList").iter().map(text_of).collect::<Vec<_>>().join("; "))?;
+            }
+        }
         sheet.pair(w("Run"), text_at(view, "runId"))?;
         sheet.pair(w("Made"), text_at(view, "timeCreated"))?;
         sheet.pair(w("Made by"), format!("{} @ {}", text_at(&view["by"], "user"), text_at(&view["by"], "host")))?;
@@ -354,24 +367,33 @@ fn export_xlsx(out_dir: &Path, view: &Value, path: &Path, language: &str) -> Res
     {
         let mut sheet = Sheet::new(workbook.add_worksheet(), font);
         sheet.sheet.set_name(w("Differences")).map_err(xlsx_error)?;
-        sheet.widths(&[6.0, 32.0, 38.0, 12.0, 38.0, 24.0, 12.0, 30.0, 30.0, 30.0, 30.0, 50.0, 30.0])?;
-        sheet.head(&[w("No."), w("Action"), w("Source row id"), w("Outcome"), w("Target row id"), w("Column"), w("Part"), w("Source value"), w("Expected"), w("Target value"), w("Actual"), w("Reason"), w("Key")])?;
+        sheet.widths(&[6.0, 32.0, 38.0, 12.0, 38.0, 24.0, 20.0, 12.0, 30.0, 30.0, 30.0, 30.0, 50.0, 30.0])?;
+        sheet.head(&[w("No."), w("Action"), w("Source row id"), w("Outcome"), w("Target row id"), w("Column"), w("Column name"), w("Part"), w("Source value"), w("Expected"), w("Target value"), w("Actual"), w("Reason"), w("Key")])?;
         sheet.sheet.set_freeze_panes(1, 0).map_err(xlsx_error)?;
         'actions: for action in list_at(view, "actionList") {
             let mut problem: Option<crate::error::Error> = None;
+            // the display name of a column, as the plan describes its table: of the target column, else of the source one
+            let rule_list = list_at(&action["spec"], "columnList");
+            let column_name = |logical: &str| -> String {
+                let rule = rule_list.iter().find(|one| text_at(one, "target") == logical).map(|one| text_at(one, "targetName"))
+                    .or_else(|| rule_list.iter().find(|one| text_at(one, "source") == logical).map(|one| text_at(one, "sourceName")));
+                rule.filter(|name| !name.is_empty() && *name != logical).unwrap_or("").to_string()
+            };
             rows_each(out_dir, action, &mut |row| {
                 let head = [action["order"].clone(), json!(text_at(action, "name")), row["id"].clone(), json!(outcome_label(language, text_at(row, "outcome"))), row["targetId"].clone()];
                 let diff_list = list_at(row, "diff");
                 // a row that differs: a line a column that differs; any other: one line
                 let line_list: Vec<Vec<Value>> = if diff_list.is_empty() {
-                    let column = if row["column"].is_null() { json!(list_at(row, "columnList").iter().map(text_of).collect::<Vec<_>>().join(", ")) } else { row["column"].clone() };
-                    vec![vec![column, Value::Null, row["value"].clone(), Value::Null, Value::Null, Value::Null, row["reason"].clone(), row["key"].clone()]]
+                    let column_list: Vec<String> = if row["column"].is_null() { list_at(row, "columnList").iter().map(text_of).collect() } else { vec![text_of(&row["column"])] };
+                    let name = column_list.iter().map(|one| column_name(one)).filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ");
+                    vec![vec![json!(column_list.join(", ")), if name.is_empty() { Value::Null } else { json!(name) }, Value::Null, row["value"].clone(), Value::Null, Value::Null, Value::Null, row["reason"].clone(), row["key"].clone()]]
                 } else {
                     diff_list
                         .iter()
                         .map(|diff| {
                             let part = text_at(diff, "part");
-                            vec![diff["column"].clone(), if part.is_empty() { Value::Null } else { json!(word(language, part)) }, diff["source"].clone(), diff["expected"].clone(), diff["target"].clone(), diff["actual"].clone(), Value::Null, Value::Null]
+                            let name = column_name(text_at(diff, "column"));
+                            vec![diff["column"].clone(), if name.is_empty() { Value::Null } else { json!(name) }, if part.is_empty() { Value::Null } else { json!(word(language, part)) }, diff["source"].clone(), diff["expected"].clone(), diff["target"].clone(), diff["actual"].clone(), Value::Null, Value::Null]
                         })
                         .collect()
                 };

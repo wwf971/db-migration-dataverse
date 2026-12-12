@@ -7,15 +7,16 @@
 //   inputDuplicate, inputRemove          a copy; the resource gone (what named it says so from then on)
 //   inputExcelExport(resource, language) a resource as an Excel workbook: where the system's dialog says, or downloaded
 //   inputPackExport(param)               what was chosen as a pack (a zip): where the dialog says, or downloaded
-//   inputPackImportPick()                a pack chosen, what it holds shown before anything is written
 //   inputPackImport(source, option)      a pack taken into the workspace
+//   INPUT_PACK                           what the panels of packs ask of this tool (file/PackDialog.jsx)
 import { isApp } from '../api.js';
-import { base64Of } from '../file/file-act.js';
+import { PACK_FILTER } from '../file/pack-act.js';
 import { exportFileDownload, fileNameOf } from '../plugins/export-file.jsx';
 import { nameDefault } from '@wwf971/react-comp-misc/mui/FormFields.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { INPUT_KIND_LABEL, INPUT_NAME_WORD, INPUT_PLAN_KIND_LIST, inputNameOf, inputPath, inputPlanActionPath } from './check-input-data.js';
+import { entryRefOf, entryTreeRead, goesWithOf } from './check-input-entry.js';
 
 // the busy key of every form saving a part of a resource (the forms of the Migration check reused here save under theirs)
 export const INPUT_SAVE_KEY = 'check-plan-action-set';
@@ -79,12 +80,11 @@ export const inputExcelExport = (resource, language) => store.run('check-input-e
 
 // ---------- packs
 
-const PACK_FILTER = () => [{ name: t('A pack of Migration check input (zip)'), extensions: ['zip'] }];
 
 // entryList: exactly what goes into the pack, in its order, each under the name given for the pack
-// ([{ type, kind, id, name? }]: check-input-entry.js); name: of the pack
-export const inputPackExport = ({ entryList, name, description, fileName }) => store.run('check-input-pack-export', async () => {
-  const param = { entryList, name, description };
+// ([{ id, name? }]: ids of entries, check-input-entry.js); name: of the pack; isLocked: the pack locked
+export const inputPackExport = ({ entryList, name, description, fileName, isLocked = false }) => store.run('check-input-pack-export', async () => {
+  const param = { entryList: entryList.map((one) => ({ ...entryRefOf(one.id), ...(one.name ? { name: one.name } : {}) })), name, description, isLocked };
   if (isApp()) {
     const picked = (await window.dmtApp.fileSavePick({ title: t('Export a pack'), defaultPath: fileName, filterList: PACK_FILTER() })).data?.path;
     if (!picked) return null;
@@ -104,25 +104,6 @@ export const inputPackInspect = (source) => store.run('check-input-pack-inspect'
   store.dialogOpen('check-input-pack-import', { seen, source });
   return seen;
 });
-
-export async function inputPackImportPick() {
-  if (isApp()) {
-    const picked = (await window.dmtApp.fileOpenPick({ title: t('Import a pack'), filterList: PACK_FILTER() })).data?.path;
-    if (picked) await inputPackInspect({ path: picked });
-    return;
-  }
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = '.zip';
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    const content = await base64Of(file).catch(() => null);
-    if (content === null) store.noticeSet('error', t('{file} could not be read', { file: file.name }));
-    else await inputPackInspect({ content, name: file.name });
-  };
-  input.click();
-}
 
 // what is picked of a pack taken into the workspace, under the names given (nameBy: { entry id: name });
 // what it said on its way (left out, kept beside) is shown once it is done
@@ -178,3 +159,19 @@ export const planVersionAliasSet = (planId, version, alias) => store.run('check-
   return out;
 }, (out) => (out.version.alias ? t('Version {number} is called “{alias}”.', { number: out.version.number, alias: out.version.alias }) : t('Version {number} has no alias any more.', { number: out.version.number })));
 
+
+// what the panels of packs ask of this tool (file/PackDialog.jsx): its tree, what goes with a thing, its words
+export const INPUT_PACK = {
+  id: 'check-input',
+  exportKey: 'check-input-pack-export',
+  importKey: 'check-input-pack-import',
+  treeRead: entryTreeRead,
+  goesWithOf,
+  goesWithText: 'Ticking a thing ticks what it names too: the actions and scopes of a plan, the option set mappings of an action',
+  exportLead: 'A pack is one zip file holding what you choose: plans, actions, scopes, option set mappings, the databases and connections tables are found through, the queries and comparisons of the plugins. Whoever receives it chooses what to take in.',
+  fileFallback: 'migration-check-input',
+  namePlaceholder: 'Migration check input',
+  isReplaceable: true,
+  exportPack: inputPackExport,
+  importPack: inputPackImport,
+};

@@ -1,8 +1,10 @@
 //! The check plan file, and the plan as it is run (doc/chk_impl_exec_tool.md#the-plan-file).
 //!
-//! A plan file is what Migration check input writes: a pack (`dmt.check-input-pack/1`, a zip of
-//! resource files and a manifest), or one resource file of a plan kept in versions (which holds its
-//! actions whole). It may hold several plans, and a plan kept in versions several versions: a person
+//! A plan file is what Migration check input writes: a pack (`dmt.pack/1`, a zip of resource files
+//! and a manifest, doc/dmt_impl_pack.md; the pack of Migration check input before it, `dmt.check-input-pack/1`,
+//! is read the same), or one resource file of a plan kept in versions (which holds its actions whole).
+//! A pack is checked against its lock as it is read (pack_lock.rs): one locked and changed since is
+//! still read, the warning beside it. It may hold several plans, and a plan kept in versions several versions: a person
 //! chooses one of each, and what is run is **the plan as run**: one value holding that version, its
 //! actions whole and the option set mappings its rules go through, with nothing left to look up in
 //! the file. Its hash names it wherever a result says which plan it came from.
@@ -24,12 +26,15 @@ use std::sync::OnceLock;
 
 use crate::error::{Result, external, invalid, not_found};
 use crate::format::{self, KIND_ACTION, KIND_CHOICE_MAP, KIND_LIST, KIND_PLAN, KIND_VERSIONED_PLAN, format_number_of, resource_check, resource_unknown_key_list, yaml_read};
+use crate::pack_lock::{PackIntegrity, pack_integrity};
 use crate::value::{canonical_json, list_at, text_at, truthy};
 
 pub const PLAN_RUN_FORMAT: &str = "dmt.check-exec-plan/1";
-const PACK_FORMAT_PREFIX: &str = "dmt.check-input-pack/";
+const PACK_FORMAT_PREFIX: &str = "dmt.pack/";
 const PACK_FORMAT_NUMBER: i64 = 1;
-const PACK_FORMAT: &str = "dmt.check-input-pack/1";
+const PACK_FORMAT: &str = "dmt.pack/1";
+/// a pack written before every tool wrote one: the same layout (doc/dmt_impl_pack.md#files-of-earlier-versions)
+const LEGACY_PREFIX_LIST: [&str; 1] = ["dmt.check-input-pack/"];
 const MANIFEST_NAME: &str = "pack.yaml";
 const ENTRY_SIZE_MAX: u64 = 32 * 1024 * 1024;
 const ENTRY_COUNT_MAX: usize = 20000;
@@ -46,8 +51,10 @@ pub struct PlanFile {
     pub file_hash: String,
     /// "zip" (a pack) or "yaml" (one resource)
     pub container: &'static str,
-    /// the manifest of a pack: { format, name, description, written }
+    /// the manifest of a pack: { format, name, description, written, lock?, copiedFrom? }
     pub manifest: Value,
+    /// of a pack: whether it is locked, and holds to its lock (pack_lock.rs); None: a plan file (yaml), no pack
+    pub integrity: Option<PackIntegrity>,
     /// its resources in their form, by (kind, id)
     pub resource_by: HashMap<(String, String), Value>,
     /// the plans in the order they are offered: kept in versions first, then single, each by when it was made
@@ -102,6 +109,7 @@ pub fn plan_file_of_bytes(path: &str, file_name: &str, bytes: Vec<u8>) -> Result
         file_hash: sha256_hex(&bytes),
         container: "yaml",
         manifest: Value::Null,
+        integrity: None,
         resource_by: HashMap::new(),
         plan_key_list: Vec::new(),
         connection_list: Vec::new(),
@@ -150,7 +158,7 @@ pub fn plan_file_of_bytes(path: &str, file_name: &str, bytes: Vec<u8>) -> Result
 /// in refused_list, the others read
 fn pack_read(file: &mut PlanFile) -> Result<()> {
     let file_name = file.file_name.clone();
-    let no_pack = || invalid(format!("{file_name} is no pack of Migration check input: a pack is a zip written by its Export"));
+    let no_pack = || invalid(format!("{file_name} is no pack: a pack is a zip written by Export… of the tools"));
     let mut archive = zip::ZipArchive::new(Cursor::new(file.bytes.clone())).map_err(|_| no_pack())?;
     if archive.len() > ENTRY_COUNT_MAX {
         return Err(invalid(format!("the pack holds more than {ENTRY_COUNT_MAX} entries")));
@@ -165,7 +173,8 @@ fn pack_read(file: &mut PlanFile) -> Result<()> {
         if name.starts_with('/') || name.split('/').any(|part| part == "..") || name.contains('\\') || name.contains(':') {
             return Err(invalid(format!("the pack names a file outside itself ({name}): it is not read")));
         }
-        // only what this tool reads is taken out of the zip: the manifest, the resources of the format, the connections
+        // only what this tool reads is taken out of the zip: the manifest, the resources of the format, the
+        // connections (lock.yaml is the container's: pack_lock.rs reads it, every file hashed)
         let is_wanted = name == MANIFEST_NAME || entry_regex().is_match(&name) || connection_entry_regex().is_match(&name);
         if !is_wanted {
             continue;
@@ -179,18 +188,24 @@ fn pack_read(file: &mut PlanFile) -> Result<()> {
         entry_by.push((name, bytes));
     }
     let Some((_, manifest_bytes)) = entry_by.iter().find(|(name, _)| name == MANIFEST_NAME) else {
-        return Err(invalid(format!("{file_name} is no pack of Migration check input: it holds no {MANIFEST_NAME}")));
+        return Err(invalid(format!("{file_name} is no pack: it holds no {MANIFEST_NAME}")));
     };
     let manifest = yaml_read(&utf8_text(manifest_bytes.clone(), MANIFEST_NAME)?)?;
-    let said_format = manifest.get("format").map(crate::value::text_of).unwrap_or_default();
-    let Some(number) = format_number_of(manifest.get("format"), PACK_FORMAT_PREFIX) else {
-        return Err(invalid(format!("{MANIFEST_NAME} says the format {said_format}, not {PACK_FORMAT}")));
-    };
-    if number > PACK_FORMAT_NUMBER {
-        return Err(invalid(format!("the pack is written in the format {said_format}, which this version of the tool does not read yet (it reads up to {PACK_FORMAT}): update the tool")));
+    let said_format = manifest.get("format").filter(|said| truthy(Some(said))).map(crate::value::text_of).unwrap_or_default();
+    // dmt.pack/N, or a format of earlier versions of the same layout
+    if let Some(number) = format_number_of(manifest.get("format"), PACK_FORMAT_PREFIX) {
+        if number > PACK_FORMAT_NUMBER {
+            return Err(invalid(format!("the pack is written in the format {said_format}, which this version of the tool does not read yet (it reads up to {PACK_FORMAT}): update the tool")));
+        }
+    } else if let Some(number) = LEGACY_PREFIX_LIST.iter().find_map(|prefix| format_number_of(manifest.get("format"), prefix)) {
+        if number > 1 {
+            return Err(invalid(format!("the pack is written in the format {said_format}, which this version of the tool does not read")));
+        }
+    } else {
+        return Err(invalid(format!("{MANIFEST_NAME} says the format {}, not {PACK_FORMAT}", if said_format.is_empty() { "nothing" } else { &said_format })));
     }
     let mut kept = Map::new();
-    for key in ["format", "name", "description", "written"] {
+    for key in ["format", "name", "description", "written", "lock", "copiedFrom"] {
         if let Some(said) = manifest.get(key) {
             kept.insert(key.into(), said.clone());
         }
@@ -242,6 +257,8 @@ fn pack_read(file: &mut PlanFile) -> Result<()> {
             Err(error) => file.refused_list.push(json!({ "file": name, "kind": kind, "id": id, "why": error.message })),
         }
     }
+    // the pack held against its lock: every file of it hashed (never refused for it: said)
+    file.integrity = Some(pack_integrity(&file.bytes)?);
     Ok(())
 }
 
@@ -492,13 +509,61 @@ versionList:
         assert_eq!(single_run["actionList"][0]["id"], "x1");
         assert_eq!(note_list.len(), 1);
         assert!(single_run["version"].is_null());
+        // a pack of the format before is checked too: no lock, its hash alone
+        let integrity = file.integrity.as_ref().unwrap();
+        assert!(!integrity.is_locked);
+        assert_eq!(integrity.pack_hash.len(), 64);
+    }
+
+    #[test]
+    fn a_pack_of_every_tool_is_read_and_held_against_its_lock() {
+        // dmt.pack/1: entryList for the order and the names, lock.yaml beside the entries, a plugin's entry left where it is
+        let entry = |time: &str| -> Vec<(String, String)> {
+            vec![
+                ("pack.yaml".into(), format!("format: dmt.pack/1\nname: test\nentryList:\n  - {{ type: input, kind: versioned-plan, id: p1, name: Members, file: versioned-plan/p1.yaml }}\nlock: {{ time: '{time}', by: test, version: '0' }}\n")),
+                ("versioned-plan/p1.yaml".into(), versioned_text()),
+                ("plugin/query/query/q1.yaml".into(), "x: 1\n".into()),
+            ]
+        };
+        let locked = |list: &[(String, String)]| -> Vec<u8> {
+            let mut file_list: Vec<(String, String, usize)> = list.iter().map(|(name, text)| (name.clone(), sha256_hex(text.as_bytes()), text.len())).collect();
+            file_list.sort();
+            let pack_hash = crate::pack_lock::pack_hash_of(&file_list.iter().map(|(path, sha, _)| (path.clone(), sha.clone())).collect::<Vec<_>>());
+            let lock = format!(
+                "format: dmt.pack-lock/1\nalgorithm: sha-256\nfileList:\n{}packHash: {pack_hash}\n",
+                file_list.iter().map(|(path, sha, size)| format!("  - {{ path: {path}, size: {size}, sha256: {sha} }}\n")).collect::<String>()
+            );
+            let mut all: Vec<(&str, &str)> = list.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
+            all.push(("lock.yaml", &lock));
+            pack_bytes(&all)
+        };
+        let list = entry("2026-12-13T10:02:11.000+09:00");
+        let file = plan_file_of_bytes("/x/pack.zip", "pack.zip", locked(&list)).unwrap();
+        assert_eq!(file.plan_key_list, vec![("versioned-plan".to_string(), "p1".to_string())]);
+        assert!(file.refused_list.is_empty() && file.note_list.is_empty(), "{:?} {:?}", file.refused_list, file.note_list);
+        let integrity = file.integrity.as_ref().unwrap();
+        assert!(integrity.is_locked && integrity.is_intact, "{:?}", integrity.problem_list);
+        assert_eq!(file.manifest["lock"]["time"], "2026-12-13T10:02:11.000+09:00");
+        // changed since it was locked (a plan written anew, its lock.yaml kept): read all the same, the warning beside it
+        let mut lock = String::new();
+        zip::ZipArchive::new(Cursor::new(locked(&list))).unwrap().by_name("lock.yaml").unwrap().read_to_string(&mut lock).unwrap();
+        let changed = versioned_text().replace("Members 2", "Members two");
+        let file = plan_file_of_bytes("/x/pack.zip", "pack.zip", pack_bytes(&[(&list[0].0, &list[0].1), ("versioned-plan/p1.yaml", &changed), (&list[2].0, &list[2].1), ("lock.yaml", &lock)])).unwrap();
+        let integrity = file.integrity.as_ref().unwrap();
+        assert!(integrity.is_broken());
+        assert_eq!(integrity.problem_list, vec!["versioned-plan/p1.yaml was changed"]);
+        assert_eq!(plan_run_build(&file, "versioned-plan", "p1", None).unwrap().0["plan"]["name"], "Members two");
+        // a plan file of yaml is no pack: nothing to hold it against
+        assert!(plan_file_of_bytes("/x/plan.yaml", "plan.yaml", versioned_text().into_bytes()).unwrap().integrity.is_none());
     }
 
     #[test]
     fn what_is_no_plan_file_is_refused() {
         assert!(plan_file_of_bytes("/x/a.yaml", "a.yaml", b"kind: action\nid: a1\n".to_vec()).is_err());
         assert!(plan_file_of_bytes("/x/a.zip", "a.zip", pack_bytes(&[("versioned-plan/p1.yaml", "x: 1\n")])).is_err());
-        assert!(plan_file_of_bytes("/x/a.zip", "a.zip", pack_bytes(&[("pack.yaml", "format: dmt.check-input-pack/2\n")])).unwrap_err().message.contains("update the tool"));
+        assert!(plan_file_of_bytes("/x/a.zip", "a.zip", pack_bytes(&[("pack.yaml", "format: dmt.pack/2\n")])).unwrap_err().message.contains("update the tool"));
+        assert!(plan_file_of_bytes("/x/a.zip", "a.zip", pack_bytes(&[("pack.yaml", "format: dmt.check-input-pack/2\n")])).unwrap_err().message.contains("does not read"));
+        assert!(plan_file_of_bytes("/x/a.zip", "a.zip", pack_bytes(&[("pack.yaml", "format: dmt.other/1\n")])).unwrap_err().message.contains("not dmt.pack/1"));
         assert!(plan_file_of_bytes("/x/a.zip", "a.zip", pack_bytes(&[("pack.yaml", "format: dmt.check-input-pack/1\n"), ("../x.yaml", "a: 1\n")])).is_err());
     }
 }

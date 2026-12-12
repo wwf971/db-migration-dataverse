@@ -9,7 +9,7 @@ import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
-import { ActionButton, FormDialog, timeShort } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, ExportIcon, FormDialog, timeShort } from '@wwf971/react-comp-misc/mui';
 import { tableOrderPictureListBuild } from '../graph/mig-table-order-scenes.js';
 import { language, t, tOf } from '../i18n.js';
 import { store } from '../store.js';
@@ -55,7 +55,7 @@ const OrderExcelDialog = observer(function OrderExcelDialog({ database, order, n
     onClose();
   });
   return (
-    <FormDialog title={t(TITLE)} onClose={onClose} isCloseDisabled={Boolean(store.busy[busyKey])} busyKey={busyKey} actionLabel={t('Export Excel')} actionIcon={<FileDownloadOutlined />}
+    <FormDialog title={t(TITLE)} onClose={onClose} isCloseDisabled={Boolean(store.busy[busyKey])} busyKey={busyKey} actionLabel={t('Export Excel')} actionIcon={<ExportIcon />}
       onAction={submit} isDisabled={Boolean(fileNameProblem(fileName))}
       lead={t('The tables in the order they are migrated in, level by level, a row per lookup: the column, the table it looks up, where that table stands and whether the lookup is deferred; then the cycles and the tables looked up from outside. Tables and columns by both their names. A sheet Visualization draws the views of the order as shapes of Excel, and its lookups as a matrix.')}>
       {error && <Alert severity="error">{error}</Alert>}
@@ -67,7 +67,7 @@ const OrderExcelDialog = observer(function OrderExcelDialog({ database, order, n
 
 export const migTableOrderExcel = {
   id: PLUGIN,
-  actions: [{ id: 'database.order.export', resource: 'table-order', slot: 'order', label: 'Export as Excel', dialog: PLUGIN, icon: <FileDownloadOutlined /> }],
+  actions: [{ id: 'database.order.export', resource: 'table-order', slot: 'order', label: 'Export as Excel', dialog: PLUGIN, icon: <ExportIcon /> }],
   dialogs: { [PLUGIN]: OrderExcelDialog },
   messageComponents: { [PLUGIN]: OrderExcelResult },
 };

@@ -7,12 +7,13 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Typography from '@mui/material/Typography';
-import { ActionButton, Bar, DataTable, Empty, FilterChipSet, countPad } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, DataTable, Empty, FilterChipSet, countPad } from '@wwf971/react-comp-misc/mui';
+import { BlockMap } from '@wwf971/react-comp-misc/mui/BlockMap.jsx';
 import { PagerBar } from '@wwf971/react-comp-misc/mui/PagerBar.jsx';
 import { timeShort } from '@wwf971/react-comp-misc/mui/time-text.js';
 import { t } from '../i18n.js';
 import { rowsRead, store } from '../store.js';
-import { KIND_LABEL, OUTCOME_BY_ID, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, PHASE_LABEL, STATE_LABEL, notJudgedSaid, numberText } from './words.js';
+import { BATCH_STATE_LIST, KIND_LABEL, OUTCOME_BY_ID, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, PHASE_LABEL, STATE_LABEL, batchStateOf, columnNameOf, columnText, notJudgedSaid, numberText } from './words.js';
 
 const STATE_COLOR = { pending: 'default', running: 'info', done: 'success', failed: 'error', stopped: 'default' };
 
@@ -63,11 +64,11 @@ const SpecLines = observer(function SpecLines({ spec }) {
 // ---------- the rows that are not the same
 
 // what a row that is not the same says of itself, in one line
-function rowSaid(row) {
-  if (row.outcome === 'different') return (row.diff ?? []).map((one) => one.column + (one.part ? ` (${t(one.part)})` : '')).join(', ');
+function rowSaid(row, action) {
+  if (row.outcome === 'different') return (row.diff ?? []).map((one) => columnText(action, one.column) + (one.part ? ` (${t(one.part)})` : '')).join(', ');
   if (row.outcome === 'missing') return row.key ? t('No row of the target for the key {key}', { key: row.key }) : t('No row of the target has this id');
   if (row.outcome === 'ambiguous') return t('{count} rows of the target for the key {key}', { count: row.targetCount, key: row.key });
-  return notJudgedSaid(row);
+  return notJudgedSaid(row, action);
 }
 
 const RowList = observer(function RowList({ action }) {
@@ -103,7 +104,7 @@ const RowList = observer(function RowList({ action }) {
           { key: 'id', title: 'Source row id', isNoWrap: true, widthSample: '00000000-0000-0000-0000-000000000000' },
           { key: 'outcome', title: 'Outcome', isNoWrap: true, widthSample: t('Not judged'),
             render: (row) => <Box component="span" sx={{ color: OUTCOME_BY_ID[row.outcome]?.color, fontWeight: 600 }}>{t(OUTCOME_BY_ID[row.outcome]?.label ?? row.outcome)}</Box> },
-          { key: 'said', title: 'What differs', render: rowSaid },
+          { key: 'said', title: 'What differs', render: (row) => rowSaid(row, action) },
         ]}
         rowList={found?.rowList ?? []} />
     </Box>
@@ -114,7 +115,6 @@ const RowList = observer(function RowList({ action }) {
 
 const Running = observer(function Running({ action }) {
   const batchTotal = action.batchList.length;
-  const batchDone = action.batchList.filter((batch) => batch.state === 'done').length;
   const goingList = action.batchList.filter((batch) => batch.state === 'running');
   const failedAttempt = action.batchList.reduce((sum, batch) => sum + batch.attemptList.filter((one) => one.state === 'failed').length, 0);
   const isCount = action.kind === 'row-count';
@@ -122,12 +122,7 @@ const Running = observer(function Running({ action }) {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
       <Typography sx={{ fontSize: 13.5 }}>{t(PHASE_LABEL[action.phase] ?? 'Running')}…</Typography>
-      {action.phase === 'batches' && !isCount && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <Bar value={batchDone} total={batchTotal} color="info" />
-          <Typography sx={{ fontSize: 13, whiteSpace: 'pre', flex: 'none' }}>{t('Batches {done} / {total}', { done: countPad(batchDone, batchTotal), total: batchTotal })}</Typography>
-        </Box>
-      )}
+      {(action.phase === 'batches' || batchTotal > 0) && !isCount && <BatchMap action={action} />}
       {isCount && of && (
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
           <CountTile label="Rows of the source counted so far" value={of.sourceRead} />
@@ -151,18 +146,53 @@ const Running = observer(function Running({ action }) {
   );
 });
 
+// the batches of an action, a block each in the color of where it stands (as the Migration check draws
+// them): waiting, going (with the number of the worker on it), done with every row the same or not,
+// failed; under the pointer what it found, which worker, how many attempts
+const BatchMap = observer(function BatchMap({ action }) {
+  const total = action.batchList.length;
+  const done = action.batchList.filter((batch) => batch.state === 'done').length;
+  const block = (batch) => {
+    const count = batch.count ?? {};
+    const failed = batch.attemptList.filter((one) => one.state === 'failed').length;
+    return {
+      // the worker on a batch going is drawn on its block: which of them works where, at a glance
+      id: String(batch.index), state: batchStateOf(batch), mark: batch.state === 'running' && batch.worker ? String(batch.worker) : undefined,
+      title: t('Batch {index} of {count}', { index: countPad(batch.index + 1, total), count: total }),
+      fieldList: [
+        { label: 'Rows', value: numberText(batch.rowCount) },
+        { label: 'Worker', value: batch.worker || undefined },
+        { label: 'Attempts', value: batch.attemptList.length > 1 || failed ? t('{count}, {failed} of them failed', { count: batch.attemptList.length, failed }) : undefined },
+        ...OUTCOME_LIST.map((one) => ({ label: one.label, value: count[one.id] ? numberText(count[one.id]) : undefined })),
+        { label: 'Error', value: batch.error ? String(batch.error).slice(0, 200) : undefined },
+      ],
+    };
+  };
+  const sectionList = [{
+    id: 'batches',
+    groupList: [{
+      id: action.id, label: t('Batches'), note: total ? t('{done} of {total} done', { done, total }) : undefined,
+      emptyText: action.phase === 'prepare' ? 'cutting its batches' : 'not started', blockList: action.batchList.map(block),
+    }],
+  }];
+  return <BlockMap stateList={BATCH_STATE_LIST} sectionList={sectionList} />;
+});
+
 const BatchSummary = observer(function BatchSummary({ action }) {
   const total = action.batchList.length;
   if (!total || action.kind === 'row-count') return null;
-  const done = action.batchList.filter((batch) => batch.state === 'done').length;
   const attempts = action.batchList.reduce((sum, batch) => sum + batch.attemptList.length, 0);
   const failed = action.batchList.reduce((sum, batch) => sum + batch.attemptList.filter((one) => one.state === 'failed').length, 0);
+  // how many are done is the map's to say; under it, what it does not: the attempts, the time
+  const partList = [
+    attempts > total || failed ? t('{attempts} attempts, {failed} of them failed and tried again', { attempts, failed }) : '',
+    action.timeStart ? `${timeShort(action.timeStart)}${action.timeEnd ? ` – ${timeShort(action.timeEnd)}` : ''}` : '',
+  ].filter(Boolean);
   return (
-    <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>
-      {t('{done} of {total} batches done', { done, total })}
-      {attempts > total || failed ? ` · ${t('{attempts} attempts, {failed} of them failed and tried again', { attempts, failed })}` : ''}
-      {action.timeStart ? ` · ${timeShort(action.timeStart)}${action.timeEnd ? ` – ${timeShort(action.timeEnd)}` : ''}` : ''}
-    </Typography>
+    <>
+      <BatchMap action={action} />
+      {partList.length > 0 && <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>{partList.join(' · ')}</Typography>}
+    </>
   );
 });
 
@@ -201,7 +231,13 @@ const Done = observer(function Done({ action }) {
       {action.columnDiffList.length > 0 && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
           <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>{t('Columns that differ')}</Typography>
-          {action.columnDiffList.map((one) => <Chip key={one.column} label={<span>{one.column} <b>{numberText(one.count)}</b></span>} sx={{ height: 22 }} />)}
+          {action.columnDiffList.map((one) => {
+            const name = columnNameOf(action, one.column);
+            return (
+              <Chip key={one.column} title={one.column} sx={{ height: 22 }}
+                label={<span>{name || one.column}{name && <Box component="span" sx={{ color: 'text.secondary' }}> {one.column}</Box>} <b>{numberText(one.count)}</b></span>} />
+            );
+          })}
         </Box>
       )}
       <RowList action={action} />

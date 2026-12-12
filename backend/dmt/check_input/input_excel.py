@@ -60,7 +60,7 @@ WORD_JA = {
     'Rows compared': '比べる行', 'Sheet': 'シート', 'Side': '対象', 'Condition (group)': '条件（グループ）', 'Column': '列', 'Type': '型', 'Condition': '条件', 'Note': '備考',
     'Source column': '移行元の列', 'Target column': '移行先の列', 'Compared': '比べ方', 'Setting': '設定', 'Setting value': '設定値', 'Mapping': '対応表',
     'Source column (option set)': '移行元の列（選択肢）', 'Target column (option set)': '移行先の列（選択肢）', 'Source value': '移行元の値', 'Target value': '移行先の値',
-    'A value without a pair': '対応がない値', 'Logical name': '論理名', 'Display name': '表示名', 'Groups': 'グループ', 'Name': '名前', 'Count': '件数', 'ID': 'ID',
+    'A value the mapping lacks': '対応表にない値', 'Logical name': '論理名', 'Display name': '表示名', 'Groups': 'グループ', 'Name': '名前', 'Count': '件数', 'ID': 'ID',
     # sections
     '■ The action': '■ アクションの情報', '■ The conditions of the rows compared (of the source and of the target, each)': '■ 比べる行の条件（移行元と移行先、それぞれ）',
     '■ The columns': '■ 列の対応', '■ The ids of the rows given': '■ 指定した行の ID', '■ What it names': '■ 対象', '■ Groups': '■ グループ',
@@ -107,7 +107,7 @@ WORD_JA = {
     'Date only': '日付に', 'Date only (zone {zone})': '日付に（タイムゾーン {zone}）', 'As text': '文字列に', 'As a number': '数値に', 'As a whole number': '整数に',
     'Empty as nothing': '空なら値なし', 'A value when empty: {value}': '既定値：{value}', 'Always a value: {value}': '定数：{value}', 'Refuse a longer text (at most {max} characters)': '長さを確かめる（最大 {max} 文字）',
     'Refuse an empty value': '必須を確かめる',
-    # a value without a pair
+    # a value the mapping lacks
     'The row cannot be judged': '判定不可', 'Compared as empty': '空として比べる', 'Compared as it is': 'そのまま比べる',
     # scopes
     'Tables': 'テーブル', 'Option sets': '選択肢', 'Items': '件数', '(no pair yet)': '（対応なし）', '(no mapping)': '（対応表なし）', '(nothing named yet)': '（対象なし）',
@@ -154,7 +154,7 @@ NOTE_JA = {
                               ('テキスト', '数字だけ／置換（正規表現も）'), ('テキスト', '先頭から n 文字'), ('テキスト', 'UPN（DOMAIN\\user → user@domain）'),
                               ('値を作る', '書式（{列}：その列、{値}：この値）'), ('値を作る', '定数／既定値（値なしのとき）'), ('型', '文字列に／数値に／整数に'),
                               ('型', '日付に（タイムゾーン）／丸める'), ('そのほか', '空なら値なし'), ('確かめる', '長さ／必須'), ('確かめる', '（満たさない行は判定不可）')], ('分類', '変換')),
-    'unmatched': ('対応がない値', [('判定不可', 'その行は判定できない（既定）'), ('空として比べる', '値なしとして移行先と比べる'), ('そのまま比べる', '変換しないで比べる')], ('対応がない値', '比べ方')),
+    'unmatched': ('対応表にない値', [('判定不可', 'その行は判定できない（既定）'), ('空として比べる', '値なしとして移行先と比べる'), ('そのまま比べる', '変換しないで比べる')], ('対応表にない値', '比べ方')),
 }
 NOTE_EN = {
     'kind': ('Kind', [('Row count', 'the rows meeting the conditions are counted on both sides'), ('Row comparison', 'for each row of the source its row of the target is found,'),
@@ -177,8 +177,8 @@ NOTE_EN = {
                                       ('Make a value', 'format ({column}: that column, {value}: this value)'), ('Make a value', 'always a value / a value when empty'),
                                       ('Type', 'as text / as a number / as a whole number'), ('Type', 'date only (zone) / round'), ('Other', 'empty as nothing'),
                                       ('Refuse', 'a longer text / an empty value'), ('Refuse', '(a row refused cannot be judged)')], ('Group', 'Step')),
-    'unmatched': ('A value without a pair', [('The row cannot be judged', 'that row cannot be judged (the default)'), ('Compared as empty', 'held against the target as nothing'),
-                                             ('Compared as it is', 'compared without the mapping')], ('A value without a pair', 'Compared')),
+    'unmatched': ('A value the mapping lacks', [('The row cannot be judged', 'that row cannot be judged (the default)'), ('Compared as empty', 'held against the target as nothing'),
+                                             ('Compared as it is', 'compared without the mapping')], ('A value the mapping lacks', 'Compared')),
 }
 
 
@@ -469,7 +469,7 @@ def rule_setting_list(rule: dict, map_name_of: Callable[[dict], str], word: Call
             else:
                 out.append((word('Mapping'), word('(a mapping of this column alone)')))
                 out += [(word('  Pair {number}', number=index + 1), f'{value_text(pair.get("source"), word)} → {option_text(pair.get("target"), None, word)}') for index, pair in enumerate(ref.get('optionList') or [])]
-                out.append((word('A value without a pair'), word(ON_MISSING_LABEL[ref.get('onMissing') or 'fail'])))
+                out.append((word('A value the mapping lacks'), word(ON_MISSING_LABEL[ref.get('onMissing') or 'fail'])))
     return out or [('—', '')]
 
 
@@ -557,7 +557,7 @@ def choice_map_sheet(entry_list: List[Tuple[dict, Optional[dict]]], name: str, i
     [(the reference { ref, name }, the mapping found or None)]"""
     row_list: list = [('title', word('Migration check plan: option set mappings' if is_plan else 'Option set mappings')),
                       ('text', word('For each mapping, the values of the source and the value of the target each is written as (a column rule of an action names it)')), None,
-                      ('head', [word('No'), word('Mapping'), word('Source column (option set)'), word('Target column (option set)'), word('Source value'), word('Target value'), word('A value without a pair')])]
+                      ('head', [word('No'), word('Mapping'), word('Source column (option set)'), word('Target column (option set)'), word('Source value'), word('Target value'), word('A value the mapping lacks')])]
     if not entry_list:
         row_list.append(('text', word('(no mapping)')))
     for index, (ref, mapping) in enumerate(entry_list):

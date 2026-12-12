@@ -27,14 +27,12 @@ import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import FileOpenOutlined from '@mui/icons-material/FileOpenOutlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import PlayCircleOutline from '@mui/icons-material/PlayCircleOutline';
-import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
 import { isApp } from '../api.js';
-import { ActionButton, ActionMenu, DataTable, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, sizeText, timeShort } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, ActionMenu, DataTable, ExportIcon, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, sizeText, timeShort } from '@wwf971/react-comp-misc/mui';
 import { BlockMap } from '@wwf971/react-comp-misc/mui/BlockMap.jsx';
 import { ChoiceCards, StepDialog } from '@wwf971/react-comp-misc/mui/StepDialog.jsx';
-import { exportOfPathRegister, fileImportPick, fileNameOfResource, fileOpenPick, filterListOf } from '../file/file-act.js';
+import { fileImportPick, fileNameOfResource, fileOpenPick, filterListOf } from '../file/file-act.js';
 import { exportFileDownload } from '../plugins/export-file.jsx';
-import { pathSegmentList } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { BATCH_STATE_LIST, checkBlockMap, checkExecStatusOf, countText, planFromText, reportHeldWhy } from './check-data.js';
@@ -236,7 +234,7 @@ export function ReportExportDialog({ id, name, onClose, kind = 'check' }) {
   const K = EXPORT_KIND[kind];
   const [isPlan, setPlan] = useState('with');
   const [isExec, setExec] = useState('without');
-  const [container, setContainer] = useState('yaml');
+  const [lock, setLock] = useState('unlocked');
   const [exec, setExecData] = useState(null);
   const [size, setSize] = useState(null);
   useEffect(() => {
@@ -244,21 +242,20 @@ export function ReportExportDialog({ id, name, onClose, kind = 'check' }) {
     store.call(`${K.api}/export/size`, { id }).then(setSize).catch(() => setSize(null));
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const isExecHeld = isExec === 'with';
-  const chosen = isExecHeld ? 'zip' : container;
-  const zipWhy = t('The execution as it was carries its run folder (the outcome of every row): only a zip holds files.');
+  const isLocked = lock === 'locked';
+  // a report is written as a pack of one (doc/dmt_impl_pack.md), locked when a person hands it on as what was found
   const write = () => store.run(K.busy, async () => {
-    const param = { id, isPlan: isPlan === 'with', isExec: isExecHeld };
-    const fileName = fileNameOfResource(t('{name} report', { name }), chosen);
+    const param = { id, isPlan: isPlan === 'with', isExec: isExecHeld, isLocked };
+    const fileName = fileNameOfResource(t('{name} report', { name }));
     if (isApp()) {
-      const picked = (await window.dmtApp.fileSavePick({ title: t('Write the report of {name}', { name }), defaultPath: fileName, filterList: filterListOf(chosen) })).data?.path;
+      const picked = (await window.dmtApp.fileSavePick({ title: t('Write the report of {name}', { name }), defaultPath: fileName, filterList: filterListOf() })).data?.path;
       if (!picked) return null;
-      const lower = picked.toLowerCase();
-      const out = await store.call(`${K.api}/export`, { ...param, path: picked, container: lower.endsWith('.zip') ? 'zip' : lower.match(/\.ya?ml$/) ? 'yaml' : chosen });
+      const out = await store.call(`${K.api}/export`, { ...param, path: picked });
       store.dialogClose();
       return out;
     }
-    const out = await store.call(`${K.api}/export`, { ...param, container: chosen, fileName });
-    await exportFileDownload('file/download', out.exportId);
+    const out = await store.call(`${K.api}/export`, { ...param, fileName });
+    await exportFileDownload('pack/download', out.exportId);
     store.dialogClose();
     return out;
   }, (out) => (out ? t('The report of {name} written to {file}', { name, file: out.path ?? out.fileName }) : t('Nothing was written')));
@@ -276,10 +273,11 @@ export function ReportExportDialog({ id, name, onClose, kind = 'check' }) {
         { value: 'with', label: t('With the execution, as it was'), description: size ? t('Every row can be read from the file: {rows} rows, {count} files, {size} before they are packed.', { rows: rowCount, count: size.fileCount, size: sizeText(size.size) }) : t('Every row can be read from the file.') },
         { value: 'without', label: t('Without it'), description: t(K.noExecText) },
       ]} /> },
-    { id: 'file', label: t('The file'), title: t('One YAML file, or a zip?'), isReady: true,
-      body: <ChoiceCards value={chosen} onChange={setContainer} label={t('The file')} optionList={[
-        { value: 'yaml', label: t('One YAML file'), description: t('Everything in one text, read in any editor.'), isDisabled: isExecHeld, why: zipWhy },
-        { value: 'zip', label: t('A zip of YAML files'), description: t('A folder of files, packed: the report, what goes with it, and the run folder when the execution does.') },
+    { id: 'lock', label: t('The lock'), title: t('Should the pack be locked?'), isReady: true,
+      lead: t('The report is written as a pack. Locked, the hash of every file is kept in it: every tool reading it checks them, and says in red when one does not hold.'),
+      body: <ChoiceCards value={lock} onChange={setLock} label={t('The lock')} optionList={[
+        { value: 'unlocked', label: t('Not locked'), description: t('A pack like any other: opened, it is read; what it holds can be written again as another pack.') },
+        { value: 'locked', label: t('Locked'), description: t('Never changed again, and never unlocked: only an unlocked copy of it can be made. For a report handed on as what was found.') },
       ]} /> },
     { id: 'review', label: t('Review'), title: t('Write this report?'), isReady: true,
       lead: exec && !K.isComplete(exec) ? t('It is not complete: the report says what it found so far, the runs and why they stopped, and the errors met.') : undefined,
@@ -288,12 +286,12 @@ export function ReportExportDialog({ id, name, onClose, kind = 'check' }) {
           ['Execution', name],
           ['State now', exec ? K.stateOf(exec) : ''],
           ['What goes in', [t(K.what), isPlan === 'with' ? t('the plan, as frozen') : '', isExecHeld ? t('the execution, as it was, with every row') : ''].filter(Boolean).join(' · ')],
-          ['The file', chosen === 'zip' ? t('A zip of YAML files') : t('One YAML file')],
+          ['The file', isLocked ? t('A pack, locked') : t('A pack')],
           ['Where', isApp() ? t('Chosen next, in the dialog of the system') : t('Downloaded by the browser')],
         ]} />
       ) },
   ];
-  return <StepDialog title={t('Write a report of {name}', { name })} stepList={stepList} finishLabel={isApp() ? t('Choose where…') : t('Download')} finishIcon={<SaveAltOutlined />} busyKey={K.busy} onFinish={write} onClose={onClose} />;
+  return <StepDialog title={t('Write a report of {name}', { name })} stepList={stepList} finishLabel={isApp() ? t('Choose where…') : t('Download')} finishIcon={<ExportIcon />} busyKey={K.busy} onFinish={write} onClose={onClose} />;
 }
 
 const CheckReportExport = (props) => <ReportExportDialog kind="check" {...props} />;
@@ -305,14 +303,6 @@ function CheckReportRemove({ reportKey, name, onClose }) {
       onAction={() => act('check-report-remove', () => store.call('check/report/remove', { key: reportKey }), { go: '/check/report' })} />
   );
 }
-
-// the menu of the header exports a report on the page of an execution (file/file-act.js exportOfPath)
-exportOfPathRegister((path) => {
-  const [root, kind, id] = pathSegmentList(path);
-  if (root !== 'check' || kind !== 'exec' || !id) return null;
-  const name = store.graph.get(`/check/exec/${id}`)?.label ?? id;
-  return { label: t('Export a report of {name}…', { name }), onClick: () => store.dialogOpen('check-report-export', { id, name }) };
-});
 
 export const checkReportDialogs = { 'check-report-export': CheckReportExport, 'check-report-remove': CheckReportRemove };
 

@@ -33,7 +33,7 @@ export function textListOf(code) {
   take(/[{,]\s*(?:'[^']+'|[\w-]+):\s*'([A-Z][^']*)'/g);
   take(/\[\s*'([A-Z][^']*)',\s/g);
   // a color of the theme, an id and a format are no words
-  return [...out].filter((text) => /[A-Za-z]/.test(text) && !/^(JSON|English|GET|POST)$/.test(text) && !/^[a-z]+\.[a-z]+$/.test(text));
+  return [...out].filter((text) => /[A-Za-z]/.test(text) && !/^(JSON|English|EN|GET|POST)$/.test(text) && !/^[a-z]+\.[a-z]+$/.test(text));
 }
 
 test('every word of the page has its Japanese', async () => {

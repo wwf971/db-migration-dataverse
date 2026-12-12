@@ -435,8 +435,11 @@ Every option set is a card of its own in both, local ones too. A table of a canv
 @wwf971/react-comp-misc/mui/BlockMap.jsx the drawing, knowing nothing of what a block stands for
   <BlockMap stateList sectionList onBlockClick? />
     stateList     [{ id, label, tone, look }]   look: outline (not there yet) | soft | fill | stripe (partly)
-                                                | pulse (at work now)
-    sectionList   [{ id, label?, groupList: [{ id, label, note?, blockList: [{ id, state, title?, fieldList? }] }] }]
+                                                | pulse (at work now: filled, sending out a ring)
+    sectionList   [{ id, label?, groupList: [{ id, label, note?, blockList: [{ id, state, title?, fieldList?, mark? }] }] }]
+                  mark: a short text drawn in a block (one or two characters), where blocks are 14 px: the
+                  number of the worker on a task going, in every map of tasks (a batch of the Migration check,
+                  of the Migration check execution tool)
   <BlockMapGroup sectionListList> … the maps shown together … </BlockMapGroup>
   columnTitle?  { name, status, block }: **the map as a table**, a row a group under a heading row, a line
                 between the rows: the name of the group at the left, its blocks at the right, and between

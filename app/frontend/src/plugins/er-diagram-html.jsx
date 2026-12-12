@@ -11,7 +11,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
-import { ActionButton, FormDialog, SelectField, timeShort } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, ExportIcon, FormDialog, SelectField, timeShort } from '@wwf971/react-comp-misc/mui';
 import { language, t } from '../i18n.js';
 import { store } from '../store.js';
 import { ExportFileNameField, exportFileDownload, fileNameProblem } from './export-file.jsx';
@@ -112,7 +112,7 @@ const ErDialog = observer(function ErDialog({ database, onClose }) {
   return (
     <FormDialog title={t(TITLE)} width="sm" onClose={onClose} isCloseDisabled={busy}
       lead={t('One saved version of a canvas made by a scan, drawn as its scenes in one HTML file that opens without the app: a table or an option set is clicked into. Nothing is read from the database.')}
-      busyKey={busyKey} actionLabel={t('Export HTML')} actionIcon={<FileDownloadOutlined />} onAction={submit}
+      busyKey={busyKey} actionLabel={t('Export HTML')} actionIcon={<ExportIcon />} onAction={submit}
       isDisabled={!canvas || !canvasVersion || Boolean(fileNameError)}
       actionWhy={!canvas ? t('Choose a canvas made by a scan first.') : !canvasVersion ? t('Choose a version first.') : t('The name of the file is not right yet.')}>
       {error && <Alert severity="error">{error}</Alert>}

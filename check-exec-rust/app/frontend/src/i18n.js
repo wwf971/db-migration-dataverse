@@ -11,7 +11,8 @@ const systemLanguage = () => (typeof navigator !== 'undefined' && String(navigat
 const asked = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '').get('language');
 
 export const language = observable({ id: asked === 'ja' || asked === 'en' ? asked : systemLanguage() });
-export const LANGUAGE_LIST = [{ id: 'ja', label: '日本語' }, { id: 'en', label: 'English' }];
+// in their own words; short: drawn on the button of the head (as every app of db-migration-tool has it)
+export const LANGUAGE_LIST = [{ id: 'en', label: 'English', short: 'EN' }, { id: 'ja', label: '日本語', short: '日本語' }];
 
 const DICTIONARY = { ja: { ...JA_COMPONENTS, ...JA } };
 

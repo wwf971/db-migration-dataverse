@@ -24,5 +24,9 @@ unicode-normalization = "0.1.26"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [features]
+default = ["demo"]
+# the demonstration: an example plan run against databases simulated inside the tool (src/demo/,
+# doc/chk_impl_exec_tool_demo.md); without it, the tool has none of it
+demo = []
 # the dev server of the command line (chkexec serve): the apis over http, for a browser
 dev-server = ["dep:tiny_http"]

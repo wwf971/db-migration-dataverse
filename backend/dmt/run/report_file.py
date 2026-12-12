@@ -10,7 +10,8 @@ a resource of its own:
                               isPlan   the plan as the execution froze it          {key}.plan
                               isExec   the execution as it was: what its page drew  {key}.exec
                                        then, and its run folder (a zip)
-    report_export(...)      that pack written: to a path, or for a browser to download
+    report_export(...)      that resource written as a pack of one (doc/dmt_impl_pack.md), locked when asked:
+                            to a path, or for a browser to download
 
 A report read from a file (opened as External, or imported) is a resource of its own, read only:
 
@@ -32,12 +33,12 @@ from typing import List, Optional
 
 from dmt.core.error import conflict, invalid, not_found
 from dmt.core.resource import folder_describe
-from dmt.file.file_pack import container_check, extension_of, file_write_whole, pack_bytes_build, pack_envelope, run_file_list
+from dmt.file.file_pack import container_check, file_write_whole, pack_bytes_build, pack_envelope, run_file_list
 from dmt.util.ids import id_new
 
 PART_PLAN = '.plan'
 PART_EXEC = '.exec'
-EXPORT_FOLDER = ('export', 'resource')
+EXPORT_FOLDER = ('export', 'pack')
 # what describe says of the folder of an execution: nothing of it holds in a file
 FOLDER_KEY_LIST = ('partition', 'isExample', 'example', 'isExternal', 'external', 'dir')
 
@@ -122,42 +123,44 @@ def name_safe(name: str) -> str:
 
 
 def report_export(spec: ReportSpec, project, eid: str, is_plan: bool = False, is_exec: bool = False, container: Optional[str] = None, path: Optional[str] = None,
-                  file_name: Optional[str] = None) -> dict:
-    """the report of an execution written as a file: to path (a file there before kept beside it as
-    {stem}-back), or into the export folder for a browser to download (file/download { exportId }).
-    A report holding the execution is a zip: a YAML file carries no files"""
+                  file_name: Optional[str] = None, is_locked: bool = False) -> dict:
+    """the report of an execution written as a pack of one (doc/dmt_impl_pack.md): to path (a file there before
+    kept beside it as {stem}-back), or into the export folder for a browser to download (pack/download
+    { exportId }). Its entry is the report's resource file: a zip when it holds the execution (its run
+    folder), else one YAML file (container: which, of a report without the execution). is_locked: the pack
+    locked, the hash of every file kept in it: a report a person hands on as what was found"""
     from dmt.file.file_external import BACK_WORD, registry_list, side_path
-    from dmt.file.file_kind import FILE_KIND
+    from dmt.pack.pack_container import EXTENSION, pack_integrity
+    from dmt.pack.pack_entry import TYPE_RESOURCE, resource_file_name
+    from dmt.check_input.input_pack import pack_bytes
     from dmt.util.export_file import export_write, file_name_check
     pack = report_pack_build(spec, project, eid, is_plan, is_exec)
     state = pack['itemList'][0]['data']
-    chosen = container_check(container, path or file_name or '', spec.KIND if pack.get('fileList') else '')
-    if chosen == 'yaml' and pack.get('fileList'):
+    inner = 'zip' if pack.get('fileList') else container_check(container, '', spec.KIND)
+    if inner == 'yaml' and pack.get('fileList'):
         raise invalid('a report holding the execution as it was carries its run folder (every row\'s outcome): it is written as a zip, not as one YAML file')
-    out = {'key': pack['key'], 'name': pack['name'], 'container': chosen, 'kind': spec.KIND, 'state': state.get('state'), 'reason': state.get('reason'),
-           'isComplete': bool(state.get('isComplete')), 'isPlan': bool(is_plan), 'isExec': bool(is_exec), 'fileCount': len(pack.get('fileList') or [])}
+    entry_data, _kept = pack_bytes_build(pack, inner)
+    entry_file = resource_file_name(spec.KIND, pack['key'], inner)
+    data, _manifest = pack_bytes([], pack['name'], '', [{'file': entry_file, 'data': entry_data}],
+                                 [{'type': TYPE_RESOURCE, 'kind': spec.KIND, 'id': pack['key'], 'name': pack['name'], 'file': entry_file}], bool(is_locked))
+    out = {'key': pack['key'], 'name': pack['name'], 'container': 'pack', 'entryContainer': inner, 'kind': spec.KIND, 'state': state.get('state'), 'reason': state.get('reason'),
+           'isComplete': bool(state.get('isComplete')), 'isPlan': bool(is_plan), 'isExec': bool(is_exec), 'fileCount': len(pack.get('fileList') or []),
+           'integrity': pack_integrity(data)}
     if path:
-        target = os.path.realpath(os.path.expanduser(str(path)))
-        if not os.path.splitext(target)[1]:
-            target += extension_of(chosen)
+        from dmt.pack.pack_container import pack_path_of
+        target = pack_path_of(path)
         if any(os.path.realpath(other['path']) == target for other in registry_list(project)):
             raise conflict(f'{os.path.basename(target)} is open here: close it first, or write the report to another file')
-        before = None
+        back = ''
         if os.path.isfile(target):
             with open(target, 'rb') as stream:
                 before = stream.read()
-        data, _kept = pack_bytes_build(pack, chosen)
-        back = ''
-        if before is not None:
             back = side_path(target, BACK_WORD)
             file_write_whole(back, before)
         file_write_whole(target, data)
         return {**out, 'path': target, 'fileName': os.path.basename(target), 'size': len(data), **({'backPath': back} if back else {})}
-    extension = extension_of(chosen)
-    name = file_name_check(file_name, extension, 'the file name') or f'{name_safe(pack["name"])} report{extension}'
-    data, _kept = pack_bytes_build(pack, chosen)
-    export_id = export_write(project, EXPORT_FOLDER, data, extension, {'fileName': name, 'kind': spec.KIND, 'key': pack['key'], 'container': chosen,
-                                                                       'label': FILE_KIND[spec.KIND]['label'], 'exec': eid})
+    name = file_name_check(file_name, EXTENSION, 'the file name') or f'{name_safe(pack["name"])} report{EXTENSION}'
+    export_id = export_write(project, EXPORT_FOLDER, data, EXTENSION, {'fileName': name, 'kind': spec.KIND, 'key': pack['key'], 'exec': eid})
     return {**out, 'exportId': export_id, 'fileName': name, 'size': len(data)}
 
 

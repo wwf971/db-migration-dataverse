@@ -29,8 +29,10 @@ export const entryNameOf = (item, word = (text) => text) => (item?.isFolder ? wo
 export const entryTextOf = (item, word = (text) => text) => (item?.text ? word(String(item.text)) : '');
 
 // the kinds of the base resources and of the things of plugins, as a person names one and many
-const RESOURCE_LABEL = { connection: 'Connection', pool: 'Connection pool', database: 'Database', scope: 'Scope of a database' };
-const RESOURCE_LABEL_MANY = { connection: 'Connections', pool: 'Connection pools', database: 'Databases', scope: 'Scopes of databases' };
+const RESOURCE_LABEL = { connection: 'Connection', pool: 'Connection pool', database: 'Database', scope: 'Scope of a database', 'mig-plan': 'Migration plan',
+  'check-plan': 'Migration check plan', diagram: 'Diagram', 'mig-report': 'Migration execution report', 'check-report': 'Migration check execution report' };
+const RESOURCE_LABEL_MANY = { connection: 'Connections', pool: 'Connection pools', database: 'Databases', scope: 'Scopes of databases', 'mig-plan': 'Migration plans',
+  'check-plan': 'Migration check plans', diagram: 'Diagrams', 'mig-report': 'Migration execution reports', 'check-report': 'Migration check execution reports' };
 export const entryKindLabel = (entry) => (entry.type === 'input' ? INPUT_KIND_LABEL[entry.kind] : entry.type === 'resource' ? RESOURCE_LABEL[entry.kind] ?? entry.kindLabel ?? entry.kind : entry.kindLabel ?? entry.kind);
 const kindLabelMany = (entry) => (entry.type === 'input' ? INPUT_KIND_LABEL_MANY[entry.kind] : entry.type === 'resource' ? RESOURCE_LABEL_MANY[entry.kind] ?? entry.kind : entry.kindLabel ?? entry.kind);
 export const entryNodeKind = (entry) => (entry.nodeKind ?? (entry.type === 'input' ? INPUT_NODE_KIND[entry.kind] : entry.type === 'resource' ? entry.kind : `plugin.${entry.kind}`));

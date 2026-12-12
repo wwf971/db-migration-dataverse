@@ -11,6 +11,7 @@
 //! plan/open { path }             plan/choose { kind, id, version? }      plan/close
 //! connection/add { side, path | carried }      connection/remove { id }
 //! connection/secret/set { id, secret }         connection/test { id }
+//! connection/option/set { id, workerPerConnection?, rowsPerRequest? }   (auto | a number)
 //! connection/signin/start { id }               connection/signin/poll { id, deviceCode }
 //! setup/get                      output/check { path }
 //! run/start { outDir, workerCount? }           run/state            run/close
@@ -18,6 +19,8 @@
 //! run/rows { order, outcomeList?, offset?, limit? }
 //! examine/open { path }          examine/rows { order, … }          examine/close
 //! export { from: run | examine, format: xlsx | json, path, language? }
+//! pack/check { path }            a pack held against its lock: { isLocked, packHash, isIntact?, … }
+//! demo/start   demo/leave   demo/state   demo/clean (feature demo: src/demo/)
 //! ```
 
 use serde_json::{Value, json};
@@ -34,6 +37,7 @@ use crate::examine::folder_examine;
 use crate::export::export;
 use crate::output::{self, ROWS_NAME, RowsIndex, TOOL_NAME, TOOL_VERSION, folder_state, id_new, rows_index_build, rows_page};
 use crate::plan::{PlanFile, plan_file_read, plan_hash, plan_run_build};
+use crate::throughput::WorkerPlan;
 use crate::value::{list_at, text_at};
 
 struct Chosen {
@@ -91,6 +95,13 @@ impl Api {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// The window ends (or the process): what the tool put into the temporary folder of the system is
+    /// removed, the demonstration's pack. Best effort; called by the window as it exits
+    pub fn exit(&self) {
+        #[cfg(feature = "demo")]
+        crate::demo::exit();
+    }
+
     /// an api called by its name: `{ code, message, data }`
     pub fn call(&self, name: &str, param: &Value) -> Value {
         match self.dispatch(name, param) {
@@ -122,6 +133,13 @@ impl Api {
                 Ok(self.setup_view())
             }
             "connection/secret/set" => self.connection_secret_set(param),
+            // how much a run asks of it: workerPerConnection, rowsPerRequest (auto | a number), for as long as the window is open
+            "connection/option/set" => {
+                self.run_none()?;
+                let connection = self.slot_connection(param_need(param, "id")?)?;
+                connection.throughput_set(connection.throughput().with(param)?);
+                Ok(self.setup_view())
+            }
             "connection/test" => self.connection_test(param),
             "connection/signin/start" => {
                 let connection = self.slot_connection(param_need(param, "id")?)?;
@@ -178,6 +196,11 @@ impl Api {
                 Ok(Value::Null)
             }
             "export" => self.export(param),
+            // a pack held against its lock, nothing else read of it (the command line's pack-check)
+            "pack/check" => Ok(crate::pack_lock::pack_file_check(param_need(param, "path")?)?.view()),
+            // the demonstration: apart, and a client of the apis above (src/demo/)
+            #[cfg(feature = "demo")]
+            demo if demo.starts_with("demo/") => crate::demo::call(self, demo, param),
             other => Err(not_found(format!("no api {other}"))),
         }
     }
@@ -192,8 +215,12 @@ impl Api {
         self.lock().run.clone().ok_or_else(|| conflict("no run is open"))
     }
 
-    fn slot_view(slot: &Slot) -> Value {
+    fn slot_view(slot: &Slot, share: Option<&Value>) -> Value {
         let mut out = slot.connection.config.describe();
+        // how much a run asks of it: its two settings, what its database recommends, the workers it carries
+        out["throughput"] = slot.connection.throughput().view();
+        out["dopHint"] = json!(slot.connection.dop_hint());
+        out["workers"] = share.cloned().unwrap_or(Value::Null);
         out["id"] = json!(slot.id);
         out["side"] = json!(slot.side);
         out["lack"] = json!(slot.connection.lack());
@@ -218,7 +245,6 @@ impl Api {
                 "version": run["version"], "hash": chosen.plan_hash,
                 "sideName": { "source": run["source"]["name"], "target": run["target"]["name"] },
                 "option": run["option"],
-                "workerCount": RunOption::of_plan(run, None).worker_count,
                 "actionList": chosen.compiled.action_list.iter().map(|spec| spec.summary()).collect::<Vec<_>>(),
                 "leftOutList": chosen.compiled.left_out_list,
                 "problemList": chosen.compiled.problem_list,
@@ -228,7 +254,9 @@ impl Api {
             })
         });
         json!({
-            "file": { "path": file.path, "name": file.file_name, "hash": file.file_hash, "container": file.container, "manifest": file.manifest },
+            // integrity: of a pack, whether it is locked and holds to its lock (pack_lock.rs); null of a plan file (yaml)
+            "file": { "path": file.path, "name": file.file_name, "hash": file.file_hash, "container": file.container, "manifest": file.manifest,
+                      "integrity": file.integrity.as_ref().map(|integrity| integrity.view()) },
             "planList": file.plan_describe_list(),
             "refusedList": file.refused_list,
             "noteList": file.note_list,
@@ -237,12 +265,38 @@ impl Api {
         })
     }
 
-    /// what is set so far: the plan file and the plan chosen, the connections of each side, whether a run is open
+    /// the workers a run of what is set would have (throughput.rs): of each connection, and in all
+    fn worker_plan_of(inner: &Inner) -> Option<WorkerPlan> {
+        let of_side = |side: &str| -> Vec<Arc<Connection>> { inner.slot_list.iter().filter(|slot| slot.side == side).map(|slot| Arc::clone(&slot.connection)).collect() };
+        let (source, target) = (of_side("source"), of_side("target"));
+        if source.is_empty() || target.is_empty() {
+            return None;
+        }
+        let plan_cap = inner.chosen.as_ref().and_then(|chosen| chosen.plan_run["option"].get("maxConcurrency").and_then(Value::as_u64)).map(|count| count as usize);
+        Some(WorkerPlan::of(&source, &target, plan_cap, None))
+    }
+
+    /// what is set so far: the plan file and the plan chosen, the connections of each side, the workers a
+    /// run of them would have, whether a run is open
     fn setup_view(&self) -> Value {
         let inner = self.lock();
+        let plan = Self::worker_plan_of(&inner).map(|plan| plan.view());
+        // each connection with its share of the workers: its place among the connections of its side
+        let mut place_by: HashMap<&str, usize> = HashMap::new();
+        let connection_list: Vec<Value> = inner
+            .slot_list
+            .iter()
+            .map(|slot| {
+                let place = place_by.entry(slot.side.as_str()).or_insert(0);
+                let share = plan.as_ref().and_then(|plan| plan[slot.side.as_str()].get(*place));
+                *place += 1;
+                Self::slot_view(slot, share)
+            })
+            .collect();
         json!({
             "plan": Self::plan_view(&inner),
-            "connectionList": inner.slot_list.iter().map(Self::slot_view).collect::<Vec<_>>(),
+            "connectionList": connection_list,
+            "workerPlan": plan,
             "isRunOpen": inner.run.is_some(),
         })
     }
@@ -470,7 +524,7 @@ impl Api {
             source: of_side("source"),
             target: of_side("target"),
             who,
-            option: RunOption::of_plan(&plan_run, worker_count),
+            option: RunOption::of_plan(&plan_run, &of_side("source"), &of_side("target"), worker_count),
         };
         let run = if state == "run" { Run::resume(setup)? } else { Run::create(setup)? };
         let view = run.state();

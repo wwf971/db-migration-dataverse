@@ -23,11 +23,9 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
-import FileUploadOutlined from '@mui/icons-material/FileUploadOutlined';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
-import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { ActionButton, Empty, ExampleMark, FormDialog, NameCell, Page, ResourceIcon, RowActions, Section, TimeText } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, Empty, ExampleMark, ExportIcon, FormDialog, ImportIcon, NameCell, Page, ResourceIcon, RowActions, Section, TimeText } from '@wwf971/react-comp-misc/mui';
 import { ItemGallery, viewModeListOf } from '@wwf971/react-comp-misc/mui/ItemGallery.jsx';
 import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
 import { isApp } from '../api.js';
@@ -122,7 +120,7 @@ const CheckInputHome = observer(function CheckInputHome() {
       action={<>
         <ActionButton icon={<TuneOutlined />} onClick={() => store.dialogOpen('check-input-manage')}>Manage…</ActionButton>
         <ResourceImportButton busyKey="check-input-pack-inspect" />
-        <ActionButton icon={<SaveAltOutlined />} variant="contained" onClick={() => store.dialogOpen('check-input-pack-export')}>Export…</ActionButton>
+        <ActionButton icon={<ExportIcon />} variant="contained" onClick={() => store.dialogOpen('check-input-pack-export')}>Export…</ActionButton>
       </>}>
       <Section title={t('What is written here')}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(5, minmax(0, 1fr))' }, gap: 1.5 }}>
@@ -132,7 +130,7 @@ const CheckInputHome = observer(function CheckInputHome() {
       <Section title={t('Where tables are found')}
         lead={t('To find a table by its name and copy its columns into an action, import a file the Migration check wrote: a database (with what was read of it: nothing more is needed), or a connection to read a database with. What is copied into an action follows nothing afterwards.')}
         action={<>
-          <ActionButton icon={<FileUploadOutlined />} onClick={fileImportPick}>Import a database or a connection…</ActionButton>
+          <ActionButton icon={<ImportIcon />} onClick={fileImportPick}>Import a database or a connection…</ActionButton>
         </>}>
         {databaseList.length === 0
           ? <Empty>{t('No database yet. Tables can still be written by hand: their logical name, their display name, their columns.')}</Empty>
@@ -191,7 +189,7 @@ const CheckInputList = observer(function CheckInputList({ kind }) {
         <PageModeSwitch value={mode} onChange={(next) => uiState.set('check-input-list.mode', next)} label="How they are shown" modeList={LIST_MODE_LIST} />
         <ActionButton icon={<AddOutlined />} variant="contained" busyKey="check-input-create" onClick={() => inputNewOf(kind)}>{INPUT_NEW_LABEL[kind]}</ActionButton>
         <ResourceImportButton />
-        <ActionButton icon={<SaveAltOutlined />} disabled={!list.length} disabledWhy={t('There is none to export yet.')}
+        <ActionButton icon={<ExportIcon />} disabled={!list.length} disabledWhy={t('There is none to export yet.')}
           onClick={() => store.dialogOpen('check-input-pack-export', { chosenList: list.map((one) => ({ kind: one.kind, id: one.id })) })}>Export…</ActionButton>
       </>}>
       <Section>

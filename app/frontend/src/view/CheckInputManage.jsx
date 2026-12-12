@@ -18,8 +18,7 @@ import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import OpenInNewOutlined from '@mui/icons-material/OpenInNewOutlined';
-import SaveAltOutlined from '@mui/icons-material/SaveAltOutlined';
-import { ActionButton, DetailDialog, ExampleMark, FormDialog, ResourceIcon } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, DetailDialog, ExampleMark, ExportIcon, FormDialog, ResourceIcon } from '@wwf971/react-comp-misc/mui';
 import { nameDefault } from '@wwf971/react-comp-misc/mui/FormFields.jsx';
 import { TreeView } from '@wwf971/react-comp-misc/mui/TreeView.jsx';
 import { leafListUnder, tickOfFolder } from '@wwf971/react-comp-misc/mui/tree-pick-data.js';
@@ -77,7 +76,7 @@ export const CheckInputManage = observer(function CheckInputManage({ onClose }) 
     : [
       { label: 'Open its page', icon: <OpenInNewOutlined fontSize="small" />, onClick: () => open(item) },
       ...(item.type === 'input' ? [{ label: 'Duplicate', icon: <ContentCopyOutlined fontSize="small" />, onClick: () => act(() => store.call('check-input/resource/duplicate', { kind: item.kind, id: item.key })) }] : []),
-      { label: 'Export…', icon: <SaveAltOutlined fontSize="small" />, onClick: () => packOpen([item]) },
+      { label: 'Export…', icon: <ExportIcon fontSize="small" />, onClick: () => packOpen([item]) },
       'divider',
       { label: 'Remove…', icon: <DeleteOutline fontSize="small" />, color: 'error', onClick: () => setRemoveList([item]) },
     ]);
@@ -86,7 +85,7 @@ export const CheckInputManage = observer(function CheckInputManage({ onClose }) 
     <DetailDialog title={t('Manage resources')} width="md" onClose={onClose}
       lead={t('Everything this tool holds, as the side panel lists it. Make a thing with the + of its kind, name it in its place, drag it to another place among those of its kind, or tick several to remove them or put them into a pack.')}
       headerActions={<>
-        <ActionButton icon={<SaveAltOutlined />} disabled={!tickedList.length} disabledWhy={t('Tick what goes into the pack first.')} onClick={() => packOpen(tickedList)}>
+        <ActionButton icon={<ExportIcon />} disabled={!tickedList.length} disabledWhy={t('Tick what goes into the pack first.')} onClick={() => packOpen(tickedList)}>
           {tickedList.length ? t('Export {count}…', { count: tickedList.length }) : t('Export…')}
         </ActionButton>
         <ActionButton icon={<DeleteOutline />} color="error" disabled={!tickedList.length} disabledWhy={t('Tick what is removed first.')} onClick={() => setRemoveList(tickedList)}>

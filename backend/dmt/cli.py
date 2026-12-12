@@ -315,7 +315,7 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('--since', type=int, default=0)
     one.add_argument('--follow', action='store_true')
 
-    p = sub.add_parser('mig-report', help='migration execution reports read from files (dmt file open | import)').add_subparsers(dest='command')
+    p = sub.add_parser('mig-report', help='migration execution reports read from packs (dmt file open | dmt pack import)').add_subparsers(dest='command')
     p.add_parser('list')
     one = p.add_parser('show')
     one.add_argument('key')
@@ -403,34 +403,43 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('--outcome', choices=['same', 'different', 'missing', 'ambiguous', 'failed'])
     one.add_argument('--batch', type=int)
 
-    p = sub.add_parser('check-report', help='migration check execution reports read from files (open one: dmt file open <file>; or import it)').add_subparsers(dest='command')
+    p = sub.add_parser('check-report', help='migration check execution reports read from packs (open one: dmt file open <pack>; or dmt pack import <pack>)').add_subparsers(dest='command')
     p.add_parser('list')
     one = p.add_parser('show', help='a report: its state, its actions, its runs, the errors met')
     one.add_argument('key')
     one.add_argument('--log', action='store_true', help='the log of what its runs did, too')
 
-    p = sub.add_parser('file', help='resource files: a resource written as a file, imported from one, or opened as External (doc/dmt_impl_file.md)').add_subparsers(dest='command')
-    p.add_parser('kinds', help='the kinds a file may hold, and the tools taking each')
-    one = p.add_parser('inspect', help='what a file holds, what it names and whether that is found here; nothing written')
+    p = sub.add_parser('pack', help='packs: whatever is handed on as a file, of one resource or many, locked or not (doc/dmt_impl_pack.md)').add_subparsers(dest='command')
+    one = p.add_parser('export', help='resources written as one pack (a zip), in the order given')
     one.add_argument('path')
-    one.add_argument('--tool', default='', help='the tool asking: says whether it takes the file')
-    one = p.add_parser('export', help='a resource written as a file (yaml: one file; zip: a folder of yaml files)')
-    one.add_argument('key', help='the id of the resource')
+    one.add_argument('ref', nargs='+', help='each resource as {kind}:{id} (connection:c1 check-plan:hoa1…)')
+    one.add_argument('--name', default='', help='the name of the pack')
+    one.add_argument('--lock', action='store_true', help='the pack locked: the hash of every file kept in it, never changed again')
+    one = p.add_parser('inspect', help='what a pack holds, each thing against the workspace, and whether a locked pack holds; nothing written')
     one.add_argument('path')
-    one.add_argument('--container', choices=['yaml', 'zip'], help='not said: by the extension of the path, else the kind\'s own')
-    one = p.add_parser('import', help='a copy of the resource of a file in the workspace (a new id when its own is taken); a scope into the holder named')
+    one = p.add_parser('import', help='what a pack holds taken in (a resource here is never replaced: one different is taken in beside it)')
     one.add_argument('path')
-    one.add_argument('--holder', default='', help='of a scope file: the database or plan it is imported into')
-    one.add_argument('--name', default='', help='of a scope file: its name here (else the one it says)')
-    one = p.add_parser('open', help='a file opened as External: worked on where it is, changes in {name}-temp until saved')
+    one.add_argument('--holder', default='', help='the database or plan a scope of it is taken into')
+    one = p.add_parser('check', help='whether a pack is locked, and a locked one whether its files hold')
+    one.add_argument('path')
+    one = p.add_parser('lock', help='an unlocked pack locked where it lies, for good')
+    one.add_argument('path')
+    one = p.add_parser('unlocked-copy', help='an unlocked copy of a locked pack, written to another file')
+    one.add_argument('path')
+    one.add_argument('target')
+
+    p = sub.add_parser('file', help='packs opened as External: worked on where the file is (doc/dmt_impl_file.md)').add_subparsers(dest='command')
+    p.add_parser('kinds', help='the kinds a pack may hold, and the tools taking each')
+    one = p.add_parser('open', help='a pack opened as External: worked on where it is, changes in {name}-temp until saved')
     one.add_argument('path')
     one.add_argument('--tool', default='')
     p.add_parser('list', help='the files open as External')
-    one = p.add_parser('save', help='the file of a resource open as External written ({name}-back keeps the file before); --as: another file')
+    one = p.add_parser('save', help='the pack of a resource open as External written ({name}-back keeps the file before); --as: another file')
     one.add_argument('key')
     one.add_argument('--as', dest='path_as', default='')
-    one.add_argument('--container', choices=['yaml', 'zip'])
     one.add_argument('--overwrite', action='store_true', help='over a file changed on the disk since it was read')
+    one = p.add_parser('lock', help='the pack of a resource open as External locked where it lies, for good')
+    one.add_argument('key')
     one = p.add_parser('discard', help='what is not saved thrown away: read again from the file')
     one.add_argument('key')
     one = p.add_parser('close', help='the file forgotten here (refused with changes not saved unless --discard)')
@@ -468,29 +477,54 @@ def _file_state_print(d: dict) -> None:
     print(f'{d.get("kindLabel")} {d.get("name")} ({d.get("key")}) at {d.get("resourcePath")}: {d.get("path")} [{d.get("container")}] {state}')
 
 
+def _integrity_print(integrity: dict) -> None:
+    if not integrity.get('isLocked'):
+        print(f'not locked · hash {integrity["packHash"]}')
+    elif integrity.get('isIntact'):
+        print(f'locked {integrity.get("lockTime")} · intact · hash {integrity["packHash"]}')
+    else:
+        print(f'LOCKED {integrity.get("lockTime")} AND CHANGED SINCE: ' + '; '.join(integrity.get('problemList') or []))
+
+
+def _pack_command(cli: Cli, command: str) -> int:
+    a = cli.args
+    if command == 'export':
+        entry_list = []
+        for ref in a.ref:
+            kind, _, rid = ref.partition(':')
+            entry_list.append({'type': 'resource', 'kind': kind, 'id': rid})
+        cli.out(cli.call('pack/export', entryList=entry_list, name=a.name, isLocked=a.lock, path=os.path.abspath(a.path)),
+                lambda d: (print(f'{d["entryCount"]} written to {d["path"]}' + (f'; the file before kept as {d["backPath"]}' if d.get('backPath') else '')), _integrity_print(d['integrity'])))
+    elif command == 'inspect':
+        cli.out(cli.call('pack/inspect', path=os.path.abspath(a.path)),
+                lambda d: (_integrity_print(d['integrity']), _print_table(d['entryList'], ['type', 'kind', 'key', 'name', 'state', 'why'])))
+    elif command == 'import':
+        cli.out(cli.call('pack/import', path=os.path.abspath(a.path), **({'holder': a.holder} if a.holder else {})),
+                lambda d: (_integrity_print(d['integrity']), _print_table(d['importedList'], ['kind', 'id', 'name', 'state', 'path']), [print(note) for note in d['noteList']]))
+    elif command == 'check':
+        cli.out(cli.call('pack/integrity', path=os.path.abspath(a.path)), _integrity_print)
+    elif command == 'lock':
+        cli.out(cli.call('pack/lock', path=os.path.abspath(a.path)), lambda d: _integrity_print(d['integrity']))
+    elif command == 'unlocked-copy':
+        cli.out(cli.call('pack/unlocked-copy', path=os.path.abspath(a.path), targetPath=os.path.abspath(a.target)),
+                lambda d: (print(f'an unlocked copy written to {d["path"]}'), _integrity_print(d['integrity'])))
+    return 0
+
+
 def _file_command(cli: Cli, command: str) -> int:
     a = cli.args
     if command == 'kinds':
         cli.out(cli.call('file/kind/list'), lambda d: _print_table([{**one, 'toolList': ', '.join(one['toolList'])} for one in d['kindList']],
                                                                   ['kind', 'label', 'pathPrefix', 'toolList', 'container', 'isExternal']))
-    elif command == 'inspect':
-        data = cli.call('file/inspect', path=os.path.abspath(a.path), **({'tool': a.tool} if a.tool else {}))
-        cli.out(data, lambda d: (print(f'{d["kindLabel"]} {d["name"]} ({d["key"]}), {len(d["itemList"])} items, {d["container"]}; taken by {", ".join(d["toolList"])}'
-                                       + (f'; {d["takenWhy"]}' if d.get('takenWhy') else '')),
-                                 _print_table(d['needList'], ['key', 'kind', 'name', 'isFound'])))
-    elif command == 'export':
-        cli.out(cli.call('file/export', key=a.key, path=os.path.abspath(a.path), **({'container': a.container} if a.container else {})),
-                lambda d: print(f'{d["name"]} written to {d["path"]} [{d["container"]}]' + (f'; the file before kept as {d["backPath"]}' if d.get('backPath') else '')))
-    elif command == 'import':
-        cli.out(cli.call('file/import', path=os.path.abspath(a.path), **({'holder': a.holder} if a.holder else {}), **({'newName': a.name} if a.name else {})),
-                lambda d: (print(f'{d["name"]} imported as {d["key"]} into {d["folder"]}: {d["path"]}'), _print_table(d.get('needList') or [], ['key', 'kind', 'name', 'isFound'])))
     elif command == 'open':
         cli.out(cli.call('file/open', path=os.path.abspath(a.path), **({'tool': a.tool} if a.tool else {})), _file_state_print)
     elif command == 'list':
         cli.out(cli.call('file/list'), lambda d: [_file_state_print(one) for one in d['fileList']] or print('no file is open'))
     elif command == 'save':
-        param = {'key': a.key, 'isOverwrite': a.overwrite, **({'path': os.path.abspath(a.path_as)} if a.path_as else {}), **({'container': a.container} if a.container else {})}
+        param = {'key': a.key, 'isOverwrite': a.overwrite, **({'path': os.path.abspath(a.path_as)} if a.path_as else {})}
         cli.out(cli.call('file/save', **param), _file_state_print)
+    elif command == 'lock':
+        cli.out(cli.call('file/lock', key=a.key), _file_state_print)
     elif command == 'discard':
         cli.out(cli.call('file/discard', key=a.key), _file_state_print)
     elif command == 'close':
@@ -632,6 +666,8 @@ def run_command(cli: Cli) -> int:
         return 0
     if group == 'file':
         return _file_command(cli, command)
+    if group == 'pack':
+        return _pack_command(cli, command)
     if group == 'rename':
         cli.out(cli.call('resource/rename', path=a.path, name=a.name))
         return 0

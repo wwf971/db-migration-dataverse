@@ -1174,7 +1174,7 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
           {choiceBy === 'map' && rule.choice?.map?.from === 'inline' && (
             <>
               <OptionPairEditor sourceChoice={sourceChoice} targetChoice={targetChoice} value={rule.choice.map.optionList ?? []} onChange={(optionList) => setRule({ ...rule, choice: { by: 'map', map: { ...rule.choice.map, optionList } } })} />
-              <SelectField label={t('A value the map lacks')} value={rule.choice.map.onMissing ?? 'fail'} onChange={(onMissing) => setRule({ ...rule, choice: { by: 'map', map: { ...rule.choice.map, onMissing } } })}
+              <SelectField label={t('A value the mapping lacks')} value={rule.choice.map.onMissing ?? 'fail'} onChange={(onMissing) => setRule({ ...rule, choice: { by: 'map', map: { ...rule.choice.map, onMissing } } })}
                 optionList={ON_MISSING_LIST.map((one) => ({ value: one, label: t(CHOICE_ON_MISSING_LABEL[one]) }))} />
             </>
           )}
@@ -1332,7 +1332,7 @@ const CheckPlanChoice = observer(function CheckPlanChoice({ id, mapKey = '', onC
       {form.source && form.target && choiceDetail.proposed && (
         <ChoicePairFields id={id} form={form} onChange={(optionList) => setForm({ ...form, optionList })} onPropose={propose} />
       )}
-      <SelectField label={t('A value the map lacks')} value={form.onMissing} onChange={(onMissing) => setForm({ ...form, onMissing })} optionList={ON_MISSING_LIST.map((one) => ({ value: one, label: t(CHOICE_ON_MISSING_LABEL[one]) }))} />
+      <SelectField label={t('A value the mapping lacks')} value={form.onMissing} onChange={(onMissing) => setForm({ ...form, onMissing })} optionList={ON_MISSING_LIST.map((one) => ({ value: one, label: t(CHOICE_ON_MISSING_LABEL[one]) }))} />
       {existing && (
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{t('A map a column of an action names is not removed.')}</Typography>
@@ -1356,7 +1356,7 @@ function ChoicePairFields({ id, form, onChange, onPropose }) {
   }, [id, form.sourceParam, form.source, form.targetParam, form.target]);
   if (!choice.source) return <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography>;
   return <OptionPairEditor sourceChoice={choice.source} targetChoice={choice.target} value={form.optionList} onChange={onChange} onPropose={onPropose}
-    lead={t('{count} options of the source; an option without a pair is a value the map lacks.', { count: choice.source.optionList?.length ?? 0 })} emptyLabel={t('— no pair')} />;
+    lead={t('{count} options of the source; an option without a pair is a value the mapping lacks.', { count: choice.source.optionList?.length ?? 0 })} emptyLabel={t('— no pair')} />;
 }
 
 // ---------- the options of a plan

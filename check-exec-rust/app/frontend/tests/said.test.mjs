@@ -19,3 +19,9 @@ test('a folder open in another window is refused in Japanese', () => {
   const refused = 'D:\\out\\run-1 is open in another window of the tool (or in a run of its command line), on this machine or another: a folder is written by one run at a time. Close it there first';
   assert.match(patternSay(refused), /^D:\\out\\run-1 は、このツールの別のウィンドウ/);
 });
+
+test('what the core says of a locked pack changed is said in Japanese', () => {
+  assert.equal(patternSay('versioned-plan/p1.yaml was changed'), 'versioned-plan/p1.yaml が変更されています');
+  assert.equal(patternSay('x.yaml was added'), 'x.yaml が追加されています');
+  assert.equal(patternSay('resource/connection/c1.yaml was taken out'), 'resource/connection/c1.yaml が取り除かれています');
+});

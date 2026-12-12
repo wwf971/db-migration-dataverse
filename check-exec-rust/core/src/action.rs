@@ -144,7 +144,9 @@ pub struct BatchEnv<'a> {
     pub target: &'a Driver,
     pub table: &'a TableSet,
     pub index: &'a TargetIndex,
-    pub page_size: usize,
+    /// the rows a request reads, of each side (throughput.rs rows_per_request)
+    pub source_page_size: usize,
+    pub target_page_size: usize,
     pub stop: &'a Stop,
 }
 
@@ -235,6 +237,34 @@ fn row_get_many(driver: &Driver, table: &TableRef, id_list: &[String], column_li
         out.extend(driver.row_get_many(table, group, column_list)?);
     }
     Ok(out)
+}
+
+/// The rows of the target a page of the source finds by the same id: read as the range of those ids,
+/// a page of `page_size` at a time, and those ids alone kept. A page of the source and the rows of the
+/// target it finds then cost one request or two, where asking them by their ids costs one request every
+/// 50 ids (the length of a url). The two databases keep ids in one order (SQL Server's), so the rows
+/// between the first and the last id of the page are all the rows that can have one of its ids
+fn target_between(driver: &Driver, table: &TableRef, id_list: &[String], column_list: &[ReadColumn], page_size: usize, stop: &Stop) -> Result<HashMap<String, Row>, DriverError> {
+    let mut out = HashMap::new();
+    let (Some(from), Some(to)) = (id_list.iter().min_by_key(|id| guid_sort_key(id)), id_list.iter().max_by_key(|id| guid_sort_key(id))) else { return Ok(out) };
+    let wanted: std::collections::HashSet<&str> = id_list.iter().map(String::as_str).collect();
+    let page_size = page_size.max(1);
+    let mut after: Option<String> = None;
+    loop {
+        stop.check()?;
+        let page = driver.row_page_between(table, column_list, after.as_deref(), from, to, page_size)?;
+        let is_last = page.len() < page_size;
+        after = page.last().map(|row| row_id(row, &table.primary_id));
+        for row in page {
+            let id = row_id(&row, &table.primary_id);
+            if wanted.contains(id.as_str()) {
+                out.insert(id, row);
+            }
+        }
+        if is_last {
+            return Ok(out);
+        }
+    }
 }
 
 // ---------- the index of the target (rows found by a key or by an expression)
@@ -738,7 +768,7 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
     let mut result = BatchResult::default();
     let is_by_index = spec.identify.reads_target();
     let source_key = &env.table.source.primary_id;
-    let page_size = env.page_size.max(1);
+    let page_size = env.source_page_size.max(1);
     let mut emit = |result: &mut BatchResult, id: &str, mut outcome: Map<String, Value>| -> Result<(), BatchError> {
         let mut row = Map::new();
         row.insert("id".into(), json!(id));
@@ -798,7 +828,12 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
             }
         }
         let target_id_list: Vec<String> = pending.iter().map(|(_, target_id)| target_id.clone()).collect();
-        let target_by = row_get_many(env.target, &env.table.target, &target_id_list, &spec.read_target, env.stop)?;
+        // found by the same id: read as the range of those ids (a set of rows: by its ids, which are not one range)
+        let target_by = if matches!(spec.identify, Identify::Guid) && batch.id_list.is_none() {
+            target_between(env.target, &env.table.target, &target_id_list, &spec.read_target, env.target_page_size, env.stop)?
+        } else {
+            row_get_many(env.target, &env.table.target, &target_id_list, &spec.read_target, env.stop)?
+        };
         // the conditions of the target: a row found that they leave out is not checked (a row not
         // found at all is still missing: nothing of it is there to leave out)
         let mut judged: Vec<(usize, &String, &Row)> = Vec::new();

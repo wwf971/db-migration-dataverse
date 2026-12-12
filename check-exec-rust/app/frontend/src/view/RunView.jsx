@@ -21,6 +21,7 @@ import { t } from '../i18n.js';
 import { actionStart, actionStop, runRefresh, store } from '../store.js';
 import { ActionPanel } from './ActionPanel.jsx';
 import { KIND_LABEL, STATE_LABEL, TONE_COLOR, actionTone, hashShort, numberText } from './words.js';
+import { PackLockAlert, PackLockLine } from './PackLock.jsx';
 
 const folderShow = async (path) => {
   if (!(await pathReveal(path))) store.noticeSet('info', path);
@@ -53,6 +54,8 @@ const RunHead = observer(function RunHead() {
           <bdi>{view.outDir}</bdi>
         </Box>
       </Typography>
+      {/* the pack the run was made of, locked and intact: when, and its hash */}
+      <PackLockLine integrity={plan.file?.integrity} />
     </Box>
   );
 });
@@ -175,6 +178,8 @@ export const RunView = observer(function RunView() {
   return (
     <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <RunHead />
+      {/* the pack the run was made of, changed since it was locked: in red, above the rest (the manifest keeps it among its problems) */}
+      <PackLockAlert integrity={view.plan.file?.integrity} sx={{ mx: 2, mb: 1, flex: 'none' }} />
       <ActionStrip />
       <Integrity />
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain', borderTop: 1, borderColor: 'divider' }}>

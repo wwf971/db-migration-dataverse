@@ -144,6 +144,6 @@ def _load() -> None:
 
 
 def _load_now() -> None:
-    from dmt.api import api_canvas, api_check, api_check_input, api_config, api_file, api_message, api_mig, api_pool, api_project, api_resource, api_scope, api_sql2fetchxml, api_tutorial  # noqa: F401 (registers)
+    from dmt.api import api_canvas, api_check, api_check_input, api_config, api_file, api_message, api_mig, api_pack, api_pool, api_project, api_resource, api_scope, api_sql2fetchxml, api_tutorial  # noqa: F401 (registers)
     from dmt.plugins import register
     register()

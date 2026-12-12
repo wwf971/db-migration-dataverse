@@ -19,8 +19,7 @@ import AddOutlined from '@mui/icons-material/AddOutlined';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
-import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
-import { ActionButton, RowActions, Section, SelectField, StatusChip, TwoLine } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, ImportIcon, RowActions, Section, SelectField, StatusChip, TwoLine } from '@wwf971/react-comp-misc/mui';
 import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
 import { listPlace } from '../list-place.js';
 import { store } from '../store.js';
@@ -45,7 +44,7 @@ export const ScopeSection = observer(function ScopeSection({ holder, title = 'Sc
           <SelectField isCompact label={t('Held against')} value={against?.param ?? against?.id ?? ''} onChange={setDatabase} fullWidth={false} sx={{ width: 220, flex: 'none' }}
             optionList={databaseList.map((one) => ({ value: one.param ?? one.id, label: one.param ? `${one.param} · ${one.name}` : one.name }))} />
         )}
-        <ActionButton icon={<FileDownloadOutlined />} onClick={() => store.dialogOpen('scope-import', { holder })}>Import a scope…</ActionButton>
+        <ActionButton icon={<ImportIcon />} onClick={() => store.dialogOpen('scope-import', { holder })}>Import a scope…</ActionButton>
         <ActionButton icon={<AddOutlined />} busyKey="scope-create:choice" onClick={() => scopeNew(holder, 'choice')}>New option set scope</ActionButton>
         <ActionButton icon={<AddOutlined />} busyKey="scope-create:table" onClick={() => scopeNew(holder, 'table')}>New table scope</ActionButton>
       </>}>

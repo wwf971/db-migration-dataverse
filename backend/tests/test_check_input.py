@@ -303,7 +303,7 @@ class TestPack(InputCase):
         with self.assertRaises(DmtError):
             pack_read(zipped({MANIFEST_NAME: yaml_dump({'format': 'dmt.resource/1'})}))
         with self.assertRaises(DmtError) as raised:
-            pack_read(zipped({MANIFEST_NAME: yaml_dump({'format': 'dmt.check-input-pack/9'})}))
+            pack_read(zipped({MANIFEST_NAME: yaml_dump({'format': 'dmt.pack/9'})}))
         self.assertIn('update the tool', raised.exception.message)
         with self.assertRaises(DmtError):
             pack_read(zipped({MANIFEST_NAME: manifest, '../outside.yaml': 'x: 1\n'}))

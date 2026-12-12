@@ -177,7 +177,7 @@ class WorkbookCase(unittest.TestCase):
         self.assertEqual(rule(pair + 10)[6:8], ['対応表', '種別の対応'])
         self.assertEqual(rule(pair + 12)[6:8], ['対応表', '（この列だけの対応）'])
         self.assertEqual(rule(pair + 13)[6:8], ['　対応 1', '1 → 2'])
-        self.assertEqual(rule(pair + 14)[6:8], ['対応がない値', 'そのまま比べる'])
+        self.assertEqual(rule(pair + 14)[6:8], ['対応表にない値', 'そのまま比べる'])
         # a column of the target held against a constant, and a column not compared with why
         self.assertEqual(rule(pair + 15), ['7', '（なし）', None, 'コード（new_code）', 'テキスト', '変換して比べる', '変換 1', '定数：X', None])
         self.assertEqual(rule(pair + 16), ['8', '作成者（createdby）', 'ルックアップ', '—', None, '比べない（廃棄）', '—', None, 'プラットフォームが書く'])
@@ -206,12 +206,12 @@ class WorkbookCase(unittest.TestCase):
         sheet = book['選択肢の対応']
         rows = row_list_of(sheet)
         self.assertEqual(rows[0], ['検証計画：選択肢の対応'])
-        self.assertEqual(rows[3][:7], ['No', '対応表', '移行元の列（選択肢）', '移行先の列（選択肢）', '移行元の値', '移行先の値', '対応がない値'])
+        self.assertEqual(rows[3][:7], ['No', '対応表', '移行元の列（選択肢）', '移行先の列（選択肢）', '移行元の値', '移行先の値', '対応表にない値'])
         self.assertEqual(rows[4][:7], ['1', '種別の対応', '種別（new_kind）\n列：new_member.new_kind', 'new_kind2', '1：個人', '10：個人', '空として比べる'])
         self.assertEqual(rows[5][4:6], ['2：法人', '20：法人'])
         self.assertEqual(rows[6][4:6], ['3', '（空）'])
         self.assertIn('A5:A7', [str(one) for one in sheet.merged_cells.ranges])
-        self.assertEqual(sheet.cell(4, 10).value, '対応がない値')
+        self.assertEqual(sheet.cell(4, 10).value, '対応表にない値')
         scope = book['範囲_会員まわり']
         self.assertEqual(scope.cell(1, 1).value, 'テーブルの範囲：会員まわり')
         item = row_find(scope, '■ 対象')

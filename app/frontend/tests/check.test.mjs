@@ -203,6 +203,19 @@ test('the batches of an execution become blocks by action; a row that differs is
   assert.equal(data.outcomeDetailText({ outcome: 'failed', reason: 'key is empty' }), 'key is empty');
 });
 
+test('a batch going shows the number of its worker: its place among the workers of its parameter', () => {
+  const workerList = [
+    { id: 'source:c1:1', param: 'source', label: 'Legacy #1', doing: null },
+    { id: 'source:c1:2', param: 'source', label: 'Legacy #2', doing: { kind: 'batch', action: 'a1', index: 1 } },
+    { id: 'target:c2:1', param: 'target', label: 'Cloud', doing: { kind: 'batch', action: 'a1', index: 1 } },
+  ];
+  const [section] = data.checkBlockMap([{ id: 'a1', name: 'Area', state: 'running', batchList: [{ index: 0, state: 'done', rowCount: 10, result: { count: { same: 10 } } }, { index: 1, state: 'running', rowCount: 4 }] }], undefined, workerList);
+  const [done, going] = section.groupList[0].blockList;
+  assert.equal(done.mark, undefined);
+  assert.equal(going.mark, '2');
+  assert.equal(going.fieldList.find((one) => one.label === 'Workers').value, 'Legacy #2, Cloud');
+});
+
 // ---------- the scenes of a plan
 
 const column = (logical, type = 'String', more = {}) => ({ logical, name: logical.toUpperCase(), type, ...more });
@@ -460,7 +473,7 @@ test('what makes, orders or removes something is a command, scene by scene; a va
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(act.log.findLast((one) => one[1] === 'check/plan/action/set')[2].data.column.columnList.map((rule) => rule.source), ['web']);
   assert.deepEqual(idsOf(provider.commandListGet('/plan/actions/a1', { kind: 'node', node: { id: 'const:origin' } })), ['remove']);
-  // a mapping: paired again, removed. Its name and what a value without a pair does are its settings
+  // a mapping: paired again, removed. Its name and what a value the mapping lacks does are its settings
   assert.deepEqual(idsOf(provider.commandListGet('/plan/mappings/kind', { kind: 'canvas' })), ['propose', 'remove']);
   // nothing of the plan opens a form: a link is a scene, or a page of the app
   assert.equal(provider.linkOpen('/plan/actions/a1'), false);
@@ -891,7 +904,7 @@ test('a mapping is edited where it is drawn: what an option is written as is its
   assert.equal(row(draft, 'o1').target, '20');
   draft = react(draft, (value) => { value.connections = value.connections.filter((one) => one.source.handleId !== 'o2'); });
   assert.equal(row(draft, 'o2').target, '');
-  // its settings: its name, what a value without a pair does
+  // its settings: its name, what a value the mapping lacks does
   draft.nodes.find((one) => one.id === 'settings').data.name = 'An alias';
   draft.nodes.find((one) => one.id === 'settings').data.onMissing = 'keep';
   const map = big.choiceMapList[0];
@@ -1038,8 +1051,22 @@ test('a column compared is a scene of its own under its action: the pipeline its
   assert.equal(map.renderer.type, 'operator-mapping');
   assert.deepEqual(map.data.rows.map((row) => [row.key, row.value]), [['1 · One', '10 · One']]);
   assert.equal(map.link, '/plan/mappings/kind');
-  assert.ok(kind.diagram.nodes.some((one) => one.id.startsWith('note:') && one.data.title === 'A value without a pair' && one.data.text === 'The row cannot be judged'));
+  // a value the mapping lacks: a way of its own off the mapping, in a row under it; the row cannot be judged, so it ends there
+  const missing = nodeOf(kind, 'source:missing');
+  assert.deepEqual([missing.data.title, missing.data.text], ['A value the mapping lacks', 'The row cannot be judged']);
+  assert.ok(lineIdList(kind).includes('source:step:0>source:missing') && !lineIdList(kind).some((id) => id.startsWith('source:missing>')), 'it ends on its card');
+  assert.ok(missing.position.y > map.position.y && missing.position.x > map.position.x, 'right of the mapping, in a row under it');
+  assert.ok(!kind.diagram.nodes.some((one) => one.id.startsWith('note:') && one.data.title === 'A value the mapping lacks'), 'said on the way, not in a note');
   linesAreDrawable(kind.diagram);
+  // compared as empty, or as it is: the way goes on into the leaf, as the mapping's does
+  for (const onMissing of ['null', 'keep']) {
+    a1.resolved.columnList[1].stepList[0].onMissing = onMissing;
+    const other = scenes.checkPlanProviderBuild(variant, { act: actBuild() }).sceneGet('/plan/actions/a1/kind');
+    assert.equal(nodeOf(other, 'source:missing').data.text, onMissing === 'null' ? 'Compared as empty' : 'Compared as it is');
+    assert.ok(lineIdList(other).includes('source:missing>logic:n0:in-s') && lineIdList(other).includes('source:step:0>logic:n0:in-s'));
+    linesAreDrawable(other.diagram);
+  }
+  a1.resolved.columnList[1].stepList[0].onMissing = 'fail';
   // a lookup by its id and its name: two leaves joined by AND, the name read on a branch of its own
   const mas = sceneOf('mas');
   assert.deepEqual(mas.diagram.nodes.filter((one) => one.renderer.type === 'card-label').map((one) => one.data.title), ['AND']);

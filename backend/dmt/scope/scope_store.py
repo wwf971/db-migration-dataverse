@@ -445,11 +445,23 @@ def scope_import_pack(project, holder_id: str, pack: dict, file_name: str = '', 
             'holder': store.holder['id'], 'scope': made}
 
 
-def scope_import_file(project, holder_id: str, path: Optional[str] = None, content: Optional[str] = None, file_name: Optional[str] = None, name: str = '') -> dict:
-    """a scope file (by its path, or its bytes as base64: a browser has no path) imported into a holder"""
-    from dmt.file.file_pack import pack_of_source
-    pack, _container, said_name, _real = pack_of_source(path, content, file_name)
-    return scope_import_pack(project, holder_id, pack, said_name, name)
+def scope_import_file(project, holder_id: str, path: Optional[str] = None, content: Optional[str] = None, file_name: Optional[str] = None, name: str = '',
+                      entry: str = '') -> dict:
+    """a scope of a pack (by its path, or its bytes as base64: a browser has no path) imported into a holder: the
+    one it holds, or of several the entry named (resource:scope:{key}); a scope file of a version before packs
+    is read as a pack of one"""
+    from dmt.api.api_pack import _bytes_of
+    from dmt.check_input.input_pack import pack_read
+    data, said_name, _real = _bytes_of(path, content, file_name)
+    read = pack_read(data, said_name)
+    scope_list = [one for one in read['carriedList'] if one['type'] == 'resource' and one['kind'] == KIND_SCOPE]
+    if entry:
+        scope_list = [one for one in scope_list if one['id'] == entry]
+    if not scope_list:
+        raise invalid(f'{said_name or "the file"} holds no scope' + (f' {entry}' if entry else ''))
+    if len(scope_list) > 1:
+        raise invalid(f'{said_name or "the file"} holds {len(scope_list)} scopes: name the one taken in (entry), or import the pack (Import…)')
+    return scope_import_pack(project, holder_id, scope_list[0]['pack'], said_name, name)
 
 
 def holder_list(project, tool: str = '') -> List[dict]:

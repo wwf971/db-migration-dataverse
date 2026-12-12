@@ -17,7 +17,7 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
-import { ActionButton, DataTable, Empty, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, DataTable, Empty, ExportIcon, FormDialog, KeyValue, NameCell, Page, ResourceLink, Section, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { act } from './dialog-act.js';
@@ -86,7 +86,7 @@ export const MigReportDetail = observer(function MigReportDetail({ id }) {
     <Page kind="mig-report" path={path} title={t('Report of {name}', { name: report.exec?.name ?? id })} isWide
       badge={report.isLive ? <StatusChip status="pending" label="not over yet" /> : <StatusChip status={report.isClean ? 'done' : 'warning'} label={report.isClean ? 'clean' : 'not clean'} />}
       lead={reportSentence(report)}
-      action={<ActionButton icon={<ArticleOutlined />} onClick={() => store.dialogOpen('mig-report-export', { id, name: report.exec?.name ?? id })}>{t('Export a report…')}</ActionButton>}>
+      action={<ActionButton icon={<ExportIcon />} onClick={() => store.dialogOpen('mig-report-export', { id, name: report.exec?.name ?? id })}>{t('Export a report…')}</ActionButton>}>
       <ReportBody report={report} execId={id} />
     </Page>
   );

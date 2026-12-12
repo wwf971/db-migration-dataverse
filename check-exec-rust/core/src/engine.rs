@@ -30,9 +30,10 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::action::{Batch, BatchEnv, BatchError, Count, CountOfTables, IndexStat, TableSet, TargetIndex, batch_run, count_run, source_cut, target_index_build};
-use crate::compile::{ActionSpec, Compiled, Registry, action_compile};
+use crate::compile::{ActionSpec, Compiled, Problem, Registry, action_compile};
 use crate::driver::auth::Connection;
 use crate::driver::webapi::{Driver, TableLive, TableRef};
 use crate::driver::{DriverError, Stop};
@@ -43,33 +44,41 @@ use crate::output::{
     cut_read, cut_write, file_hash, file_write, folder_state, id_new, json_write, rows_merge, time_now, yaml_file_read, yaml_write,
 };
 use crate::plan::PlanFile;
+use crate::throughput::{WorkerPlan, rows_per_request};
 use crate::value::{list_at, text_at};
 
-const PAGE_SIZE_DEFAULT: usize = 500;
 const RETRY_MAX_DEFAULT: u32 = 3;
-pub const WORKER_COUNT_DEFAULT: usize = 4;
-pub const WORKER_COUNT_MAX: usize = 64;
+pub const WORKER_COUNT_MAX: usize = crate::throughput::WORKER_MAX;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunOption {
-    /// the batches going at once: each by a worker with its own connection to each side
+    /// the batches going at once: each by a worker with its own connection to each side, as many as
+    /// the connections carry (throughput.rs), at most the plan's maxConcurrency
     pub worker_count: usize,
-    /// the rows a batch reads at once
-    pub page_size: usize,
+    /// the plan's pageSize: the rows a request reads where a connection says none (else a batch)
+    pub page_size: Option<usize>,
     /// how often a batch is tried in one run of its action before it is left failed
     pub retry_max: u32,
+    /// how the workers were decided: of each connection, how many it carries and whence
+    pub worker_plan_view: Value,
+    #[serde(skip)]
+    pub worker_plan: WorkerPlan,
 }
 
 impl RunOption {
-    /// the options of a run: what the plan says, else what the tool decides
-    pub fn of_plan(plan_run: &Value, worker_count: Option<usize>) -> RunOption {
+    /// the options of a run: what the plan says, the workers the connections of each side carry;
+    /// asked_cap: fewer workers asked for (the command line)
+    pub fn of_plan(plan_run: &Value, source: &[Arc<Connection>], target: &[Arc<Connection>], asked_cap: Option<usize>) -> RunOption {
         let option = &plan_run["option"];
         let said = |key: &str| option.get(key).and_then(Value::as_u64);
+        let worker_plan = WorkerPlan::of(source, target, said("maxConcurrency").map(|count| count as usize), asked_cap);
         RunOption {
-            worker_count: worker_count.or_else(|| said("maxConcurrency").map(|count| count as usize)).unwrap_or(WORKER_COUNT_DEFAULT).clamp(1, WORKER_COUNT_MAX),
-            page_size: said("pageSize").map(|size| size as usize).unwrap_or(PAGE_SIZE_DEFAULT).clamp(1, 5000),
+            worker_count: worker_plan.count,
+            page_size: said("pageSize").map(|size| (size as usize).clamp(1, crate::throughput::ROWS_PER_REQUEST_MAX)),
             retry_max: said("retryMax").map(|count| count as u32).unwrap_or(RETRY_MAX_DEFAULT).clamp(1, 10),
+            worker_plan_view: worker_plan.view(),
+            worker_plan,
         }
     }
 }
@@ -278,6 +287,60 @@ impl ActionState {
 }
 
 /// what a run is made of
+/// The batches of an action not done yet, for its workers: each takes the one of the lowest place that
+/// is ready; one that failed is put back, ready again after its wait. A worker with nothing ready waits
+/// while others go (what they give back may be its next), and ends once nothing is left nor going.
+struct Schedule {
+    state: Mutex<ScheduleState>,
+    changed: std::sync::Condvar,
+}
+
+struct ScheduleState {
+    /// a batch not taken yet, by its place: when it is ready
+    ready_at: BTreeMap<usize, Instant>,
+    going: usize,
+}
+
+impl Schedule {
+    fn new(index_list: impl Iterator<Item = usize>) -> Schedule {
+        let now = Instant::now();
+        Schedule { state: Mutex::new(ScheduleState { ready_at: index_list.map(|index| (index, now)).collect(), going: 0 }), changed: std::sync::Condvar::new() }
+    }
+
+    /// the batch of the lowest place that is ready, taken; None once nothing is left nor going, or the run stops
+    fn take(&self, stop: &Stop) -> Option<usize> {
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            if stop.is_asked() {
+                return None;
+            }
+            let now = Instant::now();
+            if let Some(index) = state.ready_at.iter().find(|(_, at)| **at <= now).map(|(index, _)| *index) {
+                state.ready_at.remove(&index);
+                state.going += 1;
+                return Some(index);
+            }
+            if state.ready_at.is_empty() && state.going == 0 {
+                return None;
+            }
+            // until the first batch waiting is ready, or another worker ends one; and now and then, to see a stop
+            let soonest = state.ready_at.values().min().map(|at| at.saturating_duration_since(now)).unwrap_or(Duration::from_millis(250));
+            state = self.changed.wait_timeout(state, soonest.min(Duration::from_millis(250))).map(|(state, _)| state).unwrap_or_else(|poisoned| poisoned.into_inner().0);
+        }
+    }
+
+    /// a batch taken has ended; again: put back, ready after a wait
+    fn end(&self, again: Option<(usize, Duration)>) {
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.going = state.going.saturating_sub(1);
+        if let Some((index, wait)) = again {
+            state.ready_at.insert(index, Instant::now() + wait);
+        }
+        drop(state);
+        self.changed.notify_all();
+    }
+}
+
 pub struct RunSetup<'a> {
     pub out_dir: &'a Path,
     pub plan_file: &'a PlanFile,
@@ -368,7 +431,10 @@ impl Run {
                 if !config.text.is_empty() {
                     file_write(&out_dir.join(&file), config.text.as_bytes())?;
                 }
-                said_list.push(json!({ "name": config.name, "url": config.url, "authKind": config.auth_kind(), "user": config.user_text(), "file": if config.text.is_empty() { Value::Null } else { json!(file) } }));
+                // how much the run asked of it: its two settings as said, the workers it carried and whence
+                let share = &setup.option.worker_plan_view[name][index];
+                said_list.push(json!({ "name": config.name, "url": config.url, "authKind": config.auth_kind(), "user": config.user_text(), "file": if config.text.is_empty() { Value::Null } else { json!(file) },
+                                       "throughput": connection.throughput().view(), "dopHint": connection.dop_hint(), "workerCount": share["workerCount"], "workerFrom": share["from"] }));
             }
             side.insert(name.into(), json!({ "name": setup.plan_run[name]["name"], "connectionList": said_list, "who": setup.who[name] }));
         }
@@ -383,6 +449,16 @@ impl Run {
                         "source": { "table": spec.source.logical, "tableName": spec.source.label() }, "target": { "table": spec.target.logical, "tableName": spec.target.label() } })
             })
             .collect();
+        // the file as it was given; a pack with what it is to its lock (pack_lock.rs): a locked pack changed
+        // since it was locked runs all the same, and the run keeps the warning first among its problems
+        let mut file_said = json!({ "name": setup.plan_file.file_name, "hash": setup.plan_file.file_hash, "container": setup.plan_file.container, "stored": stored });
+        let mut problem_list = setup.compiled.problem_list.clone();
+        if let Some(integrity) = &setup.plan_file.integrity {
+            file_said["integrity"] = integrity.view();
+            if let Some(warning) = integrity.warning() {
+                problem_list.insert(0, Problem { level: "error".into(), at: "plan file".into(), message: warning });
+            }
+        }
         let manifest = json!({
             "format": OUTPUT_FORMAT,
             "id": run_id,
@@ -393,14 +469,14 @@ impl Run {
                 "kind": setup.plan_run["plan"]["kind"], "id": setup.plan_run["plan"]["id"], "name": setup.plan_run["plan"]["name"],
                 "version": setup.plan_run["version"],
                 "hash": setup.plan_hash,
-                "file": { "name": setup.plan_file.file_name, "hash": setup.plan_file.file_hash, "container": setup.plan_file.container, "stored": stored },
+                "file": file_said,
                 "run": "plan/plan.json",
             },
             "side": side,
             "option": setup.option,
             "actionList": action_list,
             "leftOutList": setup.compiled.left_out_list,
-            "problemList": setup.compiled.problem_list,
+            "problemList": problem_list,
             "noteList": setup.note_list,
         });
         yaml_write(
@@ -507,10 +583,13 @@ impl Run {
         for one in state.iter().filter(|one| one.state == "done") {
             total.add(&one.count);
         }
+        // the plan, with its file as the manifest says it (a pack: integrity, what it was to its lock)
+        let mut plan = plan_said(&self.plan_run, &self.plan_hash);
+        plan["file"] = self.manifest["plan"]["file"].clone();
         json!({
             "runId": self.run_id,
             "outDir": self.out_dir.to_string_lossy(),
-            "plan": plan_said(&self.plan_run, &self.plan_hash),
+            "plan": plan,
             "side": self.manifest["side"],
             "timeCreated": self.manifest["timeCreated"],
             "option": self.option,
@@ -708,10 +787,6 @@ impl Run {
         Ok((spec, table, note_list, live))
     }
 
-    fn connection_of(list: &[Arc<Connection>], worker: usize) -> Arc<Connection> {
-        Arc::clone(&list[(worker - 1) % list.len()])
-    }
-
     fn action_work(self: &Arc<Self>, position: usize, stop: &Stop) -> std::result::Result<(), String> {
         let order = position + 1;
         let dir = self.out_dir.join(&self.state_lock()[position].folder);
@@ -730,8 +805,8 @@ impl Run {
         });
         self.log.add("action-start", json!({ "order": order, "id": self.spec_list[position].id, "name": self.spec_list[position].name }));
         let driver_of = |connection: Arc<Connection>| Driver::new(connection, stop.clone()).map_err(|error| error.message);
-        let source = driver_of(Self::connection_of(&self.source, 1))?;
-        let target = driver_of(Self::connection_of(&self.target, 1))?;
+        let source = driver_of(Arc::clone(self.option.worker_plan.connection_of(&self.source, "source", 1)))?;
+        let target = driver_of(Arc::clone(self.option.worker_plan.connection_of(&self.target, "target", 1)))?;
         let (spec, table, note_list, live) = self.live_check(position, &source, &target)?;
         self.update(position, |one| {
             one.note_list = note_list.clone();
@@ -815,16 +890,20 @@ impl Run {
             self.update(position, |one| one.key_index = Some(stat));
         }
         self.update(position, |one| one.phase = "batches".into());
-        // the batches not done, each by one worker
-        let queue = Mutex::new(pending.clone());
+        // the batches not done, each by one worker: a worker that is free takes the batch of the lowest
+        // place that is ready (a batch that failed is ready again after its wait: 2 s, 4 s, … at most 30 s,
+        // and meanwhile the next ones are taken), so the batches are done in their order, as the other
+        // tools' engine does them (backend/dmt/run/engine.py)
+        let schedule = Schedule::new(pending.iter().copied());
         let tries: Mutex<BTreeMap<usize, u32>> = Mutex::new(BTreeMap::new());
         let worker_count = self.option.worker_count.min(pending.len()).max(1);
         if !pending.is_empty() {
             std::thread::scope(|scope| {
                 for worker in 1..=worker_count {
-                    let (spec, table, index, batch_list, queue, tries, temp) = (&spec, &table, &index, &batch_list, &queue, &tries, &temp);
+                    let (spec, table, index, batch_list, schedule, tries, temp) = (&spec, &table, &index, &batch_list, &schedule, &tries, &temp);
                     scope.spawn(move || {
-                        let made = Driver::new(Self::connection_of(&self.source, worker), stop.clone()).and_then(|source| Driver::new(Self::connection_of(&self.target, worker), stop.clone()).map(|target| (source, target)));
+                        let (source_of, target_of) = (self.option.worker_plan.connection_of(&self.source, "source", worker), self.option.worker_plan.connection_of(&self.target, "target", worker));
+                        let made = Driver::new(Arc::clone(source_of), stop.clone()).and_then(|source| Driver::new(Arc::clone(target_of), stop.clone()).map(|target| (source, target)));
                         let (source, target) = match made {
                             Ok(pair) => pair,
                             Err(error) => {
@@ -832,11 +911,7 @@ impl Run {
                                 return;
                             }
                         };
-                        loop {
-                            if stop.is_asked() {
-                                break;
-                            }
-                            let Some(batch_index) = queue.lock().ok().and_then(|mut queue| queue.pop_front()) else { break };
+                        while let Some(batch_index) = schedule.take(stop) {
                             let attempt = self.batch_begin(position, batch_index, worker);
                             let ended = self.batch_attempt(position, spec, &batch_list[batch_index], attempt, worker, &source, &target, table, index, stop, temp);
                             let tried = {
@@ -846,8 +921,11 @@ impl Run {
                                 *tried
                             };
                             match ended {
-                                Ok(()) => {}
-                                Err(BatchError::Stopped) => break,
+                                Ok(()) => schedule.end(None),
+                                Err(BatchError::Stopped) => {
+                                    schedule.end(None);
+                                    break;
+                                }
                                 Err(error) => {
                                     let message = match error {
                                         BatchError::Driver(error) => error.message,
@@ -862,15 +940,9 @@ impl Run {
                                             batch.error = message.clone();
                                         }
                                     });
-                                    if !is_final {
-                                        // tried again, a little later each time; another worker may take it
-                                        if stop.wait((2f64 * 2f64.powi(tried as i32 - 1)).min(30.0)).is_err() {
-                                            break;
-                                        }
-                                        if let Ok(mut queue) = queue.lock() {
-                                            queue.push_back(batch_index);
-                                        }
-                                    }
+                                    // tried again a little later each time, by whichever worker is free then
+                                    let wait = Duration::from_secs_f64((2f64 * 2f64.powi(tried as i32 - 1)).min(30.0));
+                                    schedule.end(if is_final { None } else { Some((batch_index, wait)) });
                                 }
                             }
                         }
@@ -980,7 +1052,15 @@ impl Run {
                 crate::action::BatchResult::default()
             })
         } else {
-            let env = BatchEnv { source, target, table, index, page_size: self.option.page_size, stop };
+            let env = BatchEnv {
+                source,
+                target,
+                table,
+                index,
+                source_page_size: rows_per_request(&source.connection, self.option.page_size, spec.batch_size),
+                target_page_size: rows_per_request(&target.connection, self.option.page_size, spec.batch_size),
+                stop,
+            };
             batch_run(spec, batch, &env, &mut |row| {
                 writer.row(row).map_err(|error| error.message)?;
                 self.row_now.fetch_add(1, Ordering::Relaxed);
@@ -1161,4 +1241,28 @@ pub fn action_state_of_result(state: &mut ActionState, result: &Value, plan_hash
 /// who a connection reaches its database as, asked before a run starts
 pub fn who_ask(connection: &Arc<Connection>) -> std::result::Result<Value, DriverError> {
     Driver::new(Arc::clone(connection), Stop::new())?.who_am_i()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_free_worker_takes_the_lowest_batch_that_is_ready() {
+        let stop = Stop::new();
+        let schedule = Schedule::new([0, 1, 2, 3, 4].into_iter());
+        assert_eq!((schedule.take(&stop), schedule.take(&stop), schedule.take(&stop)), (Some(0), Some(1), Some(2)));
+        // batch 1 failed: it waits, and the next ones go meanwhile
+        schedule.end(Some((1, Duration::from_millis(150))));
+        assert_eq!(schedule.take(&stop), Some(3));
+        // once ready, it comes before the later ones
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(schedule.take(&stop), Some(1));
+        assert_eq!(schedule.take(&stop), Some(4));
+        // nothing left: a worker waits while others go, and ends when they end
+        for _ in 0..5 {
+            schedule.end(None);
+        }
+        assert_eq!(schedule.take(&stop), None);
+    }
 }

@@ -1,4 +1,4 @@
-<!-- The Migration check execution tool: a small executable of its own (Rust, a Tauri window) that runs a migration check plan on production, one action at a time, and writes what it found into an output folder. What it is made of (the core, the window), the plan file and the plan as run (its hash), how a plan is compiled, connections and their secrets, a run (its setup, an action: prepare, batches by workers, attempts, merge), what makes it hold on production, an output folder examined (whether its results came from its plan), the export as one file, the window, the apis, the command line, building and delivering, its tests. The output folder itself: chk_impl_exec_tool_output.md. Parent document: chk_impl.md -->
+<!-- The Migration check execution tool: a small executable of its own (Rust, a Tauri window) that runs a migration check plan on production, one action at a time, and writes what it found into an output folder. What it is made of (the core, the window), the plan file and the plan as run (its hash), how a plan is compiled, connections and their secrets, a run (its setup, an action: prepare, batches by workers, attempts, merge), what makes it hold on production, an output folder examined (whether its results came from its plan), the export as one file, the window, the demonstration (chk_impl_exec_tool_demo.md), the apis, the command line, building and delivering, its tests. The output folder itself: chk_impl_exec_tool_output.md. Parent document: chk_impl.md -->
 
 # The Migration check execution tool: Design
 
@@ -18,7 +18,7 @@ the other tools                       2 a connection of each side, its secret ty
 
 | | |
 | --- | --- |
-| **It holds nothing.** | What it knows while its window is open is in memory: the plan read, the connections, the secrets typed. What it writes, it writes into the output folder a person chose, and no secret ever. Closed, nothing of it is left but that folder |
+| **It holds nothing.** | What it knows while its window is open is in memory: the plan read, the connections, the secrets typed. What it writes, it writes into the output folder a person chose, and no secret ever. Closed, nothing of it is left but that folder. The one thing it puts in the temporary folder of the system is the pack of the demonstration, removed when the demonstration is left and when the window closes, and on demand ([Its temporary files](chk_impl_exec_tool_demo.md#its-temporary-files)); the window's WebView2 keeps its own profile (its cache) in the folder of the app's data (Windows: `%LOCALAPPDATA%\com.wwf971.migration-check-exec`) |
 | **It runs what the Migration check runs.** | A check action means here exactly what it means there ([chk_impl_action.md](chk_impl_action.md)): the same rows read, found and judged the same way. The two are held together row by row by a test ([Tests](#tests)) |
 | **It is small on purpose.** | One window, three faces (the setup, a run, an output folder examined), no side panel, no tree, no setting beyond what a run is made of. Every control more is a slip more on a production machine |
 | **Its backend is Rust.** | No python, no node on the machine: one executable. The core is a library of its own with a command line; the window adds no logic |
@@ -29,17 +29,19 @@ the other tools                       2 a connection of each side, its secret ty
 
 | part | where | |
 | --- | --- | --- |
-| the plan file read; the plan as run and its hash | `check-exec-rust/core/src/format.rs`, `plan.rs` | [The plan file](#the-plan-file) |
+| the plan file read; the plan as run and its hash; a locked pack checked | `check-exec-rust/core/src/format.rs`, `plan.rs`, `pack_lock.rs` | [The plan file](#the-plan-file) |
 | a plan compiled: every action into its spec | `core/src/compile.rs` | [Compiling](#compiling) |
 | the operators of a value, values compared, row filters, AND / OR / NOT | `core/src/etl/`, `logic.rs`, `value.rs` | the same rules as `backend/dmt/etl/`, `dmt/logic/` ([dmt_impl_etl_ops.md](dmt_impl_etl_ops.md), [dmt_impl_logic.md](dmt_impl_logic.md)) |
 | a database reached: connections, how they authenticate, the Web API | `core/src/driver/` | [Connections](#connections) |
 | the actions run: batches cut, the index of a target, a batch judged | `core/src/action.rs`, `guid.rs` | [An action run](#an-action-run) |
 | the output folder: its files written and read | `core/src/output.rs` | [chk_impl_exec_tool_output.md](chk_impl_exec_tool_output.md) |
 | a run: actions one at a time, batches by workers, their rows merged | `core/src/engine.rs` | [A run](#a-run) |
+| how much a run asks of each database: the workers each connection carries, the rows a request reads | `core/src/throughput.rs` | [Workers](#workers) |
 | an output folder examined; the export | `core/src/examine.rs`, `export.rs` | [An output folder examined](#an-output-folder-examined) |
 | every capability by a name | `core/src/api.rs` | [The apis](#the-apis) |
 | the command line | `core/src/bin/chkexec.rs` | [The command line](#the-command-line) |
 | the window | `app/src-tauri/` (Tauri), `app/frontend/` (the page) | [The window](#the-window) |
+| the demonstration: an example plan run against databases simulated inside the tool; apart, a client of the apis | `core/src/demo/` (feature `demo`), `app/frontend/src/demo.js`, `view/Demo.jsx` | [chk_impl_exec_tool_demo.md](chk_impl_exec_tool_demo.md) |
 
 ## The plan file
 
@@ -47,11 +49,12 @@ the other tools                       2 a connection of each side, its secret ty
 
 | file | what it holds |
 | --- | --- |
-| **a pack** (`.zip`, `dmt.check-input-pack/1`) | plans kept in versions, single plans with the actions they name, the option set mappings their rules go through; and whatever else was put into it, which this tool leaves where it is (scopes, things of plugins, databases), but **the connection files it carries**, offered where a connection is chosen |
+| **a pack** (`.zip`, `dmt.pack/1`: [dmt_impl_pack.md](dmt_impl_pack.md); a pack of Migration check input written before, `dmt.check-input-pack/1`, the same layout, read the same) | plans kept in versions, single plans with the actions they name, the option set mappings their rules go through (`{kind}/{id}.yaml`); and whatever else was put into it, which this tool leaves where it is (scopes, things of plugins, databases), but **the connection files it carries** (`resource/connection/{key}.yaml`), offered where a connection is chosen |
 | **a plan file** (`.yaml`) | one plan kept in versions (`versioned-plan`): it holds its actions whole. A single plan alone is refused: its actions are files of their own, in a pack |
 
 - **A file holding several plans asks which one is run; a plan kept in versions, which version** (the latest when nothing is said). A version still being written in the input tool (not kept as it is) is said so where it is chosen: what is run on production is usually a version that was kept.
-- **Read entry by entry, as a pack is everywhere**: a file of the pack the format refuses is said with why and the others are read; a pack of a later format is refused whole, saying to update the tool.
+- **Read entry by entry, as a pack is everywhere**: a file of the pack the format refuses is said with why and the others are read; a pack of a later format is refused whole, saying to update the tool. `pack.yaml` is read for its format, its name and its lock (`entryList`, the order a person put the entries in, chooses nothing here: the plans are offered as said above); `lock.yaml` is the container's, never an entry.
+- **A locked pack is checked as it is read, as every tool reading a pack checks it** ([The check](dmt_impl_pack.md#the-check); `pack_lock.rs`, the same rules and the same words as `pack_integrity` of the Migration check, held against it by `tests/format_test.py`): every file of the zip hashed, held against `lock.yaml`. Its answer is `integrity` of the plan file (`plan/open`, `setup/get`: `plan.file.integrity`): `{ isLocked: false, packHash }` of an unlocked pack, `{ isLocked: true, isIntact, packHash, packHashLocked, lockTime, problemList }` of a locked one, null of a plan file (`.yaml`, no pack). **Locked and intact**, the setup says it quietly under the file: *Locked {time} · hash {the first 12 characters}*, with a lock, the whole hash under the pointer and copied by a click. **Locked and changed since**, a red warning above everything else shown of the plan: *This pack was locked {time} and has been changed since: {problems}. What it holds is not what was locked.* **A warning, never a refusal**: the plan is read, chosen and run all the same, and the run keeps it: the manifest of its output folder says the integrity of the pack it was made of (`plan.file.integrity`), and of a pack changed since it was locked the same sentence stands first among its problems, at the level *error* (`problemList`, where *plan file*), so the export says it too (its summary: when it was locked, the hash of the pack, what changed). The head of the run, and of an output folder examined, say it as the setup does.
 - **`tests/format_test.py` holds the lists of the format as this tool reads them against the format's own** (the kinds, the ways of comparing, the operators of a step with their parameters, the conditions of a filter, the options of a plan): a value added to the format that this tool does not read fails there.
 
 ### The plan as run
@@ -101,7 +104,7 @@ the other tools                       2 a connection of each side, its secret ty
 - **A side takes one connection, or several**: each is an account, and the workers of a run are spread over them ([Workers](#workers)).
 - **A connection of the method `local`** (the local database of the rehearsals) **is refused, saying so**: this tool reaches a database through the Web API alone. A file holding a secret in clear is refused, as everywhere. A connection naming no url of a database (an environment not chosen yet) is refused: the file must say the url.
 - *Test* asks who the connection is (WhoAmI) and shows the user id and the version of the database; *Start* asks every connection again before anything is written.
-- The transport: a request is asked again while it fails for a reason that passes (the network, 429 waiting `Retry-After`, 5xx backing off), at most `retryMax` times (the option of the connection, 4); the proxy and the certificates are the system's (Windows: its certificate stores).
+- The transport: a request is asked again while it fails for a reason that passes (the network, 429 waiting `Retry-After`, 5xx backing off), at most `retryMax` times (the option of the connection, 4); the proxy and the certificates are the system's (Windows: its certificate stores). A database on this machine (a loopback address) is never asked through a proxy of the system, as Windows itself never sends one to a proxy.
 
 ## A run
 
@@ -114,7 +117,7 @@ the other tools                       2 a connection of each side, its secret ty
 | the check plan file | [The plan file](#the-plan-file); with several plans or versions, which one |
 | the connection of the source, of the target | [Connections](#connections); the secret of each |
 | the output folder | **empty, or not there yet** (the tool makes it). A folder holding something else is refused. **A folder holding a run of the same plan** (the same hash) **is gone on with** ([Gone on with](#gone-on-with)); a run of another plan is refused |
-| batches at once | optional: how many workers; not said: `maxConcurrency` of the plan, else 4 |
+| how much each connection carries | on its card: the batches at once as its account and the rows a request reads, each auto or a number ([Workers](#workers)); the batches at once of the run follow |
 
 *Start*: every connection is asked who it is; then the folder is made and **the plan is frozen into it**: the file as it was given (byte for byte), the plan as run (what the hash is the hash of), the connection files, and the manifest of the run ([chk_impl_exec_tool_output.md](chk_impl_exec_tool_output.md#the-manifest)). Nothing is written before every connection answered.
 
@@ -134,14 +137,27 @@ A row count (`row-count`) is one batch of its own kind: both tables read through
 
 ### Workers
 
-**A worker is a thread with a connection of its own to each side** (`worker_count`: *batches at once*). Worker *n* works as the *n*-th account of each side, around again when a side has fewer accounts than there are workers; with one connection a side, every worker is that account, each on its own http connection (which an ntlm sign-in needs). A batch is taken by one worker and written by it alone into a file no other worker writes: two workers never write one file.
+**A worker is a thread with a connection of its own to each side**, taking batches one after the other. Several go at once because a request spends nearly all its time waiting for the server, which can work on several side by side (why, with the timelines, and when it gains nothing: [Requests at once](dmt_core_connection.md#requests-at-once)).
+
+**How many: each connection says how much it carries** (`core/src/throughput.rs`), two settings, each `auto` or a number, said by its file (`option.workerPerConnection`, `option.rowsPerRequest` of its data) and changed in the window (*Change…* on its card, for as long as the window is open):
+
+| setting | what | auto |
+| --- | --- | --- |
+| `workerPerConnection` (1 to 64) | the batches going at once as this account | **what its database recommends**: Dataverse online says it on every answer (`x-ms-dop-hint`, read when the connection is asked who it is: *Test*, and at the start of a run), for the environment, so the connections of a side reaching one url share it; a server that says none (on premises): 4, about what one account keeps busy on Dataverse online without being throttled |
+| `rowsPerRequest` (1 to 5000) | the rows one request reads with their columns | the plan's `pageSize`, else **a batch**: one request a side a batch |
+
+- **The batches at once of a run are as many as the side whose connections carry fewer allows**, at most the plan's `maxConcurrency` when it says one (the command line's `--workers`, fewer still). Step 2 of the setup says the number and what holds it there; the manifest keeps it, and each connection with its settings, its hint and its share (`workerCount`, `workerFrom`: [The manifest](chk_impl_exec_tool_output.md#the-manifest)).
+- **Worker *n* works as the account its turn gives it on each side**: the accounts of a side take turns, each as long as it carries more (two accounts carrying 4 and 2: 1st, 2nd, 1st, 2nd, 1st, 1st). With one connection a side, every worker is that account, each on its own http connection (which an ntlm sign-in needs).
+- **Rows found by the same id are read from the target as the range of the ids of the page** (`action.rs` `target_between`: from the first id of the page to its last, both in, a page of `rowsPerRequest` at a time, the ids of the page alone kept): one request or two, where asking them by their ids costs one every 50 ids. The two databases keep ids in one order (SQL Server's), so the rows between the first and the last id are all those that can have one of them. Rows asked by their ids stay so (a set of rows, rows found by a key or an expression, the records lookups refer to), 50 ids a request: a url holds no more.
+- A batch is taken by one worker and written by it alone into a file no other worker writes: two workers never write one file. While it goes, **its block on the page shows the worker's number**.
 
 ### Attempts
 
 **A batch that fails is tried again, and every attempt is a file of its own** (`batch_attempt`):
 
 - **An attempt ends done, failed (with why), or stopped, and its file says so in its last line.** A file without that line is an attempt that was cut off (the window closed, the machine stopped): never read as done.
-- **A failed batch is tried again** a little later (2 s, 4 s, … at most 30 s), by whichever worker takes it, **at most `retryMax` times in one run of its action** (the option of the plan, 3). One that still fails leaves **the action failed, its other batches done**.
+- **A worker that is free takes the batch of the lowest place that is ready** (`engine.rs` `Schedule`), as the engine of the other tools does ([Admission](dmt_impl_execution.md#admission)): the batches are done in their order.
+- **A failed batch is tried again** a little later (2 s, 4 s, … at most 30 s): until then it waits, *failed, to be tried again* on its block (red, light), and the next batches go on; once it is ready it comes before them, by whichever worker is free first. **At most `retryMax` times in one run of its action** (the option of the plan, 3). One that still fails leaves **the action failed, its other batches done**.
 - **An action that failed, or was stopped, is run again by the same button**: it reads the batch files it has, keeps the batches done (a file of this plan and this action, ended done, holding as many rows as it says), and runs only the others, under the next attempt number. Its batches are those cut the first time (`temp/cut.json`), so what was done stays valid.
 - *Stop* asks the batches going to end at their next page; what they found so far is not kept (a batch is done whole, or done again), what the other batches found is.
 - The result of an action lists, batch by batch, every attempt with how it ended ([chk_impl_exec_tool_output.md](chk_impl_exec_tool_output.md#the-result-of-an-action)), so the files under `temp/` may be removed afterwards without losing what happened.
@@ -163,7 +179,7 @@ A row count (`row-count`) is one batch of its own kind: both tables read through
 
 ## An output folder examined
 
-**An output folder is read by nothing but its files, and held against the plan it says it came from** (`examine.rs` `folder_examine`; in the window, the small button *Examine an output folder…*). It needs no connection and no plan file: the folder holds the plan.
+**An output folder is read by nothing but its files, and held against the plan it says it came from** (`examine.rs` `folder_examine`; in the window, *Examine an output folder…* in the menu of the head, ⋯, in the setup). It needs no connection and no plan file: the folder holds the plan.
 
 | level | what must hold |
 | --- | --- |
@@ -179,7 +195,7 @@ A row count (`row-count`) is one batch of its own kind: both tables read through
 
 | format | holds |
 | --- | --- |
-| `xlsx` | a workbook (in Japanese or English): *Summary* (the run, its plan and hash, its sides, whether its results came from its plan), *Actions* (a row an action: its counts, its state), *Differences* (every row that is not the same, a line a column that differs; cut at a million lines, saying so), *Left out* (the actions that did not run, what the plan was told) |
+| `xlsx` | a workbook (in Japanese or English): *Summary* (the run, its plan and hash, its sides, whether its results came from its plan), *Actions* (a row an action: its counts, its state), *Differences* (every row that is not the same, a line a column that differs, the column by its logical name and its display name; cut at a million lines, saying so), *Left out* (the actions that did not run, what the plan was told) |
 | `json` | one value (`dmt.check-exec-export/1`): the run as examined, each action with its result and its rows that are not the same (100 000 an action at most, saying when cut) |
 
 A run not complete is exported as far as it is, saying so. The rows that are the same are never exported: they are counted, and listed in `rows.jsonl` of each action.
@@ -191,8 +207,10 @@ A run not complete is exported as far as it is, saying so. The rows that are the
 | face | what it shows |
 | --- | --- |
 | **the setup** (`view/SetupView.jsx`) | three numbered steps on one page (the check plan, the database connections, the output folder) and *Start* at the foot, greyed out saying what is still missing. *Read the plan…* shows the actions that run, those left out, what the plan was told |
-| **a run** (`view/RunView.jsx`) | **the bar of the actions at the top**: a segment an action, in the color of where it stands (not run yet, running, done and clean, done with differences, failed, stopped), the action shown framed. Under it the one action shown (`view/ActionPanel.jsx`): what it checks; while it runs its phase, its batches, its rows; once done its counts, the columns that differ, **its rows that are not the same** a page at a time, a row opened whole by a click. At the foot **the one thing to do next**: *Run action n* (or *Stop* while one goes; *Export…* once all are done). A click on a segment shows that action again: what is done stays to be looked at |
+| **a run** (`view/RunView.jsx`) | **the bar of the actions at the top**: a segment an action, in the color of where it stands (not run yet, running, done and clean, done with differences, failed, stopped), the action shown framed. Under it the one action shown (`view/ActionPanel.jsx`): what it checks; while it runs its phase, **its batches as a map of blocks** (`BlockMap` of the kit, as the Migration check draws them: a block a batch in the color of where it stands, waiting, going (with the number of its worker on it), done with every row the same or not, failed, stopped; under the pointer its rows, its worker, its attempts, what it found), its rows; once done its counts, the same map, the columns that differ (each by its display name, its logical name beside it, as wherever a column is named), **its rows that are not the same** a page at a time, a row opened whole by a click. At the foot **the one thing to do next**: *Run action n* (or *Stop* while one goes; *Export…* once all are done). A click on a segment shows that action again: what is done stays to be looked at |
 | **an output folder examined** | the page of a run, read only, with one line saying whether its results came from its plan |
+
+**The demonstration** ([chk_impl_exec_tool_demo.md](chk_impl_exec_tool_demo.md)): offered quietly, an entry of the menu of the head in the setup (⋯, under *Examine an output folder…*: *Try the demonstration*), it sets up an example plan and two databases simulated inside the tool, a person choosing only the output folder; a line under the head says, on every face, that what is shown is the demonstration.
 
 - **Drawn with the Material UI kit of react-comp-misc** (`@wwf971/react-comp-misc/mui`: its theme, `ActionButton` with `disabledWhy`, `DataTable`, `FormDialog`, `DetailDialog`, `FilterChipSet`, `PagerBar`, `NumberField`, `SelectField`), given its words and its store by `src/kit-host.js`, so it looks as the other tools of db-migration-tool do (`@react-doc-apps/AGENTS.md`, *The general components*).
 - **The page keeps nothing**: its store (`src/store.js`) is what the core answered last; while an action goes it asks `run/state` every 400 ms. The language follows the system and is switched in the head (`src/i18n.js`; Japanese in `src/i18n-ja.js`, keyed by the English text; what the core says in English of a column rule is said in Japanese by its form, `JA_PATTERN_LIST`). **Every component of the page that draws a word is an observer** (`observer` of mobx-react-lite): `t()` reads the language shown, and a plain function component under one that observes would keep its words in the language it was first drawn in; a label handed to a component of the kit that does not translate it (the compact `SelectField`) is handed translated.
@@ -210,11 +228,13 @@ A run not complete is exported as far as it is, saying so. The rows that are the
 | --- | --- |
 | the tool | `app/info`, `format/list` (the lists of the input format as this tool reads it) |
 | the plan | `plan/open { path }`, `plan/choose { kind, id, version? }`, `plan/close` |
-| connections | `connection/add { side, path \| carried }`, `connection/remove { id }`, `connection/secret/set { id, secret }`, `connection/test { id }`, `connection/signin/start { id }`, `connection/signin/poll { id, deviceCode }` |
+| connections | `connection/add { side, path \| carried }`, `connection/remove { id }`, `connection/option/set { id, workerPerConnection?, rowsPerRequest? }` (auto \| a number), `connection/secret/set { id, secret }`, `connection/test { id }`, `connection/signin/start { id }`, `connection/signin/poll { id, deviceCode }` |
 | the setup | `setup/get` (the plan read and chosen, the connections of each side), `output/check { path }` (what a folder is to a run: `new`, `empty`, `taken`, or a `run`, of this plan or not) |
-| a run | `run/start { outDir, workerCount? }` (made, or gone on with), `run/state`, `run/action/start { order? }`, `run/action/stop`, `run/rows { order, outcomeList?, offset?, limit? }`, `run/close` |
+| a run | `run/start { outDir, workerCount? }` (made, or gone on with; `workerCount`: fewer workers than the connections carry, the command line's `--workers`), `run/state`, `run/action/start { order? }`, `run/action/stop`, `run/rows { order, outcomeList?, offset?, limit? }`, `run/close` |
 | a folder examined | `examine/open { path }`, `examine/rows { order, … }`, `examine/close` |
 | the export | `export { from: run \| examine, format: xlsx \| json, path, language? }` |
+| a pack | `pack/check { path }`: a pack held against its lock, nothing else read of it (its `integrity`, [The plan file](#the-plan-file)) |
+| the demonstration | `demo/start`, `demo/leave`, `demo/state` (feature `demo`: [chk_impl_exec_tool_demo.md](chk_impl_exec_tool_demo.md#apart-from-everything-else)) |
 
 ## The command line
 
@@ -227,6 +247,7 @@ chkexec run --plan pack.zip --source legacy.yaml --target cloud.yaml --out DIR \
             [--export result.xlsx] [--language ja]    # a plan run whole, action after action; run again, it goes on
 chkexec examine DIR                             # an output folder held against its plan
 chkexec export DIR --out FILE [--format xlsx|json] [--language ja]
+chkexec pack-check FILE                         # a pack held against its lock, its integrity as JSON (ends 1: locked and changed since)
 chkexec serve [--port 45410]                    # the apis over http, for the page in a browser (feature dev-server)
 ```
 
@@ -254,16 +275,17 @@ check-exec-rust/
 | its icon | `app/icon/migration-check-exec/{YYYYMMDD}/` ([The icons](dmt_impl_build.md#the-icons)): the two databases of the migration check, and over them the mark of something run |
 | on the machine | **the one file, and the WebView2 runtime of Windows** (part of Windows 11, and of Windows 10 kept up to date; else its installer from Microsoft). Nothing else: the C runtime it needs is the one of Windows 10 and later (no Visual C++ redistributable), the loader of WebView2 is inside the file. It keeps no data folder: nothing stands beside it |
 
-Delivered to the test machine by `copy_to_dest-check-exec.py` (beside the repository, as every script naming that machine: [Delivering a build](dmt_impl_build.md#delivering-a-build-to-a-test-machine)), into `{destination}/check-exec/`; `launch-dev chk-exec-win` builds and sends. The tool open on that machine holds its file: it is closed before a build is sent.
+Delivered to the test machine by `copy_to_dest-check-exec.py` (beside the repository, as every script naming that machine: [Delivering a build](dmt_impl_build.md#delivering-a-build-to-a-test-machine)), into `{destination}/check-exec/`; `launch-dev chk-exec-win` builds and sends it alone, and `launch-dev dmt-win` with the rest of db-migration-tool (its build targets, then this tool); the tools named after it, only those: `launch-dev dmt-win check-exec` this tool alone, `launch-dev dmt-win migration-check check-exec` the two. The tool open on that machine holds its file: it is closed before a build is sent.
 
 ## Tests
 
 | | holds |
 | --- | --- |
-| `cargo test -p chkexec` | what is pure: values as texts, values compared, the operators, row filters, logic expressions, the format (a resource in its form, what is refused), a plan file and a pack, the plan as run and its hash, a plan compiled (what is left out, what is an error), a set of rows cut, an expression as sets of rows, the files of the output folder (a batch file that ended and one cut off, rows merged and listed, a folder held by one run at a time) |
+| `cargo test -p chkexec demo` | **the whole of the tool run by its apis against the simulated databases of the demonstration**, needing nothing beside the crate: every action finds what the databases were made to hold, a page failed once makes its batch tried again ([Its test](chk_impl_exec_tool_demo.md#its-test)) |
+| `cargo test -p chkexec` | what is pure: values as texts, values compared, the operators, row filters, logic expressions, the format (a resource in its form, what is refused), a plan file and a pack (of `dmt.pack/1` and of the format before, a later one refused), a locked pack checked (intact; a file changed, added, taken out; `lock.yaml` gone; the lock line taken out of `pack.yaml`; the hash in `lock.yaml` edited), the plan as run and its hash, a plan compiled (what is left out, what is an error), a set of rows cut, an expression as sets of rows, the files of the output folder (a batch file that ended and one cut off, rows merged and listed, a folder held by one run at a time) |
 | `tests/reference_test.py` | **the tool held against the Migration check itself**: an example (36 tables, about 7000 rows, migrated then changed on both sides) served as two mock Web APIs; a plan of the input format made of its migration check plan, with actions for everything else an action may say (rows found by an expression, lookups by their records, option sets by label, conditions of both sides, a set of rows, the operators, a row count with conditions); run by the Migration check and by `chkexec`; **every row of every action the same outcome, the same target row, the same differences, the same reason**. Then: an earlier version is another hash and its folder refuses the latest; databases that fail (batches failing, tried again, a run that gives up gone on with); a run killed three times and gone on with, a second run asked for its folder meanwhile refused; a folder examined, rows changed by hand and a result of another plan both told |
 | `tests/ntlm_test.py` | the ntlm sign-in against a server that checks it as MS-NLMP says (the proof computed from the password it knows), signs in a connection and not a request: the run ends as without the sign-in, a connection signed in is used again, a wrong password and none are refused in words before anything is written |
-| `tests/format_test.py` | the lists of the input format as this tool reads them against `input_format.py` |
+| `tests/format_test.py` | the lists of the input format as this tool reads them against `input_format.py`; **a locked pack checked the same by both**: packs written by the Migration check's container (`pack_container.py`), unlocked, locked, then changed each way, checked by `pack_integrity` and by `chkexec pack-check`: the same answer, the hash of the pack and every problem in the same words |
 | `app/frontend/tests/*.test.mjs` | every word of the page has its Japanese; what the core says of a rule is said in Japanese by its form; every component drawing a word is an observer, so it follows the language switched |
 
 The python tests need the python of the backend (`backend/requirements.txt`) and the built command line (`cargo build -p chkexec --bin chkexec`). The page is looked at in a browser over `chkexec serve` (the setup, a run going, done, failed, stopped, complete, a folder examined; in Japanese and in English; the language switched in each: no word may keep the other one).

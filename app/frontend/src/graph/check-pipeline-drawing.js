@@ -14,12 +14,16 @@
 // part of its left side, the bottom's into the lower part). The lines are routed between the columns of
 // cards by the lane router of the framework, so a line skipping a depth passes no card.
 //
-//   pipelineDrawingBuild({ partBy, leafList, tree, result?, pathList?, noteList, word })
+//   pipelineDrawingBuild({ partBy, leafList, tree, result?, pathList?, branchList?, noteList, word })
 //     partBy     Map id -> a card (renderer, size, data, handles 'left' / 'right') and its band: top | bottom
 //     tree       a logic expression whose leaves are leafList: { title, text?, tone?, topPath, bottomPath },
 //                a path the ids of the parts a value goes through, its first a column; or null (parts alone)
 //     result     { title, text?, tone? }: what the expression judges
 //     pathList   the paths drawn when there is no expression (a column not compared)
+//     branchList [{ path, fromHandle?, leafIndex? }]: a way some values take off a path (the values a mapping
+//                lacks): its path starts on the parts of another and goes on through parts of its own, in a row
+//                of its own, leaving the last part it shares by fromHandle (else 'right'); it ends on its last
+//                part (what becomes of the row), or joins the leaf leafIndex
 //     noteList   [{ head, text, tone }]: what is said beside it, under everything
 //
 // Pure: no store, no api (tests/check.test.mjs).
@@ -69,8 +73,9 @@ const pathsOfLeaf = (leaf) => [leaf.topPath, leaf.bottomPath].filter((path) => p
 // beside the id) in a row of its own, so a line skipping a depth passes no card; the drawing of the
 // expression right of the parts, between the bands; the notes under everything, out of the routing (no
 // line reaches a note, and one as wide as two columns of parts would make them one column to the router)
-export function pipelineDrawingBuild({ partBy, leafList = [], tree = null, result = null, pathList: pathListGiven = null, noteList = [], word = (text) => text }) {
-  const pathList = pathListGiven ?? leafList.flatMap(pathsOfLeaf);
+export function pipelineDrawingBuild({ partBy, leafList = [], tree = null, result = null, pathList: pathListGiven = null, branchList = [], noteList = [], word = (text) => text }) {
+  const mainPathList = pathListGiven ?? leafList.flatMap(pathsOfLeaf);
+  const pathList = [...mainPathList, ...branchList.map((branch) => branch.path).filter((path) => path?.length)];
   const depthOf = new Map();
   const rowOf = new Map();
   const rowCountBy = { top: 0, bottom: 0 };
@@ -104,7 +109,13 @@ export function pipelineDrawingBuild({ partBy, leafList = [], tree = null, resul
     }
     return y - STACK_GAP;
   };
-  for (const path of pathList) path.slice(1).forEach((id, index) => join(path[index], 'right', id, 'left'));
+  for (const path of mainPathList) path.slice(1).forEach((id, index) => join(path[index], 'right', id, 'left'));
+  // a branch leaves the last part it shares by its own handle (fromHandle, else 'right')
+  const mainIdSet = new Set(mainPathList.flat());
+  for (const branch of branchList) {
+    const path = branch.path ?? [];
+    path.slice(1).forEach((id, index) => join(path[index], !mainIdSet.has(id) && mainIdSet.has(path[index]) ? branch.fromHandle ?? 'right' : 'right', id, 'left'));
+  }
   let bottom = bandPlace(BAND_LIST[0], 0);
   if (tree) {
     const logic = logicDiagramBuild(tree, { leafCardOf: (leaf) => ({ title: leaf.title, text: leaf.text ?? '', tone: leaf.tone ?? 'amber' }), result, word });
@@ -128,6 +139,12 @@ export function pipelineDrawingBuild({ partBy, leafList = [], tree = null, resul
       if (leaf.topPath?.length) join(leaf.topPath[leaf.topPath.length - 1], 'right', idOf(leafNodeList[index].id), inHandleOf(leaf, 'top'));
       if (leaf.bottomPath?.length) join(leaf.bottomPath[leaf.bottomPath.length - 1], 'right', idOf(leafNodeList[index].id), inHandleOf(leaf, 'bottom'));
     });
+    // a branch joining a leaf comes into it where the path of its band does
+    for (const branch of branchList) {
+      const leaf = leafList[branch.leafIndex];
+      if (!leaf || !leafNodeList[branch.leafIndex] || !branch.path?.length) continue;
+      join(branch.path[branch.path.length - 1], 'right', idOf(leafNodeList[branch.leafIndex].id), inHandleOf(leaf, partBy.get(branch.path[0])?.band ?? 'top'));
+    }
     bottom = top + Math.max(1, leafList.length) * LEAF_ROW + 12;
     if (rowCountBy.bottom) bottom = bandPlace('bottom', bottom + BAND_GAP);
   }

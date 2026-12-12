@@ -51,6 +51,13 @@ export const JA = {
   'The plan has errors: it does not run until it has none. Correct it in Migration check input, and write the file again.':
     '計画にエラーがあるため実行できません。移行検証入力ツールで修正し、ファイルを書き出し直してください。',
   '{count} files of the pack could not be read and are left out: {first}': 'パック内の {count} 個のファイルを読み取れなかったため、対象外にしました：{first}',
+  // a locked pack: the words of its line and its warning are the kit's (PackLock.jsx, JA_COMPONENTS)
+  // what the core says of a locked pack changed (core/src/pack_lock.rs); a file named: JA_PATTERN_LIST
+  'its list of hashes (lock.yaml) is gone': 'ハッシュの一覧（lock.yaml）がなくなっています',
+  'its list of hashes (lock.yaml) does not read as dmt.pack-lock/1 of sha-256': 'ハッシュの一覧（lock.yaml）を dmt.pack-lock/1（sha-256）として読み取れません',
+  'pack.yaml no longer says it is locked': 'pack.yaml にロックの記載がなくなっています',
+  'lock.yaml lists a file without its path': 'lock.yaml にパスのないファイルが記載されています',
+  'the hash of the pack in lock.yaml is not that of its list': 'lock.yaml に記載されたパックのハッシュが、その一覧のハッシュと一致しません',
 
   // ----- the setup: the databases
   'Database connections': 'データベース接続',
@@ -288,6 +295,70 @@ export const JA = {
   'A step refused its value: {column} = {value}, refused by {step}': 'ステップが値を受け付けません：{column} = {value}（「{step}」）',
   'A record its lookup refers to is not there: {record} in {table} ({column})': '参照先のレコードがありません：{table} の {record}（{column}）',
   'Not in the source any more': '移行元にもうありません',
+  // the batches of an action as blocks (ActionPanel BatchMap)
+  Batches: 'バッチ',
+  // the states of a batch, worded as db-migration-tool words them
+  waiting: '待機中',
+  going: '実行中',
+  'done, every row the same': '完了・すべて一致',
+  'done, with rows that are not the same': '完了・一致しない行あり',
+  'failed, to be tried again': '失敗・再試行待ち',
+  failed: '失敗',
+  stopped: '停止',
+  'cutting its batches': 'バッチへ分割中',
+  'not started': '未開始',
+  'Batch {index} of {count}': 'バッチ {index} / {count}',
+  '{done} of {total} done': '{done} / {total} 件完了',
+  Worker: 'ワーカー',
+  Attempts: '試行',
+  '{count}, {failed} of them failed': '{count} 回（うち {failed} 回失敗）',
+  // how much a run asks of a connection's database (ConnectionOptionDialog, the line of a connection, step 2)
+  'Batches at once as this account': 'この接続で同時に実行するバッチ数',
+  'Batches at once in the run: {count}, held to {limit}.': '実行時に同時に実行するバッチ数：{count}（{limit}）。',
+  'Batches at once: {said}': '同時に実行するバッチ数：{said}',
+  '{count} batches at once ({from})': '同時に {count} バッチ（{from}）',
+  'rows per request: {said}': '1 回の行数：{said}',
+  'Change…': '変更…',
+  'How much a run asks of {name}': '{name} への同時リクエスト',
+  'Several requests at once are faster while the database has room for them: it works on them side by side. Empty: auto.':
+    'データベースに余力があるあいだは、複数のリクエストを同時に送るほど速くなります（データベースが並行して処理するため）。空欄は自動です。',
+  'Now: {count} ({from})': '現在：{count}（{from}）',
+  'Rows per request': '1 回のリクエストで読む行数',
+  Save: '保存',
+  'The batches going at once are as many as the side whose connections carry fewer allows. Rows asked by their ids (a set of rows, a lookup) stay 50 a request: a url holds no more.':
+    '実行時に同時に実行するバッチ数は、移行元・移行先それぞれの接続が担える数のうち少ないほうです。ID を指定して読む行（行の集合、参照先）は、URL の長さの制限のため 1 回 50 件のままです。',
+  'as said here': 'ここでの指定どおり',
+  auto: '自動',
+  'auto: 4 (the database recommends none, or was not asked yet: Test)': '自動：4（データベースの推奨値なし、またはまだ問い合わせていません：接続テスト）',
+  'auto: a batch, in one request': '自動：1 バッチ分を 1 回のリクエストで',
+  'auto: {count}, as the database recommends': '自動：{count}（データベースの推奨値）',
+  'auto: {count}, as the plan says': '自動：{count}（計画の指定）',
+  said: '指定',
+  'as the database recommends': 'データベースの推奨',
+  'the default': '既定',
+  'what the connections of the source carry': '移行元の接続が担える数まで',
+  'what the connections of the target carry': '移行先の接続が担える数まで',
+  'the most the plan allows (maxConcurrency)': '計画の上限（maxConcurrency）まで',
+  'as asked': '指定どおり',
+  // the menu of the head
+  More: 'その他',
+  // the demonstration (demo.js, view/Demo.jsx)
+  Demonstration: 'デモ',
+  'Try the demonstration': 'デモを試す',
+  'Leave the demonstration': 'デモを終了',
+  'Remove the temporary files of the demonstration ({count})': 'デモの一時ファイルを削除（{count}）',
+  'Only those of the demonstration open now are there: they are removed when it is left, or when the window closes.': 'いま開いているデモの一時ファイルだけです。デモを終了するか、ウィンドウを閉じると削除されます。',
+  'There are none: the demonstration has left nothing in the temporary folder.': 'ありません。デモは一時フォルダーに何も残していません。',
+  '{count} temporary folders removed.': '一時フォルダーを {count} 件削除しました。',
+  '{count} temporary folders removed; {kept} could not be: {why}': '一時フォルダーを {count} 件削除しました。{kept} 件は削除できませんでした：{why}',
+  'Start the demonstration': 'デモを始める',
+  'The demonstration takes the place of the connections set now. Go on?': 'デモを始めると、いま設定されている接続は外されます。続けますか？',
+  'Demonstration: an example plan, run against two databases simulated inside this tool. No real database is reached. Choose an output folder and press Start.':
+    'デモ：例の検証計画を、このツールの中に用意した模擬データベースに対して実行します。実際のデータベースには接続しません。出力フォルダーを選んで「開始」を押してください。',
+  'Demonstration: the two databases are simulated inside this tool. What is found here is of no real database.':
+    'デモ：2 つのデータベースは、このツールの中の模擬データベースです。ここで見つかる差分は、実際のデータベースのものではありません。',
+  'This output folder holds a run of the demonstration: its databases were simulated inside the tool.':
+    'この出力フォルダーはデモの実行結果です。データベースは、ツールの中の模擬データベースでした。',
 };
 
 // What the core says in English and the page says in Japanese without a text of its own for each: how a
@@ -302,10 +373,15 @@ const STEP_JA = {
   'Katakana too': 'カタカナも', 'Letters and digits too': '英数字も', 'Regular expression': '正規表現',
 };
 
+
 export const JA_PATTERN_LIST = [
   // a refusal of the core a person meets by a slip of their own: worded whole
   [/^(.+) is open in another window of the tool \(or in a run of its command line\), on this machine or another: a folder is written by one run at a time\. Close it there first$/,
     (found) => `${found[1]} は、このツールの別のウィンドウ（またはコマンドラインでの実行）で開かれています（この PC または別の PC）。1 つのフォルダーに書き込める実行は 1 つだけです。先にそちらを閉じてください`],
+  // a file of a locked pack that does not hold to its lock (core/src/pack_lock.rs)
+  [/^(\S+) was changed$/, (found) => `${found[1]} が変更されています`],
+  [/^(\S+) was added$/, (found) => `${found[1]} が追加されています`],
+  [/^(\S+) was taken out$/, (found) => `${found[1]} が取り除かれています`],
   [/^the same value$/, () => '同じ値'],
   [/^the same record \(id\)$/, () => '同じ参照先（ID）'],
   [/^the same record \(id and name\)$/, () => '同じ参照先（ID と主名）'],

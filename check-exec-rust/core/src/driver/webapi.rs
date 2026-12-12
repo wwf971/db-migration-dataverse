@@ -122,7 +122,15 @@ impl Driver {
     pub fn new(connection: Arc<Connection>, stop: Stop) -> Result<Driver, DriverError> {
         let config = &connection.config;
         let timeout = config.option_f64("timeoutSec", 60.0).clamp(1.0, 3600.0);
-        let client = reqwest::blocking::Client::builder()
+        // a database on this machine is never asked through a proxy of the system: Windows itself
+        // never sends a loopback address to one, while the http client would (the simulated databases
+        // of the demonstration, a mock Web API of a test)
+        let is_loopback = reqwest::Url::parse(&config.url)
+            .ok()
+            .and_then(|url| url.host_str().map(|host| host.trim_matches(['[', ']']).to_string()))
+            .is_some_and(|host| host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()));
+        let builder = if is_loopback { reqwest::blocking::Client::builder().no_proxy() } else { reqwest::blocking::Client::builder() };
+        let client = builder
             .timeout(Duration::from_secs_f64(timeout))
             .connect_timeout(Duration::from_secs_f64(timeout.min(30.0)))
             // one connection kept: an ntlm sign-in is of the connection, and the next request goes on it
@@ -284,7 +292,15 @@ impl Driver {
 
     /// who the connection reaches the database as: { userId, organizationId, businessUnitId, version }
     pub fn who_am_i(&self) -> Result<Value, DriverError> {
-        let data = self.get_json("WhoAmI", &[])?.unwrap_or_else(|| json!({}));
+        let answer = self.request("WhoAmI", &[])?;
+        if answer.status >= 400 && answer.status != 404 {
+            return Err(error_of_answer(&answer, "GET WhoAmI"));
+        }
+        // the parallelism the database recommends for its environment (Dataverse online says it on
+        // every answer; an on-premises server says nothing): what auto workers follow (throughput.rs)
+        let hint = answer.header.get("x-ms-dop-hint").and_then(|value| value.to_str().ok()).and_then(|value| value.trim().parse::<usize>().ok()).filter(|hint| *hint > 0);
+        self.connection.dop_hint_set(hint);
+        let data: Value = if answer.status == 404 { json!({}) } else { serde_json::from_slice(&answer.body).unwrap_or_else(|_| json!({})) };
         if text_at(&data, "UserId").is_empty() {
             return Err(DriverError::new(format!("{} did not answer who the connection is (WhoAmI): is it the url of a Dataverse database?", self.connection.config.url), 404));
         }
@@ -294,7 +310,7 @@ impl Driver {
             Err(error) if error.is_stopped => return Err(error),
             Err(_) => String::new(),
         };
-        Ok(json!({ "userId": data["UserId"], "organizationId": data["OrganizationId"], "businessUnitId": data["BusinessUnitId"], "version": version, "url": self.connection.config.url }))
+        Ok(json!({ "userId": data["UserId"], "organizationId": data["OrganizationId"], "businessUnitId": data["BusinessUnitId"], "version": version, "url": self.connection.config.url, "dopHint": hint }))
     }
 
     /// a table as the database says it is; None when it has no such table
@@ -366,6 +382,24 @@ impl Driver {
         if !condition.is_empty() {
             path.push_str(&format!("&$filter={}", quote(&condition.join(" and "))));
         }
+        let header = Self::read_header(column_list);
+        let header: Vec<(&str, &str)> = header.iter().map(|(key, value)| (*key, value.as_str())).collect();
+        let data = self.get_json(&path, &header)?.unwrap_or_else(|| json!({}));
+        let record_list = data.get("value").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        self.connection.stat.row_read.fetch_add(record_list.len() as u64, Ordering::Relaxed);
+        Ok(record_list.iter().map(|record| Self::row_of(table, record, column_list)).collect())
+    }
+
+    /// rows whose ids lie from `from` to `to`, both in, in the order the database keeps ids, after an id:
+    /// the rows of a target a page of the source finds by the same id are among them (a page of ids in
+    /// one request, not 50 ids a request)
+    pub fn row_page_between(&self, table: &TableRef, column_list: &[ReadColumn], after: Option<&str>, from: &str, to: &str, page_size: usize) -> Result<Vec<Row>, DriverError> {
+        let key = &table.primary_id;
+        let mut condition = vec![format!("{key} ge {from}"), format!("{key} le {to}")];
+        if let Some(after) = after.filter(|id| !id.is_empty()) {
+            condition.push(format!("{key} gt {after}"));
+        }
+        let path = format!("{}?$select={}&$orderby={key}%20asc&$top={page_size}&$filter={}", table.entity_set, Self::select_of(table, column_list), quote(&condition.join(" and ")));
         let header = Self::read_header(column_list);
         let header: Vec<(&str, &str)> = header.iter().map(|(key, value)| (*key, value.as_str())).collect();
         let data = self.get_json(&path, &header)?.unwrap_or_else(|| json!({}));

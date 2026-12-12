@@ -545,7 +545,7 @@ export const JA_CHECK = {
   'The row cannot be judged': '行を判定不可にする',
   'Compared as empty': '空として比較する',
   'Compared as it is': 'そのままの値で比較する',
-  '{count} options of the source; an option without a pair is a value the map lacks.': '移行元の選択肢 {count} 件。対応先のない選択肢は「対応にない値」として扱います。',
+  '{count} options of the source; an option without a pair is a value the mapping lacks.': '移行元の選択肢 {count} 件。対応先のない選択肢は「対応表にない値」として扱います。',
   '— no pair': '— 対応先なし',
   'Options paired': '対応付けた選択肢',
   '{mapped} of {count} paired': '{count} 件中 {mapped} 件',
@@ -650,6 +650,7 @@ export const JA_CHECK = {
   'cutting its batches': 'バッチへ分割中',
   'done, every row the same': '完了・すべて一致',
   'done, with rows that are not the same': '完了・一致しない行あり',
+  'failed, to be tried again': '失敗・再試行待ち',
   'failed before its batches were cut': 'バッチへ分割する前に失敗',
   'Batch {index} of {count}': 'バッチ {index}／{count}',
   'Filtered out': '絞り込みで除外',
@@ -800,8 +801,6 @@ export const JA_CHECK = {
   'A row count finds no rows': '件数の比較は行を特定しません',
   'A row count has no rules to draw': '件数の比較には描くルールがありません',
   'A row count is counted whole': '件数の比較は全体を数えます',
-  'A value without a pair': '組のない値',
-  'A value without a pair…': '組のない値…',
   'Add a database parameter': 'データベースパラメーターを追加',
   'An alias': '別名',
   'An option of the source is paired once: {value} has two lines.': '移行元の選択肢の組は 1 つです：{value} に線が 2 本あります。',
@@ -1208,7 +1207,6 @@ export const JA_CHECK = {
   'Run {run} ended: {how}: {error}': '{run} 回目の実行が終了：{how}：{error}',
   // the page of an execution and its report
   'Export a report…': 'レポートを書き出す…',
-  'Export a report of {name}…': '{name} のレポートを書き出す…',
   'The receipt of every action and their counts summed, written as an item of the workspace when the execution completes. A report of it as it is now is written as a file at any moment, complete or not: Export a report….':
     '各アクションの実行結果とその件数の合計で、検証実行の完了時にワークスペースの項目として書き込まれます。現時点のレポートは、完了していてもいなくても、いつでもファイルとして書き出せます：レポートを書き出す…。',
   'Its report is written when the run that completes it ends.': 'レポートは、完了させた実行回の終了時に書き込まれます。',

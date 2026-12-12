@@ -101,6 +101,7 @@ export const MigPlanList = observer(function MigPlanList() {
         <PageModeSwitch value={mode} onChange={(next) => uiState.set('mig-plan-list.mode', next)} label="How the migration plans are shown" modeList={MIG_PLAN_LIST_MODE_LIST} />
         <ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('mig-plan-create')}>{t('New migration plan…')}</ActionButton>
         <ResourceImportButton />
+        <ResourceExportButton resourceList={planList.map((one) => ({ kind: 'mig-plan', key: one.id, name: one.name, path: `/mig-plan/${one.id}` }))} />
       </>}>
       <Section>
         {/* in the order a person gives them, those of each data folder among themselves (doc/dmt_core.md#the-order-of-a-list) */}

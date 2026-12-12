@@ -114,6 +114,7 @@ export const CheckPlanList = observer(function CheckPlanList() {
         <ActionButton icon={<AddOutlined />} variant="contained" busyKey="check-plan-create" onClick={() => checkPlanNew()}>New migration check plan</ActionButton>
         <ActionButton icon={<PlaylistAddOutlined />} disabled={!store.planList.length} disabledWhy={t('There is no migration plan yet: make one in the migration tool, or start a plan with New migration check plan.')} onClick={() => store.dialogOpen('check-plan-from-mig-plan')}>From a migration plan…</ActionButton>
         <ResourceImportButton />
+        <ResourceExportButton resourceList={planList.map((one) => ({ kind: 'check-plan', key: one.id, name: one.name, path: `/check/plan/${one.id}` }))} />
         {/* what other people wrote with Migration check input, sent as a pack (CheckInputImport.jsx) */}
         <CheckInputPackButton />
       </>}>

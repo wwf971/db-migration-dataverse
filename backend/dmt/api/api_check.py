@@ -393,10 +393,11 @@ def api_check_exec_report(ctx, id: str):
     return CheckExec(ctx.project, id).report()
 
 
-@api('check/exec/export', 'the report of a check execution written as a file of its own, at any moment (complete or not): to a path, or for a browser to download (file/download); with the plan as frozen (isPlan) and the execution as it was with every row (isExec: a zip), each as asked')
-def api_check_exec_export(ctx, id: str, isPlan: bool = False, isExec: bool = False, container: Optional[str] = None, path: Optional[str] = None, fileName: Optional[str] = None):
+@api('check/exec/export', 'the report of a check execution written as a pack of one, at any moment (complete or not): to a path, or for a browser to download (pack/download); with the plan as frozen (isPlan) and the execution as it was with every row (isExec), each as asked; isLocked: the pack locked (the hash of every file kept in it)')
+def api_check_exec_export(ctx, id: str, isPlan: bool = False, isExec: bool = False, container: Optional[str] = None, path: Optional[str] = None, fileName: Optional[str] = None,
+                          isLocked: bool = False):
     from dmt.check.check_report import report_export
-    return report_export(ctx.project, id, bool(isPlan), bool(isExec), container, path, fileName)
+    return report_export(ctx.project, id, bool(isPlan), bool(isExec), container, path, fileName, bool(isLocked))
 
 
 @api('check/exec/export/size', 'what the execution as it was adds to a report file: its run folder (how many files, how large, how many rows)')

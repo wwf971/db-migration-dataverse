@@ -325,7 +325,7 @@ function ColumnEditor({ view, map, row, onSaved, onClose }) {
             <>
               <OptionPairEditor sourceChoice={sourceChoice} targetChoice={targetChoice} value={entry.choiceMapInline?.optionList ?? []}
                 onChange={(optionList) => setEntry({ ...entry, choiceMapInline: { ...entry.choiceMapInline, optionList } })} />
-              <SelectField label={t('A value the map lacks')} value={entry.choiceMapInline?.onMissing ?? 'fail'} onChange={(onMissing) => setEntry({ ...entry, choiceMapInline: { ...entry.choiceMapInline, onMissing } })}
+              <SelectField label={t('A value the mapping lacks')} value={entry.choiceMapInline?.onMissing ?? 'fail'} onChange={(onMissing) => setEntry({ ...entry, choiceMapInline: { ...entry.choiceMapInline, onMissing } })}
                 optionList={ON_MISSING_LIST.map((one) => ({ value: one, label: t(ON_MISSING_LABEL[one]) }))} />
             </>
           )}
@@ -517,7 +517,7 @@ const MigPlanChoice = observer(function MigPlanChoice({ id, mapKey = '', onClose
       </Stack>
       {form.source && <OptionPairEditor sourceChoice={sourceChoice} targetChoice={targetChoice} value={form.optionList} onChange={(optionList) => setForm({ ...form, optionList })}
         onPropose={propose} proposeBusyKey="mig-plan-choice-propose" />}
-      <SelectField label={t('A value the map lacks')} value={form.onMissing} onChange={(onMissing) => setForm({ ...form, onMissing })} optionList={ON_MISSING_LIST.map((one) => ({ value: one, label: t(ON_MISSING_LABEL[one]) }))} />
+      <SelectField label={t('A value the mapping lacks')} value={form.onMissing} onChange={(onMissing) => setForm({ ...form, onMissing })} optionList={ON_MISSING_LIST.map((one) => ({ value: one, label: t(ON_MISSING_LABEL[one]) }))} />
       {existing && (
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{t('Used by {count} columns.', { count: usedCount })}</Typography>

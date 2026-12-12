@@ -62,20 +62,26 @@ plan:
   name: Members and areas
   version: { number: 3, count: 3, alias: as sent, note: '', time: '…', isLocked: true }   # null for a single plan
   hash: 5abb118a0b07…                # sha-256 of the plan as run (plan/plan.json)
-  file: { name: pack.zip, hash: ce68e7fb…, container: zip, stored: plan/source.zip }       # the file as given: its sha-256
+  file: { name: pack.zip, hash: ce68e7fb…, container: zip, stored: plan/source.zip,       # the file as given: its sha-256
+          integrity: { isLocked: true, isIntact: true, packHash: 3f9a…, packHashLocked: 3f9a…, lockTime: '…', problemList: [] } }
+                                     # a pack alone: what it was to its lock (doc/dmt_impl_pack.md#the-check); unlocked { isLocked: false, packHash }
   run: plan/plan.json
 side:
   source:
     name: Legacy                     # what the plan calls the side
-    connectionList: [{ name: Legacy prod, url: 'http://crm/org', authKind: ntlm, user: 'CORP\migrator', file: plan/connection/source-01.yaml }]
+    connectionList: [{ name: Legacy prod, url: 'http://crm/org', authKind: ntlm, user: 'CORP\migrator', file: plan/connection/source-01.yaml,
+                       throughput: { workerPerConnection: auto, rowsPerRequest: auto },   # its two settings as the run had them
+                       dopHint: null, workerCount: 4, workerFrom: default }]               # the hint of its database; its workers: said | hint | default
     who: [{ connection: Legacy prod, userId: 25a0…, organizationId: f1c3…, version: 9.1.0.3 }]   # as each connection answered at the start
   target: { … }
-option: { workerCount: 4, pageSize: 500, retryMax: 3 }
+option: { workerCount: 4, pageSize: null, retryMax: 3,            # the batches at once; the plan's pageSize (null: not said)
+          workerPlanView: { count: 4, limitBy: source, source: [{ workerCount: 4, from: default, used: 4 }], target: [{ workerCount: 8, from: hint, used: 4 }] } }
 actionList:                          # the actions that run, in their order
   - { order: 1, id: hozamh6abc, name: Members, kind: row-compare, folder: action/001_data_new_memberbasic__new_member, hash: 4d25…,
       source: { table: new_memberbasic, tableName: 会員基本情報 }, target: { table: new_member, tableName: 会員情報 } }
 leftOutList: [{ id, name, kind, why, isDisabled }]     # the actions that do not run, and why
-problemList: [{ level: error | warning | note, where, message }]   # what the plan was told when it was compiled
+problemList: [{ level: error | warning | note, where, message }]   # what the plan was told when it was compiled; first, of a locked
+                                     # pack changed since: { level: error, where: plan file, message: This pack was locked … }
 noteList: [ … ]                      # what was said of the plan file (an entry left out, a mapping it lacks)
 ```
 

@@ -56,11 +56,11 @@ MANIFEST_FILE = 'resource.yaml'
 ITEM_FOLDER = 'item'
 # what was read from a database, kept as the tool wrote it inside a zip: large, read by machines
 READING_KIND_SET = {'table-list', 'choice-list', 'canvas'}
-HEADER = ('# A resource of db-migration-tool (doc/dmt_impl_file.md): open it in the app (drop it on the window), or\n'
-          '# import it: dmt file open | import <file>. What it names outside itself is listed under needList.\n')
+HEADER = ('# A resource of db-migration-tool (doc/dmt_impl_file.md), an entry of a pack (doc/dmt_impl_pack.md): open the pack\n'
+          '# in the app (drop it on the window), or import it: dmt file open | dmt pack import <pack>. What it names outside itself is under needList.\n')
 # of a held kind (a scope): imported into what will hold it, never opened where it is
 HEADER_HELD = ('# A {label} of db-migration-tool (doc/dmt_impl_file.md): import it into a database or a plan (drop it on the\n'
-               '# window, or Import a scope…), or: dmt file import <file> --holder <id>. What held it is said under heldBy.\n')
+               '# window, or Import a scope…), or: dmt pack import <pack> --holder <id>. What held it is said under heldBy.\n')
 ZIP_MAGIC = b'PK\x03\x04'
 # what of a run folder never goes into a file: who runs it now, a request to it, and the keys of the
 # target a run reads again (what a run needs, not what it found)
