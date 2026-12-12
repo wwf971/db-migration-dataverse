@@ -1,0 +1,18 @@
+[package]
+name = "dmt-check"
+description = "What a check action means: the input format, a plan file read, a plan compiled, an action run against two databases"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dmt-base.workspace = true
+dmt-logic.workspace = true
+dmt-etl.workspace = true
+dmt-driver.workspace = true
+dmt-pack.workspace = true
+hex.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip.workspace = true

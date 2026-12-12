@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 from dmt.api.registry import ApiContext, api_call
 from dmt.core.message import MessageStore
 from dmt.schema.database_object import DatabaseObject, KIND_CHOICE_LIST
+from tests.backend_http import in_process
 from tests.fixture import ExampleProject
 
 VIEWER_JS = 'console.log("viewer"); var closing = "</script>";'
@@ -55,6 +56,8 @@ class TestErDiagramHtml(unittest.TestCase):
         self.assertEqual(out['code'], 0, out)
         return out['data']
 
+    # its driver is patched here: answered in this process whatever DMT_TEST_BACKEND says (tests/backend_http.py)
+    @in_process
     def choice_scan(self):
         driver = SimpleNamespace(method='local', connection={}, who_am_i=lambda: {}, close=Mock(), choice_all_list=Mock(return_value=CHOICES))
         with patch.object(DatabaseObject, '_driver', return_value=driver):

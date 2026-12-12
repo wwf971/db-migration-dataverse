@@ -55,7 +55,7 @@ a report read again (External or imported): read only, says where it came from, 
 | the graph | `dmt/check/check_graph.py` | [below](#as-resources) |
 | the apis, the command line | `dmt/api/api_check.py`, `dmt/cli.py` | [below](#the-apis) |
 | the tool | `app/frontend/src/view/Check*.jsx` (the tables: `CheckPlanTable.jsx`; reports: `CheckReport.jsx`, what the runs did: `CheckRunLog.jsx`), `check-data.js`, `graph/check-plan-scenes.js`, `graph/check-plan-scene-edit.js` | [chk_impl_ui.md](chk_impl_ui.md) |
-| the execution tool: a plan file run on the machine of the check, by itself | `check-exec-rust/` (Rust: `core/`, the window `app/`) | [chk_impl_exec_tool.md](chk_impl_exec_tool.md) |
+| the execution tool: a plan file run on the machine of the check, by itself | `rust-check-exec/` (Rust: `core/`, the window `app/`) | [chk_impl_exec_tool.md](chk_impl_exec_tool.md) |
 
 ## The check plan
 

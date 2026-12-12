@@ -16,10 +16,12 @@ app/app-target.yaml            the build targets
 app/build/win/                 a folder: one executable per target, everything else shared
 app/build/win-single/          one portable file per target
 app/build/mac/                 one app per target
+rust-app/build/win/            the Rust version: one executable per target, resources/ shared
+        │                        (node rust-app/script-build/run-build.js win: below, The Rust version)
         │
-        │  python3 ../copy_to_dest.py, ../copy_to_dest-single.py     (beside the repository)
+        │  python3 ../copy_to_dest.py, ../copy_to_dest-single.py, ../copy_to_dest-rust.py     (beside the repository)
         ▼
-{destination}/multi/  single/  data/      on the test machine; data/ is never replaced
+{destination}/multi/  single/  rust/  data/      on the test machine; data/ is never replaced
 ```
 
 ## Build targets
@@ -152,7 +154,33 @@ One folder per target and per version, `app/icon/{target}/{YYYYMMDD}/`: the icon
 
 ## The Migration check execution tool
 
-**It is not a build target of the app and shares nothing of this build**: a Rust workspace of its own in `check-exec-rust/`, its window Tauri, built into **one file** by `check-exec-rust/app/script-build/run-build.js` (`win`: cross-compiled on macOS; `mac`), with no Electron, no python and no data folder. Its build, what it needs and what the machine needs: [chk_impl_exec_tool.md](chk_impl_exec_tool.md#building-and-delivering). It takes from here the icon script, the rule that a file made again with the same bytes keeps its time, and where a build is delivered. `launch-dev dmt-win` builds and sends it after the app's build targets; the tools named after it, only those (`launch-dev dmt-win check-exec`: it alone; `launch-dev dmt-win sql2fetchxml`: that build target alone, without it).
+**It is not a build target of the app and shares nothing of this build**: a member of the Cargo workspace of the repository's Rust programs (`Cargo.toml` at the root, [dmt_impl_rust.md](dmt_impl_rust.md)) in `rust-check-exec/`, its window Tauri, built into **one file** by `rust-check-exec/app/script-build/run-build.js` (`win`: cross-compiled on macOS; `mac`), with no Electron, no python and no data folder. Its build, what it needs and what the machine needs: [chk_impl_exec_tool.md](chk_impl_exec_tool.md#building-and-delivering). It takes from here the icon script, the rule that a file made again with the same bytes keeps its time, and where a build is delivered. `launch-dev dmt-win` builds and sends it after the app's build targets; the tools named after it, only those (`launch-dev dmt-win check-exec`: it alone; `launch-dev dmt-win sql2fetchxml`: that build target alone, without it).
+
+<a id="the-rust-version"></a>
+
+## The Rust version
+
+**The Rust version of the app is built from the same build targets** (`app/app-target.yaml`), into executables of its own: the window of Tauri over the same pages, the Rust backend inside it, which passes what it does not answer yet to python ([dmt_impl_rust.md](dmt_impl_rust.md#the-window)). Built on macOS for Windows by `node rust-app/script-build/run-build.js win [--target <id>,...] [--clear-build-dir]` (`mac`: the same for the machine of the build, a check before a delivery):
+
+```text
+the pages        vite in app/, as the Electron build makes them (the renderer, the viewer, the YAML runner)
+the window       cargo xwin build --release -p dmt-app --features tauri/custom-protocol --target x86_64-pc-windows-msvc
+                 (LLVM's tools of Homebrew, as the Migration check execution tool); the pages inside the executable
+rust-app/build/win/
+  DbMigrationTool.exe              the first target, as built
+  MigrationCheck.exe, …            the same executable under the name of another target, its icon and names
+                                   written into it (executableDeriveIn of app/script-build/run-build.js, as the
+                                   folder build of Electron derives them); it finds its target by its name
+  resources/backend/dmt/           the python backend it passes to
+  resources/react-doc-package/     what python reads beside itself, as in the Electron app's resources/
+  resources/viewer/, yaml-runner/
+```
+
+- **Its window looks as Electron's**: no title bar of the system, the header line of the page is the title bar, and the buttons of the window are drawn over its right end in the size, colors and symbols Electron draws them there (`rust-app/src-tauri/src/page-script.js`); the window of each target shows its own icon and name.
+- **The machine needs what the Electron app needs of it, less Node**: a python of 3.8 or later with pyyaml, requests and openpyxl, found as the Electron app finds it and remembered in the same place (`data/app-state.json`, so both use one); WebView2 (part of Windows 10 and 11). The YAML runner runs only where a Node runtime is found (`DMT_NODE`, `node` on the path): without it a YAML file a person edits is written whole, saying why ([dmt_impl_yaml_text.md](dmt_impl_yaml_text.md)).
+- A file made again with the same bytes keeps its time, the executables derived included, so a delivery sends what changed.
+
+It is delivered **beside the Electron builds, into `rust/`, with the one data folder they share** (`copy_to_dest-rust.py`, below): the executables find it as Electron's do (`{folder of the executable}/../data`). `launch-dev dmt-win rust` builds and sends every tool of Rust: the Rust version (every build target) and the Migration check execution tool.
 
 ## Delivering a build to a test machine
 
@@ -165,18 +193,20 @@ The app is tried on a Windows machine other than the one it is built on. A build
   multi/                       the folder build        python3 ../copy_to_dest.py           (after a win build)
     DbMigrationTool.exe, MigrationCheck.exe, Sql2FetchXml.exe, resources/ ...
   single/                      the portable files      python3 ../copy_to_dest-single.py    (after a win-single build)
+  rust/                        the Rust version        python3 ../copy_to_dest-rust.py      (after node rust-app/script-build/run-build.js win)
+    DbMigrationTool.exe, MigrationCheck.exe, Sql2FetchXml.exe, MigrationCheckInput.exe, resources/ ...
   data/                        the data folder of every executable there: written on that machine
     project/example/           with --example: an example project, when none is there
   data-input/                  the input workspace of Migration check input, made by the tool the first time
                                it is opened there: beside data/, as every executable finds it
   check-exec/                  the Migration check execution tool, one file   python3 ../copy_to_dest-check-exec.py
-    MigrationCheckExec.exe     (after node script-build/run-build.js win in check-exec-rust/app); it finds no data folder
+    MigrationCheckExec.exe     (after node script-build/run-build.js win in rust-check-exec/app); it finds no data folder
 ```
 
 The rules:
 
-1. **The data stands beside the builds, never inside one.** The executables of `multi/` and `single/` all find it as `{folder of the executable}/../data` (the input workspace as `../data-input`, beside it), so every target and both packages work on the same workspaces, and replacing a build cannot touch them.
-2. **`multi/` is a mirror of the build, and only what changed is sent.** A file is copied when the machine does not have it, or when it is newer in the build than its copy there, by the time each was modified; a file with the same time and the same size is left alone, and the copy is never read back to compare. What the build no longer has is removed there, so a file of an older build never lingers. A data folder is skipped wherever one stands. A portable file is sent by the same rule.
+1. **The data stands beside the builds, never inside one.** The executables of `multi/`, `single/` and `rust/` all find it as `{folder of the executable}/../data` (the input workspace as `../data-input`, beside it), so every target and both packages work on the same workspaces, and replacing a build cannot touch them.
+2. **`multi/` (and `rust/`) is a mirror of the build, and only what changed is sent.** A file is copied when the machine does not have it, or when it is newer in the build than its copy there, by the time each was modified; a file with the same time and the same size is left alone, and the copy is never read back to compare. What the build no longer has is removed there, so a file of an older build never lingers. A data folder is skipped wherever one stands. A portable file is sent by the same rule.
    - *The same time* allows for what a file system keeps of it: a share keeps less of a time than the disk of the build machine, so two times closer than two seconds are one. Compared exactly, an unchanged file would look newer than its copy forever.
    - Since a build keeps the time of a file it did not change ([The build command](#the-build-command)), a delivery after a small change sends the few files that changed, not Electron again.
 3. **Into `data/` the scripts only ever add**: the folder itself, and with `--example` an example project, only when none is there. What was made on the test machine (connections, what was read from databases, queries kept) is the record of the work done there.
@@ -184,6 +214,6 @@ The rules:
 5. **Nothing is written before the share is known to be mounted**, so a build never lands in a local folder of the same name.
 6. **Every target that was built goes along**: the mirror takes the whole folder, and the portable files are copied one by one.
 
-The two steps are one command of the launcher of the workspace: `launch-dev dmt-win [--multi | --single] [--target <id>[,<id>...]] [--example] [--clear-build-dir]`, which builds what is asked and sends it.
+The two steps are one command of the launcher of the workspace: `launch-dev dmt-win [--multi | --single] [--target <id>[,<id>...]] [--example] [--clear-build-dir]`, which builds what is asked and sends it; `launch-dev dmt-win rust` the tools of Rust ([The Rust version](#the-rust-version)). While the Rust version runs there, its executable is held and only `resources/` is replaced; an executable of the same name in `multi/` is another program (`taskkill /IM` ends both).
 
 On the machine, open the executable of the target wanted: it works in the folder worked in last, else the first of the data folder.

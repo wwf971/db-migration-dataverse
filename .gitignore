@@ -12,3 +12,6 @@ update*
 
 .venv/
 venv/
+# the Rust programs: one Cargo workspace at the root (Cargo.toml), its build in target/
+/target/
+rust-app/src-tauri/gen/

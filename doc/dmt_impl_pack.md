@@ -20,7 +20,7 @@
 | a pack opened as External | `backend/dmt/file/file_external.py` ([dmt_impl_file.md](dmt_impl_file.md#external)) |
 | the apis | `backend/dmt/api/api_pack.py` (`pack/*`), `api_check_input.py` (`check-input/pack/*`), `api_file.py` (External) |
 | the panels | `app/frontend/src/file/PackDialog.jsx` (both modes, each through its adapter: `file/pack-act.js` the main mode's, `view/check-input-act.js` the input tool's) |
-| the Migration check execution tool | `check-exec-rust/core/src/pack_lock.rs`, `plan.rs` ([chk_impl_exec_tool.md](chk_impl_exec_tool.md#the-plan-file)) |
+| the Migration check execution tool | `rust-common/pack/src/lib.rs`, `plan.rs` ([chk_impl_exec_tool.md](chk_impl_exec_tool.md#the-plan-file)) |
 
 ## The layout
 
@@ -133,4 +133,4 @@ The answer: `{ isLocked, isIntact, packHash (of the files as they are), packHash
 
 ## Tests
 
-`backend/tests/test_pack.py` (the container: locked, checked, broken each way, copied unlocked; the main mode's packs through the apis; files of earlier versions); `test_file.py` (a pack opened as External, saved, locked, read only); `test_check_input.py` (the input tool's packs, locked); `check-exec-rust/core/src/pack_lock.rs` (the same checks, and the hash of the pack the same as Python's for the same files: `tests/format_test.py`).
+`backend/tests/test_pack.py` (the container: locked, checked, broken each way, copied unlocked; the main mode's packs through the apis; files of earlier versions); `test_file.py` (a pack opened as External, saved, locked, read only); `test_check_input.py` (the input tool's packs, locked); `rust-common/pack/src/lib.rs` (the same checks, and the hash of the pack the same as Python's for the same files: `tests/format_test.py`).

@@ -2,7 +2,7 @@
 
 # The Migration check execution tool: Design
 
-**The Migration check execution tool** (移行検証実行ツール; the executable `MigrationCheckExec`, its source in `check-exec-rust/`) **does one thing: it runs a migration check plan, one action at a time, and writes what it found into a folder.** It is meant for the production environment, where the [Migration check](chk_impl.md) itself (a workspace, plans being written, a python beside it) is more than is wanted: a person there chooses three things (a check plan file, the connections of the two databases, an output folder), presses *Start*, and then presses one button per action.
+**The Migration check execution tool** (移行検証実行ツール; the executable `MigrationCheckExec`, its source in `rust-check-exec/`) **does one thing: it runs a migration check plan, one action at a time, and writes what it found into a folder.** It is meant for the production environment, where the [Migration check](chk_impl.md) itself (a workspace, plans being written, a python beside it) is more than is wanted: a person there chooses three things (a check plan file, the connections of the two databases, an output folder), presses *Start*, and then presses one button per action.
 
 ```text
 Migration check input                 the Migration check execution tool                    the output folder
@@ -25,18 +25,21 @@ the other tools                       2 a connection of each side, its secret ty
 
 **What it is not.** It writes no plan and changes none (Migration check input does), it keeps no executions and derives none (the Migration check does), it reads no database but through the Dataverse Web API (the local database of the rehearsals is the other tools'), and it never writes to a database.
 
-**Two things are called so, and they are not one.** A *migration check execution* (`check-exec` in the ids, paths and apis of the Migration check: [The execution](chk_impl.md#the-execution)) is a resource of a workspace: a plan frozen and run there. This tool is an executable; its folder in the repository is `check-exec-rust/`, its crate `chkexec`, and what it writes is an output folder (`dmt.check-exec-output/1`), which is no resource of any workspace.
+**Two things are called so, and they are not one.** A *migration check execution* (`check-exec` in the ids, paths and apis of the Migration check: [The execution](chk_impl.md#the-execution)) is a resource of a workspace: a plan frozen and run there. This tool is an executable; its folder in the repository is `rust-check-exec/`, its crate `chkexec`, and what it writes is an output folder (`dmt.check-exec-output/1`), which is no resource of any workspace.
+
+**What a check action means is shared** with every Rust program of the repository (`rust-common/`, [dmt_impl_rust.md](dmt_impl_rust.md#rust-common)): the tool's own code is `rust-check-exec/core/` (the crate `chkexec`), which names the shared parts under the names they always had (`chkexec::compile`, `chkexec::driver`). Paths below are from the root of the repository, or from `rust-check-exec/`.
 
 | part | where | |
 | --- | --- | --- |
-| the plan file read; the plan as run and its hash; a locked pack checked | `check-exec-rust/core/src/format.rs`, `plan.rs`, `pack_lock.rs` | [The plan file](#the-plan-file) |
-| a plan compiled: every action into its spec | `core/src/compile.rs` | [Compiling](#compiling) |
-| the operators of a value, values compared, row filters, AND / OR / NOT | `core/src/etl/`, `logic.rs`, `value.rs` | the same rules as `backend/dmt/etl/`, `dmt/logic/` ([dmt_impl_etl_ops.md](dmt_impl_etl_ops.md), [dmt_impl_logic.md](dmt_impl_logic.md)) |
-| a database reached: connections, how they authenticate, the Web API | `core/src/driver/` | [Connections](#connections) |
-| the actions run: batches cut, the index of a target, a batch judged | `core/src/action.rs`, `guid.rs` | [An action run](#an-action-run) |
+| the plan file read; the plan as run and its hash | `rust-common/check/src/format.rs`, `plan.rs` | [The plan file](#the-plan-file) |
+| a locked pack checked | `rust-common/pack/` | [The plan file](#the-plan-file) |
+| a plan compiled: every action into its spec | `rust-common/check/src/compile.rs` | [Compiling](#compiling) |
+| the operators of a value, values compared, row filters, AND / OR / NOT | `rust-common/etl/`, `rust-common/logic/`, `rust-common/base/src/value.rs` | the same rules as `backend/dmt/etl/`, `dmt/logic/` ([dmt_impl_etl_ops.md](dmt_impl_etl_ops.md), [dmt_impl_logic.md](dmt_impl_logic.md)) |
+| a database reached: connections, how they authenticate, the Web API | `rust-common/driver/` | [Connections](#connections) |
+| the actions run: batches cut, the index of a target, a batch judged | `rust-common/check/src/action.rs`, `rust-common/base/src/guid.rs` | [An action run](#an-action-run) |
 | the output folder: its files written and read | `core/src/output.rs` | [chk_impl_exec_tool_output.md](chk_impl_exec_tool_output.md) |
 | a run: actions one at a time, batches by workers, their rows merged | `core/src/engine.rs` | [A run](#a-run) |
-| how much a run asks of each database: the workers each connection carries, the rows a request reads | `core/src/throughput.rs` | [Workers](#workers) |
+| how much a run asks of each database: the workers each connection carries, the rows a request reads | `rust-common/driver/src/throughput.rs` | [Workers](#workers) |
 | an output folder examined; the export | `core/src/examine.rs`, `export.rs` | [An output folder examined](#an-output-folder-examined) |
 | every capability by a name | `core/src/api.rs` | [The apis](#the-apis) |
 | the command line | `core/src/bin/chkexec.rs` | [The command line](#the-command-line) |
@@ -254,9 +257,10 @@ chkexec serve [--port 45410]                    # the apis over http, for the pa
 ## Building and delivering
 
 ```text
-check-exec-rust/
-  Cargo.toml             the workspace: core, app/src-tauri
-  core/                  the crate chkexec: the library and the command line
+Cargo.toml               the Cargo workspace of every Rust program of the repository (its build: target/)
+rust-common/             what it shares with them: base, logic, etl, driver, pack, check (dmt_impl_rust.md#rust-common)
+rust-check-exec/
+  core/                  the crate chkexec: the library (its apis, the engine, the output folder) and the command line
   app/
     package.json         the page's libraries, the Tauri command line (@tauri-apps/cli)
     frontend/            the page (vite, react, Material UI, the kit of react-comp-misc)
@@ -269,7 +273,7 @@ check-exec-rust/
 | | |
 | --- | --- |
 | needs | Rust (rustup, the stable toolchain), node, and react-comp-misc's checkout (`CHK_REACT_COMP_MISC`, else `{workspace}/2025/react-comp-misc`); neither python nor react-doc |
-| develop | `launch-dev chk-exec`: the window over the page of vite (`cd check-exec-rust/app && npm install && npm run dev`, 45411). `launch-dev chk-exec-app`: in a browser, the core answering over http (`cargo run -p chkexec --features dev-server --bin chkexec -- serve`, 45410) and the page (`npm run dev:frontend`, `http://localhost:45411/?backend=http://127.0.0.1:45410`) |
+| develop | `launch-dev chk-exec`: the window over the page of vite (`cd rust-check-exec/app && npm install && npm run dev`, 45411). `launch-dev chk-exec-app`: in a browser, the core answering over http (`cargo run -p chkexec --features dev-server --bin chkexec -- serve`, 45410) and the page (`npm run dev:frontend`, `http://localhost:45411/?backend=http://127.0.0.1:45410`) |
 | `node script-build/run-build.js mac` | `tauri build`: `build/mac/MigrationCheckExec.app` |
 | `node script-build/run-build.js win` | **the Windows executable built on macOS**: `tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-bundle`, then `build/win/MigrationCheckExec.exe`, **one file**. Needs the Rust target `x86_64-pc-windows-msvc`, `cargo-xwin` (which fetches the Windows SDK and CRT it links against) and LLVM (`clang-cl`, `llvm-rc`: `brew install llvm`; `lld-link`: `brew install lld`). The script finds `~/.cargo/bin` and the two of Homebrew itself: none has to be on the PATH of the shell |
 | its icon | `app/icon/migration-check-exec/{YYYYMMDD}/` ([The icons](dmt_impl_build.md#the-icons)): the two databases of the migration check, and over them the mark of something run |

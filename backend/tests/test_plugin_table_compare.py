@@ -12,6 +12,7 @@ import unittest
 
 from openpyxl import load_workbook
 
+from tests.backend_http import in_process
 from dmt.api.registry import api_call
 from dmt.check_input.input_home import input_project
 from dmt.core.resource import ConnectionStore, DatabaseStore
@@ -262,6 +263,8 @@ class TestMechanism(CompareCase):
             self.assertEqual(api_call('resource/rename', {'project': self.project.root, 'path': path, 'name': name})['code'], 0)
         self.assertEqual((self.call('plugin/table-compare/get', id=comparison['id'])['name'], self.call('plugin/table-compare/result/get', id=result['id'])['name']), ('Areas, renamed', 'Kept, renamed'))
 
+    # a host of the test is declared in this process (tests/backend_http.py)
+    @in_process
     def test_two_instances_do_not_disturb_one_another(self):
         host_declare('compare-test-host', '/compare-test', ['table-compare'], is_single=False)
         try:

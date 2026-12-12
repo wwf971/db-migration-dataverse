@@ -1,0 +1,11 @@
+[package]
+name = "dmt-migration"
+description = "The Rust version of the migration (the tool migration of db-migration-tool): its apis, by the names of the python tool"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dmt-base.workspace = true
+dmt-core.workspace = true
+serde_json.workspace = true
+

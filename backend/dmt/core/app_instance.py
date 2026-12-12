@@ -28,6 +28,12 @@ free to take.
 A run of an execution is a process of its own started by a window that held the lease, writing its own
 run folder and the items of its execution: it is not a window, and is not asked. A backend of the
 command line or of stdio is not one either: only dmt serve registers (instance_start).
+
+**A python backend started by the Rust one is one window with it** (doc/dmt_impl_rust.md#passing-on): the
+Rust dmt serve passes it the calls it does not answer itself, and both work on the same data folder. It
+says so by DMT_INSTANCE_ID (the id it gave) and DMT_INSTANCE_PID (its process): this backend registers
+under that id and names that process, so whichever of the two writes holds the one lease, the registration
+is stale once the Rust backend is gone, and this one ends with it (instance_start watches it).
 """
 from __future__ import annotations
 
@@ -43,6 +49,10 @@ from dmt.util.process import pid_alive
 
 BEAT_SECOND = 3
 STALE_SECOND = 15
+# a backend started by the Rust one (rust-backend dmt serve): the id it gave, its process
+ENV_INSTANCE_ID = 'DMT_INSTANCE_ID'
+ENV_INSTANCE_PID = 'DMT_INSTANCE_PID'
+PARENT_CHECK_SECOND = 2
 FOLDER = 'instance'
 AREA_DATA = 'data'          # the workspaces of the tools that run something
 AREA_INPUT = 'input'        # the workspace of Migration check input
@@ -63,6 +73,14 @@ def area_of_root(root: Optional[str]) -> str:
     return AREA_INPUT if same(root) == same(input_dir()) else AREA_DATA
 
 _instance: Optional['AppInstance'] = None
+
+
+def _parent_pid() -> Optional[int]:
+    try:
+        pid = int(os.environ.get(ENV_INSTANCE_PID) or 0)
+    except ValueError:
+        return None
+    return pid if pid > 0 and pid != os.getpid() else None
 
 
 def _json_read(path: str) -> Optional[dict]:
@@ -88,7 +106,10 @@ class AppInstance:
 
     def __init__(self, home: str):
         self.dir = os.path.join(home, FOLDER)
-        self.id = f'{os.getpid()}-{int(time.time() * 1000) % 100000000}'
+        # one window with the Rust backend that started this one: its id, its process (the head of the module)
+        self.parent_pid = _parent_pid()
+        self.id = os.environ.get(ENV_INSTANCE_ID) or f'{os.getpid()}-{int(time.time() * 1000) % 100000000}'
+        self.pid = self.parent_pid or os.getpid()
         self.target = ''
         self.name = ''
         # the area of the workspace its window shows, said at every instance/state ('' until then: data)
@@ -104,7 +125,7 @@ class AppInstance:
         return os.path.join(self.dir, LEASE_FILE_BY_AREA[area])
 
     def beat(self) -> None:
-        _json_write(self.file, {'id': self.id, 'pid': os.getpid(), 'target': self.target, 'name': self.name, 'area': self.area, 'timeStart': self.time_start, 'timeBeat': time.time()})
+        _json_write(self.file, {'id': self.id, 'pid': self.pid, 'target': self.target, 'name': self.name, 'area': self.area, 'timeStart': self.time_start, 'timeBeat': time.time()})
 
     def _beat_loop(self) -> None:
         while not self._stop.wait(BEAT_SECOND):
@@ -118,6 +139,16 @@ class AppInstance:
         # does not know before which workspace its window shows
         self.beat()
         threading.Thread(target=self._beat_loop, daemon=True).start()
+        if self.parent_pid:
+            threading.Thread(target=self._parent_watch, daemon=True).start()
+
+    def _parent_watch(self) -> None:
+        """started by the Rust backend: it ends when that one is gone, however it went (a window closed, a
+        process killed), saying it is no window any more"""
+        while not self._stop.wait(PARENT_CHECK_SECOND):
+            if not pid_alive(self.parent_pid):
+                self.stop()
+                os._exit(0)
 
     def stop(self) -> None:
         self._stop.set()

@@ -178,9 +178,24 @@ async function pythonFind() {
   throw new Error(`No python could run the backend:\n${text}${hint}\n\n(DMT_PYTHON names a python to use.)`);
 }
 
+// DMT_BACKEND=rust: the Rust backend instead (rust-backend dmt serve, doc/dmt_impl_rust.md#passing-on), which answers
+// what it has and passes the rest to a python backend it starts beside itself. It finds that python as this
+// process does, remembering it in the same place (app-state.json), and says what its start does
+const IS_RUST_BACKEND = process.env.DMT_BACKEND === 'rust';
+
+// the Rust backend's executable: DMT_RUST_BACKEND, else the newest build of the checkout (target/release, target/debug)
+function rustBackendFind() {
+  if (process.env.DMT_RUST_BACKEND) return { command: process.env.DMT_RUST_BACKEND, args: [], exe: process.env.DMT_RUST_BACKEND, version: 'rust', isRust: true };
+  const name = isWindows ? 'dmt.exe' : 'dmt';
+  const candidateList = app.isPackaged ? [path.join(RESOURCE_DIR, name)] : ['release', 'debug'].map((profile) => path.join(__dirname, '..', '..', 'target', profile, name));
+  const found = candidateList.filter((file) => fs.existsSync(file)).sort((one, two) => fs.statSync(two).mtimeMs - fs.statSync(one).mtimeMs)[0];
+  if (!found) throw new Error(`DMT_BACKEND=rust: the Rust backend is not built (cargo build -p dmt-backend), none of:\n${candidateList.join('\n')}\n(DMT_RUST_BACKEND names it.)`);
+  return { command: found, args: [], exe: found, version: 'rust', isRust: true };
+}
+
 function backendSpawn(python) {
   const token = crypto.randomBytes(24).toString('hex');
-  const argv = [...python.args, '-m', 'dmt', 'serve', '--port', '0', '--token', token];
+  const argv = python.isRust ? ['serve', '--port', '0', '--token', token] : [...python.args, '-m', 'dmt', 'serve', '--port', '0', '--token', token];
   return new Promise((resolve, reject) => {
     let info = null;
     let errorText = '';
@@ -192,6 +207,8 @@ function backendSpawn(python) {
           ...process.env, PYTHONUTF8: '1', DMT_DATA_DIR: DATA_DIR, DMT_VIEWER_DIR: path.join(path.dirname(FRONTEND_DIST), 'viewer'),
           DMT_NODE_RUNTIME: process.env.DMT_NODE_RUNTIME || process.execPath, DMT_YAML_RUNNER: process.env.DMT_YAML_RUNNER || YAML_RUNNER,
           PYTHONPATH: BACKEND_DIR + (process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : ''),
+          // the python package the Rust backend passes to (DMT_BACKEND=rust)
+          DMT_BACKEND_DIR: BACKEND_DIR,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
@@ -204,10 +221,12 @@ function backendSpawn(python) {
     readline.createInterface({ input: child.stdout }).on('line', (line) => {
       try {
         const event = JSON.parse(line);
+        // the Rust backend says what its start does (looking for python, starting it)
+        if (event.event === 'status' && event.step) statusSet(event.step, event.text);
         if (event.event === 'ready') {
           clearTimeout(timer);
           backend = child;
-          info = { url: event.url, token, python: `${python.exe} (${python.version})`, dataDir: DATA_DIR };
+          info = { url: event.url, token, python: event.python || `${python.exe} (${python.version})`, dataDir: DATA_DIR };
           resolve(info);
         }
       } catch {
@@ -230,6 +249,10 @@ function backendSpawn(python) {
 // the python that ran the backend last time is tried as it is, without being asked again: the
 // start then costs one process. When it no longer runs the backend, a python is looked for
 async function backendStart() {
+  if (IS_RUST_BACKEND) {
+    statusSet('backend', 'Starting the backend…');
+    return backendSpawn(rustBackendFind());
+  }
   const remembered = stateRead().python;
   if (remembered && !process.env.DMT_PYTHON) {
     statusSet('backend', 'Starting the backend…');

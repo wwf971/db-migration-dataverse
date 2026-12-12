@@ -1,0 +1,8 @@
+[package]
+name = "dmt-logic"
+description = "Logic expressions: conditions joined by AND, OR and NOT, checked and judged"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde_json.workspace = true

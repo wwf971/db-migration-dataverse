@@ -106,8 +106,13 @@ function builderRun(name, pack, target) {
 // itself; what the app is lies in resources/, which both read), copied under the name of the target
 // with its icon and its names written into it. Started, it finds its target by its own name (electron/main.js)
 function executableDerive(pack, host, guest) {
+  executableDeriveIn(path.join(APP_DIR, pack.outputDir), host, guest);
+}
+
+// the same in any folder holding {host.exeName}.exe: the Rust window's build too (rust-app/script-build/run-build.js),
+// whose executable finds its target by its name as Electron's does
+function executableDeriveIn(dir, host, guest) {
   const ResEdit = require('resedit');
-  const dir = path.join(APP_DIR, pack.outputDir);
   const executable = ResEdit.NtExecutable.from(fs.readFileSync(path.join(dir, `${host.exeName}.exe`)), { ignoreCert: true });
   const resource = ResEdit.NtExecutableResource.from(executable);
   const iconFile = ResEdit.Data.IconFile.from(fs.readFileSync(path.join(guest.iconDir, 'icon.ico')));
@@ -221,4 +226,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { argumentRead, placeKeepingUnchanged, fileIsSame };
+module.exports = { argumentRead, placeKeepingUnchanged, fileIsSame, executableDeriveIn };

@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 from openpyxl import load_workbook
 
+from tests.backend_http import in_process
 from dmt.api.registry import ApiContext, api_call
 from dmt.core.error import DmtError
 from dmt.driver.base import DriverError
@@ -37,6 +38,8 @@ class TestOptionSetExcel(unittest.TestCase):
         self.assertEqual(out['code'], 0, out)
         return out['data']
 
+    # its driver is patched here: answered in this process whatever DMT_TEST_BACKEND says (tests/backend_http.py)
+    @in_process
     def scan(self, choices, param=ALL):
         driver = SimpleNamespace(method='local', connection={}, who_am_i=lambda: {}, close=Mock(),
                                  choice_all_list=Mock(return_value=choices))
@@ -99,6 +102,7 @@ class TestOptionSetExcel(unittest.TestCase):
         fields = {one['label']: one['value'] for one in reply['content'][0]['itemList']}
         self.assertEqual(fields['Parameters'], 'Global and local, with table columns (-all-cols)')
 
+    @in_process
     def test_explicit_refresh_exports_new_version_and_failures_do_not_export_stale_data(self):
         first = self.scan(CHOICES)
         driver = SimpleNamespace(method='local', connection={}, who_am_i=lambda: {}, close=Mock())
@@ -123,6 +127,7 @@ class TestOptionSetExcel(unittest.TestCase):
         self.assertEqual(len(self.call('option-set-excel/input', id='legacy')['versionList']), 2)
         self.assertIsNone(self.call('database/action/progress', id='legacy')['progress'])
 
+    @in_process
     def test_versions_saved_before_scans_had_parameters_are_read_as_what_they_were(self):
         known = DatabaseObject(self.project, 'legacy')
         legacy = {key: value for key, value in CHOICES[1].items() if key != 'isGlobal'}
@@ -147,6 +152,7 @@ class TestOptionSetExcel(unittest.TestCase):
         self.assertEqual(list(sheet.values)[1], ('Global status', '=global', 'Global', '-1: Unknown'))
         self.assertEqual(earlier['optionSetCount'], 2)
 
+    @in_process
     def test_refresh_scans_only_what_the_export_needs(self):
         driver = SimpleNamespace(method='local', connection={}, who_am_i=lambda: {}, close=Mock(),
                                  choice_global_list=Mock(return_value=[CHOICES[1]]),

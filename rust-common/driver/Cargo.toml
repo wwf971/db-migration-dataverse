@@ -1,0 +1,13 @@
+[package]
+name = "dmt-driver"
+description = "Reaching a database: connections, how they authenticate, the Dataverse Web API, how much is asked of it at once"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dmt-base.workspace = true
+base64.workspace = true
+ntlmclient.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true

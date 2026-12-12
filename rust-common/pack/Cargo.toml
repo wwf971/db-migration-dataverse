@@ -1,0 +1,13 @@
+[package]
+name = "dmt-pack"
+description = "Packs: what leaves a workspace as one file, a locked pack checked file by file"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dmt-base.workspace = true
+hex.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+zip.workspace = true

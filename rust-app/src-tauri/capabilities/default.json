@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the pages of the app may ask of their windows: the window's own commands (src/main.rs: where the backend is, the start, the dialogs of the system, a path opened, the window moved and closed), which every window of the app may call, and the core's defaults",
+  "windows": [
+    "main",
+    "splash"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

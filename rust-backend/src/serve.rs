@@ -1,0 +1,225 @@
+//! `dmt serve`: the apis over http, as the python tool serves them (`dmt/api/transport.py`), and what the
+//! Rust registry does not answer passed to a python `dmt serve` started beside it
+//! (doc/dmt_impl_rust.md#passing-on). The pages cannot tell the two apart:
+//!
+//! ```text
+//! POST /api/{name}     the parameters as a JSON object, X-Dmt-Token when there is a token: an api of
+//!                      the Rust registry answered here, any other passed to python with its own token and
+//!                      its answer given back as it came
+//! GET /health          GET /tutorial/{path}: passed to python (its version, its project; a file of the
+//!                      static build of the tutorial, without a token)
+//! OPTIONS              a preflight: no body
+//! anything else        refused, in the one shape { code, message, data } (as python refuses it)
+//! ```
+//!
+//! Bound to 127.0.0.1. The python backend is started first; the serve is ready (it listens, and says
+//! `{"event": "ready", "port", "url"}` on the command line) once python is.
+
+use serde_json::{Value, json};
+use std::io::BufReader;
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use dmt_core::api::{ApiContext, Registry};
+
+use crate::http::{RequestRead, answer_write, request_read, request_send};
+use crate::python::{PythonBackend, PythonStart, StatusFn, backend_dir_find, python_backend_start, resource_env_list};
+
+/// what a serve is started with
+#[derive(Default)]
+pub struct ServeOption {
+    /// 0: a port the system gives
+    pub port: u16,
+    /// what it listens on: 127.0.0.1 unless said
+    pub host: String,
+    /// every call carries it in X-Dmt-Token (None: none is asked, as `dmt serve` without --token)
+    pub token: Option<String>,
+    /// the project of a call that names none
+    pub project_root: Option<PathBuf>,
+    /// the data folder (DMT_DATA_DIR, else ~/.config/dmt, as python's `home_dir`)
+    pub data_dir: Option<PathBuf>,
+    /// the folder of the python package dmt (else found: python::backend_dir_find)
+    pub backend_dir: Option<PathBuf>,
+    /// more of the environment of python
+    pub env_list: Vec<(String, String)>,
+    pub status: Option<StatusFn>,
+}
+
+/// a serve running: where it is, and the python backend beside it (ended with it)
+pub struct Serve {
+    pub port: u16,
+    pub url: String,
+    pub token: Option<String>,
+    pub data_dir: PathBuf,
+    /// the python it passes to: the program and its version
+    pub python: String,
+    /// its id in the data folder (`instance/{id}.json`, the lease: dmt/core/app_instance.py), shared with python
+    pub instance_id: String,
+    python_backend: Arc<Mutex<PythonBackend>>,
+}
+
+impl Serve {
+    /// the python backend ended (the window closes)
+    pub fn stop(&self) {
+        self.python_backend.lock().unwrap_or_else(|poison| poison.into_inner()).stop();
+    }
+}
+
+/// the data folder of a backend: DMT_DATA_DIR, else ~/.config/dmt (dmt/core/home.py `home_dir`)
+pub fn data_dir_default() -> PathBuf {
+    if let Some(dir) = std::env::var_os("DMT_DATA_DIR").filter(|value| !value.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
+    home.join(".config").join("dmt")
+}
+
+/// the id of a backend in its data folder, in the form python gives one (`{pid}-{milliseconds}`)
+pub fn instance_id_new() -> String {
+    let millisecond = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_millis()).unwrap_or(0);
+    format!("{}-{}", std::process::id(), millisecond % 100_000_000)
+}
+
+/// python started, then the apis served; an error says why it could not start
+pub fn serve_start(registry: Arc<Registry>, option: ServeOption) -> Result<Serve, String> {
+    let data_dir = option.data_dir.clone().unwrap_or_else(data_dir_default);
+    std::fs::create_dir_all(&data_dir).map_err(|error| format!("the data folder cannot be made: {} ({error})", data_dir.display()))?;
+    let backend_dir = match option.backend_dir.clone() {
+        Some(dir) => dir,
+        None => backend_dir_find()?,
+    };
+    let instance_id = instance_id_new();
+    let mut env_list = resource_env_list(&backend_dir);
+    env_list.extend(option.env_list.iter().cloned());
+    let python_backend = python_backend_start(&PythonStart { data_dir: data_dir.clone(), backend_dir, project_root: option.project_root.clone(), instance_id: instance_id.clone(), env_list, status: option.status.clone() })?;
+    let host = if option.host.is_empty() { "127.0.0.1".to_string() } else { option.host.clone() };
+    let listener = TcpListener::bind((host.as_str(), option.port)).map_err(|error| format!("{host}:{} cannot be listened on: {error}", option.port))?;
+    let port = listener.local_addr().map_err(|error| error.to_string())?.port();
+    let python = python_backend.python.describe();
+    let python_backend = Arc::new(Mutex::new(python_backend));
+    let shared = Arc::new(Shared {
+        registry,
+        token: option.token.clone(),
+        project_root: option.project_root.clone(),
+        python_backend: Arc::clone(&python_backend),
+    });
+    std::thread::Builder::new()
+        .name("dmt-serve".into())
+        .spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let shared = Arc::clone(&shared);
+                let _ = std::thread::Builder::new().name("dmt-serve-connection".into()).spawn(move || connection_serve(&shared, stream));
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(Serve { port, url: format!("http://{host}:{port}"), token: option.token, data_dir, python, instance_id, python_backend })
+}
+
+struct Shared {
+    registry: Arc<Registry>,
+    token: Option<String>,
+    project_root: Option<PathBuf>,
+    python_backend: Arc<Mutex<PythonBackend>>,
+}
+
+impl Shared {
+    /// where python listens and its token, None when it is no longer there
+    fn python_at(&self) -> Option<(u16, String)> {
+        let mut backend = self.python_backend.lock().unwrap_or_else(|poison| poison.into_inner());
+        backend.is_running().then(|| (backend.port, backend.token.clone()))
+    }
+}
+
+fn envelope(code: i64, message: impl Into<String>) -> Vec<u8> {
+    serde_json::to_vec(&json!({ "code": code, "data": null, "message": message.into() })).unwrap_or_default()
+}
+
+const JSON_TYPE: &str = "application/json; charset=utf-8";
+
+/// one connection: its requests one after the other, while the client keeps it
+fn connection_serve(shared: &Shared, stream: TcpStream) {
+    let _ = stream.set_nodelay(true);
+    let Ok(read_half) = stream.try_clone() else { return };
+    let mut reader = BufReader::new(read_half);
+    let mut stream = stream;
+    loop {
+        let request = match request_read(&mut reader) {
+            RequestRead::Request(request) => request,
+            RequestRead::Closed => return,
+            RequestRead::Bad(status, message) => {
+                let _ = answer_write(&mut stream, status, &[("Content-Type".into(), JSON_TYPE.into())], &envelope(-1, message), false, false);
+                return;
+            }
+        };
+        let is_head = request.method == "HEAD";
+        let (status, header_list, body) = request_answer(shared, &request);
+        if answer_write(&mut stream, status, &header_list, &body, is_head, request.is_kept).is_err() || !request.is_kept {
+            return;
+        }
+    }
+}
+
+type Answered = (u16, Vec<(String, String)>, Vec<u8>);
+
+fn json_answer(status: u16, body: Vec<u8>) -> Answered {
+    (status, vec![("Content-Type".into(), JSON_TYPE.into())], body)
+}
+
+fn request_answer(shared: &Shared, request: &crate::http::Request) -> Answered {
+    let path = request.path();
+    match request.method.as_str() {
+        "OPTIONS" => (204, vec![], vec![]),
+        "GET" if path == "/health" || path.starts_with("/tutorial/") => python_pass(shared, request, &[]),
+        "GET" => json_answer(404, envelope(-2, "POST /api/{name}")),
+        "POST" => api_answer(shared, request),
+        "PUT" | "DELETE" | "PATCH" | "HEAD" => json_answer(405, envelope(-1, format!("{} is not taken: POST /api/{{name}}, GET /health, GET /tutorial/{{path}}", request.method))),
+        other => json_answer(501, envelope(-1, format!("Unsupported method ('{other}')"))),
+    }
+}
+
+/// POST /api/{name}: checked as python checks it, then answered here or passed on
+fn api_answer(shared: &Shared, request: &crate::http::Request) -> Answered {
+    let path = request.path();
+    let Some(name) = path.strip_prefix("/api/") else { return json_answer(404, envelope(-2, "POST /api/{name}")) };
+    if let Some(token) = &shared.token {
+        if request.header("X-Dmt-Token") != Some(token.as_str()) {
+            return json_answer(401, envelope(-4, "the token is missing or wrong"));
+        }
+    }
+    let param: Value = if request.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice(&request.body) {
+            Ok(value) => value,
+            Err(_) => return json_answer(400, envelope(-1, "the body is not JSON")),
+        }
+    };
+    if !param.is_object() {
+        return json_answer(400, envelope(-1, "the parameters are a JSON object"));
+    }
+    if shared.registry.has(name) {
+        let ctx = ApiContext { project_root: shared.project_root.clone(), caller: "http".into() };
+        let answer = shared.registry.call(name, &param, &ctx);
+        return match serde_json::to_vec(&answer) {
+            Ok(body) => json_answer(200, body),
+            Err(error) => json_answer(500, envelope(-1, format!("the answer could not be written as JSON: {error}"))),
+        };
+    }
+    python_pass(shared, request, &[("Content-Type", "application/json")])
+}
+
+/// a request passed to python as it came, with python's token; its answer given back as it came
+fn python_pass(shared: &Shared, request: &crate::http::Request, header_list: &[(&str, &str)]) -> Answered {
+    let Some((port, token)) = shared.python_at() else { return json_answer(502, envelope(-5, "the python backend is no longer running: start the app again")) };
+    let mut header_all: Vec<(&str, &str)> = header_list.to_vec();
+    header_all.push(("X-Dmt-Token", token.as_str()));
+    match request_send(port, &request.method, &request.target, &header_all, &request.body) {
+        Ok(answer) => {
+            let kept: Vec<(String, String)> = ["Content-Type", "Cache-Control"].iter().filter_map(|key| answer.header(key).map(|value| (key.to_string(), value.to_string()))).collect();
+            (answer.status, kept, answer.body)
+        }
+        Err(error) => json_answer(502, envelope(-5, format!("the python backend does not answer: {error}"))),
+    }
+}

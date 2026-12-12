@@ -1,0 +1,18 @@
+[package]
+name = "dmt-backend"
+description = "The backend of the Rust version of db-migration-tool: the registry of every tool, carried by the command line, http and the window; what it lacks passed to the python backend"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "dmt"
+path = "src/bin/dmt.rs"
+
+[dependencies]
+dmt-base.workspace = true
+dmt-core.workspace = true
+dmt-migration.workspace = true
+dmt-check-tool.workspace = true
+dmt-check-input.workspace = true
+dmt-sql2fetchxml.workspace = true
+serde_json.workspace = true

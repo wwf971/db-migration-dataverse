@@ -1,0 +1,9 @@
+[package]
+name = "dmt-base"
+description = "What every Rust program of db-migration-tool stands on: errors and their codes, values, ids, YAML read as values"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+serde_yaml.workspace = true

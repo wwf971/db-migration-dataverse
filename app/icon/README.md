@@ -20,7 +20,7 @@ icon/
   migrationcheck-input/
     20261206/             the same files
   migration-check-exec/
-    20261211/             the same files: the icon of the Migration check execution tool (check-exec-rust/),
+    20261211/             the same files: the icon of the Migration check execution tool (rust-check-exec/),
                           named by its tauri.conf.json, not by app-target.yaml
 ```
 

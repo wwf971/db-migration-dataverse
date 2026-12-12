@@ -1,0 +1,14 @@
+[package]
+name = "dmt-etl"
+description = "The operators of a value, values compared, row filters: what a migration and a check both do to a value"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dmt-base.workspace = true
+dmt-logic.workspace = true
+chrono.workspace = true
+fancy-regex.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true

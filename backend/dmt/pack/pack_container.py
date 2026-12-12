@@ -12,7 +12,7 @@ Nothing here knows what an entry holds.
 
 **The hash of a pack** is sha-256 of the lines "{sha256}  {path}\\n" of its files (lock.yaml left out),
 ordered by path: what `sha256sum` prints of them, hashed. The Migration check execution tool works it
-out the same (check-exec-rust/core/src/pack_lock.rs).
+out the same (rust-common/pack/src/lib.rs).
 """
 from __future__ import annotations
 

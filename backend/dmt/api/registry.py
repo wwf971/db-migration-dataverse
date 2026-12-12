@@ -93,7 +93,10 @@ def api_call(name: str, param: Optional[dict] = None, ctx: Optional[ApiContext] 
         return {'code': CODE_INVALID, 'data': None, 'message': f'{name} needs {", ".join(missing)}'}
     # a write asks the lease of the area of the workspace of this call (dmt/core/app_instance.py)
     from dmt.core.app_instance import WRITE_ROOT
+    from dmt.core.workspace_object import call_begin
     root_token = WRITE_ROOT.set(ctx.project_root or '')
+    # what another process wrote before this call (the Rust backend passing it on) is seen by it
+    call_begin()
     try:
         from dmt.schema.frontend_object_write import write_count
         count_before = write_count()

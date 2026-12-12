@@ -82,6 +82,97 @@ class TestHttpEnvelope(unittest.TestCase):
         envelope_check(self, json.loads(raw))
 
 
+class TestRustServe(unittest.TestCase):
+    """the Rust dmt serve (rust-backend, doc/dmt_impl_rust.md#passing-on) answers as python's does, passing
+    what it does not answer to a python dmt serve it started, which is one window with it in the data folder"""
+
+    def setUp(self):
+        import os
+        import secrets
+        import subprocess
+        import tempfile
+        from tests.backend_http import BACKEND_DIR, skip_unless_built
+        exe = skip_unless_built(self)
+        self.data_dir = tempfile.mkdtemp(prefix='dmt-rust-serve-')
+        self.token = secrets.token_hex(8)
+        env = dict(os.environ, DMT_DATA_DIR=self.data_dir, DMT_PYTHON=sys.executable, DMT_BACKEND_DIR=BACKEND_DIR)
+        self.process = subprocess.Popen([exe, 'serve', '--port', '0', '--token', self.token], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.event_list = []
+        for line in self.process.stdout:
+            self.event_list.append(json.loads(line))
+            if self.event_list[-1]['event'] == 'ready':
+                break
+        self.port = self.event_list[-1]['port']
+
+    def tearDown(self):
+        import shutil
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait()
+        self.process.stdout.close()
+        shutil.rmtree(self.data_dir, ignore_errors=True)
+
+    def request(self, method, path, body=None, header_map=None):
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=30)
+        try:
+            connection.request(method, path, body=body, headers=header_map or {})
+            answer = connection.getresponse()
+            return answer.status, answer.read()
+        finally:
+            connection.close()
+
+    def test_it_says_what_the_start_does_then_that_it_is_ready(self):
+        self.assertEqual([event['event'] for event in self.event_list][-1], 'ready')
+        self.assertIn('status', [event['event'] for event in self.event_list])
+        self.assertTrue(self.event_list[-1]['url'].startswith('http://127.0.0.1:'))
+
+    def test_every_answer_is_the_envelope_as_python_answers_it(self):
+        token = {'X-Dmt-Token': self.token}
+        case_list = [
+            ('GET', '/health', None, {}, 200),
+            ('GET', '/nowhere', None, {}, 404),
+            ('POST', '/nowhere', b'{}', token, 404),
+            ('POST', '/api/api/list', b'{}', {}, 401),
+            ('POST', '/api/no/such/api', b'{}', token, 200),
+            ('POST', '/api/api/list', b'{not json', token, 400),
+            ('POST', '/api/api/list', b'[1, 2]', token, 400),
+            ('POST', '/api/api/list', b'{}', token, 200),
+            ('PUT', '/api/api/list', b'{}', token, 405),
+            ('DELETE', '/api/api/list', None, token, 405),
+            ('PATCH', '/health', b'{}', token, 405),
+            ('BREW', '/health', None, token, 501),
+        ]
+        for method, path, body, header_map, status_expected in case_list:
+            status, raw = self.request(method, path, body, dict(header_map, **({'Content-Type': 'application/json'} if body else {})))
+            self.assertEqual(status, status_expected, f'{method} {path}')
+            envelope_check(self, json.loads(raw))
+        status, raw = self.request('POST', '/api/api/list', b'{}', token)
+        self.assertEqual(json.loads(raw)['data'], api_call('api/list', {})['data'])
+        self.assertEqual(self.request('OPTIONS', '/api/api/list'), (204, b''))
+
+    def test_the_two_processes_are_one_window_and_python_ends_with_it(self):
+        import os
+        import time
+        from dmt.util.process import pid_alive
+        status, raw = self.request('POST', '/api/instance/state', json.dumps({'target': 't', 'name': 'T'}).encode(), {'X-Dmt-Token': self.token})
+        state = json.loads(raw)['data']
+        # the id the Rust backend gave, the file naming its process: whichever of the two writes holds the one lease
+        self.assertTrue(state['isHolder'])
+        self.assertEqual(state['id'].split('-')[0], str(self.process.pid))
+        with open(os.path.join(self.data_dir, 'instance', state['id'] + '.json'), encoding='utf-8') as f:
+            self.assertEqual(json.load(f)['pid'], self.process.pid)
+        with open(os.path.join(self.data_dir, 'instance', 'lease.json'), encoding='utf-8') as f:
+            self.assertEqual(json.load(f)['id'], state['id'])
+        self.process.kill()
+        self.process.wait()
+        # python sees it gone and ends, saying it is no window any more
+        deadline = time.time() + 10
+        while time.time() < deadline and os.listdir(os.path.join(self.data_dir, 'instance')):
+            time.sleep(0.2)
+        self.assertEqual(os.listdir(os.path.join(self.data_dir, 'instance')), [])
+        self.assertFalse(pid_alive(self.process.pid))
+
+
 class TestStdioEnvelope(unittest.TestCase):
     def test_a_line_out_names_its_call_and_carries_the_envelope(self):
         stdin, stdout = sys.stdin, sys.stdout

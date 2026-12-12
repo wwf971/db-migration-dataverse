@@ -1,0 +1,19 @@
+[package]
+name = "migration-check-exec"
+version.workspace = true
+description = "The Migration check execution tool: a check plan run action by action, its results written into an output folder"
+edition.workspace = true
+
+[[bin]]
+name = "MigrationCheckExec"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+chkexec = { path = "../../core" }
+serde_json.workspace = true
+tauri.workspace = true
+tauri-plugin-dialog.workspace = true
+tauri-plugin-opener.workspace = true

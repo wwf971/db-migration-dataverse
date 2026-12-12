@@ -52,6 +52,17 @@ FOLDER_REAL = PARTITION_REAL
 EXAMPLE_INSTANCE_REGEX = re.compile(r'^([a-z][a-z0-9]*)-([1-9][0-9]{0,3})$')
 # how long the object is taken as read before another process's writes are looked for again
 SIGNATURE_CHECK_SECOND = 0.05
+# how many api calls this process began (dmt/api/registry.py api_call: call_begin): an object kept read is
+# looked at again at the start of every call, so a call sees whatever another process wrote before it was
+# made, at once: the Rust backend passing on the calls it does not answer (doc/dmt_impl_rust.md#passing-on)
+# writes, and the next call reads it here
+_call_count = 0
+
+
+def call_begin() -> None:
+    """a call of the apis begins: what another process wrote since is looked for at the next read"""
+    global _call_count
+    _call_count += 1
 
 
 def folder_is_example(folder: Any) -> bool:
@@ -119,6 +130,7 @@ class WorkspaceObject:
         self._signature = None
         self._time_checked = 0.0
         self._write_count = -1
+        self._call_count = -1
 
     # ---------- the object
     @property
@@ -135,9 +147,10 @@ class WorkspaceObject:
         if self._is_read and self._obj is not None:
             now = time.monotonic()
             count = write_count()
-            if count != self._write_count or now - self._time_checked >= SIGNATURE_CHECK_SECOND:
+            if count != self._write_count or _call_count != self._call_count or now - self._time_checked >= SIGNATURE_CHECK_SECOND:
                 self._time_checked = now
                 self._write_count = count
+                self._call_count = _call_count
                 if self._signature_of(self._obj) != self._signature:
                     self._is_read = False
         if not self._is_read:
@@ -146,6 +159,7 @@ class WorkspaceObject:
             self._signature = self._signature_of(self._obj) if self._obj else None
             self._time_checked = time.monotonic()
             self._write_count = write_count()
+            self._call_count = _call_count
         return self._obj
 
     @staticmethod
@@ -211,6 +225,7 @@ class WorkspaceObject:
             self._signature = self._signature_of(self._obj)
             self._time_checked = time.monotonic()
             self._write_count = write_count()
+            self._call_count = _call_count
         else:
             self._is_read = False
             self._obj = None

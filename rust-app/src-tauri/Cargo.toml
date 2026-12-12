@@ -1,0 +1,25 @@
+[package]
+name = "dmt-app"
+description = "The window of the Rust version of db-migration-tool (Tauri): the pages of app/frontend over the backend in its own process"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "DbMigrationTool"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build.workspace = true
+# the build targets (app/app-target.yaml): their icons read into the executable
+serde_yaml.workspace = true
+
+[dependencies]
+dmt-core.workspace = true
+dmt-backend.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+# image-ico: the icon of each build target set on its windows
+tauri = { workspace = true, features = ["image-ico"] }
+tauri-plugin-dialog.workspace = true
+tauri-plugin-opener.workspace = true

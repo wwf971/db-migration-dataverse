@@ -94,6 +94,13 @@ Grouped by layer; the design documents point here. When an item is built, remove
 - **The export, further** ([Exported as one file](chk_impl_exec_tool.md#exported-as-one-file)): a sheet an action for a plan of few actions; the rows that are the same listed when asked; the report of the Migration check (`dmt.check-report/2`) written from an output folder, so the main tool reads a run of this one.
 - **Reading a plan of the main mode**: a migration check plan of the Migration check (not of the input format) run as it is; today it is written in the input format first.
 
+## the Rust version
+
+- **The port itself, step by step** ([The order of the work](dmt_impl_rust.md#the-order-of-the-work)): the core in `rust-core` next (project, workspace object on react-doc-core, resources, data folders, config, ui state, the lease read and beaten by Rust under the id it gives python), then the tools; the status is the table of [dmt_impl_rust.md](dmt_impl_rust.md#status).
+- **A file dropped on the Rust window, opened where it lies** ([The window](dmt_impl_rust.md#the-window)): `pathOfFile` answers `''` there, so a dropped pack is read by its content as in a browser; Tauri's own drop (the paths) would have to hand the page its files.
+- **An identity of each build target for the taskbar in the Rust window** (`appId` of `app-target.yaml`, which Electron gives): Windows groups the windows by their executable meanwhile.
+- **The window of the Rust version on macOS looked at**: its buttons placed at the left end of the header line (`traffic_light_position`), a press in the header line moving the window (WebKit knows no `-webkit-app-region`: the script moves it).
+
 ## plugins
 
 - **A tool of the main mode holding plugins** ([dmt_core_plugin.md](dmt_core_plugin.md#a-host)): the Migration check and SQL to FetchXML could hold Query as Migration check input does (a `host_declare` and a call of `plugin_graph` each). A host of several instances of one plugin (`isSingle` false) is built and tested, and no tool is one yet: its page would list, make, name and remove instances.

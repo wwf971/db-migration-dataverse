@@ -1,0 +1,34 @@
+[package]
+name = "chkexec"
+description = "The core of the Migration check execution tool: a plan file run action by action into an output folder; every capability an api"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+# what it shares with every Rust program of the repository (rust-common/)
+dmt-base.workspace = true
+dmt-logic.workspace = true
+dmt-etl.workspace = true
+dmt-driver.workspace = true
+dmt-pack.workspace = true
+dmt-check.workspace = true
+# its own
+chrono.workspace = true
+hex.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+rust_xlsxwriter.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+tiny_http = { workspace = true, optional = true }
+zip.workspace = true
+
+[features]
+default = ["demo"]
+# the demonstration: an example plan run against databases simulated inside the tool (src/demo/,
+# doc/chk_impl_exec_tool_demo.md); without it, the tool has none of it
+demo = []
+# the dev server of the command line (chkexec serve): the apis over http, for a browser
+dev-server = ["dep:tiny_http"]

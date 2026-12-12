@@ -1,0 +1,11 @@
+[package]
+name = "dmt-sql2fetchxml"
+description = "The Rust version of SQL to FetchXML (the tool sql2fetchxml of db-migration-tool): its apis, by the names of the python tool"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dmt-base.workspace = true
+dmt-core.workspace = true
+serde_json.workspace = true
+

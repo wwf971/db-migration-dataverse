@@ -1,0 +1,11 @@
+[package]
+name = "dmt-check-input"
+description = "The Rust version of Migration check input (the tool check-input of db-migration-tool): its apis, by the names of the python tool"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dmt-base.workspace = true
+dmt-core.workspace = true
+serde_json.workspace = true
+dmt-check.workspace = true

@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import unittest
 
+from tests.backend_http import in_process
 from tests.fixture import ExampleProject
 
 from dmt.api.registry import ApiContext, api_call
@@ -170,6 +171,8 @@ class TestCanvas(unittest.TestCase):
         self.assertNotEqual(api_call('database/item/head/set', {'id': 'legacy', 'key': 'table-list', 'version': 'nothing'}, bad)['code'], 0)
         self.assertNotEqual(api_call('database/item/version/list', {'id': 'legacy', 'key': 'canvas.nothing'}, bad)['code'], 0)
 
+    # the local database is changed in this process's memory (tests/backend_http.py)
+    @in_process
     def test_a_canvas_read_again_keeps_what_changed(self):
         from dmt.driver.local import local_store_open
         cid = call(self.project, 'canvas/create', database='cloud', name='drift', tableList=['new_member'])['id']

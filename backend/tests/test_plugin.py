@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import unittest
 
+from tests.backend_http import in_process
 from dmt.api.registry import api_call
 from dmt.check_input.input_home import input_project
 from dmt.core.error import DmtError
@@ -43,6 +44,9 @@ def local_databases_forget(project) -> None:
         local_store_forget(project.path('local-db', db))
 
 
+# a plugin and hosts of the test are declared in this process: its calls are answered here, whatever
+# DMT_TEST_BACKEND says (tests/backend_http.py)
+@in_process
 class PluginCase(unittest.TestCase):
     """a temporary workspace, a plugin of the test and two hosts of it: one holding several instances, one a single one"""
 

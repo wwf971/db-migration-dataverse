@@ -1,0 +1,83 @@
+# Every Rust program of db-migration-tool, in one Cargo workspace (doc/dmt_impl_rust.md): one Cargo.lock,
+# one target/, and the libraries they share (rust-common/) compiled once for all of them.
+#
+#   rust-common/       the libraries the programs share (doc/dmt_impl_rust.md#rust-common)
+#   rust-check-exec/   the Migration check execution tool (doc/chk_impl_exec_tool.md): its core, its window
+#   rust-core/ …       the Rust version of the app: its core, a crate per tool, the backend, the window
+#                      (doc/dmt_impl_rust.md#the-rust-version-of-the-app)
+#
+# The python backend (backend/) and the Electron app (app/) are not part of it: the Rust version is
+# written beside them, and replaces them tool by tool.
+[workspace]
+resolver = "2"
+members = [
+  "rust-common/base",
+  "rust-common/logic",
+  "rust-common/etl",
+  "rust-common/driver",
+  "rust-common/pack",
+  "rust-common/check",
+  "rust-check-exec/core",
+  "rust-check-exec/app/src-tauri",
+  "rust-core",
+  "rust-migration",
+  "rust-check",
+  "rust-check-input",
+  "rust-sql2fetchxml",
+  "rust-backend",
+  "rust-app/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+# one version of each library for every program; a member names it with `{ workspace = true }`
+[workspace.dependencies]
+# the libraries of rust-common, by their place
+dmt-base = { path = "rust-common/base" }
+dmt-logic = { path = "rust-common/logic" }
+dmt-etl = { path = "rust-common/etl" }
+dmt-driver = { path = "rust-common/driver" }
+dmt-pack = { path = "rust-common/pack" }
+dmt-check = { path = "rust-common/check" }
+# the Rust version of the app
+dmt-core = { path = "rust-core" }
+dmt-migration = { path = "rust-migration" }
+dmt-check-tool = { path = "rust-check" }
+dmt-check-input = { path = "rust-check-input" }
+dmt-sql2fetchxml = { path = "rust-sql2fetchxml" }
+dmt-backend = { path = "rust-backend" }
+# react-doc's files (frontend objects, items, versions, config layers), written as react-doc keeps them:
+# the checkout of react-doc-core-rust beside this repository
+react-doc-core = { path = "../react-doc-core-rust/core" }
+# outside
+base64 = "0.23.1"
+chrono = "0.4.46"
+fancy-regex = "0.21.0"
+hex = "0.4.3"
+ntlmclient = "0.2.0"
+percent-encoding = "2.3.2"
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "form", "native-tls", "gzip", "system-proxy"] }
+rust_xlsxwriter = "0.105.0"
+serde = { version = "1.0.230", features = ["derive"] }
+# preserve_order: a file is written with its keys in the order they are said (format first); a hash never
+# depends on it (value::canonical_json sorts the keys itself)
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde_yaml = "0.9.34"
+sha2 = "0.11.3"
+tiny_http = "0.12.0"
+unicode-normalization = "0.1.26"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+
+[profile.release]
+# what runs on a production machine: checked arithmetic kept, the binary small
+overflow-checks = true
+opt-level = 3
+lto = "thin"
+strip = true

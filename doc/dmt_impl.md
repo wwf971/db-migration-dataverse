@@ -55,6 +55,7 @@ the workspace folder (dmt_impl_project.md)
 | resource files | what a major resource puts into its entry of a pack (one YAML file, or a zip of a folder of YAML files); a pack opened as External (worked on where the file is, the file staying the truth: a temp beside it until Save, a back of what it held); the tool takes what it shows and says which tool takes the rest | [dmt_impl_file.md](dmt_impl_file.md) |
 | yaml text | a YAML file a person may edit, written keeping their comments and layout: only what changed rewritten, by react-doc's YAML utilities run through their runner (Node.js, or the app's own Electron), else the backend's own dump, said | [dmt_impl_yaml_text.md](dmt_impl_yaml_text.md) |
 | build | the executables the app is built into (build targets), how they are packaged, the build command, a build delivered to a test machine | [dmt_impl_build.md](dmt_impl_build.md) |
+| Rust | the Rust programs of the repository in one Cargo workspace: what they share (`rust-common/`), the Migration check execution tool, and **the Rust version of the app** (a Rust backend and a window of Tauri over the same pages) written beside python and Electron and replacing them tool by tool | [dmt_impl_rust.md](dmt_impl_rust.md) |
 | example | a workspace of example data, to see everything work with no Dataverse at hand | [dmt_impl_example.md](dmt_impl_example.md) |
 | plugins | **small tools of their own a tool holds** (the plugin mechanism: a plugin a template, an instance a folder of data of its own, what it asks of its host named and tolerated when gone): [dmt_core_plugin.md](dmt_core_plugin.md), with [dmt_impl_plugin_query.md](dmt_impl_plugin_query.md) (a database asked directly) and [dmt_impl_plugin_table_compare.md](dmt_impl_plugin_table_compare.md) (two tables compared row by row). And the earlier, lighter thing called so: built-in features registered through the layers' own registries (scans, apis, actions, panels, replies), so the core does not know them | [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md) (the option-set Excel export), [dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md) (the ER diagram as one HTML file), [dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md) (a migration order as Excel); what they share, the file and the Excel workbook: [dmt_impl_export_file.md](dmt_impl_export_file.md) |
 
@@ -112,9 +113,13 @@ db-migration/
     electron/           main process, preload
     frontend/           the renderer: React, mobx, vite
   react-doc-package/db-migration-tool/   the react-doc package declaring the types of the tool's frontend objects
-  check-exec-rust/      the Migration check execution tool (chk_impl_exec_tool.md): Rust, apart from backend/ and app/
-    core/               the crate chkexec: the plan read and compiled, the actions run, the output folder; its command line
+  Cargo.toml            the Cargo workspace of every Rust program below (dmt_impl_rust.md); its build in target/
+  rust-common/          what more than one Rust program uses: base, logic, etl, driver, pack, check (what a check action means)
+  rust-check-exec/      the Migration check execution tool (chk_impl_exec_tool.md): Rust, apart from backend/ and app/
+    core/               the crate chkexec: the engine of a run, the output folder, its apis; its command line
     app/                the window (src-tauri/, Tauri) and its page (frontend/: React, mobx, vite, the kit)
     tests/              held against the migration check itself (python: the backend as the reference, its mock Web API)
+  rust-core/ rust-migration/ rust-check/ rust-check-input/ rust-sql2fetchxml/ rust-backend/ rust-app/
+                        the Rust version of the app, being written (dmt_impl_rust.md#the-rust-version-of-the-app)
   doc/                  these documents
 ```
