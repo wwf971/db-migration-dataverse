@@ -22,6 +22,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use dmt_core::api::{ApiContext, Registry};
+use dmt_core::app_instance::{AppInstance, instance_id_new};
+use dmt_core::home::home_dir_default;
 
 use crate::http::{RequestRead, answer_write, request_read, request_send};
 use crate::python::{PythonBackend, PythonStart, StatusFn, backend_dir_find, python_backend_start, resource_env_list};
@@ -54,36 +56,23 @@ pub struct Serve {
     pub data_dir: PathBuf,
     /// the python it passes to: the program and its version
     pub python: String,
-    /// its id in the data folder (`instance/{id}.json`, the lease: dmt/core/app_instance.py), shared with python
-    pub instance_id: String,
+    /// the window it serves, registered in the data folder (`instance/{id}.json`, the lease:
+    /// dmt_core::app_instance); python takes its id
+    pub instance: Arc<AppInstance>,
     python_backend: Arc<Mutex<PythonBackend>>,
 }
 
 impl Serve {
-    /// the python backend ended (the window closes)
+    /// no window any more: the python backend ended, the registration and the leases gone
     pub fn stop(&self) {
         self.python_backend.lock().unwrap_or_else(|poison| poison.into_inner()).stop();
+        self.instance.stop();
     }
-}
-
-/// the data folder of a backend: DMT_DATA_DIR, else ~/.config/dmt (dmt/core/home.py `home_dir`)
-pub fn data_dir_default() -> PathBuf {
-    if let Some(dir) = std::env::var_os("DMT_DATA_DIR").filter(|value| !value.is_empty()) {
-        return PathBuf::from(dir);
-    }
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
-    home.join(".config").join("dmt")
-}
-
-/// the id of a backend in its data folder, in the form python gives one (`{pid}-{milliseconds}`)
-pub fn instance_id_new() -> String {
-    let millisecond = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_millis()).unwrap_or(0);
-    format!("{}-{}", std::process::id(), millisecond % 100_000_000)
 }
 
 /// python started, then the apis served; an error says why it could not start
 pub fn serve_start(registry: Arc<Registry>, option: ServeOption) -> Result<Serve, String> {
-    let data_dir = option.data_dir.clone().unwrap_or_else(data_dir_default);
+    let data_dir = option.data_dir.clone().unwrap_or_else(home_dir_default);
     std::fs::create_dir_all(&data_dir).map_err(|error| format!("the data folder cannot be made: {} ({error})", data_dir.display()))?;
     let backend_dir = match option.backend_dir.clone() {
         Some(dir) => dir,
@@ -98,10 +87,13 @@ pub fn serve_start(registry: Arc<Registry>, option: ServeOption) -> Result<Serve
     let port = listener.local_addr().map_err(|error| error.to_string())?.port();
     let python = python_backend.python.describe();
     let python_backend = Arc::new(Mutex::new(python_backend));
+    // the window it serves: registered and beaten here, python asking the same files under the same id
+    let instance = AppInstance::start(&data_dir, &instance_id);
+    dmt_core::app_instance::write_guard_install(Arc::clone(&instance));
     let shared = Arc::new(Shared {
         registry,
         token: option.token.clone(),
-        project_root: option.project_root.clone(),
+        ctx: ApiContext { project_root: option.project_root.clone(), caller: "http".into(), home: data_dir.clone(), instance: Some(Arc::clone(&instance)) },
         python_backend: Arc::clone(&python_backend),
     });
     std::thread::Builder::new()
@@ -114,13 +106,14 @@ pub fn serve_start(registry: Arc<Registry>, option: ServeOption) -> Result<Serve
             }
         })
         .map_err(|error| error.to_string())?;
-    Ok(Serve { port, url: format!("http://{host}:{port}"), token: option.token, data_dir, python, instance_id, python_backend })
+    Ok(Serve { port, url: format!("http://{host}:{port}"), token: option.token, data_dir, python, instance, python_backend })
 }
 
 struct Shared {
     registry: Arc<Registry>,
     token: Option<String>,
-    project_root: Option<PathBuf>,
+    /// what every call answered here runs in: the project of the serve, the data folder, the window
+    ctx: ApiContext,
     python_backend: Arc<Mutex<PythonBackend>>,
 }
 
@@ -200,8 +193,11 @@ fn api_answer(shared: &Shared, request: &crate::http::Request) -> Answered {
         return json_answer(400, envelope(-1, "the parameters are a JSON object"));
     }
     if shared.registry.has(name) {
-        let ctx = ApiContext { project_root: shared.project_root.clone(), caller: "http".into() };
-        let answer = shared.registry.call(name, &param, &ctx);
+        let answer = shared.registry.call(name, &param, &shared.ctx);
+        // a case the Rust api has not: python answers the call as it came
+        if answer["code"] == json!(dmt_core::api::CODE_PASS) {
+            return python_pass(shared, request, &[("Content-Type", "application/json")]);
+        }
         return match serde_json::to_vec(&answer) {
             Ok(body) => json_answer(200, body),
             Err(error) => json_answer(500, envelope(-1, format!("the answer could not be written as JSON: {error}"))),

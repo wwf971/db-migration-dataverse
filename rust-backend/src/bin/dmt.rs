@@ -30,7 +30,7 @@ fn main() {
         Some("call") => match arg_list.get(1) {
             Some(name) => {
                 let param: Value = arg_list.get(2).filter(|text| !text.starts_with("--")).map(|text| serde_json::from_str(text).unwrap_or(Value::Null)).unwrap_or_else(|| json!({}));
-                let ctx = ApiContext { project_root: option("--project").map(PathBuf::from), caller: "cli".into() };
+                let ctx = ApiContext { project_root: option("--project").map(PathBuf::from), caller: "cli".into(), ..Default::default() };
                 let answer = registry.call(name, &param, &ctx);
                 println!("{answer}");
                 if answer["code"] == json!(0) { 0 } else { 2 }

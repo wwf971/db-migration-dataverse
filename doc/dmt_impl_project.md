@@ -32,7 +32,7 @@ A **project** is the folder of one workspace of migrations; the app calls it the
 
 ## The workspace object
 
-**Every resource of a workspace is data items of one frontend object** of its doc page, of the type `db-migration.workspace` ([dmt_core.md](dmt_core.md#where-it-is-kept)), named in the project file (`workspaceObject`; found again by its type when the line is lost) and made by the first write. `dmt/core/workspace_object.py` (`WorkspaceObject`, `project.workspace`) reads and writes it over `dmt/schema/frontend_object_write.py`:
+**Every resource of a workspace is data items of one frontend object** of its doc page, of the type `db-migration.workspace` ([dmt_core.md](dmt_core.md#where-it-is-kept)), named in the project file (`workspaceObject`; found again by its type when the line is lost) and made by the first write. `dmt/core/workspace_object.py` (`WorkspaceObject`, `project.workspace`) reads and writes it over `dmt/schema/frontend_object_write.py`; in Rust `rust-core/src/workspace.rs` (`Workspace`), over react-doc's Rust core, placing each item and wording each version as python does (a data folder of an example instance keeps a list of its own: `list_ensure` of the core):
 
 | | |
 | --- | --- |
@@ -45,11 +45,11 @@ A **project** is the folder of one workspace of migrations; the app calls it the
 
 - **The key of a resource is its id**; what it holds lies under it (`{db}.canvas.{id}`, `{plan}.scope.{s}`, `{exec}.frozen`), so a key is unique in the object and a relation is a key.
 - **The data folder of an item is where its record lies**: the partition `real`, the folder of a file opened as External inside the partition `external` (`external/{id}`: [dmt_impl_file.md](dmt_impl_file.md#external)), or the folder of an example instance inside the partition `example` (`example/small-1`, with an item list of its own: react-doc records an asset in the nearest list above it). In this tool **the partition of a record means that folder** (`records()`, `record()`: `partition`), so whatever is made from a resource is written into the same folder (`put(…, partition=self.partition)`: the readings of a database, the draft and the scopes of a plan, the execution of a plan and the plan it froze), and its run data into `run/{folder}/`. An item never leaves its folder, so the folder is the mark of an example: of which type and which instance, whatever became of the item ([dmt_impl_example.md](dmt_impl_example.md#types-and-instances)).
-- **What is answered says it**: `partition` (the data folder), `isExample`, and of an example `example: { instance, type, number }` (`folder_describe` of `dmt/core/resource.py`); a node of the graph `isExample` and `exampleInstance`.
-- **A new resource lies in the data folder of what it names** (`folder_for` of `dmt/core/isolation.py`): a pool of an example database, a migration plan of two databases of one instance, a diagram explaining an example resource go into the instance; a resource naming nothing goes into `real`. The example builds its own resources into its folder (`partition` given to a store); the apis take no folder and no `isExample`: nobody makes a resource into an example by hand.
+- **What is answered says it**: `partition` (the data folder), `isExample`, and of an example `example: { instance, type, number }` (`folder_describe` of `dmt/core/resource.py`, `rust-core/src/workspace.rs`); a node of the graph `isExample` and `exampleInstance`.
+- **A new resource lies in the data folder of what it names** (`folder_for` of `dmt/core/isolation.py`, `rust-core/src/isolation.rs`): a pool of an example database, a migration plan of two databases of one instance, a diagram explaining an example resource go into the instance; a resource naming nothing goes into `real`. The example builds its own resources into its folder (`partition` given to a store); the apis take no folder and no `isExample`: nobody makes a resource into an example by hand.
 - **Read again when changed elsewhere**: an instance remembers the times of the item lists and the entry it read, and reads the object again when another process or instance wrote since. Whether one did is looked at when this process began a write (`write_count` of `frontend_object_write`, moved by `write_guard`: at once), and for another process once in a while (`SIGNATURE_CHECK_SECOND`), never at every use: a call of the apis asks for the object hundreds of times, and looking is a scan of its folders.
 - **What a call costs is what it parses, so a file is parsed once as it stands.** The workspace is many small files (the entry of the object, the meta of every item, the document of every plan) that every call reads again: `fileio.yaml_read` keeps what it parsed by the file's time, size and identity (a file written again is another file: `text_write_atomic` renames a new one over it) and answers a copy, with the parser of libyaml where the yaml package has it; the heads of items (`item_data_read`, shared, never changed by a reader) are kept by how much they hold, so the many small ones stay beside the few large readings. A page that changed something reads again what it shows, and nothing else first: reading a migration check plan went from 170 ms to 20 ms on the example, and a refresh of the app (a dozen calls) with it.
-- The stores of the resources (`dmt/core/resource.py`: databases, connections, pools) keep the interface they had over files: `ResourceItems(project, kind)` with `id_list`, `read`, `find`, `write`, `remove`.
+- The stores of the resources (`dmt/core/resource.py`: databases, connections, pools) keep the interface they had over files: `ResourceItems(project, kind)` with `id_list`, `read`, `find`, `write`, `remove`; in Rust `rust-core/src/resource.rs` (`Store`: the connections and pools whole, of the databases what those need).
 
 ## The resources as a graph
 
@@ -106,7 +106,7 @@ The answer says of each where it lies, how many resources it holds, whether the 
 
 ## The data folder
 
-What the tool keeps for whoever uses it on a machine, outside any project (`dmt/core/home.py`): `DMT_DATA_DIR`, else `~/.config/dmt`.
+What the tool keeps for whoever uses it on a machine, outside any project (`dmt/core/home.py`; in Rust `rust-core/src/home.rs`, `project.rs`): `DMT_DATA_DIR`, else `~/.config/dmt`.
 
 ```text
 {data}/

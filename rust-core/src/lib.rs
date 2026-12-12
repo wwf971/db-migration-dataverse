@@ -3,13 +3,53 @@
 //! `dmt/schema/`, `dmt/run/`, `dmt/file/`, `dmt/util/` (doc/dmt_impl_rust.md#where-each-part-goes).
 //!
 //! ```text
-//! api       the registry: every capability an api with a name, one value in, { code, message, data } out
-//! (next)    project, workspace object, resources, data folders (isolation), app config, the lease of a
-//!           data folder, runs of an engine (journal, lock), files and packs, Excel
+//! api            the registry: every capability an api with a name, one value in, { code, message, data } out
+//! api_core       the apis of the core answered here: config/*, ui-state/*, instance/*
+//! api_project    home/get, home/workspace, project/get, update, recent/list, open, forget
+//! api_resource   connection/*, database/* (but what reaches a database or reads one), pool/*
+//! message        the log of what was asked and answered: message/list, note, stat, clear
+//! app_config     the config layers of a workspace (react-doc's stack): app-config/get, set, layer/create, update
+//! fileio         files written whole or not at all, as python writes them (YAML, JSON)
+//! process        whether a process lives
+//! home           the data folder, the folder of the input workspace
+//! config         config.yaml: the settings a person chooses
+//! ui_state       ui-state.json: the shape the app was left in
+//! app_instance   the windows of a data folder: one writes an area at a time (the lease)
+//! ids            ids and times, as python gives them
+//! project        a workspace's folder and file; the workspaces the data folder knows
+//! workspace      the workspace object on react-doc's core: its data folders, its items read and written
+//! isolation      example data relates only to itself: every write checked, a new resource's folder
+//! rank           the order a person gives a list
+//! resource       connections, pools, databases (what the others need of them), secrets
+//! (next)         project, workspace object, resources, data folders (isolation), app config, runs of an
+//!                engine (journal, lock), files and packs, Excel
 //! ```
 
 pub mod api;
+pub mod api_core;
+pub mod app_config;
+pub mod api_project;
+pub mod api_resource;
+pub mod app_instance;
+pub mod config;
+pub mod fileio;
+pub mod home;
+pub mod ids;
+pub mod isolation;
+pub mod message;
+pub mod process;
+pub mod project;
+pub mod rank;
+pub mod resource;
+pub mod ui_state;
+pub mod workspace;
 
+/// the apis of the core, added to the registry of the backend
+pub fn api_register(registry: &mut api::Registry) {
+    api_core::api_register(registry);
+    api_project::api_register(registry);
+    api_resource::api_register(registry);
+    message::api_register(registry);
+    app_config::api_register(registry);
+}
 pub use dmt_base::error;
-// react-doc's files: the workspace object, the config object (react-doc-core-rust, doc/core_embed.md there)
-use react_doc_core as _;

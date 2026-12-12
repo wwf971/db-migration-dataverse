@@ -14,7 +14,8 @@ Why: the machine needs no python (today: python 3.8+ with pyyaml, requests and o
 ```text
 Cargo.toml              the workspace: its members, the libraries by name, the release profile
 rust-common/            what more than one Rust program of the repository uses
-  base/                 dmt-base     errors and their codes, values, GUIDs, YAML read as values
+  base/                 dmt-base     errors and their codes, values, GUIDs, YAML read as values, YAML and
+                                     JSON written as python writes them
   logic/                dmt-logic    AND / OR / NOT
   etl/                  dmt-etl      the operators of a value, values compared, row filters
   driver/               dmt-driver   connections, sign-in, the Dataverse Web API, how much is asked at once
@@ -43,7 +44,7 @@ A library goes into `rust-common/` when **more than one Rust program of the repo
 
 | crate | what | its python counterpart |
 | --- | --- | --- |
-| `dmt-base` | `error` (the codes: -1 invalid, -2 not found, -3 conflict, -4 refused, -5 external), `value`, `guid`, `yaml` | `dmt/core/error.py`, parts of `dmt/util/` |
+| `dmt-base` | `error` (the codes: -1 invalid, -2 not found, -3 conflict, -4 refused, -5 external; and data), `value`, `guid`, `yaml`; `yaml_dump` and `json_text`: a file written with the very text python gives it (PyYAML's `safe_dump` with the options of `fileio.yaml_dump`, `json.dumps`) | `dmt/core/error.py`, parts of `dmt/util/` (`fileio.py`) |
 | `dmt-logic` | logic expressions | `dmt/logic/` |
 | `dmt-etl` | operators, comparisons, row filters | `dmt/etl/` (`etl_op.yaml` declares the operators: both read it) |
 | `dmt-driver` | the driver of the Dataverse Web API, sign-in (none, bearer, basic, NTLM, an app of Entra ID, a person's account), throughput | `dmt/driver/` (python has more drivers: the local database, FetchXML paging) |
@@ -109,7 +110,7 @@ rust-backend/src/serve.rs    dmt serve: OPTIONS, GET /health and /tutorial/… (
 
 What python answers is given back as it came (its status, its body, its type), so a refusal of python is a refusal of the serve. A python that died is said (`-5`, the app to be started again), never waited on.
 
-**Two processes on one data folder are one window to the lease** (settled 2026-12-13, before any api that writes is ported). The Rust serve makes the id of its window (`{pid}-{milliseconds}`, the form python gives one) and starts python with it, `DMT_INSTANCE_ID`, and with its own process, `DMT_INSTANCE_PID` (`dmt/core/app_instance.py`): python registers in `{data}/instance/` under that id, naming the Rust process, and answers `instance/state`, `instance/take` as before; so the lease one of them takes is the other's too, and the registration turns stale once the Rust process is gone. Python watches that process and ends when it is gone, however it went (`_parent_watch`, every 2 s), saying it is no window any more. When Rust answers `instance/*` and writes, it reads and beats the same files under the same id (its counterpart of `app_instance.py` in `rust-core`, step 2), and python stops beating.
+**Two processes on one data folder are one window to the lease** (settled 2026-12-13, before any api that writes was ported). The Rust serve registers its window in `{data}/instance/` and beats it (`rust-core/src/app_instance.rs`, the files of `dmt/core/app_instance.py`, byte for byte), answers `instance/state` and `instance/take`, and asks the lease before every write of react-doc's files (the guard of react-doc's core: `write_guard_install`, the workspace of the call said by the registry). It starts python with its id, `DMT_INSTANCE_ID`, and its process, `DMT_INSTANCE_PID`: python registers nothing, takes that id for every write it asks the lease for, and ends when that process is gone, however it went (`_parent_watch`, every 2 s); the registration of a Rust backend killed turns stale like any other.
 
 **A call sees what was written before it, by whichever process**: python looks at the objects it keeps read again at the start of every api call (`call_begin` of `dmt/core/workspace_object.py`, from `api_call`), so what Rust wrote is read by the next call python answers, and Rust reads what it needs from the files at each call.
 
@@ -128,6 +129,7 @@ What python answers is given back as it came (its status, its body, its type), s
 
   A backend the adapter starts serves one environment (the variables `DMT_*` when a call is made): a test naming its own data folder is answered by a backend of that folder, the last three kept. After each call, what the tests' own process keeps read is looked at again (`call_begin`).
 - **A test that reaches into python itself between its calls** (a function of the tool patched, a plugin declared in its process, a local database changed in its memory) is marked `@in_process` (`tests/backend_http.py`): its calls stay in its process whatever the backend. Marked: `test_plugin` (`PluginCase`), `test_option_set_excel` (`scan` and three tests), `test_er_diagram_html` (`choice_scan`), `test_plugin_table_compare` (one test), `test_resource` (one test of `TestCanvas`). What they test is written again in Rust beside the part when it is ported.
+- **Where Rust answers itself, one story told to both**: `tests.test_rust_parity` runs the same calls on two copies of one workspace, python in its process and the Rust serve, and holds every answer and every file left (the data of each item, its versions and their notes, the secrets) the same, times and the ids each made itself put aside. A part ported gets its story there.
 - **The transport itself**: `tests.test_transport` (`TestRustServe`) holds the Rust serve to python's answers (every refusal, the preflight, the list of apis), and checks that the two processes are one window and that python ends with the Rust one; skipped when the Rust backend is not built.
 - **Every Rust part has its own tests** (`cargo test --workspace`), what is pure first.
 - **A comparison where the two can part**: one input run by both, every result the same, as `rust-check-exec/tests/reference_test.py` does for a check. The files written are compared too, ids and times put aside.
@@ -167,13 +169,14 @@ told to the page     window.__dmtAppEvent(name, value): status, window-bounds, f
 | the example builder (`dmt/example/`) | a module per type of example, loaded by name: a table of builders in Rust |
 | tsql2csharp, tsql2javascript | their tests compile and run what they write (dotnet, node): kept as they are, run against the Rust writer |
 | the doc page of a workspace (`dmt/docpage/`) | `react-doc dev` is node: it stays a process the backend starts, until react-doc's own Rust core serves doc pages |
+| YAML read | python reads YAML 1.1 (PyYAML), Rust YAML 1.2 (serde_yaml): a plain `1e3`, `0o7` written by a person is a text to python and a number to Rust. What the tools write is quoted where the two would differ (`yaml_dump`); a file a person wrote may not be |
 
 ## The order of the work
 
 Each step leaves the app working whole (Electron over the Rust backend, python answering the rest), with every test passing. **The status of each step is kept here**, in the table at the end.
 
 1. **`dmt serve` and passing on** (`rust-backend`): the http transport as python's, python started beside it and every call it does not answer passed to it; the lease of the two settled; Electron started over it (`DMT_BACKEND=rust`); the adapter of the python tests. From here on, every port is a set of apis moved.
-2. **The core** (`rust-core`): the project, the workspace object on react-doc-core, resources and their secrets, data folders and their isolation, the app config, ui state, the lease; then the apis every tool has (`project/*`, `config/*`, resources, files, packs, messages).
+2. **The core** (`rust-core`): the project, the workspace object on react-doc-core, resources and their secrets, data folders and their isolation, the app config, ui state, the lease; then the apis every tool has (`project/*`, `config/*`, the base resources, messages). What covers every kind of every tool moves with the tools, as each is ported, since it names their kinds: the graph of a workspace (`project/graph`), renaming by path (`resource/rename`), the list of data folders and the examples (`data/folder/list`, `example/*`), files and packs (`file/*`, `pack/*`).
 3. **The migration check** (`rust-check`), on `rust-common/check` and the engine of runs (`dmt/run/` ported into `rust-core`): from then on **one writing of what a check action means**, used by the check of the app and by the Migration check execution tool; `reference_test.py` then holds the python check of the app to Rust until python is gone.
 4. **SQL to FetchXML** (`rust-sql2fetchxml`): self-contained, ~7 000 lines with many tests (`test_sql2fetchxml*`, `test_tsql2csharp`, `test_tsql2javascript`).
 5. **Migration check input** (`rust-check-input`): its format is in `rust-common/check` already; its workspace, versioned plans, packs, workbooks.
@@ -203,9 +206,12 @@ node rust-app/script-build/run-build.js win                     # what is delive
 | part | state |
 | --- | --- |
 | `rust-common/` (base, logic, etl, driver, pack, check) | moved out of the Migration check execution tool, used by it; tested |
-| `rust-core`: the api registry | built, tested |
+| `rust-core`: the api registry | built, tested: the parameters checked as python checks them; `pass_on` (a case an api has not written yet is answered by python) |
 | `rust-backend`: `registry()`, `dmt call`, `dmt list` | built |
 | `rust-backend`: `dmt serve`, passing on, the lease of the two, the adapter of the python tests | built (step 1, 2026-12-13): the python tests pass through it (the marked ones in their own process); Electron runs over it (`DMT_BACKEND=rust`) |
-| `rust-core`: project, workspace object, resources, config, lease, runs, files | not started (step 2: next) |
+| `rust-core`: the data folder (step 2, first part) | answered in Rust: `config/*` (`config.rs`), `ui-state/*` (`ui_state.rs`), `instance/*` (`app_instance.rs`: the Rust backend registers the window), `home/get`, `home/workspace` (a new workspace passed on), `project/get`, `update`, `recent/list`, `open`, `forget` (`project.rs`); files written as python writes them (dmt-base `yaml_dump`, `json_text`: PyYAML's and `json.dumps`'s text, held to PyYAML by its tests) |
+| `rust-core`: the workspace object and the resources (step 2, second part) | the workspace object read and written on react-doc's Rust core (`workspace.rs`: its data folders, an item placed and its versions worded as python does, a write passed on into a file opened as External), isolation (`isolation.rs`: the kinds Rust writes declared there), ranks and the order of a list (`rank.rs`), connections, pools and secrets (`resource.rs`): `connection/method/list`, `list`, `get`, `create`, `update`, `move`, `secret/set`, `remove`; `pool/list`, `get`, `create`, `update`, `remove`, `account/add`. Held to python by `tests.test_rust_parity` (one story told to both, every answer and every file the same) |
+| `rust-core`: databases, messages, the config of a workspace (step 2, third part) | `database/list`, `get`, `create`, `update`, `bind`, `move`, `remove`, `connection/add`, `connection/remove` (a database answers the summaries of its readings the entry keeps; scans, canvases, the readings themselves are python's until step 6; passed on: a database made with an API system named, the first `database/get` making the canvas of option sets listed before); `message/list`, `note`, `stat`, `clear` (`message.rs`); `app-config/get`, `set`, `layer/create`, `layer/update` (`app_config.rs`, the stack of react-doc's Rust core). Each held to python by its story in `tests.test_rust_parity` |
+| `rust-core`: the graph, renaming, data folders and examples, files and packs, runs | with the tools they name (step 2's last lines) |
 | `rust-check`, `rust-sql2fetchxml`, `rust-check-input`, `rust-migration` | empty: every api answered by python |
 | `rust-app` | the window: `window.dmtApp` as Electron's preload, the small window of the start, the title line as Electron's, the build targets, the data folder, the window kept; built for Windows and delivered into `rust/` (`launch-dev dmt-win rust`); what is left: [dmt_impl_TODO.md](dmt_impl_TODO.md#the-rust-version) |

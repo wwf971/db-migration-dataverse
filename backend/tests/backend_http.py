@@ -92,8 +92,12 @@ def _start(kind: str) -> Tuple[subprocess.Popen, str, str]:
         except ValueError:
             continue
         if event.get('event') == 'ready':
-            # what it says after is read, so it never waits on a full pipe
-            threading.Thread(target=lambda: [None for _ in process.stdout], daemon=True).start()
+            # what it says after is read, so it never waits on a full pipe; closed when it ends
+            def drain(stream=process.stdout):
+                for _ in stream:
+                    pass
+                stream.close()
+            threading.Thread(target=drain, daemon=True).start()
             return process, event['url'], token
     process.wait(timeout=10)
     raise RuntimeError(f'{ENV_BACKEND}={kind}: the backend ended before it was ready (code {process.returncode}): {" ".join(command)}')

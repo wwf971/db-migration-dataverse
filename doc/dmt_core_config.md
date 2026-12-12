@@ -31,7 +31,7 @@ final = the declared defaults ◀ shared/team ◀ local/main           (later wi
 - A value is taken only for a **declared key**, of its type; anything else is a problem of the layer (stale, wrong type), shown and never used, so the layer below gives the value.
 - **What each key is and where its value came from** is answered with the value (`sourceByKey`: the layer, or the default).
 
-The rules are react-doc's (package `app-config`, `doc/README.md`): the page and the tool stack alike; the tool mirrors them in `dmt/core/app_config.py`, checked against the cases the package ships with (`app-config-case.json`).
+The rules are react-doc's (package `app-config`, `doc/README.md`): the page and the tool stack alike; the tool mirrors them in `dmt/core/app_config.py`, checked against the cases the package ships with (`app-config-case.json`); its Rust version (`rust-core/src/app_config.rs`) takes them from react-doc's Rust core, held to the same cases, so a problem of a layer is said in react-doc's words there.
 
 ## The keys
 

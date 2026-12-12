@@ -25,6 +25,7 @@ pub mod serve;
 /// the registry of every tool of the app
 pub fn registry() -> Registry {
     let mut registry = Registry::new();
+    dmt_core::api_register(&mut registry);
     dmt_migration::api_register(&mut registry);
     dmt_check_tool::api_register(&mut registry);
     dmt_check_input::api_register(&mut registry);

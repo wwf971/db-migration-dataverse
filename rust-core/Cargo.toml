@@ -1,11 +1,20 @@
 [package]
 name = "dmt-core"
-description = "The core of the Rust version of db-migration-tool: the api registry and its answers; then the project, the workspace object, the resources, the data folders, the config, the lease, the runs"
+description = "The core of the Rust version of db-migration-tool: the api registry and its answers; the data folder, its config, the remembered shape of the app, the lease of its windows; then the project, the workspace object, the resources, the runs"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
 dmt-base.workspace = true
+chrono.workspace = true
+regex.workspace = true
 serde_json.workspace = true
 # react-doc's files: the workspace object, the config object (react-doc-core-rust, doc/core_embed.md there)
 react-doc-core.workspace = true
+
+# whether a process lives (process.rs)
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

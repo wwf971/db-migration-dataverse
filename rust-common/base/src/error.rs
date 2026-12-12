@@ -2,6 +2,7 @@
 //! db-migration-tool use (doc/dmt_impl_api.md#answers): an api answers `{ code, message, data }`,
 //! code 0 a success, a negative code what kind of refusal.
 
+use serde_json::Value;
 use std::fmt;
 
 pub const CODE_OK: i32 = 0;
@@ -20,13 +21,21 @@ pub const CODE_EXTERNAL: i32 = -5;
 pub struct Error {
     pub code: i32,
     pub message: String,
+    /// what the answer carries beside the message (null mostly): what was found in the way, a trace
+    pub data: Value,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
     pub fn new(code: i32, message: impl Into<String>) -> Self {
-        Error { code, message: message.into() }
+        Error { code, message: message.into(), data: Value::Null }
+    }
+
+    /// the same refusal, carrying data in its answer
+    pub fn with_data(mut self, data: Value) -> Self {
+        self.data = data;
+        self
     }
 }
 

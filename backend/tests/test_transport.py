@@ -152,25 +152,41 @@ class TestRustServe(unittest.TestCase):
 
     def test_the_two_processes_are_one_window_and_python_ends_with_it(self):
         import os
+        import subprocess
         import time
         from dmt.util.process import pid_alive
-        status, raw = self.request('POST', '/api/instance/state', json.dumps({'target': 't', 'name': 'T'}).encode(), {'X-Dmt-Token': self.token})
+        token = {'X-Dmt-Token': self.token}
+        status, raw = self.request('POST', '/api/instance/state', json.dumps({'target': 't', 'name': 'T'}).encode(), token)
         state = json.loads(raw)['data']
-        # the id the Rust backend gave, the file naming its process: whichever of the two writes holds the one lease
+        # the Rust backend registers the window and holds the lease; python takes its id, so a write of either asks the one lease
         self.assertTrue(state['isHolder'])
         self.assertEqual(state['id'].split('-')[0], str(self.process.pid))
         with open(os.path.join(self.data_dir, 'instance', state['id'] + '.json'), encoding='utf-8') as f:
-            self.assertEqual(json.load(f)['pid'], self.process.pid)
+            self.assertEqual({key: value for key, value in json.load(f).items() if key in ('pid', 'target', 'name', 'area')}, {'pid': self.process.pid, 'target': 't', 'name': 'T', 'area': 'data'})
         with open(os.path.join(self.data_dir, 'instance', 'lease.json'), encoding='utf-8') as f:
             self.assertEqual(json.load(f)['id'], state['id'])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.data_dir, 'instance'))), sorted([state['id'] + '.json', 'lease.json']))
+        python_pid = None
+        if sys.platform != 'win32':
+            line_list = subprocess.run(['ps', '-A', '-o', 'pid=,ppid=,command='], capture_output=True, text=True).stdout.splitlines()
+            python_pid = next(int(line.split()[0]) for line in line_list if line.split()[1] == str(self.process.pid) and 'dmt serve' in line)
         self.process.kill()
         self.process.wait()
-        # python sees it gone and ends, saying it is no window any more
+        # python sees it gone and ends
         deadline = time.time() + 10
-        while time.time() < deadline and os.listdir(os.path.join(self.data_dir, 'instance')):
+        while python_pid and time.time() < deadline and pid_alive(python_pid):
             time.sleep(0.2)
-        self.assertEqual(os.listdir(os.path.join(self.data_dir, 'instance')), [])
-        self.assertFalse(pid_alive(self.process.pid))
+        self.assertFalse(python_pid and pid_alive(python_pid))
+        # its window turned stale: another taking the data folder takes the lease, and finds no other window
+        from dmt.core.app_instance import AppInstance
+        other = AppInstance(self.data_dir)
+        other.start()
+        try:
+            again = other.state('data')
+            self.assertEqual((again['isHolder'], again['otherList']), (True, []))
+            self.assertFalse(os.path.exists(os.path.join(self.data_dir, 'instance', state['id'] + '.json')))
+        finally:
+            other.stop()
 
 
 class TestStdioEnvelope(unittest.TestCase):

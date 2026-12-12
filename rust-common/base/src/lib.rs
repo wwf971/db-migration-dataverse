@@ -3,13 +3,17 @@
 //! compared, ids, YAML read as values.
 //!
 //! ```text
-//! error   Error { code, message }, the codes (-1 invalid … -5 external), Result
+//! error   Error { code, message, data }, the codes (-1 invalid … -5 external), Result
 //! value   texts, numbers and truths read out of values; rows; canonical JSON for hashes
 //! guid    GUIDs as Dataverse writes them
 //! yaml    yaml_read, yaml_value, format_number_of
+//! yaml_dump  a value written as the python backend writes YAML (PyYAML's safe_dump), byte for byte
+//! json_text  a value written as the python backend writes JSON (json.dumps), byte for byte
 //! ```
 
 pub mod error;
 pub mod guid;
+pub mod json_text;
 pub mod value;
 pub mod yaml;
+pub mod yaml_dump;

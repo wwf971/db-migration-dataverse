@@ -7,3 +7,5 @@ edition.workspace = true
 [dependencies]
 serde_json.workspace = true
 serde_yaml.workspace = true
+# the rules PyYAML reads a plain text by (yaml_dump)
+regex.workspace = true

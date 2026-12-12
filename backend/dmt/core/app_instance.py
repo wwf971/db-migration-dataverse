@@ -31,9 +31,10 @@ command line or of stdio is not one either: only dmt serve registers (instance_s
 
 **A python backend started by the Rust one is one window with it** (doc/dmt_impl_rust.md#passing-on): the
 Rust dmt serve passes it the calls it does not answer itself, and both work on the same data folder. It
-says so by DMT_INSTANCE_ID (the id it gave) and DMT_INSTANCE_PID (its process): this backend registers
-under that id and names that process, so whichever of the two writes holds the one lease, the registration
-is stale once the Rust backend is gone, and this one ends with it (instance_start watches it).
+says so by DMT_INSTANCE_ID (the id it gave) and DMT_INSTANCE_PID (its process): the Rust backend registers
+the window and beats it, answers instance/state and instance/take (rust-core/src/app_instance.rs, the same
+files), and this one registers nothing: it takes that id, so a write of either asks the one lease, and it
+ends when that process is gone (instance_start watches it).
 """
 from __future__ import annotations
 
@@ -106,8 +107,10 @@ class AppInstance:
 
     def __init__(self, home: str):
         self.dir = os.path.join(home, FOLDER)
-        # one window with the Rust backend that started this one: its id, its process (the head of the module)
+        # one window with the Rust backend that started this one: its id, its process (the head of the module);
+        # the registration is that backend's
         self.parent_pid = _parent_pid()
+        self.is_registered_by_parent = bool(os.environ.get(ENV_INSTANCE_ID))
         self.id = os.environ.get(ENV_INSTANCE_ID) or f'{os.getpid()}-{int(time.time() * 1000) % 100000000}'
         self.pid = self.parent_pid or os.getpid()
         self.target = ''
@@ -125,6 +128,8 @@ class AppInstance:
         return os.path.join(self.dir, LEASE_FILE_BY_AREA[area])
 
     def beat(self) -> None:
+        if self.is_registered_by_parent:
+            return
         _json_write(self.file, {'id': self.id, 'pid': self.pid, 'target': self.target, 'name': self.name, 'area': self.area, 'timeStart': self.time_start, 'timeBeat': time.time()})
 
     def _beat_loop(self) -> None:
@@ -136,15 +141,17 @@ class AppInstance:
 
     def start(self) -> None:
         # registered; a lease is taken when its window first asks for the area it shows (state): a backend
-        # does not know before which workspace its window shows
-        self.beat()
-        threading.Thread(target=self._beat_loop, daemon=True).start()
+        # does not know before which workspace its window shows. One started by the Rust backend is
+        # registered by it
+        if not self.is_registered_by_parent:
+            self.beat()
+            threading.Thread(target=self._beat_loop, daemon=True).start()
         if self.parent_pid:
             threading.Thread(target=self._parent_watch, daemon=True).start()
 
     def _parent_watch(self) -> None:
         """started by the Rust backend: it ends when that one is gone, however it went (a window closed, a
-        process killed), saying it is no window any more"""
+        process killed); the registration of that window, turned stale, is removed by whoever finds it"""
         while not self._stop.wait(PARENT_CHECK_SECOND):
             if not pid_alive(self.parent_pid):
                 self.stop()
@@ -152,6 +159,9 @@ class AppInstance:
 
     def stop(self) -> None:
         self._stop.set()
+        if self.is_registered_by_parent:
+            # the registration and the lease are the Rust backend's: it removes them, or they turn stale
+            return
         path_list = [self.file]
         for area in LEASE_FILE_BY_AREA:
             if (_json_read(self.lease_file(area)) or {}).get('id') == self.id:

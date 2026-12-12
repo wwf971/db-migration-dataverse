@@ -106,7 +106,7 @@ impl Api {
     pub fn call(&self, name: &str, param: &Value) -> Value {
         match self.dispatch(name, param) {
             Ok(data) => json!({ "code": CODE_OK, "message": "", "data": data }),
-            Err(Error { code, message }) => json!({ "code": code, "message": message, "data": null }),
+            Err(Error { code, message, .. }) => json!({ "code": code, "message": message, "data": null }),
         }
     }
 

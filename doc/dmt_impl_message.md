@@ -37,7 +37,7 @@
 
 ## The log
 
-`message/message.jsonl` of the project (`dmt/core/message.py`, `MessageStore`): one message per line, appended, never rewritten; a line cut short by a process that died is passed over. **It is kept on disk for good, until a person empties it**: `message/stat` answers how much it holds (`{ count, byteCount, file }`), and `message/clear { keep? }` removes every message, or all but the latest `keep`, to give the room back (the file is written anew by rename). What is removed is gone: the app says so before it does it. `message/list { target?, thread?, limit }` answers the latest, oldest first: all of them, those sent to a resource and to what it holds (a path and the paths under it), or those of one thread.
+`message/message.jsonl` of the project (`dmt/core/message.py`, `MessageStore`; in Rust `rust-core/src/message.rs`, which answers `message/list`, `note`, `stat`, `clear`, the actions staying python's): one message per line, appended, never rewritten; a line cut short by a process that died is passed over. **It is kept on disk for good, until a person empties it**: `message/stat` answers how much it holds (`{ count, byteCount, file }`), and `message/clear { keep? }` removes every message, or all but the latest `keep`, to give the room back (the file is written anew by rename). What is removed is gone: the app says so before it does it. `message/list { target?, thread?, limit }` answers the latest, oldest first: all of them, those sent to a resource and to what it holds (a path and the paths under it), or those of one thread.
 
 ## Actions
 

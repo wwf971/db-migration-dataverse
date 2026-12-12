@@ -953,6 +953,7 @@ dependencies = [
 name = "dmt-base"
 version = "0.1.0"
 dependencies = [
+ "regex",
  "serde_json",
  "serde_yaml",
 ]
@@ -998,9 +999,13 @@ dependencies = [
 name = "dmt-core"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "dmt-base",
+ "libc",
  "react-doc-core",
+ "regex",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

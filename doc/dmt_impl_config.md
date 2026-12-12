@@ -32,10 +32,10 @@ What the file may hold is declared in one place, `backend/dmt/core/config_settin
 
 | reader | when | what it reads |
 | --- | --- | --- |
-| `dmt/core/config.py` (`config_get`, `config_update`) | the backend, at run time | every setting |
+| `dmt/core/config.py` (`config_get`, `config_update`); in Rust `rust-core/src/config.rs`, which answers `config/get` and `config/update` of the Rust backend ([dmt_impl_rust.md](dmt_impl_rust.md)) | the backend, at run time | every setting |
 | `app/script-build/app-config.js` (`appConfigRead`) | the build of the app (`vite.config.mjs`), before any backend runs | every setting; the build uses `reactDoc` |
 
-A type is one both readers check (`TYPE_CHECK` in each): `boolean`, `text`, `path-list` (a list of non-empty folder paths), or `source-list` (a list of places: each a url, a folder or a file path). A new setting is a line in the declaration and a section of this document; a new type is a check in both readers. The build reads the data folder a run from the checkout uses (`DMT_DATA_DIR`, else `{repository}/data`); the backend CLI run on its own, without `DMT_DATA_DIR`, reads `~/.config/dmt`.
+A type is one every reader checks (`TYPE_CHECK` in each, `type_check` in Rust): `boolean`, `text`, `path-list` (a list of non-empty folder paths), or `source-list` (a list of places: each a url, a folder or a file path). A new setting is a line in the declaration and a section of this document; a new type is a check in both readers. The build reads the data folder a run from the checkout uses (`DMT_DATA_DIR`, else `{repository}/data`); the backend CLI run on its own, without `DMT_DATA_DIR`, reads `~/.config/dmt`.
 
 | setting | type | default |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ A missing or empty file uses defaults and is not created by a read. Unknown keys
 
 ## Remembered state
 
-**The app is as the reader left it**: started again, its window has the size and the place it had, its panes the sizes they were dragged to, the side panel the kinds folded, a table the column widths given, the tool sql2fetchxml the translation mode chosen. Each build target ([Build targets](dmt_impl_build.md#build-targets)) has its own, in one file of the data folder (`dmt/core/ui_state.py`):
+**The app is as the reader left it**: started again, its window has the size and the place it had, its panes the sizes they were dragged to, the side panel the kinds folded, a table the column widths given, the tool sql2fetchxml the translation mode chosen. Each build target ([Build targets](dmt_impl_build.md#build-targets)) has its own, in one file of the data folder (`dmt/core/ui_state.py`; in Rust `rust-core/src/ui_state.rs`, reading the same declaration):
 
 ```text
 {data}/ui-state.json
@@ -163,7 +163,7 @@ Before the data folder kept the shape, the browser of the app did (`localStorage
 
 ### What it is now
 
-**One window writes an area at a time: the one holding the lease of that area** (`dmt/core/app_instance.py`, `view/InstanceCover.jsx`). **The areas are the workspaces of the tools (`data`) and the workspace of Migration check input (`input`)**, which share no file ([chk_impl_input.md](chk_impl_input.md#the-input-workspace)): a window of the input tool and a window of the tools work at once, neither covered (the user, 2026-12-07: the input tool works independently). Another solution may take its place later (a lock per workspace, writes merged instead of refused); what is required stays.
+**One window writes an area at a time: the one holding the lease of that area** (`dmt/core/app_instance.py`, in Rust `rust-core/src/app_instance.rs`; `view/InstanceCover.jsx`). **The areas are the workspaces of the tools (`data`) and the workspace of Migration check input (`input`)**, which share no file ([chk_impl_input.md](chk_impl_input.md#the-input-workspace)): a window of the input tool and a window of the tools work at once, neither covered (the user, 2026-12-07: the input tool works independently). Another solution may take its place later (a lock per workspace, writes merged instead of refused); what is required stays.
 
 ```text
 {data}/instance/{id}.json           a backend serving a window: { id, pid, target, name, area, timeStart, timeBeat },
@@ -188,6 +188,6 @@ Before the data folder kept the shape, the browser of the app did (`localStorage
 - What is guarded: the frontend objects (every resource, the config layers, the queries kept). Not guarded: `ui-state.json`, which is written per build target (two windows of one executable share it: the last shape written wins, which loses no data); the message log, appended a line at a time.
 - A run of an execution is a process of its own (`python -m dmt mig-exec run …`), not a window: it registers nowhere and is never refused. It writes its own run folder, and the items of its execution, which no window writes while it runs.
 - Only `dmt serve` registers: the command line and `dmt stdio` work as before, on a data folder a window may have open (a person using both is told nothing).
-- **The Rust backend and the python backend it starts are one window** ([dmt_impl_rust.md](dmt_impl_rust.md#passing-on)): the Rust `dmt serve` passes python the calls it does not answer, both on the same data folder. It gives python its id and its process (`DMT_INSTANCE_ID`, `DMT_INSTANCE_PID`): python registers under that id and names that process, so whichever of the two writes holds the one lease, the registration turns stale once the Rust backend is gone, and python, seeing it gone, ends (`_parent_watch`).
+- **The Rust backend and the python backend it starts are one window** ([dmt_impl_rust.md](dmt_impl_rust.md#passing-on)): the Rust `dmt serve` passes python the calls it does not answer, both on the same data folder. The Rust one registers the window, beats it and answers `instance/state` and `instance/take`; it gives python its id and its process (`DMT_INSTANCE_ID`, `DMT_INSTANCE_PID`), and python registers nothing, takes that id for every write it asks the lease for, and ends when that process is gone (`_parent_watch`); the registration of a Rust backend killed turns stale like any other.
 - **A call sees what another process wrote before it**: an object a backend keeps read is looked at again at the start of every api call (`call_begin` of `dmt/core/workspace_object.py`, called by `api_call`), besides every 50 ms; what the Rust backend writes is read by the next call python answers.
 
