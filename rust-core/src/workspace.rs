@@ -362,6 +362,80 @@ impl Workspace {
         Ok(json!({ "key": key, "versionId": head_after, "isChanged": head_after.as_deref() != Some(head_before.as_str()) }))
     }
 
+    /// the versions of an item, the head first, as python lists them: [{ versionId, time, note, size, hash,
+    /// isHead, isLocked, versionIdPrevList, alias? }]
+    pub fn version_list(&self, key: &str) -> Vec<Value> {
+        let Some(meta) = self.record(key).and_then(|record| record.meta.as_ref()) else { return Vec::new() };
+        meta.version_list
+            .iter()
+            .rev()
+            .map(|one| {
+                let mut out = Map::new();
+                out.insert("versionId".into(), json!(one.version_id));
+                out.insert("time".into(), json!(one.time));
+                out.insert("note".into(), json!(one.note));
+                out.insert("size".into(), json!(one.size));
+                out.insert("hash".into(), json!(one.hash));
+                out.insert("isHead".into(), json!(one.version_id == meta.version_id_head));
+                out.insert("isLocked".into(), json!(one.is_locked));
+                out.insert("versionIdPrevList".into(), json!(one.version_id_prev_list));
+                if let Some(alias) = one.alias.as_ref().filter(|alias| !alias.is_empty()) {
+                    out.insert("alias".into(), json!(alias));
+                }
+                Value::Object(out)
+            })
+            .collect()
+    }
+
+    /// the data of one version of an item (the head without one)
+    pub fn data_of_version(&self, key: &str, version_id: Option<&str>) -> Result<Value> {
+        let record = self.record(key).ok_or_else(|| not_found(format!("the workspace has no item {key}")))?;
+        let (Some(item_dir), Some(meta)) = (&record.item_dir, &record.meta) else { return Err(not_found(format!("the workspace has no item {key}"))) };
+        let chosen = version_id.filter(|one| !one.is_empty()).unwrap_or(&meta.version_id_head).to_string();
+        let file = item_dir.join(format!("{chosen}.{}", if meta.file_ext.is_empty() { "yaml" } else { &meta.file_ext }));
+        let text = std::fs::read_to_string(&file).map_err(|_| not_found(format!("the item {key} has no version {chosen}")))?;
+        if text.trim().is_empty() {
+            return Ok(json!({}));
+        }
+        if file.extension().is_some_and(|ext| ext == "json") {
+            return serde_json::from_str(&text).map_err(|error| invalid(format!("the asset {key} cannot be read: {error}")));
+        }
+        dmt_base::yaml::yaml_read(&text).map_err(|error| invalid(format!("the asset {key} cannot be read: {}", error.message)))
+    }
+
+    fn object_of_write(&self, key: &str) -> Result<ObjectFrontend> {
+        let record = self.record(key).ok_or_else(|| not_found(format!("the workspace has no item {key}")))?;
+        if folder_is_external(&record.folder) {
+            return Err(pass_on("a write into the folder of a file opened as External"));
+        }
+        self.object.clone().ok_or_else(|| not_found(format!("the workspace has no item {key}")))
+    }
+
+    /// another version made the head of an item
+    pub fn head_set(&mut self, key: &str, version_id: &str) -> Result<()> {
+        self.object_of_write(key)?.version_head_set(key, version_id).map_err(core_error)?;
+        self.reread()
+    }
+
+    /// a version of an item kept as it was (locked: never rewritten in place, never removed), or no longer
+    pub fn version_lock_set(&mut self, key: &str, version_id: &str, is_locked: bool) -> Result<()> {
+        self.object_of_write(key)?.version_lock_set(key, version_id, is_locked).map_err(core_error)?;
+        self.reread()
+    }
+
+    /// the alias of a version of an item given ('' or None: taken away), changing nothing of the version
+    pub fn version_alias_set(&mut self, key: &str, version_id: &str, alias: Option<&str>) -> Result<()> {
+        self.object_of_write(key)?.version_alias_set(key, version_id, alias.unwrap_or("")).map_err(core_error)?;
+        self.reread()
+    }
+
+    /// whether a key lies in a file opened as External: the resource of the file, or a part of it (a key
+    /// not written yet is of the file of the resource it is under)
+    pub fn is_external(&self, key: &str) -> bool {
+        let record = self.record(key).or_else(|| self.record(key.split('.').next().unwrap_or("")));
+        record.is_some_and(|record| folder_is_external(&record.folder))
+    }
+
     /// the metadata of the entry of the object (what the tool keeps beside the items: the summaries of
     /// the readings of each database); empty while the object is not made
     pub fn metadata(&self) -> Result<Map<String, Value>> {

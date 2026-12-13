@@ -11,3 +11,5 @@ serde_json.workspace = true
 dmt-check.workspace = true
 dmt-driver.workspace = true
 dmt-logic.workspace = true
+dmt-etl.workspace = true
+regex.workspace = true

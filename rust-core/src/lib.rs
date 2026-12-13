@@ -21,6 +21,9 @@
 //! isolation      example data relates only to itself: every write checked, a new resource's folder
 //! rank           the order a person gives a list
 //! resource       connections, pools, databases (what the others need of them), secrets
+//! schema         the neutral form of a database schema, indexed; the active reading of a database
+//! suggest        names compared, the columns of two tables matched (proposed, never decided)
+//! plan           what every plan shares: its tables in versions, what it depends on, option set mappings
 //! run            the engine of runs: an instance's journal, lock and state, steps and tasks, workers, the
 //!                log of what the runs did
 //! (next)         files and packs, Excel
@@ -38,11 +41,14 @@ pub mod home;
 pub mod ids;
 pub mod isolation;
 pub mod message;
+pub mod plan;
 pub mod process;
 pub mod project;
 pub mod rank;
 pub mod resource;
 pub mod run;
+pub mod schema;
+pub mod suggest;
 pub mod ui_state;
 pub mod workspace;
 

@@ -17,10 +17,17 @@
 //! an execution), an execution made or derived, a report exported or read from a file, the graph, the
 //! input packs; and a run through a connection whose way Rust has not.
 
+pub mod action;
 pub mod api;
+pub mod depend;
 pub mod exec;
+pub mod plan;
 pub mod receipt;
+pub mod resolve;
+pub mod rowset;
+pub mod rule;
 pub mod spec;
+pub mod tables;
 pub mod teller;
 
 use dmt_core::api::Registry;

@@ -1272,6 +1272,67 @@ pub fn exec_list(project: &Project) -> Result<Vec<Value>> {
     Ok(out)
 }
 
+/// An execution of a plan as it is now (its changes not saved included): the plan resolved and frozen into a
+/// resource of its own; the version it was made from kept as it was from then on
+pub fn exec_create(project: &Project, plan_id: &str, name: &str) -> Result<Value> {
+    let mut store = Store::open(project.clone())?;
+    let plan = crate::plan::plan_open(&store, plan_id, "")?;
+    crate::plan::here_check(&store, plan_id, &plan.data)?;
+    let frozen = crate::plan::plan_freeze(&store, &plan)?;
+    let name = if name.trim().is_empty() {
+        let name_list: Vec<String> = exec_list(project)?.iter().map(|one| text_of(one.get("name").unwrap_or(&Value::Null))).collect();
+        dmt_core::resource::name_default("Check execution", &name_list)
+    } else {
+        name.trim().to_string()
+    };
+    let eid = exec_put(&mut store, &frozen, &name, &plan.partition.clone(), None)?;
+    let from = &frozen["from"];
+    if !truthy(from.get("isUnsaved")) && truthy(from.get("versionId")) {
+        plan.version_lock(&mut store, &text_of(&from["versionId"]))?;
+    }
+    Ok(CheckExec::open(Store::open(project.clone())?, &eid)?.describe(true))
+}
+
+/// An execution made of a plan as frozen, in a data folder: its item, the plan as frozen beside it, its run
+/// folder with its journal begun. Answers its id
+pub fn exec_put(store: &mut Store, frozen: &Value, name: &str, folder: &str, extra: Option<&Map<String, Value>>) -> Result<String> {
+    let eid = dmt_core::ids::id_new();
+    let mut data = Map::new();
+    data.insert("name".into(), json!(name));
+    data.insert("from".into(), frozen["from"].clone());
+    if let Some(extra) = extra {
+        data.extend(extra.clone());
+    }
+    data.insert("hash".into(), frozen["hash"].clone());
+    data.insert("note".into(), json!(""));
+    data.insert("timeCreated".into(), json!(time_now()));
+    let data = Value::Object(data);
+    let path_exec = vec![exec_path(&eid, &[])];
+    let path_frozen = vec![exec_path(&eid, &["frozen"])];
+    let frozen_name = format!("{name}: the plan as frozen");
+    {
+        let Store { project, workspace } = store;
+        workspace.put(project, KIND_EXEC, &eid, &data, &Put { folder: Some(folder), name: Some(name), path_list: Some(&path_exec), note: "made", ..Default::default() })?;
+        workspace.put(project, KIND_FROZEN, &key_frozen(&eid), frozen, &Put { folder: Some(folder), lang: "json", name: Some(&frozen_name), path_list: Some(&path_frozen), note: "frozen", ..Default::default() })?;
+    }
+    // its run data beside the folder it lies in
+    let record_folder = store.workspace.record(&eid).map(|one| one.folder.clone()).unwrap_or_else(|| folder.to_string());
+    let dir = run_dir(&store.project, &record_folder, &eid);
+    std::fs::create_dir_all(&dir).map_err(|error| dmt_core::fileio::disk_error(&dir, error))?;
+    let journal = dmt_core::run::journal::Journal::new(&dir.join("journal.jsonl"));
+    journal.open_for_append()?;
+    let mut event = Map::new();
+    event.insert("type".into(), json!("instance-create"));
+    event.insert("time".into(), json!(time_now()));
+    event.insert("from".into(), data["from"].clone());
+    if let Some(derived) = data.get("derivedFrom").filter(|one| truthy(Some(one))) {
+        event.insert("derivedFrom".into(), derived.clone());
+    }
+    journal.append(&Value::Object(event), true)?;
+    journal.close();
+    Ok(eid)
+}
+
 pub fn exec_update(project: &Project, eid: &str, name: Option<&str>, note: Option<&str>) -> Result<Value> {
     let mut one = CheckExec::open(Store::open(project.clone())?, eid)?;
     for (key, value) in [("name", name), ("note", note)] {

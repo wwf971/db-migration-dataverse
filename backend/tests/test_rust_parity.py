@@ -28,7 +28,10 @@ MADE_KEY = {'id', 'thread', 'replyTo'}
 def normalized(value):
     """an answer without what differs by when it was made: times, the ids of versions"""
     if isinstance(value, dict):
-        return {key: ('<time>' if TIME_KEY.match(key) and value[key] else '<version>' if key == 'versionId' and value[key]
+        # the version a plan reads: { id, number, isHead, ... }, its id made by each side
+        if 'number' in value and 'isHead' in value and value.get('id'):
+            value = {**value, 'id': '<version>'}
+        return {key: ('<time>' if TIME_KEY.match(key) and value[key] else '<version>' if key in ('versionId', 'base') and value[key]
                       else '<made>' if key in MADE_KEY and isinstance(value[key], str) and value.get('role') else normalized(one)) for key, one in value.items()}
     if isinstance(value, list):
         return [normalized(one) for one in value]
@@ -113,7 +116,12 @@ class TestConnectionsAndPools(unittest.TestCase):
         for side, alias in ((one, self.alias_python), (two, self.alias_rust)):
             for index, made in enumerate(((side.get('data') or {}) if isinstance(side.get('data'), dict) else {}).get('createdList') or []):
                 alias[made] = f'<made-{len(alias)}>'
-        self.assertEqual(normalized(self.said(one, self.alias_python, self.example.root)), normalized(self.said(two, self.alias_rust, self.rust_root)), f'{name} {param}')
+        python_said, rust_said = normalized(self.said(one, self.alias_python, self.example.root)), normalized(self.said(two, self.alias_rust, self.rust_root))
+        if python_said != rust_said and os.environ.get('DMT_PARITY_DUMP'):
+            for side, said in (('python', python_said), ('rust', rust_said)):
+                with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}.json'), 'w', encoding='utf-8') as f:
+                    json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+        self.assertEqual(python_said, rust_said, f'{name} {param}')
         return one
 
     def test_a_story_of_connections_and_pools_leaves_the_same_answers_and_files(self):
@@ -451,6 +459,303 @@ class TestCheckExecutionWebApi(TestCheckExecution):
         self.assertEqual(sorted(python_run), sorted(rust_run))
         for path in python_run:
             self.assertEqual(python_run[path], rust_run[path], path)
+
+
+class TestCheckPlan(TestConnectionsAndPools):
+    """check plans made and changed by python, then read, named, put in order and taken out by each"""
+    IS_SNAPSHOT = True
+
+    def prepare(self) -> None:
+        from dmt.check.check_plan import plan_create, plan_save, plan_update
+        project = self.example.project
+        database = [{'type': 'database', 'database': 'legacy'}, {'type': 'database', 'database': 'cloud'}]
+        self.one = plan_create(project, name='One', param_list=database)['id']
+        self.two = plan_create(project, name='Two', mig_plan=self.example.plan_make())['id']
+        self.three = plan_create(project, name='Three', param_list=database)['id']
+        plan_update(project, self.one, {'description': 'changed'})
+        plan_save(project, self.one, is_new_version=True, note='the second')
+        plan_update(project, self.one, {'note': 'not saved'})
+        from dmt.check.check_plan import plan_action_add
+        pair = lambda source, target, **more: {'action': {'kind': 'row-compare', 'source': {'param': 'source', 'table': source}, 'target': {'param': 'target', 'table': target}, **more}}  # noqa: E731
+        code, name = {'source': 'new_code', 'target': 'new_code'}, {'source': 'new_name', 'target': 'new_name'}
+        for add in (pair('new_propertymaster', 'new_propertymaster', identify={'from': 'inline', 'by': 'key', 'columnList': [code]},
+                         column={'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'same'}, {'source': 'new_gone', 'target': 'new_name'},
+                                                                  {'source': 'new_code', 'target': 'new_code', 'compare': 'pipeline', 'stepList': [{'op': 'trim'}, {'op': 'upper'}]}]}),
+                    pair('new_propertymaster', 'new_propertymaster', identify={'from': 'inline', 'by': 'expression', 'expression': {'op': 'or', 'itemList': [code, {'op': 'not', 'itemList': [name]}]}}),
+                    pair('new_unit', 'new_room', filter={'column': 'new_layout', 'op': 'in', 'value': [1, 2]}, rowSet={'idList': ['00000000-0000-0000-0000-0000000000aa']}, batchSize=5),
+                    pair('new_area', 'new_area', targetFilter={'column': 'new_nothing', 'op': 'eq', 'value': 1}),
+                    pair('new_memberbasic', 'new_member', column={'from': 'inline', 'columnList': [
+                        {'source': 'new_desiredmasterid', 'target': 'new_desiredmasterid', 'compare': 'lookup', 'lookup': {'by': 'name'}},
+                        {'source': 'new_contactmethod', 'target': 'new_preferredcontact', 'compare': 'choice', 'choice': {'by': 'label'}},
+                        {'source': 'new_contactmethod', 'target': 'new_preferredcontact', 'compare': 'choice', 'choice': {'by': 'map', 'map': {'from': 'inline', 'optionList': [{'source': 1, 'target': 10}], 'onMissing': 'keep'}}},
+                        {'source': 'new_bonusplan', 'target': 'new_bonusplan', 'compare': 'ignore', 'reason': 'not now'}]}),
+                    {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'table': 'new_room'}, 'filter': {'column': 'new_layout', 'op': 'eq', 'value': 1}}}):
+            plan_action_add(project, self.three, add)
+
+    def test_a_story_of_connections_and_pools_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        self.both('check/plan/list', {})
+        self.both('check/plan/get', {'id': self.three})
+        self.both('check/plan/get', {'id': self.one})
+        self.both('check/plan/get', {'id': self.one, 'version': 'v1'})
+        self.both('check/plan/get', {'id': self.one, 'version': 'v7'})
+        self.both('check/plan/get', {'id': self.two})
+        self.both('check/plan/get', {'id': 'nobody'})
+        action_list = self.python('check/plan/get', {'id': self.three})['data']['actionList']
+        self.both('check/plan/update', {'id': self.three, 'name': 'Three again', 'option': {'batchSize': 50}, 'actionIdList': [action_list[-1]['id'], 'nobody', action_list[0]['id']]})
+        self.both('check/plan/update', {'id': self.three, 'option': {'batchSize': 0}})
+        self.both('check/plan/update', {'id': self.three, 'option': {'nothing': 1}})
+        self.both('check/plan/update', {'id': self.three, 'name': ' '})
+        self.both('check/plan/save', {'id': self.three, 'isNewVersion': True, 'note': 'reordered'})
+        self.both('check/plan/save', {'id': self.three, 'isNewVersion': True})
+        self.both('check/plan/save', {'id': self.one})
+        self.both('check/plan/update', {'id': self.one, 'note': 'again'})
+        self.both('check/plan/version/checkout', {'id': self.one, 'version': 'v1'})
+        self.both('check/plan/version/checkout', {'id': self.one, 'version': 'v1', 'isDiscarded': True})
+        self.both('check/plan/update', {'id': self.one, 'description': 'once more'})
+        self.both('check/plan/discard', {'id': self.one})
+        self.both('check/plan/version/checkout', {'id': self.one, 'version': 'nothing'})
+        self.both('check/plan/save', {'id': self.two})
+        self.both('check/plan/version/list', {'id': self.one})
+        self.both('check/plan/version/list', {'id': 'nobody'})
+        self.both('check/plan/version/alias/set', {'id': self.one, 'version': 'v1', 'alias': 'first'})
+        self.both('check/plan/version/alias/set', {'id': self.one, 'version': 'v2', 'alias': 'first'})
+        self.both('check/plan/version/alias/set', {'id': self.one, 'version': 'first', 'alias': 'x' * 65})
+        self.both('check/plan/version/alias/set', {'id': self.one, 'version': 'v9', 'alias': 'none'})
+        self.both('check/plan/version/alias/set', {'id': self.one, 'version': 'first', 'alias': ''})
+        self.both('check/plan/version/alias/set', {'id': self.one, 'version': 'v2', 'alias': 'second'})
+        self.both('check/plan/version/list', {'id': self.one})
+        self.both('check/plan/move', {'id': self.three, 'before': self.one})
+        self.both('check/plan/move', {'id': self.one, 'after': self.two})
+        self.both('check/plan/move', {'id': self.two})
+        self.both('check/plan/move', {'id': self.two, 'before': self.two})
+        self.both('check/plan/move', {'id': self.two, 'before': self.one, 'after': self.three})
+        self.both('check/plan/move', {'id': 'nobody'})
+        self.both('check/plan/list', {})
+        self.both('check/plan/remove', {'id': self.three})
+        self.both('check/plan/remove', {'id': self.three})
+        self.both('check/plan/list', {})
+        self.assertEqual(workspace_files(self.example.root), workspace_files(self.rust_root))
+
+
+MADE_ID = re.compile(r'(?<![0-9a-z])(h[0-9a-z]{9})(?![0-9a-z])')
+
+
+class MadeIdCase(TestCheckPlan):
+    """a story in which each side makes ids of its own (actions, tables): an id neither workspace held before
+    is said as one name in both, by the order each side first answers it"""
+
+    def setUp(self):
+        super().setUp()
+        self.known = set(MADE_ID.findall(json.dumps(workspace_files(self.example.root))))
+        self.made_python, self.made_rust = {}, {}
+
+    @staticmethod
+    def hash_put_aside(value):
+        """what is hashed over the ids each side made itself (the revision of a plan, the hash of what a
+        parameter reads with the plan's own tables) differs with them"""
+        if isinstance(value, dict):
+            return {key: ('<hash>' if key in ('hash', 'revision') and isinstance(one, str) else {each: '<hash>' for each in one} if key == 'versionByKey' and isinstance(one, dict)
+                          else MadeIdCase.hash_put_aside(one)) for key, one in value.items()}
+        if isinstance(value, list):
+            return [MadeIdCase.hash_put_aside(one) for one in value]
+        return value
+
+    def made_aliased(self, value, made: dict):
+        value = run_normalized(self.hash_put_aside(value))
+        text = json.dumps(value)
+        for found in MADE_ID.findall(text):
+            if found not in self.known and found not in made:
+                made[found] = f'<made-{len(made)}>'
+        text = MADE_ID.sub(lambda found: made.get(found.group(1), found.group(1)), text)
+        return json.loads(text)
+
+    def rust_param(self, param):
+        """a call to Rust naming what python made: the ids Rust made in their places"""
+        rust_by_name = {name: made for made, name in self.made_rust.items()}
+        return json.loads(MADE_ID.sub(lambda found: rust_by_name.get(self.made_python.get(found.group(1), ''), found.group(1)), json.dumps(param)))
+
+    def both(self, name: str, param: dict) -> dict:
+        one, two = self.python(name, param), self.rust(name, self.rust_param(param))
+        python_said = self.made_aliased(normalized(self.said(one, {}, self.example.root)), self.made_python)
+        rust_said = self.made_aliased(normalized(self.said(two, {}, self.rust_root)), self.made_rust)
+        if python_said != rust_said and os.environ.get('DMT_PARITY_DUMP'):
+            for side, said in (('python', python_said), ('rust', rust_said)):
+                with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}.json'), 'w', encoding='utf-8') as f:
+                    json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+        self.assertEqual(python_said, rust_said, f'{name} {param}')
+        return one
+
+    def files_same(self):
+        self.assertEqual(self.made_aliased(normalized(workspace_files(self.example.root)), self.made_python), self.made_aliased(normalized(workspace_files(self.rust_root)), self.made_rust))
+
+
+class TestCheckPlanAction(MadeIdCase):
+    """the actions of a check plan added (pairs of tables with their rules proposed from the names, written whole),
+    read, written again and taken out by each"""
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_a_story_of_parameters_and_plans_made(self):
+        made = self.both('check/plan/create', {'name': 'Made', 'paramList': [{'type': 'database', 'database': 'legacy'}, {'type': 'database', 'database': 'cloud', 'workerPerConnection': 2}]})['data']
+        self.both('check/plan/create', {})
+        self.both('check/plan/create', {'paramList': [{'type': 'database', 'database': 'nobody'}]})
+        self.both('check/plan/create', {'paramList': [{'type': 'nothing'}]})
+        self.both('check/plan/create', {'paramList': [{'type': 'database', 'id': 'Bad Id'}]})
+        self.both('check/plan/create', {'paramList': [{'type': 'database', 'database': 'legacy', 'connection': 'cloud-local'}]})
+        self.both('check/plan/param/set', {'id': made['id'], 'param': {'type': 'database', 'database': 'legacy', 'label': 'more'}})
+        self.both('check/plan/param/set', {'id': made['id'], 'param': {'id': 'target', 'type': 'database', 'database': None}})
+        self.both('check/plan/param/set', {'id': made['id'], 'param': {'id': 'target', 'type': 'database', 'database': 'cloud', 'workerPerConnection': 99}})
+        self.both('check/plan/param/set', {'id': made['id'], 'param': {'id': 'source', 'type': 'mig-plan'}})
+        self.both('check/plan/param/remove', {'id': made['id'], 'param': 'database'})
+        self.both('check/plan/param/remove', {'id': self.three, 'param': 'source'})
+        self.both('check/plan/list', {})
+        self.files_same()
+
+    def test_a_story_of_actions_leaves_the_same_answers_and_files(self):
+        pid = self.one
+        source, target = lambda table: {'param': 'source', 'table': table}, lambda table: {'param': 'target', 'table': table}
+        added = self.both('check/plan/action/add', {'id': pid, 'add': {'pairList': [{'source': source('new_memberbasic'), 'target': target('new_member')},
+                                                                                    {'source': source('new_unit'), 'target': target('new_room')}]}})
+        self.both('check/plan/action/add', {'id': pid, 'add': {'source': source('new_area'), 'target': target('new_area'), 'columnExcludeList': ['new_name']}})
+        self.both('check/plan/action/add', {'id': pid, 'add': {'source': source('new_property'), 'target': {'param': 'target', 'copyOf': 'source'}, 'isColumnMatched': False}})
+        self.both('check/plan/action/add', {'id': pid, 'add': {'source': source('new_nothing'), 'target': target('new_area')}})
+        self.both('check/plan/action/add', {'id': pid, 'add': {'action': {'kind': 'row-compare', 'source': source('new_property'), 'target': target('new_estate'),
+                                                                          'column': {'from': 'inline', 'columnList': [{'source': 'new_propertymasterid', 'target': 'new_propertymasterid', 'compare': 'lookup',
+                                                                                                                       'lookup': {'by': 'record', 'match': {'source': 'new_code', 'target': 'new_code'}}}]}}}})
+        self.both('check/plan/action/add', {'id': pid, 'add': {'action': {'kind': 'row-count', 'source': source('new_unit'), 'target': target('new_room'), 'rowSet': {'idList': ['x']}}}})
+        self.both('check/plan/action/add', {'id': pid, 'add': {'pairList': []}})
+        got = self.both('check/plan/get', {'id': pid})['data']
+        aid = added['data']['addedList'][0]
+        self.both('check/plan/action/get', {'id': pid, 'action': aid})
+        action = self.both('check/plan/action/get', {'id': pid, 'action': aid})['data']['action']
+        self.both('check/plan/action/set', {'id': pid, 'action': aid, 'data': {**action, 'name': 'members', 'filter': {'column': 'new_bonusplan', 'op': 'gt', 'value': 1},
+                                                                                'identify': {'from': 'inline', 'by': 'key', 'columnList': [{'source': 'new_name', 'target': 'new_name'}]}}})
+        self.both('check/plan/action/set', {'id': pid, 'action': aid, 'data': {**action, 'kind': 'nothing'}})
+        self.both('check/plan/action/set', {'id': pid, 'action': 'nobody', 'data': action})
+        self.both('check/plan/action/remove', {'id': pid, 'action': got['actionList'][-1]['id']})
+        self.both('check/plan/action/remove', {'id': pid, 'action': 'nobody'})
+        self.both('check/plan/action/get', {'id': pid, 'action': 'nobody'})
+        self.both('check/plan/get', {'id': pid})
+        self.both('check/plan/save', {'id': pid, 'isNewVersion': True})
+        self.files_same()
+
+
+class TestCheckPlanTable(MadeIdCase):
+    """the tables of a check plan listed, taken in, changed, given versions, read at a version and taken out by each"""
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_a_story_of_tables_leaves_the_same_answers_and_files(self):
+        pid = self.three
+        self.both('check/plan/table/list', {'id': pid})
+        self.both('check/plan/table/list', {'id': pid, 'param': 'source'})
+        self.both('check/plan/table/list', {'id': pid, 'param': 'nobody'})
+        self.both('check/plan/table/add', {'id': pid, 'param': 'target', 'copyFrom': {'param': 'target', 'table': 'new_unit'}})
+        made = self.both('check/plan/table/add', {'id': pid, 'param': 'target', 'copyFrom': {'param': 'target', 'table': 'new_estate'}})['data']
+        self.both('check/plan/table/add', {'id': pid, 'param': 'target', 'copyFrom': {'param': 'target', 'table': 'new_unit'}})
+        self.both('check/plan/table/add', {'id': pid, 'param': 'target', 'copyFrom': {'table': made['id']}, 'logical': 'new_unit2', 'name': 'Copy', 'note': 'a copy'})
+        self.both('check/plan/table/add', {'id': pid, 'param': 'source', 'copyFrom': {'database': 'cloud', 'table': 'new_member'}})
+        self.both('check/plan/table/add', {'id': pid, 'param': 'source', 'copyFrom': {'definition': {'logical': 'new_made', 'name': 'Made', 'columnList': [{'logical': 'new_x', 'type': 'Picklist', 'choice': 'new_contactmethod'}]}, 'file': 'a.xlsx'}})
+        self.both('check/plan/table/add', {'id': pid, 'param': 'source', 'logical': 'new_empty'})
+        self.both('check/plan/table/add', {'id': pid, 'param': 'source'})
+        self.both('check/plan/table/add', {'id': pid, 'param': 'nobody', 'logical': 'x'})
+        self.both('check/plan/table/add', {'id': pid, 'param': 'source', 'copyFrom': {'param': 'source', 'table': 'new_nothing'}})
+        tid = made['id']
+        self.both('check/plan/table/get', {'id': pid, 'table': tid})
+        self.both('check/plan/table/get', {'id': pid, 'table': tid, 'version': 2})
+        self.both('check/plan/table/get', {'id': pid, 'table': 'new_area', 'param': 'source'})
+        self.both('check/plan/table/get', {'id': pid, 'table': 'nothing', 'param': 'source'})
+        self.both('check/plan/table/get', {'id': pid, 'table': 'nothing'})
+        self.both('check/plan/table/set', {'id': pid, 'table': tid, 'patch': {'name': 'Units', 'note': 'renamed', 'entitySet': '', 'logical': 'new_units'}})
+        self.both('check/plan/table/set', {'id': pid, 'table': tid, 'patch': {'logical': 'new_unit2'}})
+        self.both('check/plan/table/set', {'id': pid, 'table': tid, 'patch': {'logical': '1bad'}})
+        self.both('check/plan/table/set', {'id': pid, 'table': tid, 'patch': {'param': 'source'}})
+        self.both('check/plan/table/set', {'id': pid, 'table': tid, 'patch': {'param': 'nobody'}})
+        self.both('check/plan/table/column/set', {'id': pid, 'table': tid, 'data': {'logical': 'new_extra', 'name': 'Extra', 'type': 'String'}})
+        self.both('check/plan/table/column/set', {'id': pid, 'table': tid, 'data': {'logical': 'new_extra2', 'type': 'Picklist', 'choice': 'new_layout'}, 'column': 'new_extra'})
+        self.both('check/plan/table/column/set', {'id': pid, 'table': tid, 'data': {'logical': 'new_extra2', 'type': 'String'}})
+        self.both('check/plan/table/column/set', {'id': pid, 'table': tid, 'data': {'logical': 'x', 'type': 'Nothing'}})
+        self.both('check/plan/table/column/remove', {'id': pid, 'table': tid, 'column': 'new_extra2'})
+        self.both('check/plan/table/column/remove', {'id': pid, 'table': tid, 'column': 'new_extra2'})
+        used = next(one for one in self.python('check/plan/get', {'id': pid})['data']['tableList'] if one['actionList'])
+        self.both('check/plan/table/version/add', {'id': pid, 'table': used['id'], 'note': 'again'})
+        self.both('check/plan/table/version/add', {'id': pid, 'table': used['id'], 'isRead': True, 'isMoved': True})
+        self.both('check/plan/table/use', {'id': pid, 'table': used['id'], 'version': 1})
+        self.both('check/plan/table/use', {'id': pid, 'table': used['id'], 'version': 'v9'})
+        self.both('check/plan/table/remove', {'id': pid, 'table': used['id']})
+        self.both('check/plan/table/remove', {'id': pid, 'table': tid})
+        self.both('check/plan/choice/copy', {'id': pid, 'param': 'target', 'choiceList': ['new_preferredcontact', 'nothing']})
+        self.both('check/plan/choice/copy', {'id': pid, 'param': 'nobody', 'choiceList': []})
+        self.both('check/plan/get', {'id': pid})
+        self.files_same()
+
+
+class TestCheckPlanDepend(MadeIdCase):
+    """what the actions of a check plan depend on pointed elsewhere, accepted and dropped, and the option set maps
+    of the plan made and taken out, by each"""
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_a_story_of_dependencies_and_maps(self):
+        pid = self.three
+        plan = self.python('check/plan/get', {'id': pid})['data']
+        table = next(one for one in plan['tableList'] if one['actionList'] and one['logical'] == 'new_propertymaster')
+        self.both('check/plan/table/column/set', {'id': pid, 'table': table['id'], 'data': {'logical': 'new_code', 'name': 'Code', 'type': 'Memo'}, 'column': 'new_code'})
+        self.both('check/plan/get', {'id': pid})
+        self.both('check/plan/depend/accept', {'id': pid, 'table': table['id']})
+        self.both('check/plan/table/column/set', {'id': pid, 'table': table['id'], 'data': {'logical': 'new_code2', 'type': 'String'}, 'column': 'new_code'})
+        self.both('check/plan/depend/rebind', {'id': pid, 'table': table['id'], 'column': 'new_code', 'to': 'new_code2'})
+        self.both('check/plan/depend/rebind', {'id': pid, 'table': table['id'], 'column': 'new_nothing', 'to': 'x'})
+        self.both('check/plan/depend/rebind', {'id': pid, 'table': table['id'], 'column': 'new_code'})
+        self.both('check/plan/depend/rebind', {'id': pid, 'table': table['id'], 'side': 'middle'})
+        self.both('check/plan/depend/rebind', {'id': pid, 'table': 'nothing'})
+        self.both('check/plan/table/version/add', {'id': pid, 'table': table['id']})
+        self.both('check/plan/depend/rebind', {'id': pid, 'table': table['id'], 'version': 2})
+        self.both('check/plan/depend/rebind', {'id': pid, 'table': table['id'], 'to': 'nothing'})
+        self.both('check/plan/depend/drop', {'id': pid, 'table': table['id'], 'column': 'new_name'})
+        self.both('check/plan/depend/drop', {'id': pid, 'table': table['id'], 'column': 'new_code2'})
+        self.both('check/plan/depend/accept', {'id': pid})
+        self.both('check/plan/choice/get', {'id': pid, 'param': 'source', 'choice': 'new_contactmethod'})
+        self.both('check/plan/choice/get', {'id': pid, 'param': 'source', 'choice': 'nothing'})
+        proposed = self.both('check/plan/choice/propose', {'id': pid, 'source': {'param': 'source', 'choice': 'new_contactmethod'}, 'target': {'param': 'target', 'choice': 'new_preferredcontact'}})['data']
+        self.both('check/plan/choice/set', {'id': pid, 'map': proposed})
+        self.both('check/plan/choice/set', {'id': pid, 'map': {**proposed, 'name': 'Contact', 'onMissing': 'keep', 'optionList': [{'source': 1, 'target': 99}]}, 'key': 'contact'})
+        self.both('check/plan/choice/set', {'id': pid, 'map': {**proposed, 'onMissing': 'never'}})
+        self.both('check/plan/choice/set', {'id': pid, 'map': proposed, 'key': 'Bad Key'})
+        self.both('check/plan/get', {'id': pid})
+        self.both('check/plan/choice/remove', {'id': pid, 'key': 'contact'})
+        self.both('check/plan/choice/remove', {'id': pid, 'key': 'nothing'})
+        self.files_same()
+
+
+class TestCheckExecMade(MadeIdCase):
+    """executions made of a check plan by each (the plan frozen, its version kept as it was), then run"""
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_a_story_of_executions_made(self):
+        self.both('check/plan/save', {'id': self.three, 'isNewVersion': True, 'note': 'to run'})
+        made = self.both('check/exec/create', {'plan': self.three, 'name': ''})['data']
+        self.both('check/plan/version/list', {'id': self.three})
+        self.both('check/plan/update', {'id': self.three, 'note': 'changed since'})
+        self.both('check/exec/create', {'plan': self.three, 'name': 'unsaved'})
+        self.both('check/exec/create', {'plan': self.one})
+        self.both('check/exec/create', {'plan': self.two})
+        self.both('check/exec/create', {'plan': 'nobody'})
+        self.both('check/exec/list', {})
+        self.both('check/exec/frozen', {'id': made['id']})
+        self.both('check/exec/run', {'id': made['id'], 'isDetached': False})
+        self.both('check/exec/get', {'id': made['id']})
+        self.both('check/exec/report', {'id': made['id']})
+        self.both('check/plan/save', {'id': self.three})
+        self.files_same()
 
 
 def config_files(root: str, said_root: str) -> dict:

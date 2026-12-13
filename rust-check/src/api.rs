@@ -11,10 +11,151 @@ use dmt_core::project::project_of;
 use dmt_core::resource::Store;
 
 use crate::exec::{CheckExec, exec_list, exec_remove, exec_update};
+use crate::plan::{plan_discard, plan_get, plan_list, plan_save, plan_update, plan_version_checkout, plan_move, plan_remove, plan_version_alias_set, plan_version_list};
 use crate::receipt::OUTCOME_LIST;
 
 pub fn api_register(registry: &mut Registry) {
-    let list: [ApiEntry; 11] = [
+    let list: [ApiEntry; 46] = [
+        ApiEntry {
+            name: "check/exec/create",
+            description: "an execution of a check plan as it is now: the plan resolved and frozen into a resource of its own, which says where it came from (the plan, its version) and depends on nothing of it; the version is kept as it was from then on; refused while the plan has an error",
+            is_project: true,
+            param_list: const { &[need("plan"), may("name")] },
+            is_open: false,
+            call: api_check_exec_create,
+        },
+        ApiEntry { name: "check/plan/depend/rebind", description: "what the actions of a check plan depend on pointed at another: the actions reading a table of the plan (table: its id) read another (to: a table of the plan; version: one of its versions, else the latest) or another version of it (version alone); with column, a column of it named instead (to: the column), on the side said or on either", is_project: true, param_list: const { &[need("id"), need("table"), may("to"), may("column"), may("side"), may("version")] }, is_open: false, call: api_check_plan_depend_rebind },
+        ApiEntry { name: "check/plan/depend/accept", description: "what is found now taken as what the actions of a check plan expect (of one action, of the actions reading a table of the plan, or of all): a column changed, a table of another name, are no longer said", is_project: true, param_list: const { &[need("id"), may("action"), may("table")] }, is_open: false, call: api_check_plan_depend_accept },
+        ApiEntry { name: "check/plan/depend/drop", description: "the rules naming a column of a table of the plan taken out of every action reading it (a column that is gone); a key or a condition naming it is not", is_project: true, param_list: const { &[need("id"), need("table"), need("column"), may("side")] }, is_open: false, call: api_check_plan_depend_drop },
+        ApiEntry { name: "check/plan/choice/get", description: "an option set of a database parameter with its options, as the active reading of the database has it", is_project: true, param_list: const { &[need("id"), need("param"), need("choice")] }, is_open: false, call: api_check_plan_choice_get },
+        ApiEntry { name: "check/plan/choice/propose", description: "an option set map proposed for two option sets of database parameters: options paired by value, then by label", is_project: true, param_list: const { &[need("id"), need("source"), need("target")] }, is_open: false, call: api_check_plan_choice_propose },
+        ApiEntry { name: "check/plan/choice/set", description: "an option set map of the plan made or replaced: { name, source: { param, choice }, target: { param, choice }, optionList, onMissing }", is_project: true, param_list: const { &[need("id"), need("map"), may("key")] }, is_open: false, call: api_check_plan_choice_set },
+        ApiEntry { name: "check/plan/choice/remove", description: "an option set map of the plan no action uses taken out", is_project: true, param_list: const { &[need("id"), need("key")] }, is_open: false, call: api_check_plan_choice_remove },
+        ApiEntry { name: "check/plan/table/list", description: "without param, the tables of a check plan (each a table of its own, assumed to be in a database parameter, kept in versions, with the actions reading it and what it is against its database as read); with a database parameter, what a form offers of it: its tables and option sets of concern, the plan's own there over its database as read", is_project: true, param_list: const { &[need("id"), may("param")] }, is_open: false, call: api_check_plan_table_list },
+        ApiEntry { name: "check/plan/table/get", description: "a table of a check plan (table: its id) with its versions, the definition of one (version; not said: the latest), the actions reading it, what differs from its database as read; or with param and a logical name, that table among the definitions of the parameter (the plan's first, then its database as read): the table a lookup refers to", is_project: true, param_list: const { &[need("id"), need("table"), may("param"), may("version")] }, is_open: false, call: api_check_plan_table_get },
+        ApiEntry { name: "check/plan/table/add", description: "a table taken into a check plan, assumed to be in a database parameter (param), copied once and following none of it: copyFrom { param | database, table } (a database as read), { table, version? } (another table of the plan), { definition, file? } (written whole: a table of a file); none: written new with its logical name", is_project: true, param_list: const { &[need("id"), need("param"), may("copyFrom"), may("logical"), may("name"), may("note")] }, is_open: false, call: api_check_plan_table_add },
+        ApiEntry { name: "check/plan/table/set", description: "a table of a check plan changed: patch { param? (another database parameter it is assumed to be in), note?, logical?, name?, entitySet?, primaryId?, primaryName? } (of its latest version; the versions before are kept as they were)", is_project: true, param_list: const { &[need("id"), need("table"), need("patch")] }, is_open: false, call: api_check_plan_table_set },
+        ApiEntry { name: "check/plan/table/column/set", description: "a column of the latest version of a table of a check plan written: data { logical, name, type, choice?, targetList? }; column: its logical name before (none: a new column)", is_project: true, param_list: const { &[need("id"), need("table"), need("data"), may("column")] }, is_open: false, call: api_check_plan_table_column_set },
+        ApiEntry { name: "check/plan/table/column/remove", description: "a column taken out of the latest version of a table of a check plan", is_project: true, param_list: const { &[need("id"), need("table"), need("column")] }, is_open: false, call: api_check_plan_table_column_remove },
+        ApiEntry { name: "check/plan/table/version/add", description: "a new version of a table of a check plan, the latest from then on: the latest copied, or (isRead) copied again from its database as read; isMoved: every action reading the table reads it", is_project: true, param_list: const { &[need("id"), need("table"), may("note"), may("isRead"), may("isMoved")] }, is_open: false, call: api_check_plan_table_version_add },
+        ApiEntry { name: "check/plan/table/use", description: "the actions reading a table of a check plan (actionList: those alone; side: on that side) moved to one of its versions: what each expects is held against it", is_project: true, param_list: const { &[need("id"), need("table"), need("version"), may("actionList"), may("side")] }, is_open: false, call: api_check_plan_table_use },
+        ApiEntry { name: "check/plan/table/remove", description: "a table taken out of a check plan; refused while an action reads it", is_project: true, param_list: const { &[need("id"), need("table")] }, is_open: false, call: api_check_plan_table_remove },
+        ApiEntry { name: "check/plan/choice/copy", description: "option sets copied into a check plan from the database a parameter is bound to, as read (choiceList: their names), assumed to be in that parameter", is_project: true, param_list: const { &[need("id"), need("param"), need("choiceList")] }, is_open: false, call: api_check_plan_choice_copy },
+        ApiEntry {
+            name: "check/plan/create",
+            description: "a migration check plan made at once: empty, with paramList, or from a migration plan (migPlan: its two databases and itself as parameters, an action per table map)",
+            is_project: true,
+            param_list: const { &[may("name"), may("description"), may("migPlan"), may("paramList")] },
+            is_open: false,
+            call: api_check_plan_create,
+        },
+        ApiEntry {
+            name: "check/plan/param/set",
+            description: "a parameter of a check plan added, or the one of its id bound anew (to another instance of its type, or to none): { id?, type: database, database?, connection? | pool? } or { id?, type: mig-plan, plan? }",
+            is_project: true,
+            param_list: const { &[need("id"), need("param")] },
+            is_open: false,
+            call: api_check_plan_param_set,
+        },
+        ApiEntry { name: "check/plan/param/remove", description: "a parameter nothing of the plan uses taken out", is_project: true, param_list: const { &[need("id"), need("param")] }, is_open: false, call: api_check_plan_param_remove },
+        ApiEntry {
+            name: "check/plan/action/add",
+            description: "actions added: { from: table-map, param, mapList } one per table map of a migration plan parameter; { source: { param, table }, target: { param, table }, kind? } one for a pair of tables, its rules proposed from the names; { action } one written whole",
+            is_project: true,
+            param_list: const { &[need("id"), need("add")] },
+            is_open: false,
+            call: api_check_plan_action_add,
+        },
+        ApiEntry {
+            name: "check/plan/action/get",
+            description: "one action as written and as resolved, its problems, its two tables with the option sets their columns use",
+            is_project: true,
+            param_list: const { &[need("id"), need("action")] },
+            is_open: false,
+            call: api_check_plan_action_get,
+        },
+        ApiEntry {
+            name: "check/plan/action/set",
+            description: "an action written whole: { kind, name?, source, target, filter?, identify, column, batchSize?, isDisabled?, note? }",
+            is_project: true,
+            param_list: const { &[need("id"), need("action"), need("data")] },
+            is_open: false,
+            call: api_check_plan_action_set,
+        },
+        ApiEntry { name: "check/plan/action/remove", description: "an action taken out of its plan", is_project: true, param_list: const { &[need("id"), need("action")] }, is_open: false, call: api_check_plan_action_remove },
+        ApiEntry {
+            name: "check/plan/save",
+            description: "the changes of a check plan saved: into the version checked out (refused when it is kept as it was: an execution was made from it), or with isNewVersion as a new version, the head from then on",
+            is_project: true,
+            param_list: const { &[need("id"), may("isNewVersion"), may("note")] },
+            is_open: false,
+            call: api_check_plan_save,
+        },
+        ApiEntry {
+            name: "check/plan/discard",
+            description: "the changes of a check plan not saved yet thrown away: the version checked out, as it was saved",
+            is_project: true,
+            param_list: const { &[need("id")] },
+            is_open: false,
+            call: api_check_plan_discard,
+        },
+        ApiEntry {
+            name: "check/plan/version/checkout",
+            description: "a version of a check plan checked out: what is read and changed from then on (by its id, or v{number}); refused with changes not saved unless isDiscarded",
+            is_project: true,
+            param_list: const { &[need("id"), need("version"), may("isDiscarded")] },
+            is_open: false,
+            call: api_check_plan_version_checkout,
+        },
+        ApiEntry {
+            name: "check/plan/update",
+            description: "the name, description, note of a check plan; its options (batchSize, pageSize, maxConcurrency, sampleMax, retryMax); the order of its actions",
+            is_project: true,
+            param_list: const { &[need("id"), may("name"), may("description"), may("note"), may("option"), may("actionIdList")] },
+            is_open: false,
+            call: api_check_plan_update,
+        },
+        ApiEntry { name: "check/plan/list", description: "the check plans of the workspace", is_project: true, param_list: &[], is_open: false, call: api_check_plan_list },
+        ApiEntry {
+            name: "check/plan/get",
+            description: "a check plan as a person works on it (its changes not saved included): its parameters with what each stands for, its actions as written and as resolved, its own option set maps, its problems and what is not found as expected (dependList); version: a version of it, read alone",
+            is_project: true,
+            param_list: const { &[need("id"), may("version")] },
+            is_open: false,
+            call: api_check_plan_get,
+        },
+        ApiEntry {
+            name: "check/plan/version/list",
+            description: "the versions of a check plan, the latest first, each numbered: when it was saved, its note, whether it is checked out, whether it is kept as it was",
+            is_project: true,
+            param_list: const { &[need("id")] },
+            is_open: false,
+            call: api_check_plan_version_list,
+        },
+        ApiEntry {
+            name: "check/plan/version/alias/set",
+            description: "a version of a check plan given a name for people (alias: 1 to 64 characters, one version each, as a tag names a commit), renamed, or its name taken away (empty); it changes nothing of the version. version: its id, v{number} or its alias",
+            is_project: true,
+            param_list: const { &[need("id"), need("version"), may("alias")] },
+            is_open: false,
+            call: api_check_plan_version_alias_set,
+        },
+        ApiEntry {
+            name: "check/plan/move",
+            description: "a check plan put in another place among the check plans of its data folder: right before one (before), right after one (after), or last; its rank changes (and, the first time, those of the plans it passes), kept beside its versions: no version and no change of it",
+            is_project: true,
+            param_list: const { &[need("id"), may("before"), may("after")] },
+            is_open: false,
+            call: api_check_plan_move,
+        },
+        ApiEntry {
+            name: "check/plan/remove",
+            description: "a check plan taken out with its versions and its scopes; the executions made from it keep what they froze, and depend on nothing of it",
+            is_project: true,
+            param_list: const { &[need("id")] },
+            is_open: false,
+            call: api_check_plan_remove,
+        },
         ApiEntry { name: "check/action/kind/list", description: "the kinds of check actions", is_project: false, param_list: &[], is_open: false, call: api_check_action_kind_list },
         ApiEntry { name: "check/exec/list", description: "the check executions of the workspace, with their states and counts", is_project: true, param_list: &[], is_open: false, call: api_check_exec_list },
         ApiEntry {
@@ -166,4 +307,158 @@ fn api_check_exec_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let id = text_param(param, "id")?;
     exec_remove(&project, &id)?;
     Ok(json!({ "id": id }))
+}
+
+fn store_of(ctx: &ApiContext) -> Result<Store> {
+    Store::open(project_of(ctx.project_root.as_deref())?)
+}
+
+fn api_check_plan_list(ctx: &ApiContext, _param: &Value) -> Result<Value> {
+    Ok(json!({ "planList": plan_list(&store_of(ctx)?)? }))
+}
+
+fn api_check_plan_version_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    plan_version_list(&store_of(ctx)?, &text_param(param, "id")?)
+}
+
+fn api_check_plan_version_alias_set(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    plan_version_alias_set(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "version")?, &text_param(param, "alias")?)
+}
+
+fn api_check_plan_move(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    plan_move(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "before")?, &text_param(param, "after")?)
+}
+
+fn api_check_plan_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    plan_remove(&mut store_of(ctx)?, &text_param(param, "id")?)
+}
+
+fn api_check_plan_get(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    plan_get(&store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "version")?)
+}
+
+fn api_check_plan_save(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let is_new = param_of(param, "isNewVersion").is_some_and(|one| dmt_base::value::truthy(Some(one)));
+    plan_save(&mut store_of(ctx)?, &text_param(param, "id")?, is_new, &text_param(param, "note")?)
+}
+
+fn api_check_plan_discard(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    plan_discard(&mut store_of(ctx)?, &text_param(param, "id")?)
+}
+
+fn api_check_plan_version_checkout(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let is_discarded = param_of(param, "isDiscarded").is_some_and(|one| dmt_base::value::truthy(Some(one)));
+    plan_version_checkout(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "version")?, is_discarded)
+}
+
+fn api_check_plan_update(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let patch = json!({ "name": param_of(param, "name"), "description": param_of(param, "description"), "note": param_of(param, "note"), "option": param_of(param, "option"), "actionIdList": param_of(param, "actionIdList") });
+    plan_update(&mut store_of(ctx)?, &text_param(param, "id")?, &patch)
+}
+
+fn api_check_plan_action_add(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::action::plan_action_add(&mut store_of(ctx)?, &text_param(param, "id")?, param_of(param, "add").unwrap_or(&Value::Null))
+}
+
+fn api_check_plan_action_get(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::action::plan_action_get(&store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "action")?)
+}
+
+fn api_check_plan_action_set(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::action::plan_action_set(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "action")?, param_of(param, "data").unwrap_or(&Value::Null))
+}
+
+fn api_check_plan_action_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::action::plan_action_remove(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "action")?)
+}
+
+fn api_check_plan_create(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::plan::plan_create(&mut store_of(ctx)?, &text_param(param, "name")?, &text_param(param, "description")?, &text_param(param, "migPlan")?, param_of(param, "paramList"))
+}
+
+fn api_check_plan_param_set(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::plan::plan_param_set(&mut store_of(ctx)?, &text_param(param, "id")?, param_of(param, "param").unwrap_or(&Value::Null))
+}
+
+fn api_check_plan_param_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::plan::plan_param_remove(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "param")?)
+}
+
+fn flag(param: &Value, name: &str) -> bool {
+    param_of(param, name).is_some_and(|one| dmt_base::value::truthy(Some(one)))
+}
+
+fn api_check_plan_table_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_table_list(&store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "param")?)
+}
+
+fn api_check_plan_table_get(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_table_get(&store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "table")?, &text_param(param, "param")?, param_of(param, "version"))
+}
+
+fn api_check_plan_table_add(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_table_add(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "param")?, param_of(param, "copyFrom"), &text_param(param, "logical")?, &text_param(param, "name")?, &text_param(param, "note")?)
+}
+
+fn api_check_plan_table_set(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_table_set(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "table")?, param_of(param, "patch").unwrap_or(&json!({})))
+}
+
+fn api_check_plan_table_column_set(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_table_column_set(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "table")?, param_of(param, "data").unwrap_or(&Value::Null), &text_param(param, "column")?)
+}
+
+fn api_check_plan_table_column_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_table_column_remove(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "table")?, &text_param(param, "column")?)
+}
+
+fn api_check_plan_table_version_add(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_table_version_add(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "table")?, &text_param(param, "note")?, flag(param, "isRead"), flag(param, "isMoved"))
+}
+
+fn api_check_plan_table_use(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let version = param_of(param, "version").cloned().unwrap_or(Value::Null);
+    crate::tables::plan_table_use(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "table")?, &version, text_list_param(param, "actionList")?, &text_param(param, "side")?)
+}
+
+fn api_check_plan_table_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_table_remove(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "table")?)
+}
+
+fn api_check_plan_choice_copy(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let name_list = text_list_param(param, "choiceList")?.unwrap_or_default();
+    crate::tables::plan_choice_copy(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "param")?, &name_list)
+}
+
+fn api_check_plan_depend_rebind(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_depend_rebind(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "table")?, &text_param(param, "to")?, &text_param(param, "column")?, &text_param(param, "side")?, param_of(param, "version"))
+}
+
+fn api_check_plan_depend_accept(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_depend_accept(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "action")?, &text_param(param, "table")?)
+}
+
+fn api_check_plan_depend_drop(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_depend_drop(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "table")?, &text_param(param, "column")?, &text_param(param, "side")?)
+}
+
+fn api_check_plan_choice_get(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_choice_get(&store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "param")?, &text_param(param, "choice")?)
+}
+
+fn api_check_plan_choice_propose(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_choice_propose(&store_of(ctx)?, &text_param(param, "id")?, param_of(param, "source").unwrap_or(&json!({})), param_of(param, "target").unwrap_or(&json!({})))
+}
+
+fn api_check_plan_choice_set(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_choice_set(&mut store_of(ctx)?, &text_param(param, "id")?, param_of(param, "map").unwrap_or(&json!({})), &text_param(param, "key")?)
+}
+
+fn api_check_plan_choice_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_choice_remove(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "key")?)
+}
+
+fn api_check_exec_create(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let project = project_of(ctx.project_root.as_deref())?;
+    crate::exec::exec_create(&project, &text_param(param, "plan")?, &text_param(param, "name")?)
 }

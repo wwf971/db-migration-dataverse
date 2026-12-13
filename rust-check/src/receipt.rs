@@ -7,7 +7,7 @@
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
-use dmt_base::value::{list_at, text_at, text_of, truthy};
+use dmt_base::value::{list_at, text_at, truthy};
 use dmt_core::fileio::json_read;
 use dmt_core::run::journal::jsonl_iter;
 
@@ -73,28 +73,7 @@ pub fn side_said(side: &Value) -> Value {
             "tableName": Some(text_at(&table, "name")).filter(|one| !one.is_empty()).unwrap_or(logical) })
 }
 
-fn row_set_count(row_set: &Value) -> usize {
-    match row_set.get("count") {
-        Some(count) if !count.is_null() => count.as_u64().unwrap_or(0) as usize,
-        _ => list_at(row_set, "idList").len(),
-    }
-}
-
-/// a set in a few words: 'a set of 7 rows: the different, missing rows of Check execution 1'
-pub fn row_set_text(row_set: &Value) -> String {
-    if !truthy(Some(row_set)) {
-        return String::new();
-    }
-    let count = row_set_count(row_set);
-    let mut text = format!("a set of {count} row{}", if count == 1 { "" } else { "s" });
-    let origin = row_set.get("from").cloned().unwrap_or(Value::Null);
-    if text_at(&origin, "kind") == "exec" {
-        let outcome = list_at(&origin, "outcomeList").iter().map(text_of).collect::<Vec<_>>().join(", ");
-        let exec = [text_at(&origin, "execName"), text_at(&origin, "exec")].into_iter().find(|one| !one.is_empty()).unwrap_or("an execution");
-        text.push_str(&format!(": the {} rows of {exec}", if outcome.is_empty() { "chosen" } else { &outcome }));
-    }
-    text
-}
+pub use crate::rowset::{row_set_count, row_set_text};
 
 /// the state of a batch as the journal says it: { index, state, result?, error? }
 pub type BatchState = Value;

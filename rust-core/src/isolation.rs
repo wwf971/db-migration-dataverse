@@ -43,6 +43,19 @@ fn key_list(value_list: &[Option<&Value>]) -> Vec<Ref> {
     out
 }
 
+/// what a plan (of a check, of a migration) names: what its parameters are bound to, and the holders of the
+/// scopes of its tables and option sets of concern; what its own tables say they were copied from is said,
+/// never followed
+fn plan_reference_list(data: &Value) -> Vec<Ref> {
+    let mut out = Vec::new();
+    for param in data.get("paramList").and_then(Value::as_array).into_iter().flatten() {
+        let plan = param.get("plan").filter(|_| param.get("type").and_then(Value::as_str) == Some("mig-plan"));
+        out.extend(key_list(&[param.get("database"), param.get("connection"), param.get("pool"), plan]));
+        out.extend(key_list(&[param.get("tableScope").and_then(|one| one.get("holder")), param.get("choiceScope").and_then(|one| one.get("holder"))]));
+    }
+    out
+}
+
 /// what the data of an item of a kind names; a kind not declared here is refused (python declares the
 /// kinds it alone writes)
 pub fn references_of(kind: &str, data: &Value) -> Result<Vec<Ref>> {
@@ -56,6 +69,19 @@ pub fn references_of(kind: &str, data: &Value) -> Result<Vec<Ref>> {
         "pool" => key_list(&[get("database"), get("connectionList")]),
         "database" => key_list(&[get("connection"), get("connectionList")]),
         "table-list" | "choice-list" | "canvas" | "mig-report" | "mig-report-plan" | "mig-report-exec" | "check-exec" | "check-report" | "check-report-plan" | "check-report-exec" | "input-versioned-plan" => Vec::new(),
+        // a plan names what its parameters are bound to (and the holders of its scopes); its draft what it names
+        "check-plan" | "mig-plan" => plan_reference_list(data),
+        "check-plan-draft" | "mig-plan-draft" => plan_reference_list(get("document").unwrap_or(&Value::Null)),
+        // what an execution froze names what a run reaches: the databases, connections, pools of its parameters
+        "check-plan-frozen" => {
+            let mut out = Vec::new();
+            for param in get("paramList").and_then(Value::as_array).into_iter().flatten().filter(|one| one.get("type").and_then(Value::as_str) == Some("database")) {
+                out.extend(key_list(&[param.get("database"), param.get("connection"), param.get("pool")]));
+            }
+            out
+        }
+        // a scope is held by a database or a plan and lies in its folder; imported, it says where from
+        "scope" => key_list(&[get("from").and_then(|from| from.get("holder"))]),
         _ => return Err(invalid(format!("the kind {kind} declares nothing of what it names (REFERENCE_BY_KIND of dmt/core/isolation.py): every kind of the workspace object says it, so example data stays isolated"))),
     };
     Ok(if data.is_object() { out } else { Vec::new() })
