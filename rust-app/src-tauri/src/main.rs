@@ -525,6 +525,10 @@ fn dmt_path_open(target: String) -> Value {
 // ---------- the start
 
 fn main() {
+    // started to run an execution in a process of its own (a detached run): no window
+    if let Some(code) = dmt_backend::run_command(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
     let target_list = target_list();
     let arg_list: Vec<String> = std::env::args().collect();
     let exe = std::env::current_exe().unwrap_or_default();

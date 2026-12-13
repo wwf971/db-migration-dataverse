@@ -23,6 +23,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use super::auth::{Connection, ntlm_authenticate, ntlm_credentials, ntlm_negotiate};
+use super::local::{Bound, LocalStore, local_folder_of, local_store_open};
 use super::{DriverError, Stop};
 use crate::ReadColumn;
 use dmt_base::value::{Row, text_at};
@@ -65,12 +66,17 @@ impl Answer {
     }
 }
 
+/// a way to the database of a connection, for one worker: the Web API, or a local database read in
+/// the process (the method `local`: local.rs)
 pub struct Driver {
     pub connection: Arc<Connection>,
-    client: reqwest::blocking::Client,
-    base: String,
-    retry_max: u32,
+    way: Way,
     stop: Stop,
+}
+
+enum Way {
+    Web { client: reqwest::blocking::Client, base: String, retry_max: u32 },
+    Local(Arc<LocalStore>),
 }
 
 /// a text as part of a url: everything but letters, digits and `-._~/` escaped
@@ -121,6 +127,13 @@ impl Driver {
     /// a way to the database of a connection, for one worker. stop: asked before every request
     pub fn new(connection: Arc<Connection>, stop: Stop) -> Result<Driver, DriverError> {
         let config = &connection.config;
+        if config.method == "local" {
+            if config.url.is_empty() {
+                return Err(DriverError::new("a local connection names the folder of its database as its url", 400));
+            }
+            let store = local_store_open(&local_folder_of(&config.url))?;
+            return Ok(Driver { connection, way: Way::Local(store), stop });
+        }
         let timeout = config.option_f64("timeoutSec", 60.0).clamp(1.0, 3600.0);
         // a database on this machine is never asked through a proxy of the system: Windows itself
         // never sends a loopback address to one, while the http client would (the simulated databases
@@ -140,10 +153,12 @@ impl Driver {
             .build()
             .map_err(|error| DriverError::new(format!("the http client could not be made: {}", error_chain(&error)), 0))?;
         Ok(Driver {
-            base: format!("{}/api/data/v{}/", config.url.trim_end_matches('/'), config.api_version),
-            retry_max: config.option_f64("retryMax", 4.0).clamp(1.0, 20.0) as u32,
+            way: Way::Web {
+                base: format!("{}/api/data/v{}/", config.url.trim_end_matches('/'), config.api_version),
+                retry_max: config.option_f64("retryMax", 4.0).clamp(1.0, 20.0) as u32,
+                client,
+            },
             connection,
-            client,
             stop,
         })
     }
@@ -154,12 +169,21 @@ impl Driver {
 
     // ---------- transport
 
-    fn url_of(&self, path: &str) -> String {
-        if path.starts_with("http://") || path.starts_with("https://") { path.to_string() } else { format!("{}{path}", self.base) }
+    /// the http client, the root of the Web API, how many times a request is made: of a way over http alone
+    fn web(&self) -> Result<(&reqwest::blocking::Client, &str, u32), DriverError> {
+        match &self.way {
+            Way::Web { client, base, retry_max } => Ok((client, base, *retry_max)),
+            Way::Local(store) => Err(DriverError::new(format!("{} is a local database: it has no Web API to ask", store.folder.display()), 400)),
+        }
+    }
+
+    fn url_of(base: &str, path: &str) -> String {
+        if path.starts_with("http://") || path.starts_with("https://") { path.to_string() } else { format!("{base}{path}") }
     }
 
     fn send_once(&self, path: &str, header: &[(&str, &str)], authorization: Option<&str>) -> Result<Answer, DriverError> {
-        let mut request = self.client.get(self.url_of(path)).header("OData-MaxVersion", "4.0").header("OData-Version", "4.0").header("Accept", "application/json");
+        let (client, base, _) = self.web()?;
+        let mut request = client.get(Self::url_of(base, path)).header("OData-MaxVersion", "4.0").header("OData-Version", "4.0").header("Accept", "application/json");
         for (key, value) in header {
             request = request.header(*key, *value);
         }
@@ -238,6 +262,7 @@ impl Driver {
 
     /// a request, asked again while it fails for a reason that passes, at most retryMax times
     fn request(&self, path: &str, header: &[(&str, &str)]) -> Result<Answer, DriverError> {
+        let retry_max = self.web()?.2;
         let mut attempt = 0u32;
         loop {
             attempt += 1;
@@ -247,7 +272,7 @@ impl Driver {
                     if error.is_stopped {
                         return Err(error);
                     }
-                    if !error.is_transient || attempt >= self.retry_max {
+                    if !error.is_transient || attempt >= retry_max {
                         self.connection.stat.failed.fetch_add(1, Ordering::Relaxed);
                         return Err(error);
                     }
@@ -292,6 +317,11 @@ impl Driver {
 
     /// who the connection reaches the database as: { userId, organizationId, businessUnitId, version }
     pub fn who_am_i(&self) -> Result<Value, DriverError> {
+        if let Way::Local(store) = &self.way {
+            self.stop.check()?;
+            self.connection.stat.request.fetch_add(1, Ordering::Relaxed);
+            return Ok(store.who_am_i());
+        }
         let answer = self.request("WhoAmI", &[])?;
         if answer.status >= 400 && answer.status != 404 {
             return Err(error_of_answer(&answer, "GET WhoAmI"));
@@ -315,6 +345,10 @@ impl Driver {
 
     /// a table as the database says it is; None when it has no such table
     pub fn table_live(&self, logical: &str) -> Result<Option<TableLive>, DriverError> {
+        if let Way::Local(store) = &self.way {
+            self.stop.check()?;
+            return Ok(store.table_live(logical));
+        }
         let root = format!("EntityDefinitions(LogicalName='{}')", quote(logical));
         let Some(definition) = self.get_json(&format!("{root}?$select=LogicalName,EntitySetName,PrimaryIdAttribute,PrimaryNameAttribute"), &[])? else {
             return Ok(None);
@@ -367,6 +401,9 @@ impl Driver {
 
     /// rows in the order of the primary id as the database orders it, after an id, within [lo, hi)
     pub fn row_page(&self, table: &TableRef, column_list: &[ReadColumn], after: Option<&str>, page_size: usize, lo: Option<&str>, hi: Option<&str>) -> Result<Vec<Row>, DriverError> {
+        if let Way::Local(store) = &self.way {
+            return self.local_read(|| store.row_page(table, column_list, after, page_size, Bound::Range(lo, hi)));
+        }
         let key = &table.primary_id;
         let mut condition: Vec<String> = Vec::new();
         if let Some(after) = after.filter(|id| !id.is_empty()) {
@@ -394,6 +431,9 @@ impl Driver {
     /// the rows of a target a page of the source finds by the same id are among them (a page of ids in
     /// one request, not 50 ids a request)
     pub fn row_page_between(&self, table: &TableRef, column_list: &[ReadColumn], after: Option<&str>, from: &str, to: &str, page_size: usize) -> Result<Vec<Row>, DriverError> {
+        if let Way::Local(store) = &self.way {
+            return self.local_read(|| store.row_page(table, column_list, after, page_size, Bound::Between(from, to)));
+        }
         let key = &table.primary_id;
         let mut condition = vec![format!("{key} ge {from}"), format!("{key} le {to}")];
         if let Some(after) = after.filter(|id| !id.is_empty()) {
@@ -410,6 +450,13 @@ impl Driver {
 
     /// rows by their ids, { id (lowercased): row }; what is not found is absent
     pub fn row_get_many(&self, table: &TableRef, id_list: &[String], column_list: &[ReadColumn]) -> Result<HashMap<String, Row>, DriverError> {
+        if let Way::Local(store) = &self.way {
+            self.stop.check()?;
+            self.connection.stat.request.fetch_add(1, Ordering::Relaxed);
+            let found = store.row_get_many(table, id_list, column_list)?;
+            self.connection.stat.row_read.fetch_add(found.len() as u64, Ordering::Relaxed);
+            return Ok(found);
+        }
         let mut out = HashMap::new();
         let key = &table.primary_id;
         let header = Self::read_header(column_list);
@@ -426,6 +473,17 @@ impl Driver {
             }
         }
         Ok(out)
+    }
+}
+
+impl Driver {
+    /// a page of a local database, counted as a request is
+    fn local_read(&self, read: impl FnOnce() -> Result<Vec<Row>, DriverError>) -> Result<Vec<Row>, DriverError> {
+        self.stop.check()?;
+        self.connection.stat.request.fetch_add(1, Ordering::Relaxed);
+        let page = read()?;
+        self.connection.stat.row_read.fetch_add(page.len() as u64, Ordering::Relaxed);
+        Ok(page)
     }
 }
 

@@ -9,3 +9,5 @@ dmt-base.workspace = true
 dmt-core.workspace = true
 serde_json.workspace = true
 dmt-check.workspace = true
+dmt-driver.workspace = true
+dmt-logic.workspace = true

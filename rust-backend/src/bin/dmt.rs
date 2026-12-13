@@ -4,6 +4,8 @@
 //! ```text
 //! dmt call <api> [json] [--project DIR]     one api called, its answer printed
 //! dmt list                                  the apis the Rust version answers itself
+//! dmt --dmt-run check-exec run <id> --project DIR
+//!                                           a run of an execution in this process (what a detached run is)
 //! dmt serve [--port N] [--token T] [--host H] [--project DIR]
 //!                                           the apis over http, as the python tool serves them, what is
 //!                                           not here passed to a python backend started beside it. Says
@@ -20,6 +22,9 @@ use std::sync::Arc;
 
 fn main() {
     let arg_list: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = dmt_backend::run_command(&arg_list) {
+        std::process::exit(code);
+    }
     let option = |name: &str| arg_list.iter().position(|arg| arg == name).and_then(|at| arg_list.get(at + 1)).cloned();
     let registry = dmt_backend::registry();
     let code = match arg_list.first().map(String::as_str) {

@@ -47,9 +47,9 @@ a report read again (External or imported): read only, says where it came from, 
 | what every plan shares: one document in versions, its tables, what it depends on, resolving, option set mappings | `dmt/plan/` | [dmt_core_plan.md](dmt_core_plan.md) |
 | the plan: its document (a `PlanDocument`), resolving its actions | `dmt/check/check_plan.py` | [below](#the-check-plan) |
 | what its actions name, and what a migration plan gives them | `dmt/check/check_depend.py` (on `dmt/plan/plan_depend.py`) | [below](#dependencies) |
-| the execution and the report | `dmt/check/check_exec.py` | [below](#the-execution) |
+| the execution and the report | `dmt/check/check_exec.py`; Rust: `rust-check/src/exec.rs` (an action as frozen read by `spec.rs`, run by rust-common/check), `receipt.rs` | [below](#the-execution) |
 | an execution derived from another | `dmt/check/check_derive.py` | [below](#a-derived-execution) |
-| what the runs did: runs, the log, the errors | `dmt/check/check_log.py` (a teller of `dmt/run/run_log.py`) | [below](#what-the-runs-did) |
+| what the runs did: runs, the log, the errors | `dmt/check/check_log.py` (a teller of `dmt/run/run_log.py`); Rust: `rust-check/src/teller.rs` (of `rust-core/src/run/run_log.rs`) | [below](#what-the-runs-did) |
 | a report as a file, and reports read from files | `dmt/check/check_report.py` (a `ReportSpec` of `dmt/run/report_file.py`) | [below](#a-report-as-a-file) |
 | batches by ranges of ids, or by groups of the ids of a set | `dmt/run/id_range.py` | [below](#batches) |
 | the graph | `dmt/check/check_graph.py` | [below](#as-resources) |

@@ -31,6 +31,7 @@ const FOLDER_LEGACY_LIST: [&str; 7] = ["snapshot", "canvas", "connection", "data
 const PROJECT_HEADER: &str = "The project file of db-migration-tool (doc/dmt_impl_project.md).\ndocPage: the folder of its doc page; workspaceObject: the frontend object holding every resource\n(doc/dmt_core.md#where-it-is-kept); configObject: the frontend object of the config layers.";
 const RECENT_HEADER: &str = "the projects db-migration-tool opened last";
 
+#[derive(Debug, Clone)]
 pub struct Project {
     pub root: PathBuf,
     pub file: PathBuf,

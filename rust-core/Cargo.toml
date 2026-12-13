@@ -9,6 +9,8 @@ dmt-base.workspace = true
 chrono.workspace = true
 regex.workspace = true
 serde_json.workspace = true
+# the hash of a value as python takes it (fileio.rs hash_data)
+sha1.workspace = true
 # react-doc's files: the workspace object, the config object (react-doc-core-rust, doc/core_embed.md there)
 react-doc-core.workspace = true
 

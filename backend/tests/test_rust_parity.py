@@ -59,10 +59,12 @@ def workspace_files(root: str) -> dict:
 class TestConnectionsAndPools(unittest.TestCase):
     # the readings of the databases of the workspace: made before the story (scans are python's)
     IS_SNAPSHOT = False
+    # the rows of each table of the example
+    ROW_COUNT = 1
 
     def setUp(self):
         self.exe = skip_unless_built(self)
-        self.example = ExampleProject(row_count=1, is_snapshot=self.IS_SNAPSHOT)
+        self.example = ExampleProject(row_count=self.ROW_COUNT, is_snapshot=self.IS_SNAPSHOT)
         self.addCleanup(self.example.close)
         self.prepare()
         self.copy = tempfile.mkdtemp(prefix='dmt-parity-')
@@ -225,6 +227,230 @@ class TestAppConfig(TestConnectionsAndPools):
         self.both('app-config/set', {'key': 'example.isHidden', 'value': False})
         self.both('app-config/get', {})
         self.assertEqual(config_files(self.example.root, self.example.root), config_files(self.rust_root, self.example.root))
+
+
+RUN_KEY = {'runId': '<run>', 'round': '<run>', 'pid': '<pid>', 'requestCount': '<count>', 'stat': '<stat>'}
+PROCESS = re.compile(r'\(process \d+\)')
+
+
+def run_normalized(value):
+    """what a run says without what each process makes its own: the id of the run, the process, and what its
+    driver asked to read (a local database is read in one request by Rust where python asks a row at a time)"""
+    if isinstance(value, dict):
+        return {key: (RUN_KEY[key] if key in RUN_KEY and value[key] is not None else run_normalized(one)) for key, one in value.items()}
+    if isinstance(value, list):
+        return [run_normalized(one) for one in value]
+    if isinstance(value, str):
+        return PROCESS.sub('(process <pid>)', value)
+    return value
+
+
+def run_files(root: str) -> dict:
+    """the run folders of a workspace: the journal (its events without times and ids of runs), what each
+    prepare step decided, and, byte for byte, the index of each target and the outcome of every row"""
+    out = {}
+    base = os.path.join(root, 'run')
+    for folder, _, name_list in os.walk(base):
+        for name in sorted(name_list):
+            path = os.path.join(folder, name)
+            relative = os.path.relpath(path, base).replace(os.sep, '/')
+            with open(path, encoding='utf-8') as f:
+                text = f.read()
+            if name == 'journal.jsonl':
+                out[relative] = run_normalized(normalized([json.loads(line) for line in text.splitlines() if line.strip()]))
+            elif relative.split('/')[2] == 'prepare':
+                out[relative] = normalized(json.loads(text))
+            else:
+                out[relative] = text
+    return out
+
+
+class TestCheckExecution(TestConnectionsAndPools):
+    """an execution of the migration check made by python (its plan resolved and frozen), then run by each:
+    the same batches, the same index of each target, the same outcome of every row, the same journal, receipts,
+    report"""
+    IS_SNAPSHOT = True
+    ROW_COUNT = 30
+
+    def prepare(self) -> None:
+        import uuid
+        from dmt.check.check_exec import exec_create
+        from dmt.check.check_plan import plan_action_add, plan_create, plan_update
+        from dmt.driver.local import local_store_open
+        project = self.example.project
+        # a code twice in the target (ambiguous), a row of no code in the source (not judged)
+        cloud, legacy = local_store_open(project.path('local-db', 'cloud')), local_store_open(project.path('local-db', 'legacy'))
+        twice = cloud.row_all('new_propertymaster')[0]
+        cloud.bulk_insert('new_propertymaster', [{'new_propertymasterid': str(uuid.UUID(int=7)), 'new_code': twice['new_code'].lower(), 'new_name': 'the same code again'}])
+        nameless = next(row for row in legacy.row_all('new_propertymaster') if row['new_code'] != twice['new_code'])
+        legacy.bulk_insert('new_propertymaster', [{**nameless, 'new_propertymasterid': str(uuid.UUID(int=9)), 'new_code': '', 'new_name': ''}])
+        plan = plan_create(project, mig_plan=self.example.plan_make())
+        pid = plan['id']
+        # one task at a time: the journal of a run in one order
+        plan_update(project, pid, {'option': {'maxConcurrency': 1, 'batchSize': 7}})
+        code, name = {'source': 'new_code', 'target': 'new_code'}, {'source': 'new_name', 'target': 'new_name'}
+        same_name = {'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]}
+        pair = lambda source, target, **more: {'action': {'kind': 'row-compare', 'source': {'param': 'source', 'table': source}, 'target': {'param': 'target', 'table': target}, **more}}  # noqa: E731
+        unit_list = legacy.row_all('new_unit')
+        for add in (pair('new_propertymaster', 'new_propertymaster', identify={'from': 'inline', 'by': 'expression', 'expression': {'op': 'or', 'itemList': [code, {'op': 'not', 'itemList': [name]}]}}, column=same_name),
+                    pair('new_propertymaster', 'new_propertymaster', identify={'from': 'inline', 'by': 'expression', 'expression': {'op': 'and', 'itemList': [code, name]}}, column=same_name),
+                    pair('new_unit', 'new_room', filter={'column': 'new_layout', 'op': 'in', 'value': [1, 2]}),
+                    pair('new_unit', 'new_room', rowSet={'idList': [one['new_unitid'] for one in unit_list[:5]] + ['00000000-0000-0000-0000-0000000000aa']}, batchSize=2),
+                    pair('new_area', 'new_area', column=same_name, targetFilter={'column': 'new_name', 'op': 'contains', 'value': '改称'}),
+                    {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'table': 'new_room'}, 'filter': {'column': 'new_layout', 'op': 'eq', 'value': 1}}}):
+            plan_action_add(project, pid, add)
+        self.exec_id = exec_create(project, pid, 'checked')['id']
+        self.other_id = exec_create(project, pid, 'taken out')['id']
+
+    def test_a_story_of_connections_and_pools_leaves_the_same_answers_and_files(self):
+        pass
+
+    def both(self, name: str, param: dict) -> dict:
+        one, two = self.python(name, param), self.rust(name, param)
+        self.assertEqual(run_normalized(normalized(self.said(one, {}, self.example.root))), run_normalized(normalized(self.said(two, {}, self.rust_root))), f'{name} {param}')
+        return one
+
+    def test_a_story_of_a_check_execution_leaves_the_same_answers_and_files(self):
+        eid = self.exec_id
+        self.both('check/action/kind/list', {})
+        self.both('check/exec/list', {})
+        self.both('check/exec/get', {'id': eid})
+        self.both('check/exec/report', {'id': eid})
+        self.both('check/exec/pause', {'id': eid})
+        ran = self.both('check/exec/run', {'id': eid, 'isDetached': False})
+        self.assertEqual(ran['data']['reason'], 'completed')
+        # run by Rust itself, not passed on to its python
+        journal = os.path.join(self.rust_root, 'run', 'real', eid, 'journal.jsonl')
+        with open(journal, encoding='utf-8') as f:
+            self.assertEqual([json.loads(line)['pid'] for line in f if '"run-start"' in line], [self.process.pid])
+        got = self.both('check/exec/get', {'id': eid})['data']
+        self.assertEqual(got['state'], 'complete')
+        for action in got['actionList']:
+            self.both('check/exec/receipt', {'id': eid, 'action': action['id']})
+            self.both('check/exec/outcome/list', {'id': eid, 'action': action['id']})
+            self.both('check/exec/outcome/list', {'id': eid, 'action': action['id'], 'outcomeList': ['missing', 'failed'], 'limit': 3, 'offset': 1})
+            self.both('check/exec/outcome/list', {'id': eid, 'action': action['id'], 'outcome': 'same', 'batch': 1})
+        self.assertTrue(any(action['count']['ambiguous'] for action in got['actionList']))
+        self.assertTrue(any(action['count']['failed'] for action in got['actionList']))
+        self.both('check/exec/receipt', {'id': eid, 'action': 'nothing'})
+        self.both('check/exec/report', {'id': eid})
+        self.both('check/exec/frozen', {'id': eid})
+        self.both('check/exec/run', {'id': eid, 'isDetached': False})
+        self.both('check/exec/update', {'id': eid, 'name': 'checked once', 'note': 'a note'})
+        self.both('check/exec/update', {'id': eid, 'name': ' '})
+        self.both('check/exec/remove', {'id': self.other_id})
+        self.both('check/exec/get', {'id': self.other_id})
+        self.both('check/exec/list', {})
+        self.assertEqual(run_normalized(workspace_files(self.example.root)), run_normalized(workspace_files(self.rust_root)))
+        python_run, rust_run = run_files(self.example.root), run_files(self.rust_root)
+        self.assertEqual(sorted(python_run), sorted(rust_run))
+        for path in python_run:
+            self.assertEqual(python_run[path], rust_run[path], path)
+
+
+class TestCheckExecutionGoneOn(TestCheckExecution):
+    """a run python began that failed half way (a batch refused), gone on with by each: what python did is
+    kept, what it did not is done, the journal of both runs told the same"""
+
+    def prepare(self) -> None:
+        from dmt.check import check_action
+        from dmt.check.check_exec import CheckExec, exec_create
+        from dmt.check.check_plan import plan_action_add, plan_create, plan_update
+        project = self.example.project
+        pid = plan_create(project, param_list=[{'type': 'database', 'database': 'legacy'}, {'type': 'database', 'database': 'cloud'}])['id']
+        plan_action_add(project, pid, {'action': {'kind': 'row-compare', 'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'table': 'new_room'}}})
+        plan_update(project, pid, {'option': {'batchSize': 20, 'maxConcurrency': 1, 'retryMax': 1}})
+        self.exec_id = exec_create(project, pid, 'gone on')['id']
+        real = check_action.RowCompare.batch_run
+
+        def flaky(kind, spec, batch, env):
+            if batch['index'] == 1:
+                raise RuntimeError('the network went away')
+            return real(kind, spec, batch, env)
+        check_action.RowCompare.batch_run = flaky
+        try:
+            self.assertEqual(CheckExec(project, self.exec_id).run()['reason'], 'failed')
+        finally:
+            check_action.RowCompare.batch_run = real
+
+    def test_a_story_of_a_check_execution_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_a_run_python_began_is_gone_on_with_by_both(self):
+        eid = self.exec_id
+        got = self.both('check/exec/get', {'id': eid})['data']
+        self.assertEqual([batch['state'] for batch in got['actionList'][0]['batchList']], ['done', 'failed', 'pending'])
+        self.both('check/exec/report', {'id': eid})
+        self.assertEqual(self.both('check/exec/run', {'id': eid, 'isDetached': False})['data']['reason'], 'completed')
+        self.both('check/exec/get', {'id': eid})
+        self.both('check/exec/report', {'id': eid})
+        self.assertEqual(run_normalized(workspace_files(self.example.root)), run_normalized(workspace_files(self.rust_root)))
+        python_run, rust_run = run_files(self.example.root), run_files(self.rust_root)
+        self.assertEqual(sorted(python_run), sorted(rust_run))
+        for path in python_run:
+            self.assertEqual(python_run[path], rust_run[path], path)
+
+    def test_a_run_of_its_own_process(self):
+        """run detached by Rust (its executable started again to run it): the same receipts as a run of python"""
+        import time
+        eid = self.exec_id
+        self.assertEqual(self.python('check/exec/run', {'id': eid, 'isDetached': False})['data']['reason'], 'completed')
+        started = self.rust('check/exec/run', {'id': eid})
+        self.assertEqual((started['code'], started['data']['isDetached']), (0, True))
+        # complete, and its report written (after the end of its run in the journal)
+        for _ in range(300):
+            if self.rust('check/exec/get', {'id': eid})['data']['hasReport']:
+                break
+            time.sleep(0.1)
+        python_report, rust_report = (normalized(self.said(call('check/exec/report', {'id': eid}), {}, root)) for call, root in ((self.python, self.example.root), (self.rust, self.rust_root)))
+        for report in (python_report, rust_report):
+            report['data'].pop('processLog')
+        self.assertEqual(run_normalized(python_report), run_normalized(rust_report))
+        with open(os.path.join(self.rust_root, 'run', 'real', eid, 'run.log'), encoding='utf-8') as f:
+            log = f.read()
+        self.assertIn(f'check-exec run {eid}', log)
+        self.assertIn('ended: completed', log)
+
+
+class TestCheckExecutionWebApi(TestCheckExecution):
+    """the two databases reached through the Web API (the mock of dmt/local/mock_webapi.py, a bearer token
+    kept as a secret of the workspace): the same run by both"""
+
+    def prepare(self) -> None:
+        from dmt.check.check_exec import exec_create
+        from dmt.check.check_plan import plan_create, plan_update
+        from dmt.local.mock_webapi import MockServer
+        from dmt.local.store import LocalDataverse
+        project = self.example.project
+        pid = plan_create(project, mig_plan=self.example.plan_make())['id']
+        plan_update(project, pid, {'option': {'maxConcurrency': 1, 'batchSize': 9}})
+        # the connections of the two databases reach them through the Web API from now on
+        for database in ('legacy', 'cloud'):
+            server = MockServer(LocalDataverse(project.path('local-db', database)), option={'token': f'token-{database}'}).start()
+            self.addCleanup(server.stop)
+            self.assertEqual(self.python('connection/update', {'id': f'{database}-local', 'patch': {'method': 'webapi', 'url': server.url, 'auth': {'kind': 'bearer'}}})['code'], 0)
+            self.assertEqual(self.python('connection/secret/set', {'id': f'{database}-local', 'secret': {'token': f'token-{database}'}})['code'], 0)
+        self.exec_id = exec_create(project, pid, 'through the web api')['id']
+
+    def test_a_story_of_a_check_execution_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_a_run_through_the_web_api(self):
+        eid = self.exec_id
+        self.assertEqual(self.both('check/exec/run', {'id': eid, 'isDetached': False})['data']['reason'], 'completed')
+        journal = os.path.join(self.rust_root, 'run', 'real', eid, 'journal.jsonl')
+        with open(journal, encoding='utf-8') as f:
+            self.assertEqual([json.loads(line)['pid'] for line in f if '"run-start"' in line], [self.process.pid])
+        got = self.both('check/exec/get', {'id': eid})['data']
+        self.assertEqual(got['state'], 'complete')
+        self.assertEqual([one['connection'] for one in got['workerList']], ['legacy-local', 'cloud-local'])
+        for action in got['actionList']:
+            self.both('check/exec/receipt', {'id': eid, 'action': action['id']})
+        self.both('check/exec/report', {'id': eid})
+        python_run, rust_run = run_files(self.example.root), run_files(self.rust_root)
+        self.assertEqual(sorted(python_run), sorted(rust_run))
+        for path in python_run:
+            self.assertEqual(python_run[path], rust_run[path], path)
 
 
 def config_files(root: str, said_root: str) -> dict:

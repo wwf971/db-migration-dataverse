@@ -7,7 +7,7 @@ The libraries more than one Rust program of db-migration-tool uses: the Migratio
 | `base/` | `dmt-base` | errors and their codes (`{ code, message, data }`), values, GUIDs, YAML read as values |
 | `logic/` | `dmt-logic` | logic expressions: AND, OR and NOT over the leaves of an owner |
 | `etl/` | `dmt-etl` | the operators of a value, values compared, row filters |
-| `driver/` | `dmt-driver` | connections, sign-in, the Dataverse Web API, how much a run asks of a database at once |
+| `driver/` | `dmt-driver` | connections, sign-in, the Dataverse Web API, how much a run asks of a database at once; a local database of the app read in the process (the method `local`) |
 | `pack/` | `dmt-pack` | packs: a locked pack checked file by file |
 | `check/` | `dmt-check` | what a check action means: the input format, a plan file read, a plan compiled, an action run |
 

@@ -7,21 +7,39 @@
 //!                                                                             (the registration of a window)
 //! json_text(value, Some(1), false)    json.dumps(data, ensure_ascii=False,   a file a person may open
 //!                                     indent=1) + "\n" (fileio.json_write_atomic)
-//! json_text(value, None, false)       json.dumps(data, ensure_ascii=False)   a line of a journal
+//! json_text(value, None, false)       json.dumps(data, ensure_ascii=False)   a line of the messages
+//! json_line(value)                    json.dumps(data, ensure_ascii=False,   a line of a journal, of the
+//!                                     separators=(',', ':'))                outcomes of a batch
 //! ```
 
 use serde_json::Value;
 
 use crate::yaml_dump::float_repr_python;
 
+/// how a value is laid out: one line with python's separators (", ", ": "), one line without spaces
+/// (",", ":"), or a line per item, n spaces a level
+#[derive(Clone, Copy)]
+enum Layout {
+    Line,
+    Compact,
+    Indent(usize),
+}
+
 /// `indent`: None, one line (", " and ": " between); Some(n), a line per item, n spaces a level
 pub fn json_text(value: &Value, indent: Option<usize>, ensure_ascii: bool) -> String {
     let mut out = String::new();
-    write(&mut out, value, indent, 0, ensure_ascii);
+    write(&mut out, value, indent.map(Layout::Indent).unwrap_or(Layout::Line), 0, ensure_ascii);
     out
 }
 
-fn write(out: &mut String, value: &Value, indent: Option<usize>, level: usize, ensure_ascii: bool) {
+/// one line without spaces, past ASCII as it is: `json.dumps(data, ensure_ascii=False, separators=(',', ':'))`
+pub fn json_line(value: &Value) -> String {
+    let mut out = String::new();
+    write(&mut out, value, Layout::Compact, 0, false);
+    out
+}
+
+fn write(out: &mut String, value: &Value, indent: Layout, level: usize, ensure_ascii: bool) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
@@ -54,7 +72,7 @@ fn write(out: &mut String, value: &Value, indent: Option<usize>, level: usize, e
             for (index, (key, item)) in map.iter().enumerate() {
                 separator_write(out, index, indent, level + 1);
                 string_write(out, key, ensure_ascii);
-                out.push_str(": ");
+                out.push_str(if matches!(indent, Layout::Compact) { ":" } else { ": " });
                 write(out, item, indent, level + 1, ensure_ascii);
             }
             close_write(out, indent, level);
@@ -63,25 +81,30 @@ fn write(out: &mut String, value: &Value, indent: Option<usize>, level: usize, e
     }
 }
 
-fn separator_write(out: &mut String, index: usize, indent: Option<usize>, level: usize) {
+fn separator_write(out: &mut String, index: usize, indent: Layout, level: usize) {
     match indent {
-        Some(width) => {
+        Layout::Indent(width) => {
             if index > 0 {
                 out.push(',');
             }
             out.push('\n');
             out.push_str(&" ".repeat(width * level));
         }
-        None => {
+        Layout::Line => {
             if index > 0 {
                 out.push_str(", ");
+            }
+        }
+        Layout::Compact => {
+            if index > 0 {
+                out.push(',');
             }
         }
     }
 }
 
-fn close_write(out: &mut String, indent: Option<usize>, level: usize) {
-    if let Some(width) = indent {
+fn close_write(out: &mut String, indent: Layout, level: usize) {
+    if let Layout::Indent(width) = indent {
         out.push('\n');
         out.push_str(&" ".repeat(width * level));
     }
@@ -126,5 +149,7 @@ mod tests {
         // a character past the basic plane: its two halves (UTF-16), as python escapes it
         let halves: String = ['"', '\\', 'u', 'd', '8', '3', 'd', '\\', 'u', 'd', 'e', '0', '0', '"'].iter().collect();
         assert_eq!(json_text(&json!("\u{1F600}"), None, true), halves);
+        // json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+        assert_eq!(json_line(&json!({ "type": "run-end", "stat": { "a": { "waitSec": 0.0 } }, "list": [1, "日"] })), "{\"type\":\"run-end\",\"stat\":{\"a\":{\"waitSec\":0.0}},\"list\":[1,\"日\"]}");
     }
 }

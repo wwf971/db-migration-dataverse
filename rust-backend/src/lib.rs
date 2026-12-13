@@ -22,6 +22,24 @@ pub mod http;
 pub mod python;
 pub mod serve;
 
+/// A run of an execution in this process, when the program was started to do it: `--dmt-run check-exec run
+/// {id} --project {root}`, what a detached run starts (this executable, the command line `dmt` or the
+/// window). None when it was not started so. Answers the code the process ends with
+pub fn run_command(arg_list: &[String]) -> Option<i32> {
+    if arg_list.first().map(String::as_str) != Some("--dmt-run") {
+        return None;
+    }
+    let option = |name: &str| arg_list.iter().position(|arg| arg == name).and_then(|at| arg_list.get(at + 1)).cloned();
+    let root = option("--project").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    Some(match (arg_list.get(1).map(String::as_str), arg_list.get(2).map(String::as_str), arg_list.get(3)) {
+        (Some("check-exec"), Some("run"), Some(id)) => dmt_check_tool::run_here(&root, id),
+        _ => {
+            eprintln!("--dmt-run check-exec run <id> --project <root>");
+            2
+        }
+    })
+}
+
 /// the registry of every tool of the app
 pub fn registry() -> Registry {
     let mut registry = Registry::new();

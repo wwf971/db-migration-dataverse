@@ -619,6 +619,21 @@ impl Store {
         Ok(data.into_iter().filter(|(key, value)| SECRET_KEY_LIST.contains(&key.as_str()) && !value.is_null()).map(|(key, value)| (key, json!(dmt_base::value::text_of(&value)))).collect())
     }
 
+    /// a secret as a driver needs it (python's secret_get): from env:NAME, file:/path, or the secret file
+    pub fn connection_secret_get(&self, id: &str, key: &str) -> Result<Option<String>> {
+        let auth = self.read("connection", id)?.get("auth").cloned().unwrap_or(Value::Null);
+        if let Some(reference) = auth.get(key).and_then(Value::as_str) {
+            if let Some(name) = reference.strip_prefix("env:") {
+                return Ok(std::env::var(name).ok());
+            }
+            if let Some(path) = reference.strip_prefix("file:") {
+                let path = crate::fileio::path_absolute(path);
+                return Ok(std::fs::read_to_string(&path).ok().filter(|_| path.is_file()).map(|text| text.trim().to_string()));
+            }
+        }
+        Ok(self.secret_read(id)?.get(key).map(dmt_base::value::text_of))
+    }
+
     pub fn connection_secret_set(&mut self, id: &str, secret: &Value) -> Result<Value> {
         self.read("connection", id)?;
         let mut data = self.secret_read(id)?;

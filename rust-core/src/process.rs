@@ -39,6 +39,61 @@ pub fn pid_alive(pid: u32) -> bool {
     }
 }
 
+/// A process that outlives the one starting it, with no window of its own (python's detached_kwargs): a
+/// session of its own on macOS and Linux, a group of its own and no console on Windows. Answers its id
+pub fn detached_spawn(command: &mut std::process::Command) -> std::io::Result<u32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is safe to call between fork and exec; it touches nothing of the parent
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    }
+    command.spawn().map(|child| child.id())
+}
+
+/// the name of this machine, as python's socket.gethostname() says it: who holds the lock of a run is
+/// asked of its process only on the machine it ran on
+pub fn host_name() -> String {
+    #[cfg(unix)]
+    {
+        let mut buffer = [0u8; 256];
+        // SAFETY: the buffer is large enough for a host name and is ended by gethostname
+        let answer = unsafe { libc::gethostname(buffer.as_mut_ptr() as *mut libc::c_char, buffer.len()) };
+        if answer != 0 {
+            return String::new();
+        }
+        let end = buffer.iter().position(|byte| *byte == 0).unwrap_or(buffer.len());
+        String::from_utf8_lossy(&buffer[..end]).into_owned()
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW};
+        let mut buffer = [0u16; 256];
+        let mut size = buffer.len() as u32;
+        // SAFETY: size says how many characters the buffer holds; it is written with what was written
+        let is_read = unsafe { GetComputerNameExW(ComputerNameDnsHostname, buffer.as_mut_ptr(), &mut size) } != 0;
+        if is_read { String::from_utf16_lossy(&buffer[..size as usize]) } else { std::env::var("COMPUTERNAME").unwrap_or_default() }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        String::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,5 +103,6 @@ mod tests {
         assert!(pid_alive(std::process::id()));
         assert!(!pid_alive(0));
         assert!(!pid_alive(u32::MAX - 7));
+        assert!(!host_name().is_empty());
     }
 }

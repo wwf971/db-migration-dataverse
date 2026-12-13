@@ -92,6 +92,32 @@ pub fn yaml_read(path: &Path) -> Result<Option<Value>> {
     }
 }
 
+/// the hash of a text: SHA-1 of its UTF-8, in hexadecimal (python's hash_text)
+pub fn hash_text(text: &str) -> String {
+    use sha1::{Digest, Sha1};
+    Sha1::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// a value with the keys of every mapping in it sorted, as python's sort_keys writes it
+fn keys_sorted(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut key_list: Vec<&String> = map.keys().collect();
+            key_list.sort();
+            Value::Object(key_list.into_iter().map(|key| (key.clone(), keys_sorted(&map[key]))).collect())
+        }
+        Value::Array(list) => Value::Array(list.iter().map(keys_sorted).collect()),
+        other => other.clone(),
+    }
+}
+
+/// the hash of a value as canonical JSON, as python's hash_data takes it: json.dumps(data,
+/// ensure_ascii=False, sort_keys=True, separators=(',', ':')) hashed. The same data, the same hash,
+/// whatever its key order, and the same hash python gives it
+pub fn hash_data(data: &Value) -> String {
+    hash_text(&dmt_base::json_text::json_line(&keys_sorted(data)))
+}
+
 /// an absolute path, `~` read as the home folder, the dots gone: python's abspath(expanduser(path))
 pub fn path_absolute(text: &str) -> std::path::PathBuf {
     let expanded = match text.strip_prefix('~') {
@@ -113,4 +139,16 @@ pub fn path_absolute(text: &str) -> std::path::PathBuf {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod hash_tests {
+    use super::*;
+    use serde_json::json;
+
+    // python: hash_data({'b': [1, 2.5, 1e16, '日'], 'a': {'z': None, 'y': True}})
+    #[test]
+    fn a_value_is_hashed_as_python_hashes_it() {
+        assert_eq!(hash_data(&json!({ "b": [1, 2.5, 1e16, "日"], "a": { "z": null, "y": true } })), "84d3b4ae87ae19fdbbe30c1b30ae552e98a51fdc");
+    }
 }

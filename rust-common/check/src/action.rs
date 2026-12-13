@@ -806,8 +806,14 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
             }
         };
         result.count.read += (row_list.len() + gone_list.len()) as u64;
-        // what becomes of each row of the page, in the order they were read
+        // what becomes of each row of the page, and when it was decided: 0 as it was read (left out by the
+        // conditions of the source, or its row not found through the index), 1 as the target was read
+        // (missing, left out by the conditions of the target), 2 as the pair was judged. The rows are
+        // handed on in that order, those of a set the source has no more first: the order the Migration
+        // check writes them in (check_action.py RowCompare.batch_run), so the first rows of an outcome are
+        // the same rows in both
         let mut slot: Vec<Option<Map<String, Value>>> = vec![None; row_list.len()];
+        let mut phase: Vec<u8> = vec![0; row_list.len()];
         let mut pending: Vec<(usize, String)> = Vec::new();
         for (position, row) in row_list.iter().enumerate() {
             if !filter_eval(&spec.filter, row, &spec.filter_type_by).map_err(BatchError::Other)? {
@@ -838,12 +844,14 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
         // found at all is still missing: nothing of it is there to leave out)
         let mut judged: Vec<(usize, &String, &Row)> = Vec::new();
         for (position, target_id) in &pending {
+            phase[*position] = 1;
             match target_by.get(target_id) {
                 None => slot[*position] = Some(outcome_of("missing", if is_by_index { vec![("targetId", json!(target_id))] } else { vec![] })),
                 Some(target_row) => {
                     if !filter_eval(&spec.target_filter, target_row, &spec.target_filter_type_by).map_err(BatchError::Other)? {
                         slot[*position] = Some(outcome_of(OUTCOME_FILTERED_TARGET, vec![("targetId", json!(target_id))]));
                     } else {
+                        phase[*position] = 2;
                         judged.push((*position, target_id, target_row));
                     }
                 }
@@ -868,12 +876,17 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
                 Ok(_) => outcome_of("same", if is_by_index { vec![("targetId", json!(target_id))] } else { vec![] }),
             });
         }
-        for (position, outcome) in slot.into_iter().enumerate() {
-            emit(&mut result, &row_id(&row_list[position], source_key), outcome.unwrap_or_else(|| outcome_of("failed", vec![("reason", json!("not judged"))])))?;
-        }
         // a row of a set the source has no more: asked for, and not judged
         for id in &gone_list {
             emit(&mut result, id, outcome_of("failed", vec![("reason", json!(REASON_ROW_GONE)), ("cause", json!("row-gone"))]))?;
+        }
+        for when in 0..3u8 {
+            for position in 0..slot.len() {
+                if phase[position] == when {
+                    let outcome = slot[position].take().unwrap_or_else(|| outcome_of("failed", vec![("reason", json!("not judged"))]));
+                    emit(&mut result, &row_id(&row_list[position], source_key), outcome)?;
+                }
+            }
         }
         if is_last {
             break;

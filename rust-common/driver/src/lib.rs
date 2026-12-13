@@ -1,5 +1,5 @@
 //! Reaching a database (doc/dmt_impl_connection.md#drivers): the Dataverse Web API, which an
-//! on-premises database and the online one both expose. What is above speaks of tables, columns and
+//! on-premises database and the online one both expose, and a local database of the app. What is above speaks of tables, columns and
 //! rows; a url, a query and a token are here alone. This tool only reads.
 //!
 //! ```text
@@ -8,10 +8,13 @@
 //!                 a person's Microsoft account
 //! webapi.rs       the driver: who_am_i, the definition of a table, rows a page at a time in the
 //!                 order of their ids, rows by their ids; retrying what fails for a reason that passes
+//! local.rs        the method local: a local database (schema.json, data.sqlite) read in the process,
+//!                 what the examples and the tests of the app check against
 //! ```
 
 pub mod auth;
 pub mod connection;
+pub mod local;
 pub mod webapi;
 
 use std::fmt;

@@ -96,7 +96,8 @@ Grouped by layer; the design documents point here. When an item is built, remove
 
 ## the Rust version
 
-- **The port itself, step by step** ([The order of the work](dmt_impl_rust.md#the-order-of-the-work)): the core in `rust-core` next (project, workspace object on react-doc-core, resources, data folders, config, ui state, the lease read and beaten by Rust under the id it gives python), then the tools; the status is the table of [dmt_impl_rust.md](dmt_impl_rust.md#status).
+- **The port itself, step by step** ([The order of the work](dmt_impl_rust.md#the-order-of-the-work)): the migration check next, its plans (resolving one: the tables of databases as read, scopes, the table maps of a migration plan), an execution made from a plan and derived from another, reports as files; then the other tools; the status is the table of [dmt_impl_rust.md](dmt_impl_rust.md#status).
+- **A run of the Rust version through every way python has**: a connection of a person's Microsoft account (its tokens are python's, so its runs are passed on), FetchXML paging; and Ctrl+C in a terminal pausing a run before stopping it, as python's does (a Rust run in a terminal stops at once, and goes on from where it was).
 - **A file dropped on the Rust window, opened where it lies** ([The window](dmt_impl_rust.md#the-window)): `pathOfFile` answers `''` there, so a dropped pack is read by its content as in a browser; Tauri's own drop (the paths) would have to hand the page its files.
 - **An identity of each build target for the taskbar in the Rust window** (`appId` of `app-target.yaml`, which Electron gives): Windows groups the windows by their executable meanwhile.
 - **The window of the Rust version on macOS looked at**: its buttons placed at the left end of the header line (`traffic_light_position`), a press in the header line moving the window (WebKit knows no `-webkit-app-region`: the script moves it).
