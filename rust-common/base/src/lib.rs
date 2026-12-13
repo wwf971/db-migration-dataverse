@@ -7,10 +7,13 @@
 //! value   texts, numbers and truths read out of values; rows; canonical JSON for hashes
 //! guid    GUIDs as Dataverse writes them
 //! yaml    yaml_read, yaml_value, format_number_of
-//! yaml_dump  a value written as the python backend writes YAML (PyYAML's safe_dump), byte for byte
+//! yaml_dump  a value written as the python backend writes YAML (PyYAML's safe_dump), byte for byte;
+//!            yaml_dump_block: texts of several lines as blocks, as a plan is compared line by line
+//! difflib    python's difflib.SequenceMatcher (no junk): matching blocks, opcodes, ratio
 //! json_text  a value written as the python backend writes JSON (json.dumps), byte for byte
 //! ```
 
+pub mod difflib;
 pub mod error;
 pub mod guid;
 pub mod json_text;

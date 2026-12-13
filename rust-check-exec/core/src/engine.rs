@@ -1060,6 +1060,7 @@ impl Run {
                 source_page_size: rows_per_request(&source.connection, self.option.page_size, spec.batch_size),
                 target_page_size: rows_per_request(&target.connection, self.option.page_size, spec.batch_size),
                 stop,
+                row_max: None,
             };
             batch_run(spec, batch, &env, &mut |row| {
                 writer.row(row).map_err(|error| error.message)?;

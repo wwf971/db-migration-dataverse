@@ -10,10 +10,12 @@
 //! engine     the steps and their tasks run side by side, journaled; a task tried again, given back
 //! worker     who does the tasks reaching a database: hired, their health asked, asked again
 //! run_log    the runs, the log of what they did, every error met, told from the journal
+//! report_file  a report of an execution as a file: written as a pack at any moment, read again
 //! ```
 
 pub mod engine;
 pub mod instance;
 pub mod journal;
+pub mod report_file;
 pub mod run_log;
 pub mod worker;

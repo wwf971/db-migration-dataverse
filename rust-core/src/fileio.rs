@@ -141,6 +141,29 @@ pub fn path_absolute(text: &str) -> std::path::PathBuf {
     out
 }
 
+/// python's realpath(expanduser(path)): absolute, and where it exists, its links followed (on Windows the
+/// absolute path alone: a canonical path there begins with \\?\)
+pub fn path_real(text: &str) -> std::path::PathBuf {
+    let absolute = path_absolute(text);
+    if cfg!(windows) {
+        return absolute;
+    }
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    let mut base = absolute.clone();
+    loop {
+        if let Ok(found) = std::fs::canonicalize(&base) {
+            return rest.iter().rev().fold(found, |path, part| path.join(part));
+        }
+        match (base.file_name().map(|name| name.to_os_string()), base.parent().map(std::path::Path::to_path_buf)) {
+            (Some(name), Some(parent)) => {
+                rest.push(name);
+                base = parent;
+            }
+            _ => return absolute,
+        }
+    }
+}
+
 #[cfg(test)]
 mod hash_tests {
     use super::*;

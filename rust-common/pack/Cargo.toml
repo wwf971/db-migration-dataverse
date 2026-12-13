@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+# the time an entry of a zip is written (write.rs)
+chrono.workspace = true
 dmt-base.workspace = true
 hex.workspace = true
 serde_json.workspace = true

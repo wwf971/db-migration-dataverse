@@ -50,7 +50,7 @@ a report read again (External or imported): read only, says where it came from, 
 | the execution and the report | `dmt/check/check_exec.py`; Rust: `rust-check/src/exec.rs` (an action as frozen read by `spec.rs`, run by rust-common/check), `receipt.rs` | [below](#the-execution) |
 | an execution derived from another | `dmt/check/check_derive.py` | [below](#a-derived-execution) |
 | what the runs did: runs, the log, the errors | `dmt/check/check_log.py` (a teller of `dmt/run/run_log.py`); Rust: `rust-check/src/teller.rs` (of `rust-core/src/run/run_log.rs`) | [below](#what-the-runs-did) |
-| a report as a file, and reports read from files | `dmt/check/check_report.py` (a `ReportSpec` of `dmt/run/report_file.py`) | [below](#a-report-as-a-file) |
+| a report as a file, and reports read from files | `dmt/check/check_report.py` (a `ReportSpec` of `dmt/run/report_file.py`; Rust: `rust-check/src/report.rs` on `rust-core/src/run/report_file.rs`) | [below](#a-report-as-a-file) |
 | batches by ranges of ids, or by groups of the ids of a set | `dmt/run/id_range.py` | [below](#batches) |
 | the graph | `dmt/check/check_graph.py` | [below](#as-resources) |
 | the apis, the command line | `dmt/api/api_check.py`, `dmt/cli.py` | [below](#the-apis) |

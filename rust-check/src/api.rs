@@ -15,7 +15,31 @@ use crate::plan::{plan_discard, plan_get, plan_list, plan_save, plan_update, pla
 use crate::receipt::OUTCOME_LIST;
 
 pub fn api_register(registry: &mut Registry) {
-    let list: [ApiEntry; 46] = [
+    let list: [ApiEntry; 59] = [
+        ApiEntry {
+            name: "check/exec/derive",
+            description: "an execution derived from another: the rows of some outcomes it found (outcomeList; none: those that are a problem) gathered across its batches into a set of rows per action, checked again by the actions chosen (actionList; none: every one holding such rows, and a row count that differed), in the plan it froze narrowed to them. It says where it came from and follows none of it. isPreview: what would be made, nothing made. Refused for an execution holding no plan as frozen, or going",
+            is_project: true,
+            param_list: const { &[need("id"), may("outcomeList"), may("actionList"), may("name"), may("isPreview")] },
+            is_open: false,
+            call: api_check_exec_derive,
+        },
+        ApiEntry {
+            name: "check/plan/action/run",
+            description: "an action of a plan run now as the function it is, nothing kept: its receipt. rowMax: the first rows alone, as one batch (a trial)",
+            is_project: true,
+            param_list: const { &[need("id"), need("action"), may("rowMax")] },
+            is_open: false,
+            call: api_check_plan_action_run,
+        },
+        ApiEntry {
+            name: "check/action/run",
+            description: "a check action run with everything it needs given, nothing kept: spec { paramList, tableList?, choiceList?, choiceMapList?, option?, action } → its receipt (a side { param, table } is taken from its database as read)",
+            is_project: true,
+            param_list: const { &[need("spec"), may("rowMax")] },
+            is_open: false,
+            call: api_check_action_run,
+        },
         ApiEntry {
             name: "check/exec/create",
             description: "an execution of a check plan as it is now: the plan resolved and frozen into a resource of its own, which says where it came from (the plan, its version) and depends on nothing of it; the version is kept as it was from then on; refused while the plan has an error",
@@ -141,6 +165,14 @@ pub fn api_register(registry: &mut Registry) {
             call: api_check_plan_version_alias_set,
         },
         ApiEntry {
+            name: "check/plan/version/compare",
+            description: "two versions of a check plan compared: as lines of their text (git style), and its actions matched one to one (the same id, else the same kind of two tables, else alike), each pair compared key by key; a difference of spacing alone said apart (isSpacing). before, after: an id, v{number}, an alias, or unsaved (the plan as read now); after not said: the version read (its changes not saved, when it has some), before: the version before it. context: lines kept around a change (null: every line)",
+            is_project: true,
+            param_list: const { &[need("id"), may("before"), may("after"), may("context")] },
+            is_open: false,
+            call: api_check_plan_version_compare,
+        },
+        ApiEntry {
             name: "check/plan/move",
             description: "a check plan put in another place among the check plans of its data folder: right before one (before), right after one (after), or last; its rank changes (and, the first time, those of the plans it passes), kept beside its versions: no version and no change of it",
             is_project: true,
@@ -216,6 +248,78 @@ pub fn api_register(registry: &mut Registry) {
             call: api_check_exec_report,
         },
         ApiEntry { name: "check/exec/remove", description: "a check execution taken out, with its run folder", is_project: true, param_list: const { &[need("id")] }, is_open: false, call: api_check_exec_remove },
+        ApiEntry {
+            name: "check/exec/export",
+            description: "the report of a check execution written as a pack of one, at any moment (complete or not): to a path, or for a browser to download (pack/download); with the plan as frozen (isPlan) and the execution as it was with every row (isExec), each as asked; isLocked: the pack locked (the hash of every file kept in it)",
+            is_project: true,
+            param_list: const { &[need("id"), may("isPlan"), may("isExec"), may("container"), may("path"), may("fileName"), may("isLocked")] },
+            is_open: false,
+            call: api_check_exec_export,
+        },
+        ApiEntry {
+            name: "check/exec/export/size",
+            description: "what the execution as it was adds to a report file: its run folder (how many files, how large, how many rows)",
+            is_project: true,
+            param_list: const { &[need("id")] },
+            is_open: false,
+            call: api_check_exec_export_size,
+        },
+        ApiEntry {
+            name: "check/report/list",
+            description: "the check reports read from files here (opened as External, or imported): what each says of itself, and what its file holds with it",
+            is_project: true,
+            param_list: const { &[] },
+            is_open: false,
+            call: api_check_report_list,
+        },
+        ApiEntry {
+            name: "check/report/get",
+            description: "a check report read from a file: the report as it was written (its receipts, runs, log, errors), and whether its file holds the plan and the execution",
+            is_project: true,
+            param_list: const { &[need("key")] },
+            is_open: false,
+            call: api_check_report_get,
+        },
+        ApiEntry {
+            name: "check/report/plan",
+            description: "the plan the execution of a report froze, as its file holds it (refused when it was written without it)",
+            is_project: true,
+            param_list: const { &[need("key")] },
+            is_open: false,
+            call: api_check_report_plan,
+        },
+        ApiEntry {
+            name: "check/report/exec",
+            description: "the execution of a report as it was when the report was written: what its page drew then (refused when it was written without it)",
+            is_project: true,
+            param_list: const { &[need("key")] },
+            is_open: false,
+            call: api_check_report_exec,
+        },
+        ApiEntry {
+            name: "check/report/receipt",
+            description: "the receipt of one action of a check report read from a file; isRowRead: whether every row of it can be read (its file holds the execution)",
+            is_project: true,
+            param_list: const { &[need("key"), need("action")] },
+            is_open: false,
+            call: api_check_report_receipt,
+        },
+        ApiEntry {
+            name: "check/report/outcome/list",
+            description: "the outcomes of the rows of an action of a report, from the run folder its file carries (written with the execution): of an outcome or of several (outcomeList), of a batch; with countByOutcome",
+            is_project: true,
+            param_list: const { &[need("key"), need("action"), may("outcome"), may("batch"), may("limit"), may("offset"), may("outcomeList")] },
+            is_open: false,
+            call: api_check_report_outcome_list,
+        },
+        ApiEntry {
+            name: "check/report/remove",
+            description: "a check report imported taken out, with its run folder (one opened from its file is closed instead)",
+            is_project: true,
+            param_list: const { &[need("key")] },
+            is_open: false,
+            call: api_check_report_remove,
+        },
     ];
     for entry in list {
         registry.add(entry);
@@ -309,6 +413,70 @@ fn api_check_exec_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
     Ok(json!({ "id": id }))
 }
 
+fn truth_of(param: &Value, name: &str) -> bool {
+    param_of(param, name).is_some_and(|one| dmt_base::value::truthy(Some(one)))
+}
+
+/// a text given (null and left out: none)
+fn text_given<'a>(param: &'a Value, name: &str) -> Result<Option<&'a str>> {
+    match param_of(param, name) {
+        None => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.as_str())),
+        Some(_) => Err(dmt_base::error::invalid(format!("{name} is a text"))),
+    }
+}
+
+fn api_check_exec_export(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let one = exec_open(ctx, param)?;
+    let ask = dmt_core::run::report_file::ExportAsk {
+        is_plan: truth_of(param, "isPlan"),
+        is_exec: truth_of(param, "isExec"),
+        container: text_given(param, "container")?,
+        path: text_given(param, "path")?,
+        file_name: param.get("fileName"),
+        is_locked: truth_of(param, "isLocked"),
+    };
+    crate::report::report_export(&one, &ask)
+}
+
+fn api_check_exec_export_size(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    Ok(crate::report::export_size(&exec_open(ctx, param)?))
+}
+
+fn api_check_report_list(ctx: &ApiContext, _param: &Value) -> Result<Value> {
+    Ok(json!({ "reportList": crate::report::report_list(&store_of(ctx)?)? }))
+}
+
+fn api_check_report_get(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::report::report_get(&store_of(ctx)?, &text_param(param, "key")?)
+}
+
+fn api_check_report_plan(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::report::report_plan(&store_of(ctx)?, &text_param(param, "key")?)
+}
+
+fn api_check_report_exec(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::report::report_exec(&store_of(ctx)?, &text_param(param, "key")?)
+}
+
+fn api_check_report_receipt(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::report::report_receipt(&store_of(ctx)?, &text_param(param, "key")?, &text_param(param, "action")?)
+}
+
+fn api_check_report_outcome_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let wanted: Vec<String> = match text_list_param(param, "outcomeList")? {
+        Some(list) => list,
+        None => param_of(param, "outcome").map(text_of).into_iter().collect(),
+    };
+    let limit = whole_number(param, "limit")?.unwrap_or(500).max(0) as usize;
+    let offset = whole_number(param, "offset")?.unwrap_or(0).max(0) as usize;
+    crate::report::report_outcome_list(&store_of(ctx)?, &text_param(param, "key")?, &text_param(param, "action")?, &wanted, whole_number(param, "batch")?, limit, offset)
+}
+
+fn api_check_report_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::report::report_remove(&mut store_of(ctx)?, &text_param(param, "key")?)
+}
+
 fn store_of(ctx: &ApiContext) -> Result<Store> {
     Store::open(project_of(ctx.project_root.as_deref())?)
 }
@@ -323,6 +491,18 @@ fn api_check_plan_version_list(ctx: &ApiContext, param: &Value) -> Result<Value>
 
 fn api_check_plan_version_alias_set(ctx: &ApiContext, param: &Value) -> Result<Value> {
     plan_version_alias_set(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "version")?, &text_param(param, "alias")?)
+}
+
+/// context: 3 when not said; null or below 0: every line
+fn api_check_plan_version_compare(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let context = match param.get("context") {
+        None => Some(3),
+        Some(Value::Null) => None,
+        Some(one) => dmt_base::value::number_of(one).filter(|number| *number >= 0.0).map(|number| number as usize),
+    };
+    // a version said by nothing (left out, null) is the one taken by default
+    let version_of = |name: &str| param_of(param, name).filter(|one| !one.is_null()).map(dmt_base::value::text_of).unwrap_or_default();
+    crate::plan::plan_compare(&store_of(ctx)?, &text_param(param, "id")?, &version_of("before"), &version_of("after"), context)
 }
 
 fn api_check_plan_move(ctx: &ApiContext, param: &Value) -> Result<Value> {
@@ -461,4 +641,21 @@ fn api_check_plan_choice_remove(ctx: &ApiContext, param: &Value) -> Result<Value
 fn api_check_exec_create(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let project = project_of(ctx.project_root.as_deref())?;
     crate::exec::exec_create(&project, &text_param(param, "plan")?, &text_param(param, "name")?)
+}
+
+fn api_check_plan_action_run(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::run::plan_action_run(&store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "action")?, whole_number(param, "rowMax")?)
+}
+
+fn api_check_action_run(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::run::action_run(&store_of(ctx)?, param_of(param, "spec").unwrap_or(&json!({})), whole_number(param, "rowMax")?)
+}
+
+fn api_check_exec_derive(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let project = project_of(ctx.project_root.as_deref())?;
+    let id = text_param(param, "id")?;
+    if param_of(param, "isPreview").is_some_and(|one| dmt_base::value::truthy(Some(one))) {
+        return crate::derive::derive_preview(&project, &id, param_of(param, "outcomeList"), param_of(param, "actionList"));
+    }
+    crate::derive::exec_derive(&project, &id, param_of(param, "outcomeList"), param_of(param, "actionList"), &text_param(param, "name")?)
 }

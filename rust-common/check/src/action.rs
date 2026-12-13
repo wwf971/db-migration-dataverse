@@ -148,6 +148,8 @@ pub struct BatchEnv<'a> {
     pub source_page_size: usize,
     pub target_page_size: usize,
     pub stop: &'a Stop,
+    /// the first rows alone (a trial): so many rows of the source read, then the batch ends
+    pub row_max: Option<usize>,
 }
 
 /// why a batch ended without its result
@@ -778,6 +780,7 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
     };
     let mut after: Option<String> = None;
     let mut group_start = 0usize;
+    let mut row_read = 0usize;
     loop {
         if env.stop.is_asked() {
             return Err(BatchError::Stopped);
@@ -785,6 +788,7 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
         // the rows of the source this page reads, and the ids of a set the source has no more
         let (row_list, gone_list, is_last): (Vec<Row>, Vec<String>, bool) = match &batch.id_list {
             Some(id_list) => {
+                let id_list = &id_list[..env.row_max.map(|most| most.min(id_list.len())).unwrap_or(id_list.len())];
                 let wanted = &id_list[group_start.min(id_list.len())..(group_start + page_size).min(id_list.len())];
                 group_start += page_size;
                 let mut found = row_get_many(env.source, &env.table.source, wanted, &spec.read_source, env.stop)?;
@@ -799,9 +803,14 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
                 (row_list, gone_list, group_start >= id_list.len())
             }
             None => {
-                let row_list = env.source.row_page(&env.table.source, &spec.read_source, after.as_deref(), page_size, batch.lo.as_deref(), batch.hi.as_deref())?;
+                let size = match env.row_max {
+                    Some(most) => page_size.min(most.saturating_sub(row_read)).max(1),
+                    None => page_size,
+                };
+                let row_list = env.source.row_page(&env.table.source, &spec.read_source, after.as_deref(), size, batch.lo.as_deref(), batch.hi.as_deref())?;
                 after = row_list.last().map(|row| text_of(row.get(source_key).unwrap_or(&NULL)));
-                let is_last = row_list.len() < page_size;
+                row_read += row_list.len();
+                let is_last = row_list.len() < size || env.row_max.is_some_and(|most| row_read >= most);
                 (row_list, Vec::new(), is_last)
             }
         };

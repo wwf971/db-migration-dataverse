@@ -10,11 +10,14 @@
 //! pack_hash_of(file_list)      the hash of a pack: sha-256 of the lines "{sha256}  {path}\n" of its
 //!                              files (lock.yaml left out), ordered by path
 //! pack_file_check(path)        the same of a file (the api pack/check, chkexec pack-check)
+//! write::pack_zip_write(…)     a pack written: pack.yaml, its entries, and locked, lock.yaml
 //! ```
 //!
 //! A pack is locked when pack.yaml says `lock` or the zip holds lock.yaml. What the hashes prove is
 //! that the files are those that were locked, nothing of who locked them (there is no signature).
 //! Nothing is refused here: a pack locked and changed is still read, the warning beside it.
+
+pub mod write;
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

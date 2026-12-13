@@ -186,7 +186,7 @@ impl CheckExec {
 
     /// one action as the journal says it: its state, its batches each with its state and counts, the
     /// counts summed
-    fn action_state(&self, spec: &Value, st: &InstanceState, is_ongoing: bool) -> Value {
+    pub fn action_state(&self, spec: &Value, st: &InstanceState, is_ongoing: bool) -> Value {
         let aid = text_at(spec, "id").to_string();
         let kind = text_at(spec, "kind").to_string();
         let pending = json!({ "status": "pending" });
@@ -784,7 +784,7 @@ impl Probe for WorkerDriver {
 
 /// a connection of the workspace as rust-common/driver reaches it: a local database named relative to
 /// the workspace is found in it; the secrets of a sign-in read from where the workspace keeps them
-fn connection_of(store: &Store, connection_id: &str) -> Result<Connection> {
+pub fn connection_of(store: &Store, connection_id: &str) -> Result<Connection> {
     let raw = Value::Object(store.connection_raw(connection_id)?);
     let method = Some(text_at(&raw, "method")).filter(|one| !one.is_empty()).unwrap_or("webapi").to_string();
     let mut url = text_at(&raw, "url").to_string();
@@ -1067,7 +1067,7 @@ pub fn index_file_of(index: &TargetIndex) -> Value {
 }
 
 /// the batches of a cut as python writes them: { index, count, lo, hi, rowCount, idList? }
-fn batch_list_of(batch_list: &[Batch]) -> Vec<Value> {
+pub fn batch_list_of(batch_list: &[Batch]) -> Vec<Value> {
     let count = batch_list.len();
     batch_list
         .iter()
@@ -1079,6 +1079,48 @@ fn batch_list_of(batch_list: &[Batch]) -> Vec<Value> {
             Value::Object(one)
         })
         .collect()
+}
+
+/// One batch of an action, as a run does it and as a trial does it: the rows the Migration check keeps (every
+/// row judged, not those its conditions leave out) and the result of the batch, { index, count, columnDiff,
+/// timeStart, timeEnd }. row_max: the first rows alone
+#[allow(clippy::too_many_arguments)]
+pub fn batch_execute(action: &ActionSpec, table: &TableSet, batch_said: &Value, source: &Driver, target: &Driver, target_index: &TargetIndex, page_size: usize, stop: &Stop, row_max: Option<usize>) -> std::result::Result<(Value, Vec<Value>), BatchError> {
+    let index = batch_said.get("index").and_then(Value::as_i64).unwrap_or(0);
+    let time_start = time_now();
+    let mut outcome_list: Vec<Value> = Vec::new();
+    let mut column_diff: Map<String, Value> = Map::new();
+    let count = if action.kind == KIND_ROW_COMPARE {
+        let batch = Batch {
+            index: index.max(0) as usize,
+            lo: batch_said.get("lo").filter(|one| !one.is_null()).map(text_of),
+            hi: batch_said.get("hi").filter(|one| !one.is_null()).map(text_of),
+            row_count: batch_said.get("rowCount").and_then(Value::as_u64).unwrap_or(0),
+            id_list: batch_said.get("idList").and_then(Value::as_array).map(|list| list.iter().map(text_of).collect()),
+        };
+        let env = BatchEnv { source, target, table, index: target_index, source_page_size: page_size, target_page_size: page_size, stop, row_max };
+        let mut sink = |row: &Map<String, Value>| -> std::result::Result<(), String> {
+            let outcome = row.get("outcome").and_then(Value::as_str).unwrap_or("");
+            if outcome == dmt_check::action::OUTCOME_FILTERED || outcome == dmt_check::action::OUTCOME_FILTERED_TARGET {
+                return Ok(());
+            }
+            if outcome == "different" {
+                for one in row.get("diff").and_then(Value::as_array).into_iter().flatten() {
+                    let column = text_at(one, "column").to_string();
+                    let before = column_diff.get(&column).and_then(Value::as_i64).unwrap_or(0);
+                    column_diff.insert(column, json!(before + 1));
+                }
+            }
+            outcome_list.push(Value::Object(row.clone()));
+            Ok(())
+        };
+        let result = batch_run(action, &batch, &env, &mut sink)?;
+        serde_json::to_value(&result.count).unwrap_or_else(|_| count_empty())
+    } else {
+        let counted = count_run(action, source, target, table, stop, &|_| {})?;
+        serde_json::to_value(&counted).unwrap_or_else(|_| json!({}))
+    };
+    Ok((json!({ "index": index, "count": count, "columnDiff": column_diff, "timeStart": time_start, "timeEnd": time_now() }), outcome_list))
 }
 
 struct ConnectHandler(Arc<CheckRun>);
@@ -1208,45 +1250,12 @@ impl StepHandler for BatchHandler {
         let driver_of = |side: &str| driver_list.iter().find(|(one, _, _)| *one == side).map(|(_, driver, _)| Arc::clone(driver)).ok_or_else(|| TaskError::failed("RuntimeError", format!("no worker of the {side} was hired")));
         let (source, target) = (driver_of("source")?, driver_of("target")?);
         let index = task.get("index").and_then(Value::as_i64).unwrap_or(0);
-        let time_start = time_now();
-        let mut outcome_list: Vec<Value> = Vec::new();
-        let mut column_diff: Map<String, Value> = Map::new();
-        let count = if action.kind == KIND_ROW_COMPARE {
-            let target_index = if identify_reads_target(spec) { self.0.index_of(spec, action)? } else { Arc::new(TargetIndex::None) };
-            let batch = Batch {
-                index: index.max(0) as usize,
-                lo: task.get("lo").filter(|one| !one.is_null()).map(text_of),
-                hi: task.get("hi").filter(|one| !one.is_null()).map(text_of),
-                row_count: task.get("rowCount").and_then(Value::as_u64).unwrap_or(0),
-                id_list: task.get("idList").and_then(Value::as_array).map(|list| list.iter().map(text_of).collect()),
-            };
-            let page_size = self.0.option.get("pageSize").and_then(Value::as_u64).filter(|one| *one > 0).unwrap_or(500) as usize;
-            let env = BatchEnv { source: &source, target: &target, table, index: &target_index, source_page_size: page_size, target_page_size: page_size, stop: &self.0.stop };
-            // the rows the Migration check keeps: every row judged, not those its conditions leave out
-            let mut sink = |row: &Map<String, Value>| -> std::result::Result<(), String> {
-                let outcome = row.get("outcome").and_then(Value::as_str).unwrap_or("");
-                if outcome == dmt_check::action::OUTCOME_FILTERED || outcome == dmt_check::action::OUTCOME_FILTERED_TARGET {
-                    return Ok(());
-                }
-                if outcome == "different" {
-                    for one in row.get("diff").and_then(Value::as_array).into_iter().flatten() {
-                        let column = text_at(one, "column").to_string();
-                        let before = column_diff.get(&column).and_then(Value::as_i64).unwrap_or(0);
-                        column_diff.insert(column, json!(before + 1));
-                    }
-                }
-                outcome_list.push(Value::Object(row.clone()));
-                Ok(())
-            };
-            let result = batch_run(action, &batch, &env, &mut sink).map_err(|error| self.0.batch_failed(error, &worker_list))?;
-            serde_json::to_value(&result.count).unwrap_or_else(|_| count_empty())
-        } else {
-            let counted = count_run(action, &source, &target, table, &self.0.stop, &|_| {}).map_err(|error| self.0.batch_failed(error, &worker_list))?;
-            serde_json::to_value(&counted).unwrap_or_else(|_| json!({}))
-        };
+        let target_index = if action.kind == KIND_ROW_COMPARE && identify_reads_target(spec) { self.0.index_of(spec, action)? } else { Arc::new(TargetIndex::None) };
+        let page_size = self.0.option.get("pageSize").and_then(Value::as_u64).filter(|one| *one > 0).unwrap_or(500) as usize;
+        let (result, outcome_list) = batch_execute(action, table, task, &source, &target, &target_index, page_size, &self.0.stop, None).map_err(|error| self.0.batch_failed(error, &worker_list))?;
         let file = outcome_file(&self.0.dir, aid, index);
         jsonl_write_atomic(&file, outcome_list.iter()).map_err(|error| TaskError::failed("OSError", error.message))?;
-        Ok(json!({ "index": index, "count": count, "columnDiff": column_diff, "timeStart": time_start, "timeEnd": time_now() }))
+        Ok(result)
     }
 
     fn step_finish(&self, _step: &Value, _ctx: &RunContext, result_by_task: &Map<String, Value>) -> Value {

@@ -10,9 +10,11 @@
 //!           against their databases as read, what its users expect held against what they read
 //! take      tables taken into a plan: copied once from a database as read, another table, a definition
 //! document  a plan as one document in versions: its draft, saved, discarded, checked out, its versions named
+//! compare   two versions of a plan compared: as lines of their text, its actions (table maps) matched
 //! ```
 
 pub mod choice;
+pub mod compare;
 pub mod depend;
 pub mod document;
 pub mod resolve;

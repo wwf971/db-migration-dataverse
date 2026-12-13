@@ -122,6 +122,11 @@ pub fn strip(text: &str) -> &str {
     text.trim_matches(is_space)
 }
 
+/// python's round(number, digits): the decimal nearest the number itself, a tie to the even digit
+pub fn round_python(number: f64, digits: usize) -> f64 {
+    format!("{number:.digits$}").parse().unwrap_or(number)
+}
+
 /// a number of JSON from a float; None for what JSON cannot say (not a number, an infinity)
 pub fn float_value(number: f64) -> Option<Value> {
     serde_json::Number::from_f64(number).map(Value::Number)
@@ -179,6 +184,16 @@ fn canonical_write(value: &Value, out: &mut String) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // what python's round(x, 3) gave: a tie of the number itself to the even digit
+    #[test]
+    fn a_number_is_rounded_as_python_rounds_it() {
+        assert_eq!(round_python(0.5625, 3), 0.562);
+        assert_eq!(round_python(0.0625, 3), 0.062);
+        assert_eq!(round_python(0.1875, 3), 0.188);
+        assert_eq!(round_python(2.0 / 3.0, 3), 0.667);
+        assert_eq!(round_python(1.0, 3), 1.0);
+    }
 
     #[test]
     fn a_float_reads_as_it_was_first_written() {

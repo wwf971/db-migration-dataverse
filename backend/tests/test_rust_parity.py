@@ -758,6 +758,209 @@ class TestCheckExecMade(MadeIdCase):
         self.files_same()
 
 
+class TestCheckActionRun(MadeIdCase):
+    """an action run as the function it is, nothing kept, by each: whole, and its first rows alone"""
+    ROW_COUNT = 12
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_actions_run_alone(self):
+        pid = self.three
+        for action in self.python('check/plan/get', {'id': pid})['data']['actionList']:
+            self.both('check/plan/action/run', {'id': pid, 'action': action['id']})
+            self.both('check/plan/action/run', {'id': pid, 'action': action['id'], 'rowMax': 3})
+        self.both('check/plan/action/run', {'id': pid, 'action': 'nobody'})
+        param_list = [{'type': 'database', 'database': 'legacy'}, {'type': 'database', 'database': 'cloud'}]
+        spec = {'paramList': param_list, 'option': {'sampleMax': 2}, 'action': {'kind': 'row-compare', 'source': {'param': 'source', 'table': 'new_area'}, 'target': {'param': 'target', 'table': 'new_area'},
+                                                                              'column': {'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name'}]}}}
+        self.both('check/action/run', {'spec': spec})
+        self.both('check/action/run', {'spec': spec, 'rowMax': 1})
+        self.both('check/action/run', {'spec': {**spec, 'action': {**spec['action'], 'kind': 'row-count'}}})
+        self.both('check/action/run', {'spec': {**spec, 'action': {**spec['action'], 'target': {'param': 'target', 'table': 'new_nothing'}}}})
+        self.both('check/action/run', {'spec': {'paramList': param_list[:1], 'action': spec['action']}})
+        self.files_same()
+
+
+class TestCheckDerive(MadeIdCase):
+    """executions derived from one run by each: what would be made, made, run"""
+    ROW_COUNT = 30
+
+    def prepare(self) -> None:
+        TestCheckExecution.prepare(self)
+        self.assertEqual(self.python('check/exec/run', {'id': self.exec_id, 'isDetached': False})['data']['reason'], 'completed')
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_executions_derived(self):
+        eid = self.exec_id
+        action_list = self.python('check/exec/get', {'id': eid})['data']['actionList']
+        self.both('check/exec/derive', {'id': eid, 'isPreview': True})
+        self.both('check/exec/derive', {'id': eid, 'isPreview': True, 'outcomeList': ['same']})
+        self.both('check/exec/derive', {'id': eid, 'isPreview': True, 'outcomeList': []})
+        self.both('check/exec/derive', {'id': eid, 'isPreview': True, 'outcomeList': ['nothing']})
+        self.both('check/exec/derive', {'id': eid, 'isPreview': True, 'actionList': ['nobody']})
+        self.both('check/exec/derive', {'id': eid, 'isPreview': True, 'actionList': [action_list[0]['id']]})
+        made = self.both('check/exec/derive', {'id': eid})['data']
+        self.both('check/exec/derive', {'id': eid, 'outcomeList': ['missing'], 'name': 'the missing ones'})
+        self.both('check/exec/derive', {'id': self.other_id})
+        self.both('check/exec/run', {'id': made['id'], 'isDetached': False})
+        self.both('check/exec/get', {'id': made['id']})
+        self.both('check/exec/report', {'id': made['id']})
+        self.both('check/exec/derive', {'id': made['id']})
+        self.both('check/exec/list', {})
+        self.files_same()
+
+
+class TestCheckPlanCompare(MadeIdCase):
+    """two versions of a check plan compared by each: as lines of their text, its actions matched one to one,
+    a change of spacing alone said apart; the versions named by number, alias, unsaved, or left to choose"""
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_versions_compared(self):
+        pid = self.three
+        compare = lambda **more: self.both('check/plan/version/compare', {'id': pid, **more})  # noqa: E731
+        compare()
+        self.both('check/plan/save', {'id': pid, 'isNewVersion': True, 'note': 'its actions'})
+        compare()
+        action_list = self.python('check/plan/get', {'id': pid})['data']['actionList']
+        first = self.python('check/plan/action/get', {'id': pid, 'action': action_list[0]['id']})['data']['action']
+        self.both('check/plan/action/set', {'id': pid, 'action': action_list[0]['id'], 'data': {
+            **first, 'name': 'codes and names', 'column': {'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'pipeline', 'stepList': [{'op': 'trim'}]},
+                                                                                         {'source': 'new_code', 'target': 'new_code', 'compare': 'same'}]}}})
+        self.both('check/plan/action/remove', {'id': pid, 'action': action_list[2]['id']})
+        self.both('check/plan/update', {'id': pid, 'description': 'line one\nline two\n', 'actionIdList': [one['id'] for one in reversed(action_list)]})
+        compare()
+        compare(context=None)
+        compare(context=0)
+        compare(context=-1)
+        self.both('check/plan/save', {'id': pid, 'isNewVersion': True, 'note': 'changed'})
+        self.both('check/plan/update', {'id': pid, 'description': 'line one\n  line  two\n\n'})
+        compare()
+        compare(before='v1', after='v3')
+        compare(before='unsaved', after='v2')
+        compare(before='v2')
+        compare(after='v1')
+        compare(after='v9')
+        compare(before='nothing')
+        self.both('check/plan/version/alias/set', {'id': pid, 'version': 'v2', 'alias': 'with actions'})
+        compare(before='with actions', after='unsaved')
+        self.both('check/plan/version/compare', {'id': 'nobody'})
+        self.both('check/plan/version/compare', {'id': self.one})
+        self.both('check/plan/version/compare', {'id': self.one, 'before': 'v1', 'after': 'v2'})
+        self.both('check/plan/version/compare', {'id': self.two})
+        self.files_same()
+
+
+def pack_contents(path: str) -> dict:
+    """what a pack holds, read: each YAML or JSON file as its data, a zip inside it as what it holds, any
+    other file as its text"""
+    import io
+    import zipfile
+    import yaml
+
+    def read(archive) -> dict:
+        out = {}
+        for name in archive.namelist():
+            data = archive.read(name)
+            if name.endswith('.zip'):
+                out[name] = read(zipfile.ZipFile(io.BytesIO(data)))
+            elif name.endswith('.yaml'):
+                found = yaml.safe_load(data)
+                if name == 'lock.yaml':
+                    # the hashes of files holding the times they were written: what each lists, of what
+                    found = {**found, 'fileList': [one['path'] for one in found['fileList']], 'packHash': '<hash>'}
+                out[name] = {'header': [line for line in data.decode('utf-8').splitlines() if line.startswith('#')], 'data': found}
+            else:
+                out[name] = data.decode('utf-8')
+        return out
+    with zipfile.ZipFile(path) as archive:
+        return {'order': archive.namelist(), **read(archive)}
+
+
+class TestCheckReport(MadeIdCase):
+    """reports of an execution written by each as packs (to a path, for a browser, locked), the same files in
+    them; reports read from files (imported, opened as External) listed, read, their rows read, taken out"""
+    ROW_COUNT = 30
+    # what differs by the bytes of a zip, and what is hashed over its times
+    PACK_KEY = ('size', 'packHash', 'packHashLocked', 'lockTime')
+
+    def prepare(self) -> None:
+        TestCheckExecution.prepare(self)
+        self.assertEqual(self.python('check/exec/run', {'id': self.exec_id, 'isDetached': False})['data']['reason'], 'completed')
+        self.out = tempfile.mkdtemp(prefix='dmt-report-')
+        self.addCleanup(shutil.rmtree, self.out, True)
+        written = {}
+        for name, more in (('whole', {'isPlan': True, 'isExec': True}), ('alone', {'container': 'yaml'}), ('opened', {'isExec': True})):
+            written[name] = os.path.join(self.out, f'{name}.zip')
+            self.python('check/exec/export', {'id': self.exec_id, 'path': written[name], **more})
+        self.whole_key = self.python('pack/import', {'path': written['whole'], 'toolList': ['check']})['data']['importedList'][0]['id']
+        self.alone_key = self.python('pack/import', {'path': written['alone'], 'toolList': ['check']})['data']['importedList'][0]['id']
+        self.opened = written['opened']
+        self.opened_key = self.python('file/open', {'path': self.opened, 'tool': 'check'})['data']['key']
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def pack_said(self, value):
+        if isinstance(value, dict):
+            return {key: '<pack>' if key in self.PACK_KEY and value[key] else self.pack_said(one) for key, one in value.items()}
+        if isinstance(value, list):
+            return [self.pack_said(one) for one in value]
+        return value
+
+    def export_both(self, param: dict, name: str = '') -> None:
+        """a report written by each: to a file of its own (name), or for a browser; the answers, and what the
+        packs hold, the same"""
+        said, pack = {}, {}
+        for side, call, root, made in (('python', self.python, self.example.root, self.made_python), ('rust', self.rust, self.rust_root, self.made_rust)):
+            folder = os.path.join(self.out, side)
+            os.makedirs(folder, exist_ok=True)
+            answer = call('check/exec/export', {**param, **({'path': os.path.join(folder, name)} if name else {})})
+            path = (answer.get('data') or {}).get('path') or ((answer.get('data') or {}).get('exportId') and os.path.join(root, 'export', 'pack', answer['data']['exportId'] + '.zip'))
+            said[side] = self.made_aliased(self.pack_said(normalized(json.loads(json.dumps(answer).replace(os.path.realpath(folder), '<out>').replace(folder, '<out>')))), made)
+            pack[side] = self.made_aliased(normalized(pack_contents(path)), made) if path else None
+        self.assertEqual(said['python'], said['rust'], f'check/exec/export {param} {name}')
+        self.assertEqual(pack['python'], pack['rust'], f'the pack of {param} {name}')
+
+    def test_reports_written_and_read(self):
+        eid = self.exec_id
+        self.both('check/exec/export/size', {'id': eid})
+        self.both('check/exec/export/size', {'id': 'nobody'})
+        self.both('check/report/list', {})
+        for key in (self.whole_key, self.alone_key, self.opened_key, 'nobody'):
+            self.both('check/report/get', {'key': key})
+            self.both('check/report/plan', {'key': key})
+            self.both('check/report/exec', {'key': key})
+        for action in self.python('check/report/exec', {'key': self.whole_key})['data']['view']['actionList']:
+            for key in (self.whole_key, self.alone_key):
+                self.both('check/report/receipt', {'key': key, 'action': action['id']})
+                self.both('check/report/outcome/list', {'key': key, 'action': action['id']})
+            self.both('check/report/outcome/list', {'key': self.whole_key, 'action': action['id'], 'outcomeList': ['missing', 'failed'], 'limit': 3, 'offset': 1})
+            self.both('check/report/outcome/list', {'key': self.opened_key, 'action': action['id'], 'outcome': 'same', 'batch': 1})
+        self.both('check/report/receipt', {'key': self.whole_key, 'action': 'nothing'})
+        self.both('check/report/outcome/list', {'key': self.whole_key, 'action': 'nothing'})
+        self.export_both({'id': eid, 'isPlan': True, 'isExec': True}, 'whole.zip')
+        self.export_both({'id': eid, 'isPlan': True, 'isExec': True}, 'whole.zip')
+        self.export_both({'id': eid, 'container': 'yaml'}, 'alone.yaml')
+        self.export_both({'id': eid, 'container': 'yaml', 'isExec': True, 'isLocked': True}, 'locked')
+        self.export_both({'id': eid, 'isPlan': True})
+        self.export_both({'id': eid, 'fileName': 'checked units'})
+        self.export_both({'id': eid, 'fileName': 'a/b'})
+        self.export_both({'id': eid, 'container': 'nothing'})
+        self.export_both({'id': 'nobody'})
+        self.both('check/exec/export', {'id': eid, 'path': self.opened})
+        self.both('check/report/remove', {'key': self.alone_key})
+        self.both('check/report/remove', {'key': self.opened_key})
+        self.both('check/report/remove', {'key': 'nobody'})
+        self.both('check/report/list', {})
+        self.files_same()
+        self.assertEqual(sorted(run_files(self.example.root)), sorted(run_files(self.rust_root)))
+
+
 def config_files(root: str, said_root: str) -> dict:
     """the items of the config object, read by python: kind, partition, name, data, notes of its versions"""
     from dmt.core.app_config import AppConfig

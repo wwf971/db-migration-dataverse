@@ -10,7 +10,6 @@
 //! ```
 
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
 use unicode_normalization::UnicodeNormalization;
 
 use dmt_base::value::{list_at, text_at, text_of, truthy};
@@ -67,57 +66,7 @@ pub fn name_norm(text: &str) -> String {
 
 /// the matching blocks of python's difflib.SequenceMatcher (no junk, autojunk off): how many items in all
 fn matching_count(a: &[char], b: &[char]) -> usize {
-    let mut b2j: HashMap<char, Vec<usize>> = HashMap::new();
-    for (index, one) in b.iter().enumerate() {
-        b2j.entry(*one).or_default().push(index);
-    }
-    let longest = |alo: usize, ahi: usize, blo: usize, bhi: usize| -> (usize, usize, usize) {
-        let (mut besti, mut bestj, mut bestsize) = (alo, blo, 0usize);
-        let mut j2len: HashMap<usize, usize> = HashMap::new();
-        for i in alo..ahi {
-            let mut next: HashMap<usize, usize> = HashMap::new();
-            for &j in b2j.get(&a[i]).map(Vec::as_slice).unwrap_or(&[]) {
-                if j < blo {
-                    continue;
-                }
-                if j >= bhi {
-                    break;
-                }
-                let k = if j > 0 { j2len.get(&(j - 1)).copied().unwrap_or(0) } else { 0 } + 1;
-                next.insert(j, k);
-                if k > bestsize {
-                    besti = i + 1 - k;
-                    bestj = j + 1 - k;
-                    bestsize = k;
-                }
-            }
-            j2len = next;
-        }
-        while besti > alo && bestj > blo && a[besti - 1] == b[bestj - 1] {
-            besti -= 1;
-            bestj -= 1;
-            bestsize += 1;
-        }
-        while besti + bestsize < ahi && bestj + bestsize < bhi && a[besti + bestsize] == b[bestj + bestsize] {
-            bestsize += 1;
-        }
-        (besti, bestj, bestsize)
-    };
-    let mut queue = vec![(0, a.len(), 0, b.len())];
-    let mut total = 0;
-    while let Some((alo, ahi, blo, bhi)) = queue.pop() {
-        let (i, j, k) = longest(alo, ahi, blo, bhi);
-        if k > 0 {
-            total += k;
-            if alo < i && blo < j {
-                queue.push((alo, i, blo, j));
-            }
-            if i + k < ahi && j + k < bhi {
-                queue.push((i + k, ahi, j + k, bhi));
-            }
-        }
-    }
-    total
+    dmt_base::difflib::SequenceMatcher::new(a, b).matching_count()
 }
 
 /// how alike two normalized texts are, 0..1

@@ -119,7 +119,7 @@ A step failing is said once, by its task; a run ending because a step failed say
 
 ## A report as a file
 
-**A report is written as a file of its own at any moment of its execution, complete or not** (`dmt/run/report_file.py`): a migration check execution report (`dmt/check/check_report.py`) and a migration execution report (`dmt/mig/mig_report.py`) are each a `ReportSpec` (its kinds, its paths, how it builds the report and reads the plan and the execution) and share how a report is written and read again.
+**A report is written as a file of its own at any moment of its execution, complete or not** (`dmt/run/report_file.py`): a migration check execution report (`dmt/check/check_report.py`) and a migration execution report (`dmt/mig/mig_report.py`) are each a `ReportSpec` (its kinds, its paths, how it builds the report and reads the plan and the execution) and share how a report is written and read again. The Rust version has the same machinery (`rust-core/src/run/report_file.rs`, the traits `ReportSpec` and `ReportExec`; the check's in `rust-check/src/report.rs`), writing the same files into the pack.
 
 | part | kind (migration / migration check) | holds |
 | --- | --- | --- |

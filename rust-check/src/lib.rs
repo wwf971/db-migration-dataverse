@@ -9,23 +9,34 @@
 //!           receipts and report, run in a process of its own (run_here)
 //! receipt   what an action did, as data; the rows of its outcomes listed
 //! teller    what the runs did, told from the journal
-//! api       check/exec/list, get, update, run, pause, frozen, receipt, outcome/list, report, remove,
-//!           check/action/kind/list
+//! report    a report as a file: exported as a pack at any moment, read again (dmt-core run/report_file)
+//! plan      the check plan: one document in versions, resolved, described, frozen into an execution
+//! resolve   a plan against what it depends on (dmt-core plan/resolve)
+//! rule      the rules of an action compiled, proposed from the names
+//! action    the actions of a plan: added, read, written again, taken out
+//! tables    the tables of a plan's own; depend: what it expects of them; rowset: the rows an action reads
+//! run       an action run as the function it is, nothing kept
+//! derive    an execution derived from the outcomes of another
+//! api       the apis of the tool (check/*), named as python names them
 //! ```
 //!
-//! What python still answers (rust-backend passes it on): check plans (made, resolved, changed, frozen into
-//! an execution), an execution made or derived, a report exported or read from a file, the graph, the
-//! input packs; and a run through a connection whose way Rust has not.
+//! What python still answers (rust-backend passes it on): a plan taking from a migration plan, narrowed by
+//! scopes or holding them, of the format before it held its tables, or kept in a file opened as External;
+//! localizing, the table maps of a migration plan, an option set mapping imported; the graph; the input
+//! packs; and a run through a connection whose way Rust has not.
 
 pub mod action;
 pub mod api;
 pub mod depend;
+pub mod derive;
 pub mod exec;
 pub mod plan;
 pub mod receipt;
+pub mod report;
 pub mod resolve;
 pub mod rowset;
 pub mod rule;
+pub mod run;
 pub mod spec;
 pub mod tables;
 pub mod teller;

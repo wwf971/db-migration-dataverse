@@ -648,6 +648,11 @@ pub fn here_check(store: &Store, pid: &str, data: &Value) -> dmt_base::error::Re
     Ok(())
 }
 
+/// two versions of a check plan compared (dmt_core::plan::compare): nothing written, nothing resolved
+pub fn plan_compare(store: &Store, pid: &str, before: &str, after: &str, context: Option<usize>) -> dmt_base::error::Result<Value> {
+    dmt_core::plan::compare::plan_compare(store, &CHECK_PLAN, "actionList", pid, before, after, context)
+}
+
 /// the changes of a plan saved: into the version checked out, or as a new version
 pub fn plan_save(store: &mut Store, pid: &str, is_new_version: bool, note: &str) -> dmt_base::error::Result<Value> {
     let mut plan = plan_open(store, pid, "")?;
@@ -780,6 +785,16 @@ fn param_check(store: &Store, param: &Value, taken: &[String]) -> dmt_base::erro
     said.insert("id".into(), json!(pid));
     said.extend(out);
     Ok(Value::Object(said))
+}
+
+/// parameters as they may be written, each given an id of its own when it has none
+pub fn param_check_list(store: &Store, param_list: &[Value]) -> dmt_base::error::Result<Vec<Value>> {
+    let mut checked: Vec<Value> = Vec::new();
+    for one in param_list {
+        let taken: Vec<String> = checked.iter().map(|param| text_of(&param["id"])).collect();
+        checked.push(param_check(store, one, &taken)?);
+    }
+    Ok(checked)
 }
 
 /// a parameter added, or the one of its id bound anew (its type is kept)

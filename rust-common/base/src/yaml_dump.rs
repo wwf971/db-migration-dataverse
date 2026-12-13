@@ -8,6 +8,10 @@
 //! analysis of a text (`analyze_scalar`), the choice of a style, and the writing of each style
 //! (`write_plain`, `write_single_quoted`, `write_double_quoted`, `write_indent`). Held to PyYAML by the
 //! tests below, whose expected texts PyYAML wrote.
+//!
+//! `yaml_dump_block` writes a text of several lines as a block (`|`), a line of the text a line of the
+//! dump, as `dmt/plan/plan_compare.py` `dump_text` does (its `_BlockDumper`): what two versions of a plan
+//! are compared by, line by line (`write_literal`, `determine_block_hints`).
 
 use serde_json::{Map, Value};
 
@@ -16,7 +20,17 @@ const BEST_INDENT: usize = 2;
 
 /// a value as the python backend writes it into a YAML file
 pub fn yaml_dump(value: &Value) -> String {
-    let mut emitter = Emitter { out: String::new(), column: 0, whitespace: true, indention: true };
+    dump_with(value, false)
+}
+
+/// a value as the python backend writes it to compare it line by line: a text of several lines a block
+/// of them (`|`), unless a line of it ends in white space or it holds a control character
+pub fn yaml_dump_block(value: &Value) -> String {
+    dump_with(value, true)
+}
+
+fn dump_with(value: &Value, is_block_text: bool) -> String {
+    let mut emitter = Emitter { out: String::new(), column: 0, whitespace: true, indention: true, is_block_text, open_ended: false };
     match value {
         Value::Object(map) if !map.is_empty() => emitter.mapping(map, 0, true),
         Value::Array(list) if !list.is_empty() => emitter.sequence(list, 0, true),
@@ -26,11 +40,19 @@ pub fn yaml_dump(value: &Value) -> String {
             let is_plain = emitter.scalar(scalar, BEST_INDENT, false);
             // a plain text at the root ends its document, as PyYAML marks it
             if is_plain {
-                emitter.out.push_str("\n...");
+                emitter.out.push_str("\n...\n");
+                return emitter.out;
             }
         }
     }
-    emitter.out.push('\n');
+    // the end of the document on a line of its own (a block already ended its line)
+    if !(emitter.column == 0 && emitter.whitespace && emitter.indention) {
+        emitter.line_break();
+    }
+    // a block keeping its last empty lines (|+) leaves the document open: PyYAML ends it so
+    if emitter.open_ended {
+        emitter.out.push_str("...\n");
+    }
     emitter.out
 }
 
@@ -39,6 +61,10 @@ struct Emitter {
     column: usize,
     whitespace: bool,
     indention: bool,
+    /// texts of several lines written as blocks (yaml_dump_block)
+    is_block_text: bool,
+    /// a block keeping its last empty lines was the last thing written
+    open_ended: bool,
 }
 
 fn is_break(one: char) -> bool {
@@ -56,7 +82,12 @@ impl Emitter {
     }
 
     fn line_break(&mut self) {
-        self.out.push('\n');
+        self.line_break_of('\n');
+    }
+
+    /// a line ended by the break a text holds (\n, or \u{85}, \u{2028}, \u{2029} written as they are)
+    fn line_break_of(&mut self, one: char) {
+        self.out.push(one);
         self.whitespace = true;
         self.indention = true;
         self.column = 0;
@@ -77,6 +108,7 @@ impl Emitter {
         let text = if self.whitespace || !need_whitespace { indicator.to_string() } else { format!(" {indicator}") };
         self.whitespace = whitespace;
         self.indention = self.indention && indention;
+        self.open_ended = false;
         self.write(&text);
     }
 
@@ -146,6 +178,15 @@ impl Emitter {
                 Some(float) => float_repr(float),
                 None => number.to_string(),
             },
+            Value::String(text) if self.is_block_text && is_block_text(text) => {
+                // a block asked for: written so where PyYAML allows one, else double-quoted
+                if !is_simple_key && analyze(text).allow_block {
+                    self.literal(text, indent);
+                } else {
+                    self.double_quoted(text, indent, !is_simple_key);
+                }
+                return false;
+            }
             Value::String(text) => {
                 return match style_of(text, is_simple_key) {
                     Style::Plain => {
@@ -201,6 +242,55 @@ impl Emitter {
             if let Some(one) = one {
                 spaces = one == ' ';
             }
+        }
+    }
+
+    /// a text as a block (`|`), each of its lines on a line indented to `indent`: PyYAML's write_literal
+    fn literal(&mut self, text: &str, indent: usize) {
+        let chars: Vec<char> = text.chars().collect();
+        let mut hints = String::new();
+        if let Some(&first) = chars.first() {
+            if first == ' ' || is_break(first) {
+                hints.push_str(&BEST_INDENT.to_string());
+            }
+            let last = chars[chars.len() - 1];
+            if !is_break(last) {
+                hints.push('-');
+            } else if chars.len() == 1 || is_break(chars[chars.len() - 2]) {
+                hints.push('+');
+            }
+        }
+        self.indicator(&format!("|{hints}"), true, false, false);
+        if hints.ends_with('+') {
+            self.open_ended = true;
+        }
+        self.line_break();
+        let mut breaks = true;
+        let (mut start, mut end) = (0usize, 0usize);
+        while end <= chars.len() {
+            let one = chars.get(end).copied();
+            if breaks {
+                if one.is_none_or(|one| !is_break(one)) {
+                    for &each in &chars[start..end] {
+                        self.line_break_of(each);
+                    }
+                    if one.is_some() {
+                        self.indent_write(indent);
+                    }
+                    start = end;
+                }
+            } else if one.is_none_or(is_break) {
+                let data: String = chars[start..end].iter().collect();
+                self.write(&data);
+                if one.is_none() {
+                    self.line_break();
+                }
+                start = end;
+            }
+            if let Some(one) = one {
+                breaks = is_break(one);
+            }
+            end += 1;
         }
     }
 
@@ -347,13 +437,20 @@ struct Analysis {
     is_multiline: bool,
     allow_block_plain: bool,
     allow_single_quoted: bool,
+    allow_block: bool,
+}
+
+/// a text dump_text's _BlockDumper asks to be a block: of several lines, none ending in white space, no
+/// control character but the line break
+fn is_block_text(text: &str) -> bool {
+    text.contains('\n') && !text.split('\n').any(|line| line.ends_with(char::is_whitespace)) && !text.chars().any(|one| (one as u32) < 32 && one != '\n')
 }
 
 /// PyYAML's analyze_scalar, as far as the style of a block is concerned
 fn analyze(text: &str) -> Analysis {
     let chars: Vec<char> = text.chars().collect();
     if chars.is_empty() {
-        return Analysis { is_empty: true, is_multiline: false, allow_block_plain: true, allow_single_quoted: true };
+        return Analysis { is_empty: true, is_multiline: false, allow_block_plain: true, allow_single_quoted: true, allow_block: false };
     }
     let mut block_indicators = text.starts_with("---") || text.starts_with("...");
     let (mut line_breaks, mut special_characters) = (false, false);
@@ -423,8 +520,12 @@ fn analyze(text: &str) -> Analysis {
     }
     let mut allow_block_plain = true;
     let mut allow_single_quoted = true;
+    let mut allow_block = true;
     if leading_space || leading_break || trailing_space || trailing_break {
         allow_block_plain = false;
+    }
+    if trailing_space {
+        allow_block = false;
     }
     if break_space {
         allow_block_plain = false;
@@ -433,11 +534,12 @@ fn analyze(text: &str) -> Analysis {
     if space_break || special_characters {
         allow_block_plain = false;
         allow_single_quoted = false;
+        allow_block = false;
     }
     if line_breaks || block_indicators {
         allow_block_plain = false;
     }
-    Analysis { is_empty: false, is_multiline: line_breaks, allow_block_plain, allow_single_quoted }
+    Analysis { is_empty: false, is_multiline: line_breaks, allow_block_plain, allow_single_quoted, allow_block }
 }
 
 /// whether PyYAML's resolver (YAML 1.1) reads a plain text back as a text: not a truth (yes, off …), a
@@ -525,6 +627,34 @@ mod tests {
 
     // each case: a value, and what PyYAML wrote of it (yaml.safe_dump(…, allow_unicode=True,
     // sort_keys=False, default_flow_style=False, width=1000))
+    // each line: a value, a tab, what dmt/plan/plan_compare.py dump_text wrote of it (JSON both)
+    const BLOCK_CASE_LIST: &str = r#"{"a": "line one\nline two", "b": ["x\ny\n", "z"]}	"a: |-\n  line one\n  line two\nb:\n- |\n  x\n  y\n- z\n"
+{"k": "a\n\nb\n\n"}	"k: |+\n  a\n\n  b\n\n...\n"
+{"k": " lead\nx"}	"k: |2-\n   lead\n  x\n"
+{"k": "\nstart"}	"k: |2-\n\n  start\n"
+{"k": "tail \nx"}	"k: \"tail \\nx\"\n"
+{"k": "a\tb\nc"}	"k: \"a\\tb\\nc\"\n"
+{"k": "x\u2028y\nz"}	"k: |-\n  x\u2028  y\n  z\n"
+{"list": [{"t": "q\nr"}], "after": 1}	"list:\n- t: |-\n    q\n    r\nafter: 1\n"
+{"k": "a\nb", "last": "c\n\n"}	"k: |-\n  a\n  b\nlast: |+\n  c\n\n...\n"
+{"x\ny": "v"}	"? |-\n  x\n  y\n: v\n"
+{"k": "one\n"}	"k: |\n  one\n"
+{"k": "\n"}	"k: |2+\n\n...\n"
+{"n": {"deep": "a\nb\n"}}	"n:\n  deep: |\n    a\n    b\n"
+{"k": "a\u007fb\nc"}	"k: \"a\\x7Fb\\nc\"\n"
+{"k": "a \u2028b\nc"}	"k: \"a \\Lb\\nc\"\n"
+{"k": "a\n  indented\nb"}	"k: |-\n  a\n    indented\n  b\n""#;
+
+    #[test]
+    fn texts_of_lines_are_blocks_as_dump_text_writes_them() {
+        for line in BLOCK_CASE_LIST.lines() {
+            let (value, expected) = line.split_once('\t').expect("a case");
+            let value: Value = serde_json::from_str(value).expect("a value");
+            let expected: String = serde_json::from_str(expected).expect("a text");
+            assert_eq!(yaml_dump_block(&value), expected, "{value}");
+        }
+    }
+
     #[test]
     fn it_writes_as_pyyaml_writes() {
         let case_list: Vec<(Value, &str)> = vec![

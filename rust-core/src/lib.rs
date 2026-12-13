@@ -23,6 +23,9 @@
 //! resource       connections, pools, databases (what the others need of them), secrets
 //! schema         the neutral form of a database schema, indexed; the active reading of a database
 //! suggest        names compared, the columns of two tables matched (proposed, never decided)
+//! doc_diff       two versions of a document compared: as lines (git style), its items matched one to one
+//! file_pack      a pack of one resource as a file (dmt.resource/1): one YAML file, or a zip with its run folder
+//! export_file    files written for a person to download: the export folder, a sidecar of each
 //! plan           what every plan shares: its tables in versions, what it depends on, option set mappings
 //! run            the engine of runs: an instance's journal, lock and state, steps and tasks, workers, the
 //!                log of what the runs did
@@ -36,6 +39,9 @@ pub mod api_project;
 pub mod api_resource;
 pub mod app_instance;
 pub mod config;
+pub mod doc_diff;
+pub mod export_file;
+pub mod file_pack;
 pub mod fileio;
 pub mod home;
 pub mod ids;
@@ -51,6 +57,9 @@ pub mod schema;
 pub mod suggest;
 pub mod ui_state;
 pub mod workspace;
+
+/// what a file the tool writes says wrote it (python's `dmt.__version__`)
+pub const TOOL_VERSION: &str = "0.1.0";
 
 /// the apis of the core, added to the registry of the backend
 pub fn api_register(registry: &mut api::Registry) {

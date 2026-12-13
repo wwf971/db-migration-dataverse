@@ -1006,6 +1006,7 @@ dependencies = [
  "chrono",
  "dmt-base",
  "dmt-etl",
+ "dmt-pack",
  "libc",
  "react-doc-core",
  "regex",
@@ -1061,6 +1062,7 @@ dependencies = [
 name = "dmt-pack"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "dmt-base",
  "hex",
  "serde_json",
