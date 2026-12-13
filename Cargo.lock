@@ -979,10 +979,18 @@ dependencies = [
 name = "dmt-check-input"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "dmt-base",
  "dmt-check",
+ "dmt-check-tool",
  "dmt-core",
+ "dmt-etl",
+ "dmt-pack",
+ "react-doc-core",
+ "regex",
  "serde_json",
+ "unicode-normalization",
+ "zip",
 ]
 
 [[package]]
@@ -1003,6 +1011,7 @@ dependencies = [
 name = "dmt-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "dmt-base",
  "dmt-etl",

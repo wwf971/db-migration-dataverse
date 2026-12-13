@@ -336,6 +336,19 @@ impl Workspace {
             input.note = if put.is_note_exact { put.note.to_string() } else if put.note.is_empty() { "made".into() } else { put.note.to_string() };
             object.item_create(&input, text.as_bytes()).map_err(core_error)?;
             self.reread()?;
+            if put.is_note_exact && input.note.is_empty() {
+                // the core words an empty note of a new item; python keeps the note given, even empty
+                if let Some(item_dir) = self.record(key).and_then(|record| record.item_dir.clone()) {
+                    react_doc_core::asset::item::item_meta_edit(&item_dir, &|meta| {
+                        for one in meta.version_list.iter_mut() {
+                            one.note = String::new();
+                        }
+                        Ok(())
+                    })
+                    .map_err(core_error)?;
+                    self.reread()?;
+                }
+            }
             return Ok(json!({ "key": key, "versionId": self.version_head(key), "isChanged": true }));
         };
         if record.kind != kind {

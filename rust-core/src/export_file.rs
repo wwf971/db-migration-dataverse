@@ -8,14 +8,16 @@
 //!
 //! file_name_check(name, extension, what)    the name a person chose, its extension added; None: none
 //! export_write(project, folder, data, extension, meta)  -> exportId
+//! export_read(project, folder, exportId, extension, name_default, missing)   { fileName, base64, mimeType, meta }
 //! ```
 
 use std::io::Write;
 use std::path::PathBuf;
 
-use serde_json::Value;
+use base64::Engine;
+use serde_json::{Value, json};
 
-use dmt_base::error::{Result, invalid};
+use dmt_base::error::{Result, invalid, not_found};
 use dmt_base::json_text::json_text;
 
 use crate::fileio::{disk_error, text_write_atomic};
@@ -74,6 +76,34 @@ pub fn export_write(project: &Project, folder: &[&str], data: &[u8], extension: 
     }
     written.map_err(|error| disk_error(&path, error))?;
     Ok(export_id)
+}
+
+fn export_id_check(export_id: &str) -> Result<&str> {
+    if export_id.is_empty() || !export_id.chars().all(|one| one.is_ascii_lowercase() || one.is_ascii_digit()) {
+        return Err(invalid("Invalid export id"));
+    }
+    Ok(export_id)
+}
+
+/// a file exported before, to download: its name (the sidecar's, else name_default), its type, its bytes as
+/// base64, and what its sidecar says (meta). missing: the message when it is gone
+pub fn export_read(project: &Project, folder: &[&str], export_id: &str, extension: &str, name_default: &str, missing: &str) -> Result<Value> {
+    let export_id = export_id_check(export_id)?;
+    let path_folder = project.path(folder);
+    let path = path_folder.join(format!("{export_id}{extension}"));
+    if !path.is_file() {
+        return Err(not_found(missing));
+    }
+    let data = std::fs::read(&path).map_err(|error| disk_error(&path, error))?;
+    // an export from before file names could be chosen has no sidecar
+    let meta = crate::fileio::yaml_read(&path_folder.join(format!("{export_id}.json")))?.filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let file_name = meta.get("fileName").filter(|one| dmt_base::value::truthy(Some(one))).cloned().unwrap_or_else(|| json!(name_default));
+    let mime = match extension {
+        ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".html" => "text/html",
+        _ => "application/octet-stream",
+    };
+    Ok(json!({ "fileName": file_name, "base64": base64::engine::general_purpose::STANDARD.encode(data), "mimeType": mime, "meta": meta }))
 }
 
 #[cfg(test)]

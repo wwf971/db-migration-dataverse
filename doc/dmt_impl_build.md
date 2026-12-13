@@ -180,7 +180,7 @@ rust-app/build/win/
 - **The machine needs what the Electron app needs of it, less Node**: a python of 3.8 or later with pyyaml, requests and openpyxl, found as the Electron app finds it and remembered in the same place (`data/app-state.json`, so both use one); WebView2 (part of Windows 10 and 11). The YAML runner runs only where a Node runtime is found (`DMT_NODE`, `node` on the path): without it a YAML file a person edits is written whole, saying why ([dmt_impl_yaml_text.md](dmt_impl_yaml_text.md)).
 - A file made again with the same bytes keeps its time, the executables derived included, so a delivery sends what changed.
 
-It is delivered **beside the Electron builds, into `rust/`, with the one data folder they share** (`copy_to_dest-rust.py`, below): the executables find it as Electron's do (`{folder of the executable}/../data`). `launch-dev dmt-win rust` builds and sends every tool of Rust: the Rust version (every build target) and the Migration check execution tool.
+It is delivered **beside the Electron builds, into `rust/`, with the one data folder they share** (`copy_to_dest-rust.py`, below): the executables find it as Electron's do (`{folder of the executable}/../data`). **`rust/` is the folder of every tool of Rust**: the Migration check execution tool is sent there too, beside the Rust version, and the mirror of the one leaves the file of the other (`RUST_TOOL_FILE_LIST` of `dest_data.py`). `launch-dev dmt-win rust` builds and sends every tool of Rust: the Rust version (every build target) and the Migration check execution tool.
 
 ## Delivering a build to a test machine
 
@@ -193,20 +193,21 @@ The app is tried on a Windows machine other than the one it is built on. A build
   multi/                       the folder build        python3 ../copy_to_dest.py           (after a win build)
     DbMigrationTool.exe, MigrationCheck.exe, Sql2FetchXml.exe, resources/ ...
   single/                      the portable files      python3 ../copy_to_dest-single.py    (after a win-single build)
-  rust/                        the Rust version        python3 ../copy_to_dest-rust.py      (after node rust-app/script-build/run-build.js win)
+  rust/                        every tool of Rust
     DbMigrationTool.exe, MigrationCheck.exe, Sql2FetchXml.exe, MigrationCheckInput.exe, resources/ ...
+                               the Rust version        python3 ../copy_to_dest-rust.py      (after node rust-app/script-build/run-build.js win)
+    MigrationCheckExec.exe     the Migration check execution tool, one file   python3 ../copy_to_dest-check-exec.py
+                               (after node script-build/run-build.js win in rust-check-exec/app); it finds no data folder
   data/                        the data folder of every executable there: written on that machine
     project/example/           with --example: an example project, when none is there
   data-input/                  the input workspace of Migration check input, made by the tool the first time
                                it is opened there: beside data/, as every executable finds it
-  check-exec/                  the Migration check execution tool, one file   python3 ../copy_to_dest-check-exec.py
-    MigrationCheckExec.exe     (after node script-build/run-build.js win in rust-check-exec/app); it finds no data folder
 ```
 
 The rules:
 
 1. **The data stands beside the builds, never inside one.** The executables of `multi/`, `single/` and `rust/` all find it as `{folder of the executable}/../data` (the input workspace as `../data-input`, beside it), so every target and both packages work on the same workspaces, and replacing a build cannot touch them.
-2. **`multi/` (and `rust/`) is a mirror of the build, and only what changed is sent.** A file is copied when the machine does not have it, or when it is newer in the build than its copy there, by the time each was modified; a file with the same time and the same size is left alone, and the copy is never read back to compare. What the build no longer has is removed there, so a file of an older build never lingers. A data folder is skipped wherever one stands. A portable file is sent by the same rule.
+2. **`multi/` (and `rust/`) is a mirror of the build, and only what changed is sent.** A file is copied when the machine does not have it, or when it is newer in the build than its copy there, by the time each was modified; a file with the same time and the same size is left alone, and the copy is never read back to compare. What the build no longer has is removed there, so a file of an older build never lingers. A data folder is skipped wherever one stands, and so is the file of another tool of Rust in `rust/` (the Migration check execution tool's, which its own script sends; its old place, `check-exec/`, is removed by that script when it holds the tool alone). A portable file is sent by the same rule.
    - *The same time* allows for what a file system keeps of it: a share keeps less of a time than the disk of the build machine, so two times closer than two seconds are one. Compared exactly, an unchanged file would look newer than its copy forever.
    - Since a build keeps the time of a file it did not change ([The build command](#the-build-command)), a delivery after a small change sends the few files that changed, not Electron again.
 3. **Into `data/` the scripts only ever add**: the folder itself, and with `--example` an example project, only when none is there. What was made on the test machine (connections, what was read from databases, queries kept) is the record of the work done there.

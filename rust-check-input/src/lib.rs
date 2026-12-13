@@ -1,14 +1,33 @@
-//! The Rust version of Migration check input (the tool `check-input`; doc/dmt_impl_rust.md#the-rust-version-of-the-app). It
-//! ports `dmt/check_input/` (the input workspace: resources of the fixed format `dmt.check-input/1`, versioned plans, packs, its Excel workbooks), its format read by rust-common/check,
-//! and offers its apis under the names the python tool gives them (`dmt/api/api_check_input.py`), so the pages
-//! (app/frontend) cannot tell the two apart. Nothing of it is ported yet: every api of the tool is
-//! still answered by the python backend, which rust-backend passes what it does not have.
+//! The Rust version of Migration check input (the tool `check-input`; doc/dmt_impl_rust.md#the-rust-version-of-the-app):
+//! `dmt/check_input/` of python, its apis under the names the python tool gives them (`dmt/api/api_check_input.py`),
+//! so the pages (app/frontend) cannot tell the two apart. Its format is read and put in its form by
+//! rust-common/check (`format.rs`), shared with the Migration check execution tool.
+//!
+//! ```text
+//! home      the input workspace: found beside the data folder, its role checked (made by python the first time)
+//! store     the resources of the input workspace: a file each (input/{kind}/{id}.yaml), their order (rank.yaml)
+//! version   a plan kept in versions: an item of the workspace object, its history linear; two versions compared
+//! problem   what keeps a resource from being used: said, never refused
+//! pack      resources chosen written as one pack, read, taken into the workspace
+//! table     tables found and copied from the databases of the input workspace as they were read; rules proposed
+//! api       the apis
+//! ```
+//!
+//! What python still answers (rust-backend passes it on): the graph and the tree of entries (they hold the
+//! base resources of the core and the plugins), the Excel workbooks, a pack carrying base resources or things of
+//! plugins, the input workspace made the first time, a table read from the database itself.
+
+pub mod api;
+pub mod home;
+pub mod pack;
+pub mod problem;
+pub mod store;
+pub mod table;
+pub mod version;
 
 use dmt_core::api::Registry;
-// what a check action means, shared with the Migration check execution tool (rust-common/check)
-use dmt_check as _;
 
 /// the apis of the tool, added to the registry of the backend
 pub fn api_register(registry: &mut Registry) {
-    let _ = registry;
+    api::api_register(registry);
 }

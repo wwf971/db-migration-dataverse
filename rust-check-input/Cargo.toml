@@ -9,3 +9,15 @@ dmt-base.workspace = true
 dmt-core.workspace = true
 serde_json.workspace = true
 dmt-check.workspace = true
+# the steps of a pipeline, as the format lists them
+dmt-etl.workspace = true
+# rules proposed for a pair of tables, as the migration check proposes them (rule_list_propose)
+dmt-check-tool.workspace = true
+# packs written and checked (dmt.pack/1)
+dmt-pack.workspace = true
+# the versioned plans: items of the workspace object of the input workspace
+react-doc-core.workspace = true
+regex.workspace = true
+base64.workspace = true
+zip.workspace = true
+unicode-normalization.workspace = true

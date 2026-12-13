@@ -96,6 +96,48 @@ pub fn text_of(value: &Value) -> String {
     }
 }
 
+/// a text as python's repr writes it: in single quotes, or double ones when it holds a single quote and no
+/// double one; the backslash, the quote and the characters of control escaped
+pub fn py_repr_text(text: &str) -> String {
+    let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
+    let mut out = String::new();
+    out.push(quote);
+    for one in text.chars() {
+        match one {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ if one == quote => {
+                out.push('\\');
+                out.push(one);
+            }
+            _ if (one as u32) < 0x20 || one as u32 == 0x7f => out.push_str(&format!("\\x{:02x}", one as u32)),
+            _ => out.push(one),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// a value as python's repr writes it: a text quoted, a list [..], a mapping {'key': value}
+pub fn py_repr(value: &Value) -> String {
+    match value {
+        Value::String(text) => py_repr_text(text),
+        Value::Array(list) => format!("[{}]", list.iter().map(py_repr).collect::<Vec<_>>().join(", ")),
+        Value::Object(map) => format!("{{{}}}", map.iter().map(|(key, one)| format!("{}: {}", py_repr_text(key), py_repr(one))).collect::<Vec<_>>().join(", ")),
+        other => text_of(other),
+    }
+}
+
+/// a value as python's str() writes it (in an f-string): a text as it is, anything else as its repr
+pub fn py_str(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => py_repr(other),
+    }
+}
+
 /// a value read as a number: a number, a yes-or-no, or a text that says one
 pub fn float_of(value: &Value) -> Option<f64> {
     match value {

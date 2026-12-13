@@ -18,7 +18,7 @@ use std::sync::OnceLock;
 
 use dmt_base::error::{Result, invalid};
 use dmt_etl::op::STEP_PARAM_BY_OP;
-use dmt_base::value::{strip, text_of, truthy};
+use dmt_base::value::{py_str, strip, text_of, truthy};
 
 pub const FORMAT_PREFIX: &str = "dmt.check-input/";
 pub const FORMAT_NUMBER: i64 = 1;
@@ -34,14 +34,22 @@ pub const KIND_LIST: [&str; 5] = [KIND_VERSIONED_PLAN, KIND_PLAN, KIND_ACTION, K
 pub const SIDE_LIST: [&str; 2] = ["source", "target"];
 pub const CHECK_ROW_COMPARE: &str = "row-compare";
 pub const CHECK_ROW_COUNT: &str = "row-count";
-const CHECK_LIST: [&str; 2] = [CHECK_ROW_COMPARE, CHECK_ROW_COUNT];
-const IDENTIFY_BY_LIST: [&str; 3] = ["guid", "key", "expression"];
-const COMPARE_LIST: [&str; 5] = ["same", "pipeline", "lookup", "choice", "ignore"];
-const LOOKUP_BY_LIST: [&str; 3] = ["id", "name", "record"];
-const CHOICE_BY_LIST: [&str; 3] = ["value", "label", "map"];
-const ON_MISSING_LIST: [&str; 3] = ["fail", "null", "keep"];
-const FILTER_OP_LIST: [&str; 12] = ["eq", "ne", "gt", "ge", "lt", "le", "contains", "starts-with", "ends-with", "in", "is-empty", "is-not-empty"];
-const LOGIC_OP_LIST: [&str; 3] = ["and", "or", "not"];
+pub const CHECK_LIST: [&str; 2] = [CHECK_ROW_COMPARE, CHECK_ROW_COUNT];
+pub const IDENTIFY_BY_LIST: [&str; 3] = ["guid", "key", "expression"];
+pub const COMPARE_LIST: [&str; 5] = ["same", "pipeline", "lookup", "choice", "ignore"];
+pub const LOOKUP_BY_LIST: [&str; 3] = ["id", "name", "record"];
+pub const CHOICE_BY_LIST: [&str; 3] = ["value", "label", "map"];
+pub const ON_MISSING_LIST: [&str; 3] = ["fail", "null", "keep"];
+pub const FILTER_OP_LIST: [&str; 12] = ["eq", "ne", "gt", "ge", "lt", "le", "contains", "starts-with", "ends-with", "in", "is-empty", "is-not-empty"];
+pub const LOGIC_OP_LIST: [&str; 3] = ["and", "or", "not"];
+/// the types of a column, as Dataverse names its attribute types
+pub const COLUMN_TYPE_LIST: [&str; 22] = [
+    "Uniqueidentifier", "String", "Memo", "Integer", "BigInt", "Decimal", "Double", "Money", "Boolean", "DateTime", "Picklist", "MultiSelectPicklist",
+    "State", "Status", "Lookup", "Customer", "Owner", "EntityName", "Virtual", "PartyList", "CalendarRules", "ManagedProperty",
+];
+pub const LOOKUP_TYPE_SET: [&str; 3] = ["Lookup", "Customer", "Owner"];
+pub const CHOICE_TYPE_SET: [&str; 4] = ["Picklist", "State", "Status", "MultiSelectPicklist"];
+pub const SCOPE_TYPE_LIST: [&str; 2] = ["table", "choice"];
 const LOGIC_DEPTH_MAX: usize = 12;
 const TABLE_FROM_KIND_LIST: [&str; 3] = ["database", "typed", "file"];
 const VERSION_ALIAS_MAX: usize = 64;
@@ -151,7 +159,8 @@ fn is_nothing(value: Option<&Value>) -> bool {
 fn one_of(value: Option<&Value>, allowed: &[&str], what: &str, default: &str) -> Result<String> {
     let said = if is_unsaid(value) { default.to_string() } else { value.map(text_of).unwrap_or_default() };
     if !allowed.contains(&said.as_str()) || !value.is_none_or(|one| one.is_string() || one.is_null()) {
-        return Err(invalid(format!("{what} is one of {}, not {said}", allowed.join(", "))));
+        let shown = if is_unsaid(value) { said.clone() } else { value.map(py_str).unwrap_or_default() };
+        return Err(invalid(format!("{what} is one of {}, not {shown}", allowed.join(", "))));
     }
     Ok(said)
 }
@@ -195,7 +204,7 @@ fn column_check(column: &Value) -> Result<Value> {
         // an attribute type as Dataverse names it; one the tools do not know is kept as it is said
         match column.get("type") {
             Some(Value::String(kind)) if type_regex().is_match(kind) => out.insert("type".into(), json!(kind)),
-            other => return Err(invalid(format!("the type of {logical} is an attribute type of Dataverse (one of Uniqueidentifier, String, Memo, Integer, BigInt, Decimal, …), not {}", other.map(text_of).unwrap_or_default()))),
+            other => return Err(invalid(format!("the type of {logical} is an attribute type of Dataverse (one of Uniqueidentifier, String, Memo, Integer, BigInt, Decimal, …), not {}", other.map(py_str).unwrap_or_default()))),
         };
     }
     if truthy(column.get("choice")) {
@@ -226,7 +235,7 @@ fn column_check(column: &Value) -> Result<Value> {
     Ok(Value::Object(out))
 }
 
-fn table_check(table: &Value, what: &str) -> Result<Value> {
+pub fn table_check(table: &Value, what: &str) -> Result<Value> {
     let table = mapping(Some(table), what)?;
     let logical = strip(&text(table.get("logical"), &format!("the logical name of {what}"), 128)?).to_string();
     if !logical_regex().is_match(&logical) {
@@ -267,7 +276,7 @@ fn option_list_check(option_list: Option<&Value>, what: &str) -> Result<Value> {
     Ok(Value::Array(out))
 }
 
-fn choice_check(choice: &Value) -> Result<Value> {
+pub fn choice_check(choice: &Value) -> Result<Value> {
     let choice = mapping(Some(choice), "an option set")?;
     let name = strip(&text(choice.get("name"), "the name of an option set", 200)?).to_string();
     if name.is_empty() {
@@ -326,7 +335,7 @@ fn step_check(step: &Value) -> Result<Value> {
     let op = step.get("op").and_then(Value::as_str).unwrap_or("");
     let Some((_, param_list)) = STEP_PARAM_BY_OP.iter().find(|(id, _)| *id == op) else {
         let known: Vec<&str> = STEP_PARAM_BY_OP.iter().map(|(id, _)| *id).collect();
-        return Err(invalid(format!("a step is one of {}, not {}", known.join(", "), step.get("op").map(text_of).unwrap_or_else(|| "None".into()))));
+        return Err(invalid(format!("a step is one of {}, not {}", known.join(", "), step.get("op").map(py_str).unwrap_or_else(|| "None".into()))));
     };
     let mut out = Map::new();
     out.insert("op".into(), json!(op));
@@ -403,7 +412,7 @@ pub fn filter_check(node: Option<&Value>, what: &str, depth: usize) -> Result<Op
     }
     let op = node.get("op").and_then(Value::as_str).unwrap_or("");
     if !FILTER_OP_LIST.contains(&op) {
-        return Err(invalid(format!("a condition of {what} is one of {}, not {}", FILTER_OP_LIST.join(", "), node.get("op").map(text_of).unwrap_or_else(|| "None".into()))));
+        return Err(invalid(format!("a condition of {what} is one of {}, not {}", FILTER_OP_LIST.join(", "), node.get("op").map(py_str).unwrap_or_else(|| "None".into()))));
     }
     let mut out = Map::new();
     out.insert("column".into(), json!(text(node.get("column"), &format!("the column of a condition of {what}"), 128)?));
@@ -476,7 +485,7 @@ fn choice_map_ref_check(reference: Option<&Value>) -> Result<Value> {
     }))
 }
 
-fn rule_check(rule: &Value) -> Result<Value> {
+pub fn rule_check(rule: &Value) -> Result<Value> {
     let rule = mapping(Some(rule), "a column rule")?;
     let compare = one_of(rule.get("compare"), &COMPARE_LIST, "the way a column is compared", "same")?;
     let mut out = Map::new();
@@ -602,7 +611,7 @@ fn row_set_check(row_set: Option<&Value>) -> Result<Option<Value>> {
         let said = if truthy(Some(one)) { text_of(one) } else { String::new() };
         let id = strip(&said).trim_matches(|one| one == '{' || one == '}').to_lowercase();
         if !row_id_regex().is_match(&id) {
-            return Err(invalid(format!("a set of rows names the ids of rows: {said} is none")));
+            return Err(invalid(format!("a set of rows names the ids of rows: {} is none", py_str(one))));
         }
         if !id_list.contains(&id) {
             id_list.push(id);
@@ -750,7 +759,7 @@ fn plan_check(data: &Map<String, Value>) -> Result<Map<String, Value>> {
 }
 
 /// an action a versioned plan holds in a version: { id, name, description?, note?, ...an action }
-fn inline_action_check(data: &Value) -> Result<Value> {
+pub fn inline_action_check(data: &Value) -> Result<Value> {
     let data = mapping(Some(data), "an action of a plan")?;
     let mut out = Map::new();
     out.insert("id".into(), json!(id_check(data.get("id"), "the id of an action of a plan")?));
@@ -765,7 +774,7 @@ fn inline_action_check(data: &Value) -> Result<Value> {
 }
 
 /// a plan as a version of a versioned plan holds it
-fn version_plan_check(data: Option<&Value>) -> Result<Value> {
+pub fn version_plan_check(data: Option<&Value>) -> Result<Value> {
     let data = mapping(data, "the plan of a version")?;
     let mut out = Map::new();
     out.insert("name".into(), json!(strip(&text(data.get("name"), "the name of a plan", 400)?)));
@@ -790,7 +799,7 @@ fn version_plan_check(data: Option<&Value>) -> Result<Value> {
     Ok(Value::Object(plan_scope_last(out)))
 }
 
-fn version_alias_check(value: Option<&Value>, what: &str) -> Result<String> {
+pub fn version_alias_check(value: Option<&Value>, what: &str) -> Result<String> {
     let alias = strip(&text(value, what, 400)?).to_string();
     if alias.chars().count() > VERSION_ALIAS_MAX {
         return Err(invalid(format!("{what} is at most {VERSION_ALIAS_MAX} characters")));
@@ -862,6 +871,192 @@ fn choice_map_check(data: &Map<String, Value>) -> Result<Map<String, Value>> {
     Ok(out)
 }
 
+/// the keys every resource has: what two copies of one resource are not compared by, but its name and words
+pub const ENVELOPE_KEY_LIST: [&str; 8] = ["format", "kind", "id", "name", "description", "note", "timeCreated", "timeUpdated"];
+
+/// a group of a scope: { id, name, description? }; an item: { logical?, name?, groupList? }
+fn scope_check(data: &Map<String, Value>) -> Result<Map<String, Value>> {
+    let mut out = Map::new();
+    out.insert("type".into(), json!(one_of(data.get("type"), &SCOPE_TYPE_LIST, "what a scope is a set of", "table")?));
+    let mut group_list = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for one in list(data.get("groupList"), "the groups of a scope")? {
+        let one = mapping(Some(one), "a group of a scope")?;
+        let gid = id_check(one.get("id"), "the id of a group")?;
+        let name = strip(&text(one.get("name"), "the name of a group", 200)?).to_string();
+        if seen.contains(&gid) {
+            return Err(invalid(format!("a scope names its group {gid} twice")));
+        }
+        if name.is_empty() || name.to_lowercase() == "all" || name.contains([':', '{', '}', ',']) {
+            return Err(invalid("the name of a group is its own in its scope, is never \"all\", and holds none of : { } ,"));
+        }
+        seen.push(gid.clone());
+        let mut group = Map::new();
+        group.insert("id".into(), json!(gid));
+        group.insert("name".into(), json!(name));
+        if truthy(one.get("description")) {
+            group.insert("description".into(), json!(text(one.get("description"), "a description", TEXT_MAX)?));
+        }
+        group_list.push(Value::Object(group));
+    }
+    let mut item_list = Vec::new();
+    for one in list(data.get("itemList"), "the items of a scope")? {
+        let one = mapping(Some(one), "an item of a scope")?;
+        let mut item = Map::new();
+        for key in ["logical", "name"] {
+            if truthy(one.get(key)) {
+                item.insert(key.into(), json!(strip(&text(one.get(key), &format!("the {key} of an item of a scope"), 400)?)));
+            }
+        }
+        if item.is_empty() {
+            return Err(invalid("an item of a scope names a logical name, a display name, or both"));
+        }
+        let member: Vec<Value> = list(one.get("groupList"), "the groups of an item")?.iter().filter(|gid| gid.as_str().is_some_and(|gid| seen.iter().any(|one| one == gid))).cloned().collect();
+        if !member.is_empty() {
+            item.insert("groupList".into(), Value::Array(member));
+        }
+        item_list.push(Value::Object(item));
+    }
+    out.insert("itemList".into(), Value::Array(item_list));
+    out.insert("groupList".into(), Value::Array(group_list));
+    Ok(out)
+}
+
+/// a kind of the format, else refused in its words
+pub fn kind_check(kind: Option<&Value>) -> Result<String> {
+    match kind.and_then(Value::as_str) {
+        Some(said) if KIND_LIST.contains(&said) => Ok(said.to_string()),
+        _ => Err(invalid(format!("a resource of the input tool is one of {}, not {}", KIND_LIST.join(", "), kind.map(py_str).unwrap_or_else(|| "None".into())))),
+    }
+}
+
+/// what a person calls a kind, as python's KIND_LABEL (capitalized; kind_label is it in lowercase)
+pub fn kind_label_of(kind: &str) -> &'static str {
+    match kind {
+        KIND_VERSIONED_PLAN => "Migration check plan",
+        KIND_PLAN => "Migration check plan (single)",
+        KIND_ACTION => "Check action",
+        KIND_SCOPE => "Scope",
+        KIND_CHOICE_MAP => "Option set mapping",
+        _ => "",
+    }
+}
+
+/// what a person calls many of a kind (KIND_LABEL_MANY)
+pub fn kind_label_many(kind: &str) -> &'static str {
+    match kind {
+        KIND_VERSIONED_PLAN => "Migration check plans",
+        KIND_PLAN => "Migration check plans (single)",
+        KIND_ACTION => "Check actions",
+        KIND_SCOPE => "Scopes",
+        KIND_CHOICE_MAP => "Option set mappings",
+        _ => "",
+    }
+}
+
+/// the conditions of a filter, its groups opened
+pub fn filter_leaf_list(node: Option<&Value>) -> Vec<Value> {
+    let Some(node) = node.filter(|one| truthy(Some(one))) else { return Vec::new() };
+    if node.get("op").and_then(Value::as_str).is_some_and(|op| LOGIC_OP_LIST.contains(&op)) {
+        return node.get("itemList").and_then(Value::as_array).into_iter().flatten().flat_map(|item| filter_leaf_list(Some(item))).collect();
+    }
+    vec![node.clone()]
+}
+
+/// the plan a version of a versioned plan holds (number: 1, 2, …; None: the latest)
+pub fn version_plan_of(resource: &Value, number: Option<usize>) -> Value {
+    let Some(version_list) = resource.get("versionList").and_then(Value::as_array).filter(|list| !list.is_empty()) else { return json!({}) };
+    let version = match number {
+        None => version_list.last(),
+        Some(number) => version_list.get(number.saturating_sub(1)),
+    };
+    version.and_then(|one| one.get("plan")).filter(|plan| truthy(Some(plan))).cloned().unwrap_or_else(|| json!({}))
+}
+
+/// the name a resource is shown by: its own, else what its kind makes of what it holds
+pub fn name_shown(resource: &Value) -> String {
+    if let Some(name) = resource.get("name").filter(|one| truthy(Some(one))) {
+        return text_of(name);
+    }
+    if resource.get("kind").and_then(Value::as_str) == Some(KIND_ACTION) {
+        return action_name_default(resource);
+    }
+    String::new()
+}
+
+/// another resource named: (kind, id, the name it had, where it names it)
+pub type Reference = (String, String, String, String);
+
+fn name_text(value: Option<&Value>) -> String {
+    value.filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default()
+}
+
+fn scope_reference_list(holder: &Value, prefix: &str, out: &mut Vec<Reference>) {
+    for (side, said) in holder.get("scope").and_then(Value::as_object).into_iter().flatten() {
+        for (scope_type, reference) in said.as_object().into_iter().flatten() {
+            out.push((KIND_SCOPE.into(), text_of(&reference["id"]), name_text(reference.get("name")), format!("{prefix}{side} {scope_type} scope")));
+        }
+    }
+}
+
+fn rule_map_reference_list(action: &Value, where_of: &dyn Fn(&Value) -> String, out: &mut Vec<Reference>) {
+    for rule in action.get("columnList").and_then(Value::as_array).into_iter().flatten() {
+        let map = &rule["choice"]["map"];
+        if let Some(reference) = map.get("ref").filter(|one| truthy(Some(one))) {
+            out.push((KIND_CHOICE_MAP.into(), text_of(reference), name_text(map.get("name")), where_of(rule)));
+        }
+    }
+}
+
+fn rule_column_of(rule: &Value) -> String {
+    let source = name_text(rule.get("source"));
+    if source.is_empty() { name_text(rule.get("target")) } else { source }
+}
+
+/// what the plan of a version names: its scopes, the option set mappings its actions go through
+fn plan_body_reference_list(plan: &Value, prefix: &str) -> Vec<Reference> {
+    let mut out = Vec::new();
+    scope_reference_list(plan, prefix, &mut out);
+    for action in plan.get("actionList").and_then(Value::as_array).into_iter().flatten() {
+        let shown = action_name_default(action);
+        let action_word = if shown.is_empty() { text_of(&action["id"]) } else { shown };
+        rule_map_reference_list(action, &|rule| format!("{prefix}the rule of {} ({action_word})", rule_column_of(rule)), &mut out);
+    }
+    out
+}
+
+/// what a resource names of other resources. A versioned plan names what any of its versions names, each
+/// once, as the latest version naming it says it
+pub fn reference_list(resource: &Value) -> Vec<Reference> {
+    let mut out = Vec::new();
+    match resource.get("kind").and_then(Value::as_str).unwrap_or("") {
+        KIND_VERSIONED_PLAN => {
+            let version_list = resource.get("versionList").and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut seen: Vec<(String, String)> = Vec::new();
+            for number in (1..=version_list.len()).rev() {
+                let prefix = if number == version_list.len() { String::new() } else { format!("version {number}: ") };
+                let plan = version_list[number - 1].get("plan").cloned().unwrap_or_else(|| json!({}));
+                for one in plan_body_reference_list(&plan, &prefix) {
+                    let key = (one.0.clone(), one.1.clone());
+                    if !seen.contains(&key) {
+                        seen.push(key);
+                        out.push(one);
+                    }
+                }
+            }
+        }
+        KIND_PLAN => {
+            for one in resource.get("actionList").and_then(Value::as_array).into_iter().flatten() {
+                out.push((KIND_ACTION.into(), text_of(&one["id"]), name_text(one.get("name")), "action".into()));
+            }
+            scope_reference_list(resource, "", &mut out);
+        }
+        KIND_ACTION => rule_map_reference_list(resource, &|rule| format!("the rule of {}", rule_column_of(rule)), &mut out),
+        _ => {}
+    }
+    out
+}
+
 pub fn kind_label(kind: &str) -> &'static str {
     match kind {
         KIND_VERSIONED_PLAN => "migration check plan",
@@ -886,20 +1081,21 @@ pub fn resource_check(data: &Value, kind: &str) -> Result<Value> {
         Some(said) => format_number_of(Some(said), FORMAT_PREFIX),
     };
     let Some(number) = number else {
-        return Err(invalid(format!("a resource of the input tool says its format ({FORMAT}), not {}", said_format.map(text_of).unwrap_or_default())));
+        return Err(invalid(format!("a resource of the input tool says its format ({FORMAT}), not {}", said_format.map(py_str).unwrap_or_default())));
     };
     if number > FORMAT_NUMBER {
         return Err(invalid(format!(
             "written in the format {}, which this version of the tool does not read yet (it reads up to {FORMAT}): update the tool",
-            said_format.map(text_of).unwrap_or_default()
+            said_format.map(py_str).unwrap_or_default()
         )));
     }
     let said_kind = match data.get("kind").filter(|one| truthy(Some(one))) {
+        Some(said) if !said.is_string() => return Err(invalid(format!("a resource of the input tool is one of {}, not {}", KIND_LIST.join(", "), py_str(said)))),
         Some(said) => text_of(said),
         None => kind.to_string(),
     };
     if !KIND_LIST.contains(&said_kind.as_str()) {
-        return Err(invalid(format!("a resource of the input tool is one of {}, not {said_kind}", KIND_LIST.join(", "))));
+        return Err(invalid(format!("a resource of the input tool is one of {}, not {}", KIND_LIST.join(", "), said_kind)));
     }
     if !kind.is_empty() && said_kind != kind {
         return Err(invalid(format!("a {} is expected here, not a {}", kind_label(kind), kind_label(&said_kind))));
@@ -924,8 +1120,9 @@ pub fn resource_check(data: &Value, kind: &str) -> Result<Value> {
         KIND_PLAN => plan_check(data)?,
         KIND_CHOICE_MAP => choice_map_check(data)?,
         KIND_VERSIONED_PLAN => versioned_plan_check(data)?,
-        // a scope narrows what a form offers while a plan is written: nothing of it runs
-        _ => Map::new(),
+        // a scope narrows what a form offers while a plan is written: nothing of it runs, and the input
+        // tool reads it whole
+        _ => scope_check(data)?,
     };
     out.extend(body);
     if said_kind == KIND_VERSIONED_PLAN {
@@ -940,6 +1137,14 @@ pub fn resource_check(data: &Value, kind: &str) -> Result<Value> {
                 None => out.shift_remove(key),
             };
         }
+        // the keys every resource has in their order, then its history
+        let mut ordered = Map::new();
+        for key in ENVELOPE_KEY_LIST.iter().chain(["versionList"].iter()) {
+            if let Some(value) = out.get(*key) {
+                ordered.insert((*key).into(), value.clone());
+            }
+        }
+        out = ordered;
     }
     Ok(Value::Object(out))
 }
@@ -956,8 +1161,7 @@ pub fn resource_unknown_key_list(data: &Value) -> Vec<String> {
         KIND_CHOICE_MAP => &["source", "target", "optionList", "onMissing"],
         _ => return Vec::new(),
     };
-    let envelope = ["format", "kind", "id", "name", "description", "note", "timeCreated", "timeUpdated"];
-    let mut out: Vec<String> = map.iter().filter(|(key, value)| !envelope.contains(&key.as_str()) && !key_list.contains(&key.as_str()) && truthy(Some(value))).map(|(key, _)| key.clone()).collect();
+    let mut out: Vec<String> = map.iter().filter(|(key, value)| !ENVELOPE_KEY_LIST.contains(&key.as_str()) && !key_list.contains(&key.as_str()) && truthy(Some(value))).map(|(key, _)| key.clone()).collect();
     out.sort();
     out
 }

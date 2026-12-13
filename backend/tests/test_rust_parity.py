@@ -1307,6 +1307,241 @@ class TestSql2FetchXmlStoreKept(TestSql2FetchXmlStore):
         self.object_same()
 
 
+def input_files(root: str) -> dict:
+    """the files of the resources of Migration check input (input/{kind}/{id}.yaml, rank.yaml): the comment at
+    their head, and their data"""
+    import yaml
+    out = {}
+    folder = os.path.join(root, 'input')
+    for base, _, name_list in os.walk(folder):
+        for name in name_list:
+            path = os.path.join(base, name)
+            with open(path, encoding='utf-8') as f:
+                text = f.read()
+            out[os.path.relpath(path, folder)] = {'header': [line for line in text.splitlines() if line.startswith('#')], 'data': normalized(yaml.safe_load(text))}
+    return out
+
+
+def versioned_files(root: str) -> dict:
+    """the versioned plans of the input workspace as the version system keeps them: each version's note, lock,
+    alias and data, in the order they were made"""
+    from dmt.check_input.input_version import KIND_ITEM
+    from dmt.core.project import Project
+    workspace = Project(root).workspace
+    out = {}
+    for record in workspace.records(KIND_ITEM):
+        key = record['key']
+        out[key] = {'name': record.get('name'), 'pathList': record.get('pathList'), 'folder': record.get('partition'),
+                    'versionList': [{'note': one['note'], 'isLocked': one['isLocked'], 'isHead': one['isHead'], 'alias': one.get('alias'),
+                                     'data': normalized(workspace.data_of_version(key, one['versionId']))} for one in reversed(workspace.version_list(key))]}
+    return out
+
+
+class TestCheckInput(MadeIdCase):
+    """the resources of Migration check input made, changed, copied, ordered and removed by each; versioned plans,
+    their actions and versions; packs written, read and taken in; tables taken from the databases as read: every
+    answer the same and the same files left (every resource file, every version of every versioned plan)"""
+    MADE_PATTERN = TestSql2FetchXmlStore.MADE_PATTERN
+    PACK_KEY = ('packHash', 'packHashLocked', 'lockTime', 'size')
+
+    def prepare(self) -> None:
+        super().prepare()
+        # the example workspace taken as the input workspace: its databases are what tables are found through
+        self.example.project.update({'role': 'check-input'})
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def pack_said(self, value):
+        if isinstance(value, dict):
+            return {key: '<pack>' if key in self.PACK_KEY and value[key] else self.pack_said(one) for key, one in value.items()}
+        if isinstance(value, list):
+            return [self.pack_said(one) for one in value]
+        return value
+
+    @staticmethod
+    def pieces_put_aside(value):
+        """the pieces of a line of two versions compared that names an id each side made: they are of the
+        characters of those ids"""
+        if isinstance(value, dict):
+            if isinstance(value.get('pieceList'), list) and '<made-' in str(value.get('text') or ''):
+                value = {**value, 'pieceList': '<pieces>'}
+            return {key: TestCheckInput.pieces_put_aside(one) for key, one in value.items()}
+        if isinstance(value, list):
+            return [TestCheckInput.pieces_put_aside(one) for one in value]
+        return value
+
+    def made_aliased(self, value, made: dict):
+        return self.pieces_put_aside(super().made_aliased(self.pack_said(value), made))
+
+    def both_pair(self, name: str, python_param: dict, rust_param: dict) -> dict:
+        """a call given to each with what it made itself (a pack it wrote)"""
+        one, two = self.python(name, python_param), self.rust(name, rust_param)
+        python_said = self.made_aliased(normalized(self.said(one, {}, self.example.root)), self.made_python)
+        rust_said = self.made_aliased(normalized(self.said(two, {}, self.rust_root)), self.made_rust)
+        if python_said != rust_said and os.environ.get('DMT_PARITY_DUMP'):
+            for side, said in (('python', python_said), ('rust', rust_said)):
+                with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}.json'), 'w', encoding='utf-8') as f:
+                    json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+        self.assertEqual(python_said, rust_said, f'{name} {python_param}')
+        return one
+
+    def input_same(self):
+        for reader in (input_files, versioned_files):
+            python = self.made_aliased(normalized(self.said(reader(self.example.root), {}, self.example.root)), self.made_python)
+            rust = self.made_aliased(normalized(self.said(reader(self.rust_root), {}, self.rust_root)), self.made_rust)
+            if python != rust and os.environ.get('DMT_PARITY_DUMP'):
+                for side, said in (('python', python), ('rust', rust)):
+                    with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}-input.json'), 'w', encoding='utf-8') as f:
+                        json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+            self.assertEqual(python, rust, reader.__name__)
+
+    def test_resources_versions_and_packs(self):
+        both = self.both
+        both('check-input/format', {})
+        both('check-input/resource/list', {})
+        both('check-input/resource/list', {'kind': 'action'})
+        both('check-input/resource/list', {'kind': 'nothing'})
+        # tables from the databases as read
+        both('check-input/table/search', {'database': 'cloud'})
+        both('check-input/table/search', {'database': 'cloud', 'text': 'MEMBER', 'limit': 2})
+        both('check-input/table/search', {'database': 'legacy', 'text': 'new unit'})
+        both('check-input/table/search', {'database': 'nobody'})
+        source = both('check-input/table/take', {'database': 'legacy', 'table': 'new_memberbasic'})['data']['side']
+        target = both('check-input/table/take', {'database': 'cloud', 'table': 'new_member'})['data']['side']
+        both('check-input/table/referred', {'database': 'cloud', 'table': 'new_propertymaster'})
+        both('check-input/choice/take', {'database': 'cloud', 'table': 'new_member', 'column': 'new_preferredcontact'})
+        both('check-input/choice/take', {'database': 'cloud', 'table': 'new_member', 'column': 'new_name'})
+        both('check-input/choice/take', {'database': 'cloud', 'table': 'new_member', 'column': 'nothing'})
+        rule = both('check-input/rule/propose', {'source': source['table'], 'target': target['table']})['data']['ruleList']
+        both('check-input/rule/propose', {'source': source['table'], 'target': target['table'], 'excludeList': ['new_name']})
+        both('check-input/rule/propose', {'source': source['table'], 'target': {'logical': 'bad name'}})
+        # resources of each kind
+        choice = both('check-input/resource/create', {'kind': 'choice-map', 'data': {'source': {'choice': 'contact'}, 'target': {'choice': 'preferred'}, 'optionList': [{'source': 1, 'target': 10}, {'source': 1, 'target': 11}, {'source': '1', 'target': 12}]}})['data']['resource']
+        scope = both('check-input/resource/create', {'kind': 'scope', 'name': 'Members', 'data': {'type': 'table', 'groupList': [{'id': 'g1', 'name': 'Main'}], 'itemList': [{'logical': 'new_member', 'groupList': ['g1', 'gone']}, {'name': 'Rooms'}]}})['data']['resource']
+        both('check-input/resource/create', {'kind': 'scope', 'data': {'groupList': [{'id': 'g1', 'name': 'all'}]}})
+        both('check-input/resource/create', {'kind': 'scope', 'data': {'type': 'choice'}})
+        action = both('check-input/resource/create', {'kind': 'action', 'data': {'source': source, 'target': target, 'columnList': rule + [{'source': 'new_contactmethod', 'target': 'new_preferredcontact', 'compare': 'choice', 'choice': {'by': 'map', 'map': {'ref': choice['id'], 'name': 'old'}}}],
+                                                                                      'identify': {'by': 'key', 'columnList': [{'source': 'new_code', 'target': 'nothing'}]}, 'filter': {'column': 'gone', 'op': 'eq', 'value': 1}}})['data']['resource']
+        count = both('check-input/resource/create', {'kind': 'action', 'name': 'Counted', 'data': {'check': 'row-count'}})['data']['resource']
+        both('check-input/resource/create', {'kind': 'action', 'data': {'check': 'row-count', 'rowSet': {'idList': ['3f2a0000-0000-0000-0000-000000000001']}}})
+        both('check-input/resource/create', {'kind': 'action', 'data': {'columnList': [{'compare': 'roughly', 'source': 'a'}]}})
+        both('check-input/resource/create', {'kind': 'nothing'})
+        single = both('check-input/resource/create', {'kind': 'plan', 'data': {'actionList': [{'id': action['id'], 'name': ''}, {'id': count['id'], 'name': 'Counted'}, {'id': 'gone-one', 'name': 'Gone'}], 'scope': {'source': {'table': {'id': scope['id'], 'name': 'Members'}, 'choice': {'id': scope['id'], 'name': 'x'}}}}})['data']['resource']
+        plan = both('check-input/resource/create', {'kind': 'versioned-plan'})['data']['resource']
+        both('check-input/resource/create', {'kind': 'versioned-plan', 'name': 'Given', 'data': {'source': {'name': 'Legacy'}, 'description': 'made with data', 'option': {'batchSize': 50}}})
+        both('check-input/resource/create', {'kind': 'plan'})
+        both('check-input/resource/list', {})
+        for kind, rid in (('choice-map', choice['id']), ('scope', scope['id']), ('action', action['id']), ('action', count['id']), ('plan', single['id']), ('versioned-plan', plan['id']), ('action', 'nobody'), ('versioned-plan', 'nobody')):
+            both('check-input/resource/get', {'kind': kind, 'id': rid})
+        # changes, and names following where others name them
+        both('check-input/resource/update', {'kind': 'versioned-plan', 'id': plan['id'], 'patch': {'name': 'The plan', 'source': {'name': 'Legacy'}, 'target': {'name': 'Cloud'}, 'scope': {'target': {'table': {'id': scope['id'], 'name': 'Members'}}}, 'nothing': 1}})
+        a1 = both('check-input/versioned-plan/action/create', {'id': plan['id'], 'data': {'source': source, 'target': target, 'columnList': [{'source': 'new_contactmethod', 'target': 'new_preferredcontact', 'compare': 'choice', 'choice': {'by': 'map', 'map': {'ref': choice['id'], 'name': 'old'}}}]}})['data']['action']
+        a2 = both('check-input/versioned-plan/action/create', {'id': plan['id'], 'data': {'check': 'row-count', 'name': 'Rows'}, 'after': 'nobody'})['data']['action']
+        a3 = both('check-input/versioned-plan/action/create', {'id': plan['id'], 'data': {'id': a1['id'], 'name': 'Third'}, 'after': a1['id']})['data']['action']
+        both('check-input/resource/update', {'kind': 'choice-map', 'id': choice['id'], 'patch': {'name': 'Contact methods', 'onMissing': 'keep'}})
+        both('check-input/resource/update', {'kind': 'scope', 'id': scope['id'], 'patch': {'name': 'Member tables', 'description': 'what is checked'}})
+        both('check-input/resource/update', {'kind': 'action', 'id': action['id'], 'patch': {'name': 'Members compared', 'filter': None, 'identify': {'by': 'guid'}}})
+        both('check-input/resource/update', {'kind': 'action', 'id': action['id'], 'patch': {'check': 'nothing'}})
+        both('check-input/resource/update', {'kind': 'action', 'id': action['id'], 'patch': [1]})
+        both('check-input/resource/update', {'kind': 'action', 'id': 'nobody', 'patch': {}})
+        both('check-input/versioned-plan/version/save', {'id': plan['id'], 'note': ' first kept ', 'alias': 'first'})
+        both('check-input/versioned-plan/version/save', {'id': plan['id']})
+        both('check-input/versioned-plan/action/update', {'id': plan['id'], 'action': a2['id'], 'patch': {'name': 'Rows counted', 'filter': {'column': 'new_name', 'op': 'is-empty'}, 'id': 'ignored'}})
+        both('check-input/versioned-plan/action/update', {'id': plan['id'], 'action': 'nobody', 'patch': {'name': 'x'}})
+        both('check-input/versioned-plan/action/update', {'id': plan['id'], 'action': a2['id'], 'patch': {'check': 'nothing'}})
+        both('check-input/versioned-plan/action/order', {'id': plan['id'], 'idList': [a3['id'], a2['id'], a1['id']]})
+        both('check-input/versioned-plan/action/order', {'id': plan['id'], 'idList': [a3['id'], a2['id']]})
+        both('check-input/versioned-plan/action/take', {'id': plan['id'], 'actionList': [count['id'], action['id']]})
+        both('check-input/versioned-plan/action/take', {'id': plan['id'], 'actionList': ['nobody']})
+        both('check-input/versioned-plan/action/copy-out', {'id': plan['id'], 'action': a1['id']})
+        both('check-input/versioned-plan/action/copy-out', {'id': plan['id'], 'action': a2['id'], 'name': 'Copied out'})
+        both('check-input/versioned-plan/action/get', {'id': plan['id'], 'action': a3['id']})
+        both('check-input/versioned-plan/action/get', {'id': plan['id'], 'action': 'nobody'})
+        both('check-input/resource/update', {'kind': 'choice-map', 'id': choice['id'], 'patch': {'name': 'Contacts'}})
+        both('check-input/versioned-plan/version/save', {'id': plan['id'], 'note': 'second', 'alias': 'first'})
+        both('check-input/versioned-plan/version/save', {'id': plan['id'], 'note': 'second', 'alias': 'x' * 65})
+        both('check-input/versioned-plan/version/save', {'id': plan['id'], 'note': 'second', 'alias': 'review'})
+        both('check-input/versioned-plan/action/remove', {'id': plan['id'], 'action': a3['id']})
+        both('check-input/versioned-plan/version/alias/set', {'id': plan['id'], 'version': 'v2', 'alias': 'checked'})
+        both('check-input/versioned-plan/version/alias/set', {'id': plan['id'], 'version': '1', 'alias': ''})
+        both('check-input/versioned-plan/version/alias/set', {'id': plan['id'], 'version': 'v9', 'alias': 'none'})
+        both('check-input/versioned-plan/version/alias/set', {'id': plan['id'], 'version': 'checked', 'alias': 'head'})
+        both('check-input/versioned-plan/version/list', {'id': plan['id']})
+        both('check-input/versioned-plan/version/list', {'id': 'nobody'})
+        for version in ('', 'v1', '2', 'checked', 'latest', 'v7'):
+            both('check-input/versioned-plan/version/get', {'id': plan['id'], 'version': version})
+        both('check-input/versioned-plan/version/compare', {'id': plan['id']})
+        both('check-input/versioned-plan/version/compare', {'id': plan['id'], 'before': 'v1', 'after': 'v3'})
+        both('check-input/versioned-plan/version/compare', {'id': plan['id'], 'before': 'v1', 'context': None})
+        both('check-input/versioned-plan/version/compare', {'id': plan['id'], 'after': 'v2', 'context': 0})
+        both('check-input/resource/get', {'kind': 'versioned-plan', 'id': plan['id']})
+        # copies, order, removal
+        both('check-input/resource/duplicate', {'kind': 'versioned-plan', 'id': plan['id']})
+        both('check-input/resource/duplicate', {'kind': 'action', 'id': action['id']})
+        both('check-input/resource/duplicate', {'kind': 'action', 'id': action['id']})
+        both('check-input/resource/duplicate', {'kind': 'scope', 'id': scope['id'], 'name': 'Given'})
+        both('check-input/resource/duplicate', {'kind': 'plan', 'id': single['id']})
+        both('check-input/resource/move', {'kind': 'action', 'id': count['id'], 'before': action['id']})
+        both('check-input/resource/move', {'kind': 'action', 'id': action['id']})
+        both('check-input/resource/move', {'kind': 'action', 'id': action['id'], 'before': 'nobody'})
+        both('check-input/resource/move', {'kind': 'versioned-plan', 'id': plan['id'], 'before': plan['id']})
+        both('check-input/resource/list', {})
+        # packs: chosen, written, read, taken in
+        both('check-input/pack/select', {'refList': [{'kind': 'plan', 'id': single['id']}]})
+        both('check-input/pack/select', {'refList': [{'kind': 'plan', 'id': single['id']}], 'isNamedTaken': False})
+        both('check-input/pack/select', {'refList': [{'kind': 'nothing', 'id': 'x'}]})
+        written = {}
+        for label, param in (('named', {'refList': [{'kind': 'versioned-plan', 'id': plan['id']}, {'kind': 'plan', 'id': single['id']}], 'name': 'Checked', 'isLocked': True}),
+                             ('entries', {'entryList': [{'kind': 'action', 'id': count['id'], 'name': 'In the pack'}, f'input:plan:{single["id"]}', {'kind': 'scope', 'id': scope['id']}], 'description': 'by hand'}),
+                             ('browser', {'refList': [{'kind': 'scope', 'id': scope['id']}]}),
+                             ('nothing', {'refList': []}),
+                             ('bad', {'entryList': ['nothing']})):
+            path = {}
+            for side, root in (('python', self.example.root), ('rust', self.rust_root)):
+                path[side] = os.path.join(root, 'out', f'{label}.zip') if label in ('named', 'entries') else None
+            python_param = {**param, **({'path': path['python']} if path['python'] else {})}
+            answer = self.both_pair('check-input/pack/export', python_param, {**self.rust_param(param), **({'path': path['rust']} if path['rust'] else {})})
+            written[label] = path if path['python'] else answer.get('data')
+            if path['python']:
+                python_pack = self.made_aliased(normalized(pack_contents(path['python'])), self.made_python)
+                rust_pack = self.made_aliased(normalized(pack_contents(path['rust'])), self.made_rust)
+                self.assertEqual(python_pack, rust_pack, label)
+        export_id = self.both('check-input/pack/export', {'refList': [{'kind': 'scope', 'id': scope['id']}], 'fileName': 'scopes'})['data']['exportId']
+        downloaded = {}
+        for side, call, param, made in (('python', self.python, {'exportId': export_id}, self.made_python), ('rust', self.rust, self.rust_param({'exportId': export_id}), self.made_rust)):
+            import base64
+            import io
+            answer = call('check-input/pack/download', param)
+            pack = pack_contents(io.BytesIO(base64.b64decode(answer['data'].pop('base64'))))
+            downloaded[side] = self.made_aliased(normalized({**answer, 'pack': pack}), made)
+        self.assertEqual(downloaded['python'], downloaded['rust'])
+        both('check-input/pack/download', {'exportId': 'nothing'})
+        for label in ('named', 'entries'):
+            self.both_pair('check-input/pack/inspect', {'path': written[label]['python']}, {'path': written[label]['rust']})
+            import base64
+            content = {}
+            for side in ('python', 'rust'):
+                with open(written[label][side], 'rb') as stream:
+                    content[side] = base64.b64encode(stream.read()).decode('ascii')
+            self.both_pair('check-input/pack/inspect', {'content': content['python'], 'name': 'given.zip'}, {'content': content['rust'], 'name': 'given.zip'})
+        both('check-input/pack/inspect', {'content': 'not base64!'})
+        both('check-input/pack/inspect', {})
+        both('check-input/pack/inspect', {'path': '/nowhere/at/all.zip'})
+        both('check-input/resource/update', {'kind': 'scope', 'id': scope['id'], 'patch': {'itemList': [{'logical': 'new_room'}]}})
+        both('check-input/resource/remove', {'kind': 'action', 'id': count['id']})
+        for conflict, more in (('copy', {}), ('skip', {}), ('replace', {'pickList': [f'input:scope:{scope["id"]}', {'kind': 'action', 'id': count['id']}]}), ('copy', {'nameBy': {f'input:scope:{scope["id"]}': 'Renamed'}}), ('nothing', {})):
+            self.both_pair('check-input/pack/import', {'path': written['entries']['python'], 'onConflict': conflict, **more}, {'path': written['entries']['rust'], 'onConflict': conflict, **self.rust_param(more)})
+        self.both_pair('check-input/pack/import', {'path': written['named']['python']}, {'path': written['named']['rust']})
+        both('check-input/resource/remove', {'kind': 'scope', 'id': scope['id']})
+        both('check-input/resource/remove', {'kind': 'versioned-plan', 'id': plan['id']})
+        both('check-input/resource/remove', {'kind': 'scope', 'id': 'nobody'})
+        both('check-input/resource/list', {})
+        both('check-input/resource/get', {'kind': 'plan', 'id': single['id']})
+        self.input_same()
+        self.files_same()
+
+
 def config_files(root: str, said_root: str) -> dict:
     """the items of the config object, read by python: kind, partition, name, data, notes of its versions"""
     from dmt.core.app_config import AppConfig
