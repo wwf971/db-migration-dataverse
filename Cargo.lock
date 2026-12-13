@@ -1075,8 +1075,12 @@ dependencies = [
 name = "dmt-sql2fetchxml"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "dmt-base",
  "dmt-core",
+ "dmt-pack",
+ "react-doc-core",
+ "regex",
  "serde_json",
 ]
 

@@ -8,4 +8,11 @@ edition.workspace = true
 dmt-base.workspace = true
 dmt-core.workspace = true
 serde_json.workspace = true
+# the tokens of SQL, as python's re reads them (parse.rs)
+regex.workspace = true
+# a program as a zip of its folder (api.rs)
+base64.workspace = true
+dmt-pack.workspace = true
+# the queries kept: a frontend object written through react-doc's Rust core (store.rs)
+react-doc-core.workspace = true
 

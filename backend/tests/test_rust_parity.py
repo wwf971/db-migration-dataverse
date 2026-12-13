@@ -547,9 +547,12 @@ class MadeIdCase(TestCheckPlan):
     """a story in which each side makes ids of its own (actions, tables): an id neither workspace held before
     is said as one name in both, by the order each side first answers it"""
 
+    # the ids each side makes: python's (id_new)
+    MADE_PATTERN = MADE_ID
+
     def setUp(self):
         super().setUp()
-        self.known = set(MADE_ID.findall(json.dumps(workspace_files(self.example.root))))
+        self.known = set(self.MADE_PATTERN.findall(json.dumps(workspace_files(self.example.root))))
         self.made_python, self.made_rust = {}, {}
 
     @staticmethod
@@ -566,16 +569,16 @@ class MadeIdCase(TestCheckPlan):
     def made_aliased(self, value, made: dict):
         value = run_normalized(self.hash_put_aside(value))
         text = json.dumps(value)
-        for found in MADE_ID.findall(text):
+        for found in self.MADE_PATTERN.findall(text):
             if found not in self.known and found not in made:
                 made[found] = f'<made-{len(made)}>'
-        text = MADE_ID.sub(lambda found: made.get(found.group(1), found.group(1)), text)
+        text = self.MADE_PATTERN.sub(lambda found: made.get(found.group(1), found.group(1)), text)
         return json.loads(text)
 
     def rust_param(self, param):
         """a call to Rust naming what python made: the ids Rust made in their places"""
         rust_by_name = {name: made for made, name in self.made_rust.items()}
-        return json.loads(MADE_ID.sub(lambda found: rust_by_name.get(self.made_python.get(found.group(1), ''), found.group(1)), json.dumps(param)))
+        return json.loads(self.MADE_PATTERN.sub(lambda found: rust_by_name.get(self.made_python.get(found.group(1), ''), found.group(1)), json.dumps(param)))
 
     def both(self, name: str, param: dict) -> dict:
         one, two = self.python(name, param), self.rust(name, self.rust_param(param))
@@ -959,6 +962,349 @@ class TestCheckReport(MadeIdCase):
         self.both('check/report/list', {})
         self.files_same()
         self.assertEqual(sorted(run_files(self.example.root)), sorted(run_files(self.rust_root)))
+
+
+def sql_corpus(limit: int = 3000) -> list:
+    """SQL texts to hold the two translations to each other: those the tests of the tool translate and
+    convert, the examples, and each of them cut short and with a word taken out (what is not SQL, read
+    as far as it goes)"""
+    import ast
+    import random
+    from dmt.sql2fetchxml.example import example_list
+    found = []
+    for name in ('test_sql2fetchxml.py', 'test_sql2fetchxml_tsql.py', 'test_tsql2csharp.py', 'test_tsql2javascript.py'):
+        with open(os.path.join(os.path.dirname(__file__), name), encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r'\b(SELECT|select|DECLARE|WITH)\b', node.value) and len(node.value) < 4000:
+                found.append(node.value)
+    found.extend(one['sql'] for one in example_list())
+    base = list(dict.fromkeys(found))
+    rng = random.Random(7)
+    more = []
+    for text in base:
+        cut_list = [match.start() for match in re.finditer(r'\s+|[(),.=<>]', text)]
+        for at in rng.sample(cut_list, min(6, len(cut_list))):
+            more.append(text[:at])
+        word_list = re.split(r'(\s+)', text)
+        for _ in range(3):
+            if len(word_list) > 2:
+                index = rng.randrange(0, len(word_list), 2)
+                more.append(''.join(word_list[:index] + word_list[index + 1:]))
+        more.append(text.replace("'", '', 1))
+        more.append(text + ' )')
+    out = list(dict.fromkeys(base + more + ['', '   ', '/* never ends', "SELECT 'x", 'SELECT [a FROM b', 'SELECT $ FROM t', 'SELECT a FROM t WHERE a = N\'日本\'', 'SELECT 0x1F, 1.5e3, .5 FROM t']))
+    return out[:limit]
+
+
+class TestSql2FetchXmlTranslate(TestConnectionsAndPools):
+    """the translation of SQL to FetchXML by each: every text the tests of the tool hold, the examples, and
+    each cut short or with a word taken out, the same answer (the query, every problem where it stands);
+    with a database whose names were read, the same names looked up"""
+    IS_SNAPSHOT = True
+
+    def test_a_story_of_connections_and_pools_leaves_the_same_answers_and_files(self):
+        pass
+
+    def test_texts_translated_alike(self):
+        self.both('sql2fetchxml/example/list', {})
+        self.both('sql2fetchxml/example/list', {'target': 'javascript'})
+        self.both('sql2fetchxml/runtime/list', {})
+        corpus = sql_corpus()
+        self.assertGreater(len(corpus), 500)
+        for text in corpus:
+            self.both('sql2fetchxml/translate', {'sql': text})
+        for text in corpus[:200]:
+            self.both('sql2fetchxml/translate', {'sql': text, 'database': 'cloud'})
+        self.both('sql2fetchxml/translate', {'sql': 'SELECT name FROM new_area', 'database': 'nobody'})
+
+
+def folder_bytes(root: str) -> dict:
+    """every file under a folder, by its path there: its bytes"""
+    out = {}
+    for base, _, name_list in os.walk(root):
+        for name in name_list:
+            with open(os.path.join(base, name), 'rb') as stream:
+                out[os.path.relpath(os.path.join(base, name), root)] = stream.read()
+    return out
+
+
+class TestSql2FetchXmlConvert(TestSql2FetchXmlTranslate):
+    """T-SQL converted to programs by each, C# and JavaScript: the plan, every file of the program, every
+    problem where it stands; the program written as a folder and as a zip, the same files in both"""
+
+    def test_texts_translated_alike(self):
+        pass
+
+    def zip_files(self, answer: dict) -> dict:
+        import base64
+        import io
+        import zipfile
+        data = (answer.get('data') or {}).get('base64')
+        if not data:
+            return answer
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(data))) as archive:
+            return {**answer, 'data': {**answer['data'], 'base64': {name: archive.read(name).decode('utf-8-sig') for name in archive.namelist()}}}
+
+    def test_texts_converted_alike(self):
+        corpus = sql_corpus()
+        option_list = [None, {'isKeyedRead': False}, {'isLinkMany': True, 'linkEntityMax': 2}, {'inputList': ['@from', 'to']}, {'bogus': 1}]
+        for index, text in enumerate(corpus[:600]):
+            for language, extra in (('csharp', {'sdk': 'xrm-tooling'}), ('javascript', {'runtime': 'node-webapi'})):
+                option = option_list[index % len(option_list)] or (extra if index % 7 == 0 else None)
+                self.both(f'sql2fetchxml/tsql2{language}/convert', {'sql': text, 'name': ['', 'Survey by question', '9lives'][index % 3], 'option': option})
+        example = next(one for one in corpus if 'DECLARE' in one.upper())
+        for language in ('csharp', 'javascript'):
+            self.both(f'sql2fetchxml/tsql2{language}/convert', {'sql': example, 'database': 'cloud'})
+            python, rust = self.python(f'sql2fetchxml/tsql2{language}/zip', {'sql': example, 'name': 'Zipped'}), self.rust(f'sql2fetchxml/tsql2{language}/zip', {'sql': example, 'name': 'Zipped'})
+            self.assertEqual(self.zip_files(python), self.zip_files(rust))
+            self.both(f'sql2fetchxml/tsql2{language}/zip', {'sql': 'select 1 +'})
+            folder = {}
+            for side, call in (('python', self.python), ('rust', self.rust)):
+                folder[side] = tempfile.mkdtemp(prefix=f'dmt-export-{side}-')
+                self.addCleanup(shutil.rmtree, folder[side], True)
+                answer = call(f'sql2fetchxml/tsql2{language}/export', {'sql': example, 'name': 'Exported', 'dir': folder[side]})
+                self.assertEqual(answer['data']['fileCount'], len([1 for _, _, name_list in os.walk(folder[side]) for _ in name_list]))
+            self.assertEqual(folder_bytes(folder['python']), folder_bytes(folder['rust']))
+            self.both(f'sql2fetchxml/tsql2{language}/export', {'sql': example, 'dir': os.path.join(folder['python'], 'nowhere')})
+
+
+def s2f_object_files(root: str) -> dict:
+    """what the queries kept leave in their frontend object, read by python: its name, type and entry, and
+    of each item its kind, place and versions (each its note, its text, whether it is the head), the ids of
+    folders left out; the file of the project naming the object"""
+    from dmt.core.project import Project
+    from dmt.sql2fetchxml.query_store import QueryStore
+    from dmt.util.fileio import yaml_read
+    obj = QueryStore(Project(root)).obj
+    if not obj:
+        return {}
+    with open(os.path.join(root, 'dmt-project.yaml'), encoding='utf-8') as f:
+        project_text = f.read()
+    out = {'name': obj.name, 'type': obj.type_id, 'metadata': obj.entry.get('metadata') or {}, 'projectFile': project_text}
+    for record in obj.asset_list:
+        folder = obj.item_dir_of(record['itemId'])
+        meta = yaml_read(os.path.join(folder, 'item.yaml'), {}) or {}
+        version_list = []
+        for one in meta.get('versionList') or []:
+            file = os.path.join(folder, f'{one["versionId"]}.{meta.get("fileExt") or "sql"}')
+            with open(file, encoding='utf-8') as f:
+                version_list.append({'versionId': one['versionId'], 'note': one.get('note') or '', 'text': f.read(), 'size': one.get('size'),
+                                     'isHead': one['versionId'] == meta.get('versionIdHead'), 'prev': one.get('versionIdPrevList') or []})
+        out[record['key']] = {'kind': record.get('kind'), 'partition': record.get('partition'), 'name': record.get('name'), 'pathList': record.get('pathList'),
+                              'place': os.path.basename(os.path.dirname(folder)), 'fileExt': meta.get('fileExt'), 'isDeleted': bool(meta.get('isDeleted')),
+                              'versionList': version_list}
+    return out
+
+
+class TestSql2FetchXmlStore(MadeIdCase):
+    """the queries kept, the T-SQL texts, their groups and their tree, and the graph of them, by each: every
+    answer the same and the same frontend object left (its entry, every item, every version's text and note)"""
+    # the ids of the frontend object, its items and their versions are react-doc's in Rust (ms_48: eleven
+    # characters of base 36), python's id_new in python
+    MADE_PATTERN = re.compile(r'(?<![0-9a-z])(h[0-9a-z]{9}|[w-z][0-9a-z]{10})(?![0-9a-z])')
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def object_same(self):
+        python = self.made_aliased(normalized(self.said(s2f_object_files(self.example.root), {}, self.example.root)), self.made_python)
+        rust = self.made_aliased(normalized(self.said(s2f_object_files(self.rust_root), {}, self.rust_root)), self.made_rust)
+        if python != rust and os.environ.get('DMT_PARITY_DUMP'):
+            for side, said in (('python', python), ('rust', rust)):
+                with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}-object.json'), 'w', encoding='utf-8') as f:
+                    json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+        self.assertEqual(python, rust)
+
+    def test_queries_texts_groups_and_the_graph(self):
+        # nothing kept yet: no object
+        self.both('sql2fetchxml/query/list', {})
+        self.both('sql2fetchxml/tsql/list', {})
+        self.both('sql2fetchxml/graph', {})
+        self.both('sql2fetchxml/query/get', {'id': 'nobody'})
+        self.both('sql2fetchxml/query/create', {'target': 'cobol'})
+        self.both('sql2fetchxml/query/create', {'target': None})
+        self.assertEqual(s2f_object_files(self.rust_root), {})
+        # queries of each target, with and without a text, a name, options, metadata, a database
+        one = self.both('sql2fetchxml/query/create', {'sql': 'SELECT name FROM account', 'name': 'Accounts'})['data']
+        two = self.both('sql2fetchxml/query/create', {})['data']
+        three = self.both('sql2fetchxml/query/create', {'target': 'csharp', 'csharpOption': {'sdk': 'xrm-tooling', 'isKeyedRead': True}, 'description': 'a program'})['data']
+        four = self.both('sql2fetchxml/query/create', {'target': 'javascript', 'javascriptOption': {'isLinkMany': True}, 'metadata': {'owner': 'me', 'n': [1, 2]}, 'database': 'cloud'})['data']
+        self.both('sql2fetchxml/query/create', {'metadata': {' ': 1}})
+        self.both('sql2fetchxml/query/create', {'metadata': [1]})
+        self.both('sql2fetchxml/query/create', {'group': 'nobody'})
+        self.both('sql2fetchxml/query/create', {'database': 'nobody'})
+        self.both('sql2fetchxml/query/create', {'target': 'csharp', 'csharpOption': {'bogus': 1}})
+        self.both('sql2fetchxml/query/create', {'sql': 12})
+        self.both('sql2fetchxml/query/create', {'source': {'tsql': 'nobody', 'version': 'v1'}})
+        self.both('sql2fetchxml/query/list', {})
+        # their texts changed: a version each time it differs, with a note
+        self.both('sql2fetchxml/query/update', {'id': one['id'], 'sql': 'SELECT name, accountnumber FROM account', 'note': 'more'})
+        self.both('sql2fetchxml/query/update', {'id': one['id'], 'sql': 'SELECT name, accountnumber FROM account', 'note': 'same'})
+        self.both('sql2fetchxml/query/update', {'id': one['id'], 'sql': 'SELECT accountnumber FROM account WHERE name = \'x\''})
+        self.both('sql2fetchxml/query/update', {'id': one['id'], 'name': 'Accounts again', 'description': 'all of them', 'metadata': {'k': 'v'}, 'database': 'legacy'})
+        self.both('sql2fetchxml/query/update', {'id': one['id'], 'database': None})
+        self.both('sql2fetchxml/query/update', {'id': two['id'], 'target': 'csharp', 'csharpOption': {'sdk': 'dataverse-client'}})
+        self.both('sql2fetchxml/query/update', {'id': three['id'], 'csharpOption': {'isKeyedRead': False, 'linkEntityMax': 3}})
+        self.both('sql2fetchxml/query/update', {'id': four['id'], 'javascriptOption': None})
+        self.both('sql2fetchxml/query/update', {'id': one['id'], 'bogus': 1})
+        self.both('sql2fetchxml/query/update', {'id': one['id'], 'target': 'nothing'})
+        self.both('sql2fetchxml/query/update', {'id': one['id'], 'sql': None})
+        self.both('sql2fetchxml/query/update', {'id': 'nobody', 'name': 'x'})
+        # the versions of a query
+        version_list = self.both('sql2fetchxml/query/version/list', {'id': one['id']})['data']['versionList']
+        self.assertEqual(len(version_list), 3)
+        self.both('sql2fetchxml/query/get', {'id': one['id'], 'version': version_list[-1]['versionId']})
+        self.both('sql2fetchxml/query/get', {'id': one['id'], 'version': 'nothing'})
+        self.both('sql2fetchxml/query/head/set', {'id': one['id'], 'version': version_list[1]['versionId']})
+        self.both('sql2fetchxml/query/head/set', {'id': one['id'], 'version': 'nothing'})
+        self.both('sql2fetchxml/query/update', {'id': one['id'], 'sql': 'SELECT name FROM account ORDER BY name', 'note': 'from the second'})
+        self.both('sql2fetchxml/query/version/remove', {'id': one['id'], 'version': version_list[1]['versionId']})
+        self.both('sql2fetchxml/query/version/remove', {'id': one['id'], 'version': version_list[0]['versionId']})
+        head = self.both('sql2fetchxml/query/get', {'id': one['id']})['data']['versionIdHead']
+        self.both('sql2fetchxml/query/version/remove', {'id': one['id'], 'version': head})
+        self.both('sql2fetchxml/query/version/remove', {'id': two['id'], 'version': two['versionIdHead']})
+        self.both('sql2fetchxml/query/version/list', {'id': one['id']})
+        self.both('sql2fetchxml/query/version/list', {'id': 'nobody'})
+        # groups of each place, and the trees put in order
+        group_one = self.both('sql2fetchxml/group/create', {'name': 'Reports', 'description': 'monthly'})['data']
+        group_two = self.both('sql2fetchxml/group/create', {'target': 'csharp'})['data']
+        group_three = self.both('sql2fetchxml/group/create', {'target': 'tsql', 'name': 'Texts'})['data']
+        self.both('sql2fetchxml/group/create', {})
+        self.both('sql2fetchxml/group/create', {'target': 'cobol'})
+        self.both('sql2fetchxml/group/update', {'id': group_one['id'], 'name': 'Reports again', 'description': ''})
+        self.both('sql2fetchxml/group/update', {'id': group_one['id'], 'target': 'csharp'})
+        self.both('sql2fetchxml/group/update', {'id': 'nobody', 'name': 'x'})
+        self.both('sql2fetchxml/query/update', {'id': one['id'], 'group': group_one['id']})
+        self.both('sql2fetchxml/query/update', {'id': two['id'], 'group': group_one['id']})
+        self.both('sql2fetchxml/query/update', {'id': three['id'], 'group': group_two['id']})
+        self.both('sql2fetchxml/query/create', {'name': 'In a group', 'group': group_one['id']})
+        self.both('sql2fetchxml/tree/move', {'key': f'query:{one["id"]}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'group:{group_one["id"]}', 'before': f'query:{one["id"]}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'query:{one["id"]}', 'parent': f'group:{group_one["id"]}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'query:{one["id"]}', 'parent': f'group:{group_two["id"]}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'query:{three["id"]}', 'after': f'group:{group_two["id"]}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'query:{two["id"]}', 'before': f'query:{three["id"]}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'query:{two["id"]}', 'before': f'query:{two["id"]}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'query:{one["id"]}', 'before': 'query:nobody'})
+        self.both('sql2fetchxml/tree/move', {'key': 'bogus'})
+        self.both('sql2fetchxml/tree/move', {'key': 'query:nobody'})
+        self.both('sql2fetchxml/query/list', {})
+        self.both('sql2fetchxml/graph', {})
+        # the T-SQL texts: made, said, saved in place and as versions, bound to queries
+        text_one = self.both('sql2fetchxml/tsql/create', {'sql': 'SELECT name FROM contact', 'name': 'Contacts'})['data']
+        text_two = self.both('sql2fetchxml/tsql/create', {'group': group_three['id']})['data']
+        self.both('sql2fetchxml/tsql/create', {'group': group_one['id']})
+        self.both('sql2fetchxml/tsql/create', {'sql': 5})
+        self.both('sql2fetchxml/tsql/update', {'id': text_one['id'], 'description': 'the contacts', 'group': group_three['id']})
+        self.both('sql2fetchxml/tsql/update', {'id': text_one['id'], 'sql': 'nope'})
+        self.both('sql2fetchxml/tsql/update', {'id': text_one['id'], 'group': None})
+        self.both('sql2fetchxml/tsql/save', {'id': text_one['id'], 'sql': 'SELECT name, email FROM contact'})
+        self.both('sql2fetchxml/tsql/save', {'id': text_one['id'], 'sql': 'SELECT name, email FROM contact'})
+        self.both('sql2fetchxml/tsql/save', {'id': text_one['id'], 'sql': 'SELECT name, email, phone FROM contact', 'note': 'in place'})
+        self.both('sql2fetchxml/tsql/save', {'id': text_one['id'], 'sql': 'SELECT name, email, phone FROM contact', 'isNewVersion': True})
+        self.both('sql2fetchxml/tsql/save', {'id': text_one['id'], 'sql': 'SELECT email FROM contact', 'isNewVersion': True, 'note': 'the second'})
+        self.both('sql2fetchxml/tsql/save', {'id': text_one['id'], 'sql': None})
+        version_of = {one['number']: one['versionId'] for one in self.python('sql2fetchxml/tsql/get', {'id': text_one['id']})['data']['versionList']}
+        bound = self.both('sql2fetchxml/query/create', {'target': 'csharp', 'source': {'tsql': text_one['id'], 'version': version_of[1]}, 'name': 'Bound'})['data']
+        self.both('sql2fetchxml/query/create', {'source': {'tsql': text_one['id'], 'version': 'v1'}})
+        self.both('sql2fetchxml/query/create', {'source': {'tsql': text_one['id']}})
+        self.both('sql2fetchxml/query/create', {'source': 'text'})
+        self.both('sql2fetchxml/query/update', {'id': four['id'], 'source': {'tsql': text_one['id'], 'version': version_of[2]}})
+        self.both('sql2fetchxml/query/update', {'id': bound['id'], 'sql': 'SELECT 1'})
+        self.both('sql2fetchxml/tsql/get', {'id': text_one['id']})
+        self.both('sql2fetchxml/tsql/get', {'id': text_one['id'], 'version': 'v1'})
+        self.both('sql2fetchxml/tsql/get', {'id': text_one['id'], 'version': 'v7'})
+        self.both('sql2fetchxml/tsql/get', {'id': 'nobody'})
+        self.both('sql2fetchxml/tsql/save', {'id': text_one['id'], 'sql': 'SELECT 2'})
+        self.both('sql2fetchxml/tsql/head/set', {'id': text_one['id'], 'version': 'v1'})
+        self.both('sql2fetchxml/tsql/save', {'id': text_one['id'], 'sql': 'SELECT 3'})
+        self.both('sql2fetchxml/tsql/save', {'id': text_one['id'], 'sql': 'SELECT 3', 'isNewVersion': True, 'note': 'from v1'})
+        self.both('sql2fetchxml/tsql/head/set', {'id': text_one['id'], 'version': 'v9'})
+        self.both('sql2fetchxml/tsql/version/remove', {'id': text_one['id'], 'version': 'v1'})
+        self.both('sql2fetchxml/tsql/version/remove', {'id': text_one['id'], 'version': 'v3'})
+        self.both('sql2fetchxml/tsql/version/remove', {'id': text_two['id'], 'version': 'v1'})
+        self.both('sql2fetchxml/tsql/remove', {'id': text_one['id']})
+        made = self.both('sql2fetchxml/tsql/from-query', {'query': one['id'], 'name': 'From a query'})['data']
+        self.both('sql2fetchxml/tsql/from-query', {'query': one['id']})
+        self.both('sql2fetchxml/tsql/from-query', {'query': three['id']})
+        self.both('sql2fetchxml/tsql/from-query', {'query': 'nobody'})
+        self.both('sql2fetchxml/tsql/list', {})
+        self.both('sql2fetchxml/tree/move', {'key': f'tsql:{made["id"]}', 'parent': f'group:{group_three["id"]}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'tsql:{text_two["id"]}', 'after': f'tsql:{made["id"]}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'group:{group_three["id"]}', 'after': f'tsql:{text_one["id"]}'})
+        self.both('sql2fetchxml/query/list', {})
+        self.both('sql2fetchxml/graph', {})
+        self.object_same()
+        # let go, removed
+        self.both('sql2fetchxml/query/update', {'id': bound['id'], 'source': None})
+        self.both('sql2fetchxml/query/update', {'id': four['id'], 'source': None, 'sql': 'SELECT 4'})
+        self.both('sql2fetchxml/tsql/remove', {'id': text_one['id']})
+        self.both('sql2fetchxml/tsql/remove', {'id': text_one['id']})
+        self.both('sql2fetchxml/group/remove', {'id': group_one['id']})
+        self.both('sql2fetchxml/group/remove', {'id': group_three['id']})
+        self.both('sql2fetchxml/group/remove', {'id': 'nobody'})
+        self.both('sql2fetchxml/query/remove', {'id': two['id']})
+        self.both('sql2fetchxml/query/remove', {'id': two['id']})
+        self.both('sql2fetchxml/query/list', {})
+        self.both('sql2fetchxml/graph', {})
+        self.object_same()
+        self.files_same()
+
+
+class TestSql2FetchXmlStoreKept(TestSql2FetchXmlStore):
+    """the queries and T-SQL texts python kept before (a group of before groups said their place among them),
+    read and changed by each"""
+
+    def prepare(self) -> None:
+        super().prepare()
+        from dmt.sql2fetchxml.tsql_store import TsqlStore
+        store = TsqlStore(self.example.project)
+        old = store.group_create('Old', '', 'fetchxml')
+        other = store.group_create('', 'of C#', 'csharp')
+        texts = store.group_create('Texts', '', 'tsql')
+        self.one = store.query_create('SELECT name FROM account', 'One', '', None, old['id'], None, 'fetchxml', None, None, None)['id']
+        self.two = store.query_create(None, '', '', {'a': 1}, other['id'], 'cloud', 'csharp', {'sdk': 'xrm-tooling'}, None, None)['id']
+        store.query_update(self.one, {'sql': 'SELECT name, accountnumber FROM account', 'note': 'second'})
+        self.text = store.tsql_create('SELECT 1', 'A text', '', texts['id'])['id']
+        store.tsql_save(self.text, 'SELECT 2', True, 'v2')
+        version = store.tsql_get(self.text)['versionHead']
+        self.three = store.query_create(None, 'Bound', '', None, None, None, 'javascript', None, {'runtime': 'node-webapi'}, {'tsql': self.text, 'version': version})['id']
+        # the group of before: no place said
+        group_by_id = store._group_by_id()
+        group_by_id[old['id']] = {key: value for key, value in group_by_id[old['id']].items() if key != 'target'}
+        store._entry_write(store.writer(), group_by_id=group_by_id)
+        self.old, self.other, self.texts = old['id'], other['id'], texts['id']
+
+    def test_queries_texts_groups_and_the_graph(self):
+        pass
+
+    def test_what_python_kept(self):
+        self.both('sql2fetchxml/query/list', {})
+        self.both('sql2fetchxml/graph', {})
+        self.both('sql2fetchxml/tsql/list', {})
+        self.both('sql2fetchxml/query/get', {'id': self.one})
+        self.both('sql2fetchxml/query/get', {'id': self.three})
+        self.both('sql2fetchxml/tsql/get', {'id': self.text, 'version': 'v1'})
+        self.both('sql2fetchxml/query/version/list', {'id': self.one})
+        self.both('sql2fetchxml/query/update', {'id': self.one, 'sql': 'SELECT accountnumber FROM account', 'note': 'third'})
+        self.both('sql2fetchxml/query/update', {'id': self.two, 'target': 'fetchxml', 'group': self.old})
+        self.both('sql2fetchxml/tree/move', {'key': f'query:{self.two}', 'before': f'query:{self.one}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'group:{self.other}', 'after': f'group:{self.old}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'tsql:{self.text}', 'parent': f'group:{self.old}'})
+        self.both('sql2fetchxml/tree/move', {'key': f'tsql:{self.text}'})
+        self.both('sql2fetchxml/tsql/update', {'id': self.text, 'group': self.other})
+        self.both('sql2fetchxml/tsql/save', {'id': self.text, 'sql': 'SELECT 3'})
+        self.both('sql2fetchxml/tsql/save', {'id': self.text, 'sql': 'SELECT 3', 'isNewVersion': True})
+        self.both('sql2fetchxml/tsql/remove', {'id': self.text})
+        self.both('sql2fetchxml/query/remove', {'id': self.three})
+        self.both('sql2fetchxml/tsql/version/remove', {'id': self.text, 'version': 'v2'})
+        self.both('sql2fetchxml/tsql/head/set', {'id': self.text, 'version': 'v2'})
+        self.both('sql2fetchxml/tsql/version/remove', {'id': self.text, 'version': 'v3'})
+        self.both('sql2fetchxml/group/remove', {'id': self.old})
+        self.both('sql2fetchxml/query/list', {})
+        self.both('sql2fetchxml/graph', {})
+        self.object_same()
 
 
 def config_files(root: str, said_root: str) -> dict:
