@@ -23,6 +23,7 @@ members = [
   "rust-migration",
   "rust-check",
   "rust-check-input",
+  "example-data/rust-example",
   "rust-sql2fetchxml",
   "rust-backend",
   "rust-app/src-tauri",
@@ -46,6 +47,7 @@ dmt-core = { path = "rust-core" }
 dmt-migration = { path = "rust-migration" }
 dmt-check-tool = { path = "rust-check" }
 dmt-check-input = { path = "rust-check-input" }
+dmt-example = { path = "example-data/rust-example" }
 dmt-sql2fetchxml = { path = "rust-sql2fetchxml" }
 dmt-backend = { path = "rust-backend" }
 # react-doc's files (frontend objects, items, versions, config layers), written as react-doc keeps them:

@@ -4,6 +4,7 @@ same (the data of every item, its versions and their notes, the secrets), times 
 aside. Skipped when the Rust backend is not built (cargo build -p dmt-backend)."""
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -592,7 +593,13 @@ class MadeIdCase(TestCheckPlan):
         return one
 
     def files_same(self):
-        self.assertEqual(self.made_aliased(normalized(workspace_files(self.example.root)), self.made_python), self.made_aliased(normalized(workspace_files(self.rust_root)), self.made_rust))
+        python = self.made_aliased(normalized(workspace_files(self.example.root)), self.made_python)
+        rust = self.made_aliased(normalized(workspace_files(self.rust_root)), self.made_rust)
+        if python != rust and os.environ.get('DMT_PARITY_DUMP'):
+            for side, said in (('python', python), ('rust', rust)):
+                with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}-files.json'), 'w', encoding='utf-8') as f:
+                    json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+        self.assertEqual(python, rust)
 
 
 class TestCheckPlanAction(MadeIdCase):
@@ -1802,7 +1809,7 @@ class TestMigPlan(TestCanvasReading):
 
     def decide(self, pid: str) -> None:
         """what a person decides of a plan, as the example decides it, through the apis"""
-        from dmt.example.small import _entry, _target
+        from dmt_example.migration_small import _entry, _target
         both = self.both
         choice = {}
         for source, target in (('new_areamailstatus', 'new_areamailstatus'), ('new_listingstatus', 'new_status'), ('new_layout', 'new_layout')):
@@ -2316,7 +2323,7 @@ class TestGraphAndRename(TestCanvasReading):
 
     def prepare(self) -> None:
         super().prepare()
-        from dmt.example.build import example_add
+        from dmt_example.build import example_add
         example_add(self.example.project, 'small')
 
     def test_readings_and_canvases(self):
@@ -3132,6 +3139,216 @@ class TestTutorial(TestProjectInit):
         for path in ('/tutorial/', '/tutorial/index.html', '/tutorial/assets/page.js'):
             python, rust = self.get_both(path)
             self.assertEqual(python, rust, path)
+
+
+WRITE_TIME = re.compile(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}')
+# the tables of a target of an example whose rows get ids of the database's own making
+ROW_ID_MADE_TABLE = {'new_unit_new_facility', 'new_contact_new_tag', 'new_systemuser_new_area', 'new_account_new_site', 'new_facility', 'new_chargetype'}
+
+
+def example_files(root: str) -> dict:
+    """the files of the example instances of a workspace (example/{instance}/): example.yaml, the documents, and the
+    local databases read: each table's rows (the ids the database gave itself and the times it wrote put aside)"""
+    import sqlite3
+    import yaml
+    out = {}
+    base = os.path.join(root, 'example')
+    for folder, _, name_list in os.walk(base):
+        for name in sorted(name_list):
+            path = os.path.join(folder, name)
+            relative = os.path.relpath(path, base).replace(os.sep, '/')
+            if name == 'data.sqlite':
+                connection = sqlite3.connect(path)
+                try:
+                    for (table,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"):
+                        # what a database wrote itself: the time of a write (to the millisecond), and the ids of the
+                        # rows it made (associations, a master registered twice): those rows compared whatever their order
+                        row_list = [json.loads(WRITE_TIME.sub('<time>', text)) for (text,) in connection.execute(f'SELECT data FROM "{table}" ORDER BY sk')]
+                        if table[2:] in ROW_ID_MADE_TABLE and '/target/' in relative:
+                            row_list = sorted((json.dumps({key: one for key, one in row.items() if key != f'{table[2:]}id'}, ensure_ascii=False, sort_keys=True) for row in row_list))
+                        out[f'{relative}/{table}'] = normalized(row_list)
+                finally:
+                    connection.close()
+            elif name == 'schema.json':
+                with open(path, encoding='utf-8') as f:
+                    data = json.load(f)
+                out[relative] = {**data, 'info': {key: '<guid>' if key in ('organizationId', 'userId') else value for key, value in (data.get('info') or {}).items()}}
+            elif name.endswith('.yaml'):
+                with open(path, encoding='utf-8') as f:
+                    out[relative] = normalized(yaml.safe_load(f))
+            elif name.endswith(('.md', '.json')):
+                with open(path, encoding='utf-8') as f:
+                    out[relative] = f.read()
+    return out
+
+
+class TestExample(TestProjectInit):
+    """examples added by each to a workspace of its own and to a new one: the small one read directly and behind the
+    mock Web API, the medium one migrated and checked; made again, removed: every answer, every item, every run and
+    every file of the instances the same (the rows of the local databases seeded alike)"""
+    # the ids a database gives the rows it makes itself, and the times it writes them
+    GUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
+
+    def test_workspaces_and_doc_pages_made(self):
+        pass
+
+    @staticmethod
+    def row_made_list(root: str) -> list:
+        """the ids a target database of an example gave the rows registered there after its migration (a master
+        registered twice): its own, made at random"""
+        import sqlite3
+        out = []
+        for folder in glob.glob(os.path.join(root, 'example', '*', 'local-db', 'target', 'data.sqlite')):
+            connection = sqlite3.connect(folder)
+            try:
+                for table in ('new_facility', 'new_chargetype'):
+                    try:
+                        out.extend(row_id for (row_id, data) in connection.execute(f'SELECT id, data FROM "t_{table}"') if '重複登録' in data)
+                    except sqlite3.OperationalError:
+                        continue
+            finally:
+                connection.close()
+        return out
+
+    @staticmethod
+    def id_list_sorted(value):
+        if isinstance(value, dict):
+            return {key: sorted(one) if key == 'targetIdList' and isinstance(one, list) else TestExample.id_list_sorted(one) for key, one in value.items()}
+        if isinstance(value, list):
+            return [TestExample.id_list_sorted(one) for one in value]
+        return value
+
+    def made_aliased(self, value, made: dict):
+        text = json.dumps(value, ensure_ascii=False)
+        for row_id in self.row_made_list(self.example.root) + self.row_made_list(self.rust_root):
+            text = text.replace(row_id, '<row-made>')
+        value = self.id_list_sorted(json.loads(text))
+        return run_normalized(TestScan.read_time_put_aside(TestCanvasReading.time_put_aside(super().made_aliased(value, made))))
+
+    def example_run_files(self, root: str) -> dict:
+        """the runs of the executions of the instances: their journals as the events they hold, whatever their order
+        (the steps asking each database run side by side), who each database said the reader is put aside (the user a
+        local database gives itself)"""
+        out = run_files(root)
+        row_made = self.row_made_list(root)
+
+        def made_out(text: str) -> str:
+            for row_id in row_made:
+                text = text.replace(row_id, '<row-made>')
+            return text
+        for key, value in out.items():
+            if key.endswith('journal.jsonl'):
+                out[key] = self.events_sorted(value)
+            elif '/key/' in key and isinstance(value, str):
+                # the ids of a target by their key, in the order of its ids: those the database made stand anywhere
+                data = json.loads(made_out(value))
+                out[key] = {**data, 'idListByKey': {one: sorted(id_list) for one, id_list in sorted((data.get('idListByKey') or {}).items())}}
+            elif '/outcome/' in key and isinstance(value, str):
+                out[key] = [self.id_list_sorted(json.loads(line)) for line in made_out(value).splitlines() if line.strip()]
+            elif '/prepare/' in key and isinstance(value, str):
+                # what a prepare step decided, of a run of an example (run/example/{instance}/{id}/prepare)
+                out[key] = normalized(json.loads(value))
+        return out
+
+    def log_put_aside(self, value):
+        """the log of a report of a check execution: its entries whatever their order, the user put aside"""
+        if isinstance(value, dict):
+            return {key: (self.events_sorted(one) if key == 'logList' and isinstance(one, list) else self.log_put_aside(one)) for key, one in value.items()}
+        if isinstance(value, list):
+            return [self.log_put_aside(one) for one in value]
+        return value
+
+    def events_sorted(self, event_list: list) -> list:
+        text_list = [json.dumps(run_normalized({name: '<index>' if name == 'index' else one for name, one in event.items()}), ensure_ascii=False, sort_keys=True) for event in event_list]
+        return sorted(self.GUID.sub('<user>', text) if '"user"' in text else text for text in text_list)
+
+    def files_same(self):
+        """the readings say where their local database lies: in the workspace of each side; the runs of each"""
+        for reader in (lambda root: self.log_put_aside(workspace_files(root)), self.example_run_files):
+            python = self.made_aliased(normalized(self.said(reader(self.example.root), {}, self.example.root)), self.made_python)
+            rust = self.made_aliased(normalized(self.said(reader(self.rust_root), {}, self.rust_root)), self.made_rust)
+            if python != rust and os.environ.get('DMT_PARITY_DUMP'):
+                for side, said in (('python', python), ('rust', rust)):
+                    with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}-files.json'), 'w', encoding='utf-8') as f:
+                        json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+            self.assertEqual(python, rust)
+
+    def instance_same(self):
+        python = self.made_aliased(normalized(example_files(self.example.root)), self.made_python)
+        rust = self.made_aliased(normalized(example_files(self.rust_root)), self.made_rust)
+        if python != rust and os.environ.get('DMT_PARITY_DUMP'):
+            for side, said in (('python', python), ('rust', rust)):
+                with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}-example.json'), 'w', encoding='utf-8') as f:
+                    json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+        self.assertEqual(python, rust)
+
+    def test_examples(self):
+        both = self.both
+        both('example/list', {})
+        both('example/add', {'type': 'nothing'})
+        both('example/add', {})
+        self.instance_same()
+        both('example/add', {'type': 'small', 'isWebApi': True})
+        both('example/list', {})
+        both('example/reset', {'instance': 'small-1'})
+        both('example/remove', {'instance': 'small-2'})
+        both('example/remove', {'instance': 'small-9'})
+        both('example/remove', {'instance': 'nothing'})
+        both('example/list', {})
+        self.instance_same()
+        self.files_same()
+
+    def test_medium_example(self):
+        self.both('example/add', {'type': 'medium'})
+        self.both('example/list', {})
+        self.instance_same()
+        self.files_same()
+
+    def test_example_workspace_made(self):
+        self.both_side('example/create', {'dir': '<side>/made', 'type': 'small'})
+        self.both_side('example/create', {'dir': '<side>/made'})
+        self.both('example/create', {'type': 'small', 'isWebApi': True})
+        self.both('project/recent/list', {})
+
+
+class TestExampleInput(TestExample):
+    """an example added by each to the input workspace: beside its resources, the versioned check plan of its tables
+    in three versions, compared; every answer and every file of the tool the same"""
+
+    def prepare(self) -> None:
+        super().prepare()
+        self.example.project.update({'role': 'check-input'})
+
+    def made_aliased(self, value, made: dict):
+        # the times the tables were read, in the text of versions compared line by line
+        return json.loads(WRITE_TIME.sub('<time>', json.dumps(super().made_aliased(value, made), ensure_ascii=False)))
+
+    def test_examples(self):
+        pass
+
+    def test_medium_example(self):
+        pass
+
+    def test_example_workspace_made(self):
+        pass
+
+    def test_input_example(self):
+        both = self.both
+        made = both('example/add', {})['data']
+        pid = made['inputPlan']
+        both('check-input/resource/list', {'kind': 'versioned-plan'})
+        both('check-input/versioned-plan/version/list', {'id': pid})
+        both('check-input/versioned-plan/version/compare', {'id': pid, 'before': 'v1'})
+        both('check-input/versioned-plan/version/compare', {'id': pid, 'before': 'v2', 'after': 'v3'})
+        both('check-input/graph', {})
+        self.instance_same()
+        self.files_same()
+        for reader in (input_files, versioned_files):
+            python = self.made_aliased(normalized(self.said(reader(self.example.root), {}, self.example.root)), self.made_python)
+            rust = self.made_aliased(normalized(self.said(reader(self.rust_root), {}, self.rust_root)), self.made_rust)
+            self.assertEqual(python, rust, reader.__name__)
+        both('example/remove', {'instance': 'small-1'})
+        both('check-input/resource/list', {'kind': 'versioned-plan'})
 
 
 def config_files(root: str, said_root: str) -> dict:

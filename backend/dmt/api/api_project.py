@@ -139,7 +139,9 @@ def api_doc_server_stop(ctx):
 
 @api('example/create', 'a new workspace in a folder, holding an instance of an example (the command line: dmt example create DIR); without dir, in the data folder (project/example, example-2, ...)', is_project=False)
 def api_example_create(ctx, dir: str = '', type: str = 'small', isWebApi: bool = False):
-    from dmt.example.build import example_create
+    from dmt.example_package import example_package_ensure
+    example_package_ensure()
+    from dmt_example.build import example_create
     if not dir:
         count = 1
         while os.path.exists(os.path.join(home_project_dir(), 'example' if count == 1 else f'example-{count}')):
@@ -155,25 +157,33 @@ def api_example_create(ctx, dir: str = '', type: str = 'small', isWebApi: bool =
 @api('example/list', 'the types of example, and the instances the workspace holds: of which type, what each holds, when it was made, where it lies; whether examples are hidden')
 def api_example_list(ctx):
     from dmt.core.data_folder import example_is_hidden
-    from dmt.example.build import example_list
+    from dmt.example_package import example_package_ensure
+    example_package_ensure()
+    from dmt_example.build import example_list
     return {**example_list(ctx.project), 'isHidden': example_is_hidden(ctx.project)}
 
 
 @api('example/add', 'an instance of a type of example added to the workspace (small-1, medium-2): its resources in a data folder of their own, its files in example/{instance}/; a type is added as many times as wanted')
 def api_example_add(ctx, type: str = 'small', isWebApi: bool = False):
-    from dmt.example.build import example_add
+    from dmt.example_package import example_package_ensure
+    example_package_ensure()
+    from dmt_example.build import example_add
     return example_add(ctx.project, type, is_webapi=isWebApi)
 
 
 @api('example/reset', 'an example instance removed and made again as it was made: what was changed or made in it is gone')
 def api_example_reset(ctx, instance: str):
-    from dmt.example.build import example_reset
+    from dmt.example_package import example_package_ensure
+    example_package_ensure()
+    from dmt_example.build import example_reset
     return example_reset(ctx.project, instance)
 
 
 @api('example/remove', 'an example instance taken away whole: its data folder (whatever was changed or made in it), its files, its run data; nothing else names it. Refused while an execution of it runs')
 def api_example_remove(ctx, instance: str):
-    from dmt.example.build import example_remove
+    from dmt.example_package import example_package_ensure
+    example_package_ensure()
+    from dmt_example.build import example_remove
     return example_remove(ctx.project, instance)
 
 

@@ -1,5 +1,6 @@
-"""What the tests build on: a workspace of the example's two local databases of the small example (dmt/example/small-*.yaml)
-with their rows, a connection and a database each (ids legacy and cloud), their tables read by a scan.
+"""What the tests build on: a workspace of the example's two local databases of the small example
+(example-data/data/migration-small-*.yaml) with their rows, a connection and a database each (ids legacy
+and cloud), their tables read by a scan.
 No react-doc runs: the workspace object is written by the tool itself.
 
 And what a test reads a pack by (doc/dmt_impl_pack.md): the files of its zip, one changed by hand and written
@@ -14,7 +15,7 @@ from typing import Dict, Tuple, Union
 
 from dmt.core.project import project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore
-from dmt.example.small import example_plan_decide, example_schema_read, local_database_create, seed_rows
+from dmt_example.migration_small import example_plan_decide, example_schema_read, local_database_create, seed_rows
 from dmt.schema.database_object import DatabaseObject
 
 SOURCE_TABLE_LIST = ['systemuser', 'new_area', 'new_systemuser_new_area', 'new_propertymaster', 'new_memberbasic', 'new_property', 'new_unit']

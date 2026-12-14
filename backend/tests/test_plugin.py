@@ -17,7 +17,7 @@ from dmt.core.project import project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore
 from dmt.driver.base import DriverError
 from dmt.driver.registry import driver_of_database
-from dmt.example.small import example_schema_read, local_database_create, seed_rows
+from dmt_example.migration_small import example_schema_read, local_database_create, seed_rows
 from dmt.plugins.plugin_core import HOST_BY_ID, PLUGIN_BY_ID, PluginDeclare, host_declare, host_of_path, plugin_register
 from dmt.plugins.plugin_graph import plugin_graph
 from dmt.plugins.plugin_instance import INSTANCE_FILE, YamlFolder, instance_create, instance_find, instance_get, instance_list, instance_remove

@@ -7,7 +7,7 @@ Names of no real system, no real person, no real company: Legacy is the source, 
                     a column it requires, a shorter text, option values of its own, two tables it lacks
     rows            seeded (random.Random(MEDIUM_SEED)), the same every time
     decide          what a person decided in the migration plan beyond what the names told
-    build           an instance (dmt/example/build.py ExampleBuild)
+    build           an instance (example-data/python/dmt_example/build.py ExampleBuild)
 
 What it holds, so each pattern of a real database is met once at least:
 
@@ -687,7 +687,7 @@ def medium_scope_create(project: Project, database_id: str, b) -> None:
 
 
 def build(b) -> None:
-    """an instance of the medium example (b: dmt/example/build.py ExampleBuild)"""
+    """an instance of the medium example (b: example-data/python/dmt_example/build.py ExampleBuild)"""
     from dmt.mig.mig_exec import MigExec, exec_create
     from dmt.mig.mig_plan import plan_create, plan_get, plan_save, plan_update
     project = b.project

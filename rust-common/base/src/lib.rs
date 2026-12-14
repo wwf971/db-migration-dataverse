@@ -12,12 +12,14 @@
 //! difflib    python's difflib.SequenceMatcher (no junk): matching blocks, opcodes, ratio
 //! json_text  a value written as the python backend writes JSON (json.dumps), byte for byte
 //! xml        XML read and written as python's ElementTree reads and writes it, refused in expat's words
+//! py_random  python's random.Random, number for number: seeded rows made the same by either backend
 //! ```
 
 pub mod difflib;
 pub mod error;
 pub mod guid;
 pub mod json_text;
+pub mod py_random;
 pub mod value;
 pub mod xml;
 pub mod yaml;

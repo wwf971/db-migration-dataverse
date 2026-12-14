@@ -3,7 +3,7 @@ are kept, each a folder of the workspace object.
 
     real                  your data: what a person makes is kept there (the partition real, the default)
     example/{instance}    an example instance (small-1, medium-2), managed by the tool: added, reset and
-                          removed whole (dmt/example/build.py), its files beside it in the folder
+                          removed whole (example-data/python/dmt_example/build.py), its files beside it in the folder
                           example/{instance}/ of the workspace; its resources relate only to one another
                           (dmt/core/isolation.py)
     external/{id}         a file opened as External (dmt/file/file_external.py): its items while it is
@@ -35,7 +35,9 @@ def example_is_hidden(project) -> bool:
 def data_folder_list(project) -> dict:
     """{ workspace: { root, name, docDir }, folderList: [{ id, partition, label, what, dir, fileDir?,
     resourceCount, isManaged, isDefault, isHidden?, example? }] }: your data, then each example instance"""
-    from dmt.example.build import RESOURCE_KIND_LIST, example_list
+    from dmt.example_package import example_package_ensure
+    example_package_ensure()
+    from dmt_example.build import RESOURCE_KIND_LIST, example_list
     workspace = project.workspace
     count_by: Dict[str, int] = {}
     for record in workspace.records():

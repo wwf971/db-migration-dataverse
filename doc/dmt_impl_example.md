@@ -6,12 +6,14 @@
 
 ## Types and instances
 
-**There are several types of example**, each a scenario of its own (`EXAMPLE_TYPE_LIST` of `backend/dmt/example/build.py`, a module per type with a `build(b)`):
+**There are several types of example**, each a scenario of its own (`EXAMPLE_TYPE_LIST` of `example-data/python/dmt_example/build.py`, a module per type with a `build(b)`). **Everything of the example data lies in one folder of the repository, `example-data/`** ([its README](../example-data/README.md)): its python package `dmt_example` (`example-data/python/`), its Rust version (`example-data/rust-example/`), the tables both read (`example-data/data/`).
 
 | type | module | what it holds |
 | --- | --- | --- |
-| `small` | `dmt/example/small.py` | seven tables of Legacy and Cloud, about a hundred rows ([below](#the-small-example)) |
-| `medium` | `dmt/example/medium.py` | thirty-six tables, about seven thousand rows: the patterns a real database has ([below](#the-medium-example)) |
+| `small` | `example-data/python/dmt_example/migration_small.py` | seven tables of Legacy and Cloud, about a hundred rows ([below](#the-small-example)) |
+| `medium` | `example-data/python/dmt_example/migration_medium.py` | thirty-six tables, about seven thousand rows: the patterns a real database has ([below](#the-medium-example)) |
+
+**A file of a type is named by what the type is for, then the type**: `migration_small.py` and `migration_medium.py` are for the migration and the migration check, `check_input.py` is what an instance adds to the input workspace of Migration check input ([below](#in-the-input-workspace)); the tables they read are named so too (`example-data/data/migration-small-legacy.yaml`). A type for something else (a plugin's, later) stands beside them the same way. The Rust version names its files alike (`migration_small.rs`). The ids of the types stay `small` and `medium`: they name the instances in workspaces (`small-1`).
 
 **A type is added as many times as wanted: every time makes an instance**, `{type}-{n}` (`small-1`, `small-2`, `medium-1`), `n` the first number free. An instance is
 
@@ -63,8 +65,8 @@ What lies outside the workspace object is not of the example: a query of SQL to 
 The scenario the tool began with, at the size of a few dozen rows a side (`SMALL_SIZE`); its functions are also what the tests build on, at the sizes they ask for (`tests/fixture.py`).
 
 ```text
-dmt/example/small-legacy.yaml, small-cloud.yaml   the tables of the two databases, in the neutral form
-dmt/example/small.py
+example-data/data/migration-small-legacy.yaml, migration-small-cloud.yaml   the tables of the two databases, in the neutral form
+example-data/python/dmt_example/migration_small.py   (in Rust: example-data/rust-example/src/migration_small.rs)
   seed_rows              the rows of Legacy, and what Cloud has already (sizes and failing records by parameter)
   example_plan_decide    what a person decided in the migration plan beyond what the names told
   example_check_create   the migration check plan, showing each way a rule may be said, and its execution, run
@@ -88,7 +90,7 @@ Meant to fail or to meet something, so the logs have something to show: a member
 
 ## The medium example
 
-Thirty-six tables of a facility and lease business and about seven thousand rows, so a migration and a migration check meet what a real database has. The tables are written once in a compact form (`TABLE_LIST`, `INTERSECT_LIST`, `CHOICE` of `dmt/example/medium.py`); Legacy is built from it, Cloud from it with what Cloud does otherwise (`TARGET_*`). Rows are seeded, the same every time. Names of no real system, person or company.
+Thirty-six tables of a facility and lease business and about seven thousand rows, so a migration and a migration check meet what a real database has. The tables are written once in a compact form (`TABLE_LIST`, `INTERSECT_LIST`, `CHOICE` of `example-data/python/dmt_example/migration_medium.py`; in Rust `migration_medium_table.rs`); Legacy is built from it, Cloud from it with what Cloud does otherwise (`TARGET_*`). Rows are seeded, the same every time. Names of no real system, person or company.
 
 | pattern | where |
 | --- | --- |
@@ -109,7 +111,7 @@ Thirty-six tables of a facility and lease business and about seven thousand rows
 
 ## In the input workspace
 
-**An instance added to the input workspace of Migration check input** (*Settings › Example data* in the input mode; `example/add` with the input root as `project`) is the same instance, its databases being what tables are found in there, **and one thing more: a migration check plan kept in versions** (`backend/dmt/check_input/input_example.py`, called by `example_add` for a project of the role `check-input`), so the tool shows a plan's history, its versions named and compared, with nothing typed:
+**An instance added to the input workspace of Migration check input** (*Settings › Example data* in the input mode; `example/add` with the input root as `project`) is the same instance, its databases being what tables are found in there, **and one thing more: a migration check plan kept in versions** (`example-data/python/dmt_example/check_input.py`, in Rust `check_input.rs`, called by `example_add` for a project of the role `check-input`), so the tool shows a plan's history, its versions named and compared, with nothing typed:
 
 | version | alias | what it holds |
 | --- | --- | --- |
@@ -119,8 +121,8 @@ Thirty-six tables of a facility and lease business and about seven thousand rows
 
 Its tables are the instance's own as read (the pairs the migration plan of the instance maps), so it is a check of the example's migration, and of any type (an instance not read, behind the mock Web API, gets none, said in its steps). **It is isolated as everything of the instance is**: a versioned plan is an item of the workspace object (`input-versioned-plan`), made in the data folder of the instance, naming nothing outside itself (its option set mappings its rules' own), and gone when the instance is removed or reset. The single plans, actions, scopes and mappings of the tool are files, not items: an example writes none.
 
-The migration check plan of the main example names its two versions too (*as derived*, *reviewed*: `example_check_create` of `small.py`), so the panel of the versions of a plan of the Migration check shows aliases and a comparison of two versions there as well.
+The migration check plan of the main example names its two versions too (*as derived*, *reviewed*: `example_check_create` of `migration_small.py`), so the panel of the versions of a plan of the Migration check shows aliases and a comparison of two versions there as well.
 
 ## Writing another type
 
-A module `dmt/example/{type}.py` with `build(b)`, a line of `EXAMPLE_TYPE_LIST` (its id, label, letter, what it holds; the label and the sentence translated in `app/frontend/src/i18n-ja-data.js`, the label in `EXAMPLE_TYPE_LABEL` of `store.js`). `b` (`ExampleBuild`) says where things go and how they are named: `b.folder` (the data folder), `b.name(base)`, `b.dir(…)` and `b.rel(…)` (its files), `b.local_database`, `b.connection`, `b.database` (made into its folder), `b.step(what, text)` (what the command line prints), `b.out` (what `example/add` answers). Everything else follows from what it is made from: make it from the instance's databases and it lies in the instance. **An example names no real system** (its source is Legacy, its target Cloud), and its decisions are made through the apis a person would use, so what it shows is what the tool does.
+A module `example-data/python/dmt_example/{for}_{type}.py` with `build(b)` (`migration_large.py`: what the type is for, then its id) and the same module in the Rust version of the app (`example-data/rust-example/src/{for}_{type}.rs`, a `pub mod` of its `lib.rs` and an arm of `instance.rs`, its rows drawn by dmt-base `py_random.rs` in python's order, so both make the same rows; held to python by `TestExample` of `tests/test_rust_parity.py`), a line of `EXAMPLE_TYPE_LIST` (and of rust-core `data_folder.rs`) (its id, label, letter, what it holds; the label and the sentence translated in `app/frontend/src/i18n-ja-data.js`, the label in `EXAMPLE_TYPE_LABEL` of `store.js`). `b` (`ExampleBuild`) says where things go and how they are named: `b.folder` (the data folder), `b.name(base)`, `b.dir(…)` and `b.rel(…)` (its files), `b.local_database`, `b.connection`, `b.database` (made into its folder), `b.step(what, text)` (what the command line prints), `b.out` (what `example/add` answers). Everything else follows from what it is made from: make it from the instance's databases and it lies in the instance. **An example names no real system** (its source is Legacy, its target Cloud), and its decisions are made through the apis a person would use, so what it shows is what the tool does.

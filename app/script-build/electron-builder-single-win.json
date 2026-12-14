@@ -23,6 +23,22 @@
       ]
     },
     {
+      "from": "../example-data/python/dmt_example",
+      "to": "backend/dmt_example",
+      "filter": [
+        "**/*",
+        "!**/__pycache__/**",
+        "!**/*.pyc"
+      ]
+    },
+    {
+      "from": "../example-data/data",
+      "to": "backend/dmt_example/data",
+      "filter": [
+        "**/*"
+      ]
+    },
+    {
       "from": "../react-doc-package",
       "to": "react-doc-package",
       "filter": [

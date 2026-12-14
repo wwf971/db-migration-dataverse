@@ -2,14 +2,15 @@
 about a hundred rows, every resource of the tools made of them. Its functions are also what the tests
 build on (tests/fixture.py), at the sizes they ask for.
 
-    small-legacy.yaml, small-cloud.yaml   the tables of the two databases (the neutral form)
+    example_schema_read     the tables of the two databases, in the neutral form (example-data/data/
+                            migration-small-legacy.yaml, migration-small-cloud.yaml)
     seed_rows          rows of Legacy (the source) and what Cloud (the target) has already, with records
                        meant to fail (a town too long, an empty name the target requires), a user Cloud
                        lacks, and records found in the target already, the same or not (a conflict)
     example_plan_decide     what a person decided in the migration plan beyond what the names told
     example_check_create    the migration check plan, showing each way a rule may be said, and its
                             execution, run
-    build              an instance (dmt/example/build.py ExampleBuild): local databases, connections
+    build              an instance (example-data/python/dmt_example/build.py ExampleBuild): local databases, connections
                        (local, or the mock Web API), a pool of accounts, the scans, a migration plan
                        (version 1 as made, version 2 as decided), an execution of it bound to the pool,
                        two diagrams (one held, one imported from the documents of the instance), a
@@ -37,9 +38,18 @@ EXAMPLE_DB = {'source': 'legacy', 'target': 'cloud'}
 SMALL_SIZE = {'rowCount': 10, 'masterCount': 8, 'memberFail': (3,), 'propertyEmpty': (5,)}
 
 
+def _data_dir() -> str:
+    """the tables of the example (read by its Rust version too): example-data/data of the checkout, data/ beside this
+    package in a build"""
+    for folder in (os.path.join(HERE, 'data'), os.path.join(os.path.dirname(os.path.dirname(HERE)), 'data')):
+        if os.path.isfile(os.path.join(folder, 'migration-small-legacy.yaml')):
+            return folder
+    return os.path.join(HERE, 'data')
+
+
 def example_schema_read(db: str) -> dict:
     """the tables of Legacy or Cloud of the small example, in the neutral form"""
-    with open(os.path.join(HERE, f'small-{db}.yaml'), 'r', encoding='utf-8') as f:
+    with open(os.path.join(_data_dir(), f'migration-small-{db}.yaml'), 'r', encoding='utf-8') as f:
         return yaml.safe_load(f)
 
 
@@ -321,7 +331,7 @@ connections:
 
 
 def build(b) -> None:
-    """an instance of the small example (b: dmt/example/build.py ExampleBuild): every resource in its
+    """an instance of the small example (b: example-data/python/dmt_example/build.py ExampleBuild): every resource in its
     data folder, its files in example/{instance}/"""
     from dmt.mig.diagram import diagram_create, diagram_import, source_create, source_scan
     from dmt.mig.mig_exec import exec_create

@@ -22,7 +22,7 @@ from dmt.check.check_exec import KIND_EXEC, KIND_FROZEN, KIND_REPORT, CheckExec,
 from dmt.check.check_graph import check_graph
 from dmt.check.check_plan import plan_action_add, plan_action_get, plan_action_set, plan_create, plan_freeze, plan_get, plan_param_set, plan_update
 from dmt.driver.local import local_store_open
-from dmt.example.small import example_check_create
+from dmt_example.migration_small import example_check_create
 from dmt.schema.database_object import DatabaseObject
 from dmt.schema.snapshot_format import REASON_NOT_VALID_FOR_READ
 from dmt.util.fileio import hash_data

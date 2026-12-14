@@ -52,5 +52,6 @@ pub fn registry() -> Registry {
     dmt_check_tool::api_register(&mut registry);
     dmt_check_input::api_register(&mut registry);
     dmt_sql2fetchxml::api_register(&mut registry);
+    dmt_example::api_register(&mut registry);
     registry
 }

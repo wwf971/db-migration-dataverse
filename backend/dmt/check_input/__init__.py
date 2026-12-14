@@ -14,7 +14,7 @@ Migration check reads a pack and makes its own resources of it (dmt/check/check_
     input_table.py     a table found by words and its columns copied in once, from a database as read
     input_excel.py     a resource as an Excel workbook
     input_graph.py     the resources of the tool as a graph of its own root
-    input_example.py   what an example added to the input workspace writes there: a plan in three versions
+    (the example of the tool, a plan in three versions: example-data/python/dmt_example/check_input.py)
 
 Nothing of dmt/check is imported by the format: the format stays while the tool behind it is changed.
 """

@@ -45,7 +45,7 @@ the Migration check (main mode)                    Migration check input (input 
 | a resource as an Excel workbook | `input_excel.py` |
 | the graph | `input_graph.py` |
 | the plugins it holds | `input_plugin.py` ([Plugins](#plugins)) |
-| what an example added to the input workspace writes there: a versioned plan | `input_example.py` ([dmt_impl_example.md](dmt_impl_example.md#in-the-input-workspace)) |
+| what an example added to the input workspace writes there: a versioned plan | `example-data/python/dmt_example/check_input.py` ([dmt_impl_example.md](dmt_impl_example.md#in-the-input-workspace)) |
 | the apis | `backend/dmt/api/api_check_input.py` |
 | a pack read by the Migration check | `backend/dmt/check/check_input_import.py`, apis in `api_check.py` |
 | the app | `app/frontend/src/view/CheckInput*.jsx`, `check-input-data.js`, `check-input-act.js` ([chk_impl_input_ui.md](chk_impl_input_ui.md)) |

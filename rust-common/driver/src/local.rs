@@ -47,10 +47,46 @@ fn table_name_of(logical: &str) -> String {
     format!("t_{}", logical.replace('"', ""))
 }
 
+fn store_by_folder() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Arc<LocalStore>>> {
+    static STORE_BY_FOLDER: OnceLock<Mutex<HashMap<PathBuf, Arc<LocalStore>>>> = OnceLock::new();
+    STORE_BY_FOLDER.get_or_init(Default::default).lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// the store of a folder no longer kept open in the process (its folder about to be removed, or made again)
+pub fn local_store_forget(folder: &Path) {
+    store_by_folder().remove(folder);
+}
+
+/// A local database made in a folder (python's LocalDataverse.create): its schema with what the database says of
+/// itself (info), the rows of before gone. Opened, empty
+pub fn local_database_create(folder: &Path, schema: &Value, info: &Map<String, Value>) -> Result<Arc<LocalStore>, DriverError> {
+    let failed = |path: &Path, error: std::io::Error| DriverError::new(format!("{}: {error}", path.display()), 500);
+    std::fs::create_dir_all(folder).map_err(|error| failed(folder, error))?;
+    let mut schema = schema.as_object().cloned().unwrap_or_default();
+    schema.insert("format".into(), json!("dmt.schema/1"));
+    let mut said = schema.get("info").and_then(Value::as_object).cloned().unwrap_or_default();
+    said.insert("organizationId".into(), json!(guid_new()));
+    said.insert("userId".into(), json!(guid_new()));
+    said.insert("version".into(), json!("9.2.0.0-local"));
+    said.extend(info.clone());
+    schema.insert("info".into(), Value::Object(said));
+    let file = folder.join("schema.json");
+    let temp = folder.join(format!(".schema.json.{}.tmp", std::process::id()));
+    std::fs::write(&temp, dmt_base::json_text::json_text(&Value::Object(schema), Some(1), false) + "\n").map_err(|error| failed(&temp, error))?;
+    std::fs::rename(&temp, &file).map_err(|error| failed(&file, error))?;
+    local_store_forget(folder);
+    for suffix in ["", "-wal", "-shm"] {
+        let data = folder.join(format!("data.sqlite{suffix}"));
+        if data.exists() {
+            std::fs::remove_file(&data).map_err(|error| failed(&data, error))?;
+        }
+    }
+    local_store_open(folder)
+}
+
 /// the store of a folder, opened once in the process
 pub fn local_store_open(folder: &Path) -> Result<Arc<LocalStore>, DriverError> {
-    static STORE_BY_FOLDER: OnceLock<Mutex<HashMap<PathBuf, Arc<LocalStore>>>> = OnceLock::new();
-    let mut by = STORE_BY_FOLDER.get_or_init(Default::default).lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut by = store_by_folder();
     if let Some(found) = by.get(folder) {
         return Ok(Arc::clone(found));
     }
@@ -510,6 +546,36 @@ impl LocalStore {
                 Ok((rid, false))
             }
         }
+    }
+
+    /// a row taken away; refused when there is none
+    pub fn delete(&self, logical: &str, rid: &str) -> Result<(), DriverError> {
+        self.table_require(logical)?;
+        let sql = self.sql();
+        let count = sql.execute(&format!("DELETE FROM \"{}\" WHERE id = ?", table_name_of(logical)), rusqlite::params![rid.to_lowercase()]).map_err(|error| sql_error(&self.folder, error))?;
+        if count == 0 {
+            return Err(local_error(404, format!("{logical} With Id = {rid} Does Not Exist"), "0x80040217"));
+        }
+        Ok(())
+    }
+
+    /// rows put in as they are, unchecked: a database seeded (python's bulk_insert), in one transaction
+    pub fn bulk_insert(&self, logical: &str, row_list: &[Map<String, Value>]) -> Result<(), DriverError> {
+        let table = self.table_require(logical)?.clone();
+        let primary = text_at(&table, "primaryId").to_string();
+        let name = table_name_of(logical);
+        let mut sql = self.sql();
+        let transaction = sql.transaction().map_err(|error| sql_error(&self.folder, error))?;
+        for one in row_list {
+            let given = one.get(&primary).filter(|said| dmt_base::value::truthy(Some(said))).map(py_str);
+            let rid = given.unwrap_or_else(guid_new).to_lowercase();
+            let mut row = one.clone();
+            row.insert(primary.clone(), json!(rid));
+            transaction
+                .execute(&format!("INSERT OR REPLACE INTO \"{name}\" (id, sk, data) VALUES (?, ?, ?)"), rusqlite::params![rid, guid_sort_key(&rid), dmt_base::json_text::json_text(&Value::Object(row), None, false)])
+                .map_err(|error| sql_error(&self.folder, error))?;
+        }
+        transaction.commit().map_err(|error| sql_error(&self.folder, error))
     }
 
     /// an N:N association: a row of the intersect table holding both ids

@@ -326,7 +326,7 @@ class TestReadByTheCheck(InputImportCase):
 
 class TestExample(InputCase):
     def test_an_example_added_to_the_input_workspace_writes_a_versioned_plan(self):
-        from dmt.example.build import example_add, example_remove
+        from dmt_example.build import example_add, example_remove
         out = example_add(self.project, 'small')
         pid = out['inputPlan']
         plan = self.store.get('versioned-plan', pid)

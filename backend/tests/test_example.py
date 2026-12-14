@@ -8,8 +8,8 @@ import shutil
 import tempfile
 import unittest
 
-from dmt.example.build import example_add, example_type_list
-from dmt.example.medium import INTERSECT_LIST, TABLE_LIST, medium_rows, medium_schema
+from dmt_example.build import example_add, example_type_list
+from dmt_example.migration_medium import INTERSECT_LIST, TABLE_LIST, medium_rows, medium_schema
 from dmt.core.project import project_init
 from dmt.mig.mig_exec import MigExec
 from dmt.mig.mig_plan import plan_get

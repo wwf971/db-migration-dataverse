@@ -15,7 +15,7 @@ from dmt.api.registry import ApiContext, api_call
 from dmt.check.check_plan import plan_freeze
 from dmt.check.check_rule import REASON_EXCLUDED, rule_list_propose
 from dmt.core.graph import project_graph
-from dmt.example.small import example_schema_read
+from dmt_example.migration_small import example_schema_read
 from dmt.schema.mig_table_order import table_order_compute
 from dmt.scope.scope_group import scope_ref_text, scope_ref_text_parse
 from dmt.scope.scope_match import item_list_check, scope_match

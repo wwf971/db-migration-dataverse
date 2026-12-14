@@ -610,7 +610,7 @@ impl Store {
 
     // secrets
 
-    fn secret_file(&self, id: &str) -> PathBuf {
+    pub fn secret_file(&self, id: &str) -> PathBuf {
         self.project.path(&["secret", &format!("{id}.yaml")])
     }
 

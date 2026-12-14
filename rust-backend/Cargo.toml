@@ -14,6 +14,7 @@ dmt-core.workspace = true
 dmt-migration.workspace = true
 dmt-check-tool.workspace = true
 dmt-check-input.workspace = true
+dmt-example.workspace = true
 dmt-sql2fetchxml.workspace = true
 serde_json.workspace = true
 # the path of a file of the tutorial, as it is asked (serve.rs)

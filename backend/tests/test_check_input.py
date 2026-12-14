@@ -21,7 +21,7 @@ from dmt.check_input.input_store import InputStore
 from dmt.core.error import DmtError
 from dmt.core.project import project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore
-from dmt.example.small import example_schema_read, local_database_create, seed_rows
+from dmt_example.migration_small import example_schema_read, local_database_create, seed_rows
 from dmt.schema.database_object import DatabaseObject
 from dmt.util.fileio import yaml_dump, yaml_read
 

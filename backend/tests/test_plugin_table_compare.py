@@ -17,7 +17,7 @@ from dmt.api.registry import api_call
 from dmt.check_input.input_home import input_project
 from dmt.core.resource import ConnectionStore, DatabaseStore
 from dmt.driver.local import local_store_forget, local_store_open
-from dmt.example.small import example_schema_read, local_database_create, seed_rows
+from dmt_example.migration_small import example_schema_read, local_database_create, seed_rows
 from dmt.plugins.plugin_core import HOST_BY_ID, host_declare
 from dmt.schema.database_object import DatabaseObject
 from dmt.util.excel import NOTE_FILL

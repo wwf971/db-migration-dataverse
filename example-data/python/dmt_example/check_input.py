@@ -72,7 +72,7 @@ def _first_compared(rule_list: List[dict], string_only: bool, source: dict) -> O
 
 
 def input_example_build(b) -> None:
-    """the versioned plan of an instance added to the input workspace (b: dmt/example/build.py ExampleBuild).
+    """the versioned plan of an instance added to the input workspace (b: example-data/python/dmt_example/build.py ExampleBuild).
     Needs the migration plan of the instance and its databases as read: an instance not read yet (its
     databases behind the mock Web API) gets none, said in its steps"""
     project = b.project

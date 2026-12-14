@@ -17,7 +17,7 @@ from dmt.core.error import DmtError
 from dmt.core.graph import base_graph
 from dmt.core.project import project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore, PoolStore
-from dmt.example.build import example_add, example_list, example_remove, example_reset
+from dmt_example.build import example_add, example_list, example_remove, example_reset
 from dmt.schema import frontend_object_write
 
 

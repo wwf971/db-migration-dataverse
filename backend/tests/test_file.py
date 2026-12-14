@@ -22,7 +22,7 @@ from dmt.core.error import DmtError
 from dmt.core.isolation import isolation_check
 from dmt.core.project import Project, project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore
-from dmt.example.build import example_add
+from dmt_example.build import example_add
 from dmt.file.file_kind import FILE_KIND, kind_of_path, path_of
 from dmt.file.file_import import pack_rank_dropped
 from dmt.file.file_pack import pack_build, pack_hash, pack_rekey

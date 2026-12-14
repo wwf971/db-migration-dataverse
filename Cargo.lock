@@ -944,6 +944,7 @@ dependencies = [
  "dmt-check-input",
  "dmt-check-tool",
  "dmt-core",
+ "dmt-example",
  "dmt-migration",
  "dmt-sql2fetchxml",
  "percent-encoding",
@@ -1061,6 +1062,19 @@ dependencies = [
  "regex",
  "serde_json",
  "unicode-normalization",
+]
+
+[[package]]
+name = "dmt-example"
+version = "0.1.0"
+dependencies = [
+ "dmt-base",
+ "dmt-check-input",
+ "dmt-check-tool",
+ "dmt-core",
+ "dmt-driver",
+ "dmt-migration",
+ "serde_json",
 ]
 
 [[package]]

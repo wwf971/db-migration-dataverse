@@ -20,7 +20,9 @@ and of which instance.
     example_list         the instances the workspace holds: found by their data folders, by the folders of
                          their files and by their records, so an instance half made, or whose files are
                          gone, is listed and can be removed
-    example_add          an instance of a type made (its builder: dmt/example/small.py, medium.py)
+    example_add          an instance of a type made (its builder beside this file: migration_small.py,
+                         migration_medium.py; a file of a type is named by what the type is for, then the
+                         type, so a type for something else later stands beside them the same way)
     example_remove       an instance taken away: its data folder, its files, its run data, the secrets of
                          its connections; refused while an execution of it runs
     example_reset        removed and made again as it was made, the same instance
@@ -52,10 +54,10 @@ WEBAPI_PORT_FIRST = 45201
 # the types of example (doc/dmt_impl_example.md#the-types): letter: what the names of an instance start
 # with (S1 Legacy, M2 plan); build: the function making an instance, given an ExampleBuild
 EXAMPLE_TYPE_LIST = [
-    {'id': 'small', 'label': 'Small', 'letter': 'S', 'module': 'dmt.example.small',
+    {'id': 'small', 'label': 'Small', 'letter': 'S', 'module': 'dmt_example.migration_small',
      'what': 'Seven tables and about a hundred rows: users found by their sign-in name, an N:N relationship, records meant to fail or to meet '
              'what the target has. A migration plan in two versions, an execution of it, a migration check plan run, diagrams.'},
-    {'id': 'medium', 'label': 'Medium', 'letter': 'M', 'module': 'dmt.example.medium',
+    {'id': 'medium', 'label': 'Medium', 'letter': 'M', 'module': 'dmt_example.migration_medium',
      'what': 'Thirty-six tables and several thousand rows of a facility and lease business: hierarchies, a cycle between two tables, '
              'chains of lookups, four N:N relationships, tables renamed, option sets mapped, masters found by code, tables left behind. '
              'A migration plan in two versions, an execution of it, a migration check plan run; a scope of the lease business with its groups, the migration order of the tables.'},
@@ -179,8 +181,8 @@ def example_add(project: Project, type_id: str = 'small', is_webapi: bool = Fals
         importlib.import_module(build.type['module']).build(build)
         if project.data.get('role') == 'check-input':
             # in the input workspace, what Migration check input writes too: a versioned check plan of the
-            # instance's tables (dmt/check_input/input_example.py)
-            from dmt.check_input.input_example import input_example_build
+            # instance's tables (example-data/python/dmt_example/check_input.py)
+            from dmt_example.check_input import input_example_build
             input_example_build(build)
     except Exception:
         try:

@@ -13,7 +13,7 @@ from dmt.core.error import DmtError
 from dmt.core.isolation import REFERENCE_BY_KIND, crossing, folder_for_keys, folder_of_ref, references_of
 from dmt.core.project import project_init
 from dmt.core.resource import ConnectionStore, DatabaseStore
-from dmt.example.build import example_add
+from dmt_example.build import example_add
 
 
 class IsolationCase(unittest.TestCase):

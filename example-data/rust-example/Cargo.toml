@@ -1,0 +1,18 @@
+[package]
+name = "dmt-example"
+description = "The example data of db-migration-tool in Rust (dmt/example/ of python): instances of a type of example added to a workspace, made of seeded rows, every resource of the tools made of them"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dmt-base.workspace = true
+dmt-core.workspace = true
+serde_json.workspace = true
+# the local databases of an instance, made and seeded
+dmt-driver.workspace = true
+# what an instance makes: scans, canvases, a migration plan and its execution, diagrams, a scope, an order of tables
+dmt-migration.workspace = true
+# a migration check plan and its execution
+dmt-check-tool.workspace = true
+# in the input workspace: a versioned check plan of the instance's tables
+dmt-check-input.workspace = true
