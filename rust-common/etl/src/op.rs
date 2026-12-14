@@ -676,3 +676,12 @@ mod tests {
         assert_eq!(step_list_text(&[json!({"op": "trim"}), json!({"op": "truncate", "length": 5})]), "Trim spaces → Cut to a length (5)");
     }
 }
+
+// ---------- the declaration
+
+/// the operators and the conditions as declared once (backend/dmt/etl/etl_op.yaml, which the renderer reads
+/// too): { opList, groupList, filterOpList, typeClassList }
+pub fn op_declare() -> &'static Value {
+    static DECLARE: OnceLock<Value> = OnceLock::new();
+    DECLARE.get_or_init(|| dmt_base::yaml::yaml_read(include_str!("../../../backend/dmt/etl/etl_op.yaml")).unwrap_or(Value::Null))
+}

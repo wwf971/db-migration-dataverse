@@ -14,8 +14,50 @@ use crate::exec::{CheckExec, exec_list, exec_remove, exec_update};
 use crate::plan::{plan_discard, plan_get, plan_list, plan_save, plan_update, plan_version_checkout, plan_move, plan_remove, plan_version_alias_set, plan_version_list};
 use crate::receipt::OUTCOME_LIST;
 
+fn api_check_graph(ctx: &ApiContext, _param: &Value) -> Result<Value> {
+    crate::graph::check_graph(&mut Store::open(project_of(ctx.project_root.as_deref())?)?)
+}
+
+fn api_etl_op_list(_ctx: &ApiContext, _param: &Value) -> Result<Value> {
+    let declare = dmt_etl::op::op_declare();
+    Ok(json!({ "opList": declare["opList"], "groupList": declare["groupList"], "filterOpList": declare["filterOpList"], "typeClassList": declare["typeClassList"] }))
+}
+
+/// a pipeline tried on a value: the value after every step, or the step that refused it
+fn api_etl_step_apply(_ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let step_list = param_of(param, "stepList").and_then(Value::as_array).cloned().unwrap_or_default();
+    for step in &step_list {
+        if let Some(problem) = dmt_etl::op::step_check(step) {
+            return Err(invalid(problem));
+        }
+    }
+    let row = param_of(param, "row").and_then(Value::as_object).cloned().unwrap_or_default();
+    match dmt_etl::op::step_list_apply(param_of(param, "value").cloned().unwrap_or(Value::Null), &step_list, &row) {
+        Ok(value) => Ok(json!({ "value": value, "isRefused": false })),
+        Err(error) => Ok(json!({ "value": null, "isRefused": true, "reason": error.0 })),
+    }
+}
+
+/// a path of the migration check given another name (dmt/core/resource_rename.py): a plan, a table of its own,
+/// an execution. Ok(false) when it is not one
+fn rename(ctx: &ApiContext, part: &[String], name: &str) -> Result<bool> {
+    let named = json!({ "name": name });
+    match part.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["check", "plan", plan] => drop(plan_update(&mut Store::open(project_of(ctx.project_root.as_deref())?)?, plan, &named)?),
+        ["check", "exec", exec] => drop(exec_update(&project_of(ctx.project_root.as_deref())?, exec, Some(name), None)?),
+        // a table of a plan's own: the name its latest version says (the versions before keep theirs)
+        ["check", "plan", plan, "table", table] => drop(crate::tables::plan_table_set(&mut Store::open(project_of(ctx.project_root.as_deref())?)?, plan, table, &named)?),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 pub fn api_register(registry: &mut Registry) {
-    let list: [ApiEntry; 63] = [
+    dmt_core::hook::rename_add("check", rename);
+    let list: [ApiEntry; 66] = [
+        ApiEntry { name: "check/graph", description: "the resources of the tool Migration check as a graph of the root /check: the databases and what reaches them, the check plans, the check executions with their reports", is_project: true, param_list: &[], is_open: false, call: api_check_graph },
+        ApiEntry { name: "etl/op/list", description: "the ETL operators as declared: those of a value (a step of a pipeline) and the conditions of a row filter", is_project: false, param_list: &[], is_open: false, call: api_etl_op_list },
+        ApiEntry { name: "etl/step/apply", description: "a pipeline tried on a value: the value after every step, or the step that refused it", is_project: false, param_list: const { &[need("stepList"), may("value"), may("row")] }, is_open: false, call: api_etl_step_apply },
         ApiEntry { name: "check/plan/localize", description: "what a check plan takes from a parameter copied into it: of a database (whose tables are the plan's already), the option sets their columns use (choiceList; none named: all) and the scopes of the database it is narrowed by; of a migration plan, the rules and mappings its actions take from it. No action changes", is_project: true, param_list: const { &[need("id"), need("param"), may("tableList"), may("choiceList"), may("isScopeTaken")] }, is_open: false, call: api_check_plan_localize },
         ApiEntry { name: "check/plan/table-map/list", description: "the table maps and option set mappings of a migration plan parameter: what an action may take its rules from", is_project: true, param_list: const { &[need("id"), need("param")] }, is_open: false, call: api_check_plan_table_map_list },
         ApiEntry { name: "check/plan/action/inline", description: "what an action takes from a table map written into it (its rules, how rows are found), so it can be changed", is_project: true, param_list: const { &[need("id"), need("action")] }, is_open: false, call: api_check_plan_action_inline },

@@ -17,19 +17,19 @@
 //! tables    the tables of a plan's own; depend: what it expects of them; rowset: the rows an action reads
 //! run       an action run as the function it is, nothing kept
 //! derive    an execution derived from the outcomes of another
-//! api       the apis of the tool (check/*), named as python names them
+//! graph     the resources of the tool as a graph of its root /check
+//! api       the apis of the tool (check/*, etl/*), named as python names them; its paths renamed
 //! ```
 //!
-//! What python still answers (rust-backend passes it on): a plan taking from a migration plan, narrowed by
-//! scopes or holding them, of the format before it held its tables, or kept in a file opened as External;
-//! localizing, the table maps of a migration plan, an option set mapping imported; the graph; the input
-//! packs; and a run through a connection whose way Rust has not.
+//! What python still answers (rust-backend passes it on): a plan of the format before it held its tables, or kept
+//! in a file opened as External; the input packs; and a run through a connection whose way Rust has not.
 
 pub mod action;
 pub mod api;
 pub mod depend;
 pub mod derive;
 pub mod exec;
+pub mod graph;
 pub mod plan;
 pub mod receipt;
 pub mod report;

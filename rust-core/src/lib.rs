@@ -7,7 +7,14 @@
 //! api_core       the apis of the core answered here: config/*, ui-state/*, instance/*
 //! api_project    home/get, home/workspace, project/get, update, recent/list, open, forget
 //! api_resource   connection/*, database/* (but what reaches a database or reads one), pool/*
-//! message        the log of what was asked and answered: message/list, note, stat, clear
+//! api_reach      what reaches a database through a connection: connection/test, a sign-in, the environments of
+//!                an account, api/system/list; the message actions of a connection and of a pool
+//! message        the log of what was asked and answered: message/list, note, stat, clear, send, action/list
+//! hook           what the core does that names the tools above it, given by each tool: renaming its paths,
+//!                the message actions it does, an option-set canvas adopted
+//! rename         resource/rename: a resource given another name by its path
+//! data_folder    the data folders of a workspace and its example instances: data/folder/list, example/list
+//! graph          the words every graph of a tool says (the graphs are the tools')
 //! app_config     the config layers of a workspace (react-doc's stack): app-config/get, set, layer/create, update
 //! fileio         files written whole or not at all, as python writes them (YAML, JSON)
 //! process        whether a process lives
@@ -29,22 +36,26 @@
 //! plan           what every plan shares: its tables in versions, what it depends on, option set mappings
 //! run            the engine of runs: an instance's journal, lock and state, steps and tasks, workers, the
 //!                log of what the runs did
-//! (next)         files and packs, Excel
+//! (next)         files and packs, Excel, the example builder, the doc page
 //! ```
 
 pub mod api;
 pub mod api_core;
 pub mod app_config;
 pub mod api_project;
+pub mod api_reach;
 pub mod api_resource;
 pub mod app_instance;
 pub mod config;
 pub mod connect;
+pub mod data_folder;
 pub mod doc_diff;
 pub mod export_file;
 pub mod file_pack;
 pub mod fileio;
+pub mod graph;
 pub mod home;
+pub mod hook;
 pub mod ids;
 pub mod isolation;
 pub mod message;
@@ -52,6 +63,7 @@ pub mod plan;
 pub mod process;
 pub mod project;
 pub mod rank;
+pub mod rename;
 pub mod resource;
 pub mod run;
 pub mod schema;
@@ -68,7 +80,10 @@ pub fn api_register(registry: &mut api::Registry) {
     api_core::api_register(registry);
     api_project::api_register(registry);
     api_resource::api_register(registry);
+    api_reach::api_register(registry);
     message::api_register(registry);
     app_config::api_register(registry);
+    rename::api_register(registry);
+    data_folder::api_register(registry);
 }
 pub use dmt_base::error;

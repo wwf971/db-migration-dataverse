@@ -390,3 +390,44 @@ mod tests {
         assert_eq!(name_safe("-a-"), "a");
     }
 }
+
+/// the nodes of the reports read from files, under the report path of the spec (in the graph of its tool:
+/// root, what holds them; label, how the node of them is named)
+pub fn report_node_list(spec: &dyn ReportSpec, store: &Store, root: &str, label: &str) -> Result<Vec<Value>> {
+    use crate::graph::{count_said, example_mark, more_of, node_of};
+    let found = report_list(spec, store)?;
+    let mut out = vec![node_of(spec.report_path(), json!(root), spec.kind(), label, &count_said(found.len(), "report", ""), more_of(vec![("isCollection", json!(true))]))];
+    for one in &found {
+        let (is_clean, is_complete) = (truthy(one.get("isClean")), truthy(one.get("isComplete")));
+        let status = if is_clean {
+            "completed"
+        } else if is_complete {
+            "warning"
+        } else if one.get("reason").and_then(Value::as_str) == Some("failed") {
+            "failed"
+        } else {
+            "paused"
+        };
+        let state = one.get("state").filter(|state| truthy(Some(state))).map(text_of).unwrap_or_default();
+        let said: Vec<&str> = [if is_complete { "complete" } else { state.as_str() }, if is_clean { "clean" } else { "" }].into_iter().filter(|word| !word.is_empty()).collect();
+        let key = text_of(&one["key"]);
+        let path = spec.path(&key, &[]);
+        let has_exec = truthy(one.get("hasExec"));
+        let mut more = more_of(vec![
+            ("status", json!(status)),
+            ("state", one.get("state").cloned().unwrap_or(Value::Null)),
+            ("hasPlan", one.get("hasPlan").cloned().unwrap_or(Value::Null)),
+            ("hasExec", json!(has_exec)),
+            // its run folder goes into its file: a zip (the app greys out one YAML file, saying why)
+            ("hasRunFile", json!(has_exec)),
+        ]);
+        more.extend(example_mark(one));
+        out.push(node_of(&path, json!(spec.report_path()), spec.kind(), &text_of(&one["name"]), &said.join(" · "), more));
+        if has_exec {
+            let mut more = more_of(vec![("status", json!(status))]);
+            more.extend(example_mark(one));
+            out.push(node_of(&spec.path(&key, &["exec"]), json!(path), spec.kind_exec(), "The execution as it was", &state, more));
+        }
+    }
+    Ok(out)
+}

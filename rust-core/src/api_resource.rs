@@ -7,11 +7,11 @@
 //! database/list, get, create, update, bind, move, remove, connection/add, connection/remove
 //! ```
 //!
-//! What reaches a database (connection/test, a sign-in, the environments of an account, a scan) and what
-//! is read from one (its readings, its canvases) stay python's; a database answers the summaries of its
-//! readings as the entry of the workspace object keeps them. Passed on: a database made with an API
-//! system named (python knows which of its drivers it has), and the first database/get of a database whose
-//! option sets were listed before their scan made a canvas (python makes that canvas).
+//! What reaches a database (connection/test, a sign-in, the environments of an account) is api_reach.rs's;
+//! what is read from one (its readings, its canvases) rust-migration's: a database answers the summaries of
+//! its readings as the entry of the workspace object keeps them, and the first database/get of a database
+//! whose option sets were listed before their scan made a canvas has rust-migration make that canvas
+//! (hook.rs). Passed on: a database made with an API system named (python knows which of its drivers it has).
 
 use serde_json::{Map, Value, json};
 
@@ -125,11 +125,15 @@ fn api_database_list(ctx: &ApiContext, _param: &Value) -> Result<Value> {
 }
 
 fn api_database_get(ctx: &ApiContext, param: &Value) -> Result<Value> {
-    let store = store_of(ctx)?;
+    let mut store = store_of(ctx)?;
     let id = text_param(param, "id")?;
-    let database = store.database_get(&id)?;
+    let mut database = store.database_get(&id)?;
     if store.choice_canvas_is_owed(&id)? {
-        return Err(crate::api::pass_on("the canvas of the option sets is made from their list"));
+        // the canvas of the option sets is made from their list by the migration (rust-migration), else by python
+        let Some(adopt) = crate::hook::adopt_of() else { return Err(crate::api::pass_on("the canvas of the option sets is made from their list")) };
+        adopt(&mut store, &id)?;
+        store = Store::open(store.project.clone())?;
+        database = store.database_get(&id)?;
     }
     store.database_view(database)
 }

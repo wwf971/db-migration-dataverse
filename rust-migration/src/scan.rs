@@ -380,6 +380,28 @@ impl Known {
         self.canvas_write(store, &out, note)
     }
 
+    /// the canvas of the option sets, made once from the head of their list when that list was scanned before a
+    /// scan of option sets made a canvas: nothing is read from the database, and the canvas says when the list
+    /// was read. None when there is one already, or no list
+    pub fn choice_canvas_adopt(&self, store: &mut Store) -> Result<Option<Value>> {
+        let has_canvas = self.metadata(store)?.get("canvasById").and_then(Value::as_object).is_some_and(|by_id| by_id.values().any(|one| text_at(one, "action") == "scan-choice-list"));
+        if store.workspace.reference().is_empty() || has_canvas {
+            return Ok(None);
+        }
+        let Some(listed) = self.name_list_get(store, KIND_CHOICE_LIST)? else { return Ok(None) };
+        if list_at(&listed, "itemList").is_empty() {
+            return Ok(None);
+        }
+        let scan = choice_scan_param(listed.get("scan"))?;
+        let Some(action) = scan_action_list().into_iter().find(|one| one["id"] == "scan-choice-list") else { return Ok(None) };
+        let mut schema = schema_empty();
+        schema["choiceList"] = listed["itemList"].clone();
+        let source = listed.get("source").filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!({}));
+        let time = listed.get("time").filter(|one| !one.is_null()).map(text_of);
+        let note = format!("made from the option sets listed {}{}", py_str(listed.get("time").unwrap_or(&Value::Null)), choice_scan_tag(&scan));
+        self.canvas_action_write(store, &action, &schema, &source, &note, &[("scanParam", scan)], time.as_deref()).map(Some)
+    }
+
     /// the canvas an action makes, read anew: the one it made before as a new version, else a new one
     fn canvas_action_write(&self, store: &mut Store, action: &Value, schema: &Value, source: &Value, note: &str, extra: &[(&str, Value)], time_read: Option<&str>) -> Result<Value> {
         let action_id = text_at(action, "id");

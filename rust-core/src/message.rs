@@ -4,8 +4,10 @@
 //!
 //! ```text
 //! message/list, note, stat, clear     answered here
-//! message/send, message/action/list   python's: an action is a function of a tool (a connection tested,
-//!                                     a database scanned), registered by its kind
+//! message/send, message/action/list   a request sent to a resource, done and answered: every action is
+//!                                     declared here (ACTION_LIST, in python's order), what it does given by
+//!                                     the tool it is of (hook.rs: a connection tested here, a database
+//!                                     scanned by rust-migration); one no tool gave is python's
 //! ```
 //!
 //! A line is appended whole by either process (one write in append mode); python's lock keeps two of its
@@ -19,12 +21,24 @@ use std::sync::Mutex;
 use dmt_base::error::{Result, invalid};
 use dmt_base::json_text::json_text;
 
-use crate::api::{ApiContext, ApiEntry, Registry, may, need, param_of, text_param};
+use crate::api::{ApiContext, ApiEntry, Registry, may, need, param_of, pass_on, text_param};
 use crate::fileio::disk_error;
 use crate::ids::{id_new, time_now};
 use crate::project::{Project, project_of};
 
 const STATUS_LIST: [&str; 3] = ["ok", "error", "info"];
+
+/// the kinds of request there are, in the order python registers them: (kind, title, the kind of resource it
+/// is sent to). What each does is given by its tool (hook.rs, action_bind)
+pub const ACTION_LIST: [(&str, &str, &str); 7] = [
+    ("connection.test", "Test the connection", "connection"),
+    ("pool.test", "Test every connection of the pool", "pool"),
+    ("database.scan", "Scan the database", "database"),
+    ("database.order", "Plan the migration order of the tables", "database"),
+    ("database.option-sets.export", "Export: option sets as Excel", "database"),
+    ("database.er.export", "Export: ER diagram as HTML", "database"),
+    ("database.order.export", "Export: migration order as Excel", "database"),
+];
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
@@ -75,7 +89,16 @@ pub fn message_stat(project: &Project) -> Result<Value> {
 }
 
 pub fn api_register(registry: &mut Registry) {
-    let list: [ApiEntry; 4] = [
+    let list: [ApiEntry; 6] = [
+        ApiEntry {
+            name: "message/send",
+            description: "a request sent to a resource (kind, target: its path), done and answered: { request, reply }, both kept in the log",
+            is_project: true,
+            param_list: const { &[need("kind"), need("target"), may("param")] },
+            is_open: false,
+            call: api_message_send,
+        },
+        ApiEntry { name: "message/action/list", description: "the kinds of request there are, each with its title and the kind of resource it is sent to", is_project: false, param_list: &[], is_open: false, call: api_message_action_list },
         ApiEntry { name: "message/list", description: "the latest messages, oldest first: all, those of a resource and of what it holds (target), or of one thread", is_project: true, param_list: const { &[may("target"), may("thread"), may("limit")] }, is_open: false, call: api_message_list },
         ApiEntry {
             name: "message/note",
@@ -98,6 +121,68 @@ pub fn api_register(registry: &mut Registry) {
     for entry in list {
         registry.add(entry);
     }
+}
+
+fn api_message_action_list(_ctx: &ApiContext, _param: &Value) -> Result<Value> {
+    Ok(json!({ "actionList": ACTION_LIST.iter().map(|(kind, title, target_kind)| json!({ "kind": kind, "title": title, "targetKind": target_kind })).collect::<Vec<_>>() }))
+}
+
+/// what the log keeps of what a request was sent, when that is large: the pictures of an export said by their ids
+fn param_logged(kind: &str, param: &Value) -> Value {
+    let Some(map) = param.as_object() else { return param.clone() };
+    if kind != "database.order.export" {
+        return param.clone();
+    }
+    let mut out: Map<String, Value> = map.iter().filter(|(key, _)| key.as_str() != "pictureList").map(|(key, value)| (key.clone(), value.clone())).collect();
+    if let Some(list) = map.get("pictureList").and_then(Value::as_array) {
+        out.insert("pictureList".into(), Value::Array(list.iter().filter(|one| one.is_object()).map(|one| one.get("id").cloned().unwrap_or(Value::Null)).collect()));
+    }
+    Value::Object(out)
+}
+
+/// a request sent to a resource, done, and answered: { request, reply }. An action no tool here does is
+/// python's: passed on before anything is kept
+fn api_message_send(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let kind = text_param(param, "kind")?;
+    let Some((kind, title, target_kind)) = ACTION_LIST.iter().find(|(one, _, _)| *one == kind).copied() else {
+        let mut name_list: Vec<&str> = ACTION_LIST.iter().map(|(one, _, _)| *one).collect();
+        name_list.sort();
+        let said = name_list.iter().map(|one| format!("'{one}'")).collect::<Vec<_>>().join(", ");
+        return Err(dmt_base::error::not_found(format!("no action {kind}: [{said}]")));
+    };
+    let Some(bind) = crate::hook::action_of(kind) else {
+        return Err(pass_on(format!("the message action {kind}")));
+    };
+    let said = param_of(param, "target").map(dmt_base::value::text_of).unwrap_or_default();
+    let target = format!("/{}", said.split('/').filter(|part| !part.is_empty()).collect::<Vec<_>>().join("/"));
+    if !target_kind.is_empty() && target.split('/').nth(1) != Some(target_kind) {
+        return Err(invalid(format!("{kind} is sent to a {target_kind} (/{target_kind}/…), not to {target}")));
+    }
+    let sent = param_of(param, "param").filter(|one| dmt_base::value::truthy(Some(one))).cloned().unwrap_or_else(|| json!({}));
+    if let Some(ready) = bind.ready {
+        ready(ctx, &target, &sent)?;
+    }
+    let project = project_of(ctx.project_root.as_deref())?;
+    let mut request = Map::new();
+    for (key, value) in [("role", json!("request")), ("kind", json!(kind)), ("target", json!(target)), ("title", json!(title)), ("param", param_logged(kind, &sent))] {
+        request.insert(key.into(), value);
+    }
+    let request = message_append(&project, request)?;
+    let start = std::time::Instant::now();
+    let reply = match (bind.run)(ctx, &target, &sent) {
+        Ok(answer) => {
+            let said = |key: &str, default: Value| answer.get(key).filter(|one| dmt_base::value::truthy(Some(one))).cloned().unwrap_or(default);
+            json!({ "status": said("status", json!("ok")), "title": said("title", json!("Done")), "content": said("content", json!([])) })
+        }
+        Err(error) => json!({ "status": "error", "title": "Failed", "content": [{ "type": "text", "text": error.message, "tone": "error" }] }),
+    };
+    let mut message = Map::new();
+    for (key, value) in [("role", json!("reply")), ("kind", json!(kind)), ("target", json!(target)), ("thread", request["id"].clone()), ("replyTo", request["id"].clone()), ("elapsedMs", json!(start.elapsed().as_millis() as i64))] {
+        message.insert(key.into(), value);
+    }
+    message.extend(reply.as_object().cloned().unwrap_or_default());
+    let reply = message_append(&project, message)?;
+    Ok(json!({ "request": request, "reply": reply }))
 }
 
 fn whole_number(param: &Value, name: &str, default: i64) -> Result<i64> {

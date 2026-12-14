@@ -16,22 +16,25 @@
 //! report       what an execution did, as a report and as a file (mig_report.py)
 //! diagram      diagrams held and imported, their sources (diagram.py)
 //! order        the migration order of tables (mig_table_order.py)
-//! api_*        the apis: canvas, scope, suggest, plan, exec, diagram
+//! graph        the resources as a graph: what every tool on databases stands on, and the migration's (graph.py)
+//! api_*        the apis: canvas, scope, suggest, plan, exec, diagram; graph (with what the migration gives the
+//!              core: its paths renamed, the message actions of a database, an option-set canvas adopted)
 //! ```
 //!
 //! What python still answers (rust-backend passes it on): a scope imported from a file, a doc page offering its
-//! frontend objects to a diagram source, a plan kept in a file opened as External, a connection of another method
-//! or signed in as a person.
+//! frontend objects to a diagram source, a plan kept in a file opened as External, a connection of another method.
 
 pub mod api_canvas;
 pub mod api_diagram;
 pub mod api_exec;
+pub mod api_graph;
 pub mod api_plan;
 pub mod api_scope;
 pub mod api_suggest;
 pub mod compile;
 pub mod diagram;
 pub mod exec;
+pub mod graph;
 pub mod handler;
 pub mod map;
 pub mod order;
@@ -49,6 +52,7 @@ pub fn api_register(registry: &mut Registry) {
     api_canvas::api_register(registry);
     api_diagram::api_register(registry);
     api_exec::api_register(registry);
+    api_graph::api_register(registry);
     api_plan::api_register(registry);
     api_scope::api_register(registry);
     api_suggest::api_register(registry);

@@ -384,6 +384,17 @@ impl TableOrderStore {
         self.get(store, &order_id)
     }
 
+    /// a migration order given another name
+    pub fn rename(&self, store: &mut Store, order_id: &str, name: &str) -> Result<Value> {
+        let one = self.get(store, order_id)?;
+        let mut body: Map<String, Value> = one.as_object().into_iter().flatten().filter(|(key, _)| !["id", "database"].contains(&key.as_str())).map(|(key, value)| (key.clone(), value.clone())).collect();
+        body.insert("name".into(), json!(name));
+        let path_list = vec![table_order_path(&self.known.id, order_id)];
+        let put = Put { folder: Some(&self.known.partition), lang: "json", name: Some(name), path_list: Some(&path_list), note: "named", mode: PutMode::Version, is_note_exact: false, text: None };
+        store.workspace.put(&mut store.project, KIND_TABLE_ORDER, &key_table_order(&self.known.id, order_id), &Value::Object(body), &put)?;
+        self.get(store, order_id)
+    }
+
     pub fn remove(&self, store: &mut Store, order_id: &str) -> Result<()> {
         self.get(store, order_id)?;
         store.workspace.remove(&key_table_order(&self.known.id, order_id))

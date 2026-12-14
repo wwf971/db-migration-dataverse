@@ -2122,6 +2122,19 @@ class TestMigExec(TestCanvasReading):
     def test_readings_and_canvases(self):
         pass
 
+    @staticmethod
+    def size_put_aside(value):
+        """how large the pack of an execution would be: its run folder says the process of each run, whose number has
+        as many digits as the system gave it (the files are compared with it put aside)"""
+        if isinstance(value, dict):
+            return {key: '<size>' if key == 'size' and 'fileCount' in value else TestMigExec.size_put_aside(one) for key, one in value.items()}
+        if isinstance(value, list):
+            return [TestMigExec.size_put_aside(one) for one in value]
+        return value
+
+    def made_aliased(self, value, made: dict):
+        return self.size_put_aside(super().made_aliased(value, made))
+
     def test_executions(self):
         both = self.both
         example = self.python('mig-plan/list', {})['data']['planList'][0]['id']
@@ -2284,6 +2297,82 @@ class TestDiagram(TestCanvasReading):
         both('diagram/remove', {'id': held})
         both('diagram/remove', {'id': held})
         both('diagram/list', {})
+        self.files_same()
+
+
+class TestGraphAndRename(TestCanvasReading):
+    """a workspace holding an example instance (made by python before it is copied) drawn as graphs by each, its
+    data folders listed, its resources of every kind renamed by their paths, messages sent to its resources, the
+    operators of a value tried: every answer the same and the same files left"""
+
+    def prepare(self) -> None:
+        super().prepare()
+        from dmt.example.build import example_add
+        example_add(self.example.project, 'small')
+
+    def test_readings_and_canvases(self):
+        pass
+
+    @staticmethod
+    def elapsed_put_aside(value):
+        """how long a request took: when each side asked"""
+        if isinstance(value, dict):
+            return {key: '<ms>' if key == 'elapsedMs' else TestGraphAndRename.elapsed_put_aside(one) for key, one in value.items()}
+        if isinstance(value, list):
+            return [TestGraphAndRename.elapsed_put_aside(one) for one in value]
+        return value
+
+    def made_aliased(self, value, made: dict):
+        return self.elapsed_put_aside(super().made_aliased(value, made))
+
+    def files_same(self):
+        """the readings say where their local database lies: in the workspace of each side"""
+        TestScan.files_same(self)
+
+    def graphs(self):
+        for name in ('project/graph', 'check/graph', 'data/folder/list', 'example/list'):
+            self.both(name, {})
+
+    def test_graphs_renames_and_messages(self):
+        both = self.both
+        from dmt.core.project import Project
+        workspace = Project(self.example.root).workspace
+        by_kind = {}
+        for record in workspace.records():
+            by_kind.setdefault(record.get('kind'), []).append(record['key'])
+        example_database = [key for key in by_kind['database'] if key not in ('legacy', 'cloud')]
+        # what the example did not make: a scope, a migration order of each database
+        scope = both('scope/create', {'holder': 'cloud', 'type': 'table', 'name': 'Members', 'itemList': ['new_member', 'new_area']})['data']['scope']
+        both('scope/create', {'holder': self.one, 'type': 'table', 'name': 'Of the plan', 'itemList': ['new_member']})
+        order = both('database/order/run', {'id': 'cloud', 'name': 'All of cloud'})['data']['order']
+        self.graphs()
+        both('api/system/list', {})
+        both('message/action/list', {})
+        both('etl/op/list', {})
+        for step_list, value in (([{'op': 'trim'}, {'op': 'upper'}], '  ab '), ([{'op': 'nothing'}], 1), ([{'op': 'trim'}], 3),
+                                 ([{'op': 'number'}], 'x'), ([{'op': 'format', 'pattern': '{a}-{b}'}], 'v'), ([], None)):
+            both('etl/step/apply', {'stepList': step_list, 'value': value, 'row': {'a': 'A', 'b': 2}})
+        # renamed by their paths, every kind
+        mig_plan = by_kind['mig-plan'][0]
+        canvas = next(one for one in by_kind.get('canvas', []) if one.startswith('cloud.'))
+        for path in ('/connection/legacy-local', '/database/cloud', f'/pool/{by_kind["pool"][0]}', f'/database/cloud/canvas/{canvas.split(".", 2)[2]}',
+                     f'/database/cloud/scope/{scope["id"]}', f'/database/cloud/order/{order["id"]}', f'/mig-plan/{mig_plan}', f'/mig-exec/{by_kind["mig-exec"][0]}',
+                     f'/diagram/{by_kind["diagram"][0]}', f'/check/plan/{self.one}', f'/check/exec/{by_kind["check-exec"][0]}', f'/check/plan/{self.three}/table/nothing',
+                     '/api/local', '/nothing/at/all', '/check-input/plugin/query/x', f'/mig-plan/{mig_plan}/table/nothing', '/database/nobody'):
+            both('resource/rename', {'path': path, 'name': f' Renamed {path.count("/")} '})
+        both('resource/rename', {'path': '/connection/legacy-local', 'name': '  '})
+        self.graphs()
+        # messages sent to resources
+        for kind, target, param in (('connection.test', '/connection/legacy-local', {}), ('connection.test', '/database/cloud', {}), ('nothing', '/connection/legacy-local', {}),
+                                    ('pool.test', f'/pool/{by_kind["pool"][0]}', {}), ('database.scan', f'/database/{example_database[0]}', {'action': 'scan-table-list'}),
+                                    ('database.scan', '/database/cloud', {'action': 'scan-choice-list', 'param': {'scope': 'all', 'columns': True}}),
+                                    ('database.scan', '/database/cloud', {'action': 'nothing'}), ('database.order', '/database/legacy', {'name': 'Of legacy'}),
+                                    ('connection.test', '/connection/nobody', {})):
+            both('message/send', {'kind': kind, 'target': target, 'param': param})
+        both('connection/test', {'id': 'cloud-local'})
+        both('connection/test', {'id': 'nobody'})
+        both('message/list', {})
+        self.graphs()
         self.files_same()
 
 def config_files(root: str, said_root: str) -> dict:

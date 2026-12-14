@@ -13,7 +13,8 @@
 //! ```
 //!
 //! A `Connection` is one account: its file, the secrets typed for it, and the token it was given,
-//! shared by every worker working as that account. Nothing of it is written anywhere.
+//! shared by every worker working as that account. Nothing of it is written anywhere, but where whoever
+//! made it keeps the newest refresh token a sign-in is given (`keep_set`: the app, in its workspace).
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -31,6 +32,8 @@ use dmt_base::value::text_at;
 /// publishes for developing against Dataverse
 const ENTRA_CLIENT_ID_DEFAULT: &str = "51f81489-12ee-4a9e-aaae-a2591f45987d";
 const ENTRA_AUTHORITY_DEFAULT: &str = "https://login.microsoftonline.com";
+/// the discovery service of Dataverse: the environments an account sees
+pub const DISCOVERY_DEFAULT: &str = "https://globaldisco.crm.dynamics.com";
 const TOKEN_TIMEOUT_SEC: u64 = 30;
 /// a token is asked again this long before it expires
 const TOKEN_MARGIN_SEC: u64 = 120;
@@ -62,8 +65,15 @@ impl Stat {
     }
 }
 
+/// where a newer secret Entra gives (its refresh token) is kept: (key, value)
+pub type SecretKeep = Box<dyn Fn(&str, &str) + Send + Sync>;
+
 pub struct Connection {
     pub config: ConnectionConfig,
+    /// where a newer refresh token goes besides this connection; None: nowhere
+    keep: Option<SecretKeep>,
+    /// how a message names signing in, after "sign in": "" (the Migration check execution tool), " (connection/signin)" (the app)
+    signin_said: String,
     secret: Mutex<SecretMap>,
     token: Mutex<Option<(String, Instant)>>,
     pub stat: Stat,
@@ -83,7 +93,14 @@ fn http_client() -> Result<reqwest::blocking::Client, DriverError> {
 impl Connection {
     pub fn new(config: ConnectionConfig, secret: SecretMap) -> Connection {
         let throughput = Throughput::of_option(&config.option);
-        Connection { config, secret: Mutex::new(secret), token: Mutex::new(None), stat: Stat::default(), throughput: Mutex::new(throughput), dop_hint: Mutex::new(None) }
+        Connection { config, keep: None, signin_said: String::new(), secret: Mutex::new(secret), token: Mutex::new(None), stat: Stat::default(), throughput: Mutex::new(throughput), dop_hint: Mutex::new(None) }
+    }
+
+    /// the newest refresh token kept by whoever made the connection too, and how its messages name signing in
+    pub fn keep_set(mut self, keep: SecretKeep, signin_said: &str) -> Connection {
+        self.keep = Some(keep);
+        self.signin_said = signin_said.to_string();
+        self
     }
 
     pub fn throughput(&self) -> Throughput {
@@ -240,13 +257,13 @@ impl Connection {
         Ok(body)
     }
 
-    fn entra_error(body: &Value, what: &str) -> DriverError {
+    fn entra_error(&self, body: &Value, what: &str) -> DriverError {
         let said = Some(text_at(body, "error_description")).filter(|said| !said.is_empty()).unwrap_or(text_at(body, "error"));
         let text = said.split("Trace ID").next().unwrap_or("").trim().to_string();
         let hint = if ["AADSTS50076", "AADSTS50079", "AADSTS50158"].iter().any(|code| text.contains(code)) {
-            " The account asks for a second factor, which a password alone cannot give: sign in instead."
+            format!(" The account asks for a second factor, which a password alone cannot give: sign in instead{}.", self.signin_said)
         } else {
-            ""
+            String::new()
         };
         DriverError { code: text_at(body, "error").to_string(), ..DriverError::new(format!("{what}: {text}{hint}"), 401) }
     }
@@ -265,33 +282,41 @@ impl Connection {
         let body = if let Some(refresh_token) = &refresh_token {
             let body = self.entra_post("token", &[("grant_type", "refresh_token"), ("refresh_token", refresh_token), ("scope", &scope)])?;
             if text_at(&body, "access_token").is_empty() {
-                return Err(Self::entra_error(&body, "the sign-in is no longer valid, sign in again"));
+                return Err(self.entra_error(&body, "the sign-in is no longer valid, sign in again"));
             }
             body
         } else if let (Some(password), false) = (&password, user.is_empty()) {
             let body = self.entra_post("token", &[("grant_type", "password"), ("username", user), ("password", password), ("scope", &scope)])?;
             if text_at(&body, "access_token").is_empty() {
-                return Err(Self::entra_error(&body, "the user and password were refused"));
+                return Err(self.entra_error(&body, "the user and password were refused"));
             }
             body
         } else {
-            return Err(DriverError::new("the connection is not signed in: sign in, or give its user and its password", 401));
+            return Err(DriverError::new(format!("the connection is not signed in: sign in{}, or give its user and its password", self.signin_said), 401));
         };
         let newest = text_at(&body, "refresh_token");
         if !newest.is_empty() && Some(newest) != refresh_token.as_deref() {
             if let Ok(mut map) = self.secret.lock() {
                 map.insert("refreshToken".into(), newest.to_string());
             }
+            if let Some(keep) = &self.keep {
+                keep("refreshToken", newest);
+            }
         }
         Ok(body)
     }
 
-    /// the device code flow, started: a code the person types on Microsoft's page
+    /// the device code flow, started for the database of the connection: a code the person types on Microsoft's page
     pub fn signin_start(&self) -> Result<Value, DriverError> {
-        let scope = Self::entra_scope(&self.config.url);
+        self.signin_start_for(&self.config.url)
+    }
+
+    /// the device code flow, started for a resource (a database, the discovery service)
+    pub fn signin_start_for(&self, resource: &str) -> Result<Value, DriverError> {
+        let scope = Self::entra_scope(resource);
         let body = self.entra_post("devicecode", &[("scope", &scope)])?;
         if text_at(&body, "device_code").is_empty() {
-            return Err(Self::entra_error(&body, "the sign-in could not be started"));
+            return Err(self.entra_error(&body, "the sign-in could not be started"));
         }
         let verification = Some(text_at(&body, "verification_uri")).filter(|said| !said.is_empty()).unwrap_or(text_at(&body, "verification_url"));
         Ok(json!({
@@ -303,12 +328,17 @@ impl Connection {
 
     /// false while the person has not finished; true once they have, the refresh token kept
     pub fn signin_poll(&self, device_code: &str) -> Result<bool, DriverError> {
+        Ok(self.signin_poll_body(device_code)?.is_some())
+    }
+
+    /// None while the person has not finished; the tokens once they have, the refresh token kept by the connection
+    pub fn signin_poll_body(&self, device_code: &str) -> Result<Option<Value>, DriverError> {
         let body = self.entra_post("token", &[("grant_type", "urn:ietf:params:oauth:grant-type:device_code"), ("device_code", device_code)])?;
         if matches!(text_at(&body, "error"), "authorization_pending" | "slow_down") {
-            return Ok(false);
+            return Ok(None);
         }
         if text_at(&body, "access_token").is_empty() {
-            return Err(Self::entra_error(&body, "the sign-in did not finish"));
+            return Err(self.entra_error(&body, "the sign-in did not finish"));
         }
         if let Ok(mut map) = self.secret.lock() {
             map.insert("refreshToken".into(), text_at(&body, "refresh_token").to_string());
@@ -317,8 +347,80 @@ impl Connection {
         if let Ok(mut token) = self.token.lock() {
             *token = Some((text_at(&body, "access_token").to_string(), Instant::now() + Duration::from_secs_f64(expires_in.max(0.0))));
         }
-        Ok(true)
+        Ok(Some(body))
     }
+
+    /// the environments the account sees, asked of the discovery service of Dataverse, by their names:
+    /// [{ id, organizationId, name, uniqueName, url, region, version }]
+    pub fn environment_list(&self) -> Result<Vec<Value>, DriverError> {
+        let discovery = Some(text_at(&self.config.auth, "discovery")).filter(|said| !said.is_empty()).unwrap_or(DISCOVERY_DEFAULT).trim_end_matches('/').to_string();
+        let token = text_at(&self.entra_token(&discovery)?, "access_token").to_string();
+        let answer = http_client()?
+            .get(format!("{discovery}/api/discovery/v2.0/Instances"))
+            .header("Authorization", format!("Bearer {token}"))
+            .header("Accept", "application/json")
+            .send()
+            .map_err(|error| DriverError::transient(format!("the discovery service could not be reached: {error}"), 0))?;
+        let status = answer.status().as_u16();
+        let text = answer.text().unwrap_or_default();
+        if status != 200 {
+            return Err(DriverError::new(format!("the discovery service refused ({status}): {}", text.chars().take(300).collect::<String>()), status));
+        }
+        let body: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({}));
+        let said = |one: &Value, key_list: &[&str]| key_list.iter().map(|key| text_at(one, key)).find(|said| !said.is_empty()).unwrap_or("").to_string();
+        let mut out: Vec<Value> = body.get("value").and_then(Value::as_array).into_iter().flatten()
+            .map(|one| json!({
+                "id": said(one, &["EnvironmentId"]), "organizationId": said(one, &["Id"]), "name": said(one, &["FriendlyName", "UniqueName"]),
+                "uniqueName": said(one, &["UniqueName"]), "url": said(one, &["ApiUrl", "Url"]).trim_end_matches('/'), "region": said(one, &["Region"]), "version": said(one, &["Version"]),
+            }))
+            .collect();
+        out.sort_by_key(|one| text_at(one, "name").to_lowercase());
+        Ok(out)
+    }
+}
+
+/// the id of an environment (or of an organization) where a connection names one instead of the url of its
+/// database: the id alone, or the address of the environment in the maker portal
+/// (https://make.powerapps.com/environments/{id}/…, the admin center's the same). "" for the url of a database
+pub fn environment_hint_of(url: &str) -> String {
+    let text = url.trim().to_lowercase();
+    let id_at = |rest: &str| -> Option<usize> {
+        let rest_id = rest.strip_prefix("default-").unwrap_or(rest);
+        let skip = rest.len() - rest_id.len();
+        guid_is_prefix(rest_id).then_some(skip + 36)
+    };
+    if id_at(&text) == Some(text.len()) {
+        return text;
+    }
+    let mut from = 0;
+    while let Some(found) = text[from..].find("/environment") {
+        let start = from + found + "/environment".len();
+        let rest = text[start..].strip_prefix('s').unwrap_or(&text[start..]);
+        if let Some(rest) = rest.strip_prefix('/') {
+            if let Some(length) = id_at(rest) {
+                return rest[..length].to_string();
+            }
+        }
+        from = start;
+    }
+    String::new()
+}
+
+/// whether a text starts with a GUID (8-4-4-4-12 hexadecimal digits)
+fn guid_is_prefix(text: &str) -> bool {
+    let byte_list = text.as_bytes();
+    byte_list.len() >= 36
+        && byte_list[..36].iter().enumerate().all(|(index, byte)| if [8, 13, 18, 23].contains(&index) { *byte == b'-' } else { byte.is_ascii_hexdigit() })
+}
+
+/// the environment of an id: of the environment, or of its organization
+pub fn environment_find(environment_list: &[Value], hint: &str) -> Result<Value, DriverError> {
+    let hint = hint.to_lowercase();
+    if let Some(found) = environment_list.iter().find(|one| text_at(one, "id").to_lowercase() == hint || text_at(one, "organizationId").to_lowercase() == hint) {
+        return Ok(found.clone());
+    }
+    let name_list = environment_list.iter().take(12).map(|one| format!("{} ({})", text_at(one, "name"), text_at(one, "id"))).collect::<Vec<_>>().join(", ");
+    Err(DriverError::new(format!("the account sees no environment {hint}. It sees: {}", if name_list.is_empty() { "none" } else { &name_list }), 404))
 }
 
 // ---------- ntlm: the messages of its handshake

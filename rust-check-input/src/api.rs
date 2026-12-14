@@ -30,6 +30,7 @@ macro_rules! entry {
 }
 
 pub fn api_register(registry: &mut Registry) {
+    dmt_core::hook::rename_add("check-input", rename);
     let list = [
         entry!("check-input/workspace", "the input workspace: the folder Migration check input keeps everything in, apart from every other workspace; made the first time it is asked for", false, [], api_workspace),
         entry!("check-input/format", "the format of the resources of the input tool: its name, its kinds, and the values each of its lists holds", false, [], api_format),
@@ -70,6 +71,30 @@ pub fn api_register(registry: &mut Registry) {
 
 fn store_of(ctx: &ApiContext) -> Result<InputStore> {
     InputStore::open(project_of(ctx.project_root.as_deref())?)
+}
+
+/// a path of Migration check input given another name (dmt/core/resource_rename.py): an action a versioned plan
+/// holds (its name in the latest version of the plan), a resource (its name in its file, and where the others
+/// name it). Ok(false) when it is not one
+fn rename(ctx: &ApiContext, part: &[String], name: &str) -> Result<bool> {
+    match part.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["check-input", "versioned-plan", plan, "action", action] => {
+            let mut store = store_of(ctx)?;
+            let mut body = store.versioned_latest(plan)?;
+            let Some(found) = body.get_mut("actionList").and_then(Value::as_array_mut).and_then(|list| list.iter_mut().find(|one| one.get("id").and_then(Value::as_str) == Some(action))) else {
+                return Err(not_found(format!("the plan holds no action {action} in its latest version")));
+            };
+            found["name"] = json!(name);
+            store.versioned_write_latest(plan, &body)?;
+        }
+        ["check-input", kind, id] => {
+            let mut store = store_of(ctx)?;
+            let resource = store.update(kind, id, &json!({ "name": name }))?;
+            store.name_follow(kind, id, &name_shown(&resource))?;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 fn text_may(param: &Value, name: &str) -> Result<String> {

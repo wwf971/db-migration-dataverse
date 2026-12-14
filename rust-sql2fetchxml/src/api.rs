@@ -15,6 +15,7 @@ use crate::store::QueryStore;
 use crate::translate::{NoLookup, sql_translate};
 
 pub fn api_register(registry: &mut Registry) {
+    dmt_core::hook::rename_add("sql2fetchxml", rename);
     let list = [
         ApiEntry {
             name: "sql2fetchxml/translate",
@@ -376,6 +377,19 @@ fn api_tsql2javascript_zip(ctx: &ApiContext, param: &Value) -> Result<Value> {
 
 fn store_of(ctx: &ApiContext) -> Result<QueryStore> {
     Ok(QueryStore::open(project_of(ctx.project_root.as_deref())?))
+}
+
+/// a query, a T-SQL text or a group given another name by its path (dmt/core/resource_rename.py): Ok(false)
+/// when the path is not one of them
+fn rename(ctx: &ApiContext, part: &[String], name: &str) -> Result<bool> {
+    let patch: serde_json::Map<String, Value> = [("name".to_string(), Value::String(name.to_string()))].into_iter().collect();
+    match part.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["sql2fetchxml", "query", id] => drop(store_of(ctx)?.query_update(id, &patch)?),
+        ["sql2fetchxml", "tsql", id] => drop(store_of(ctx)?.tsql_update(id, &patch)?),
+        ["sql2fetchxml", "group", id] => drop(store_of(ctx)?.group_update(id, &patch)?),
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 /// a parameter of text that may be left out or null: None then
