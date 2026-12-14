@@ -146,11 +146,14 @@ pub struct Put<'a> {
     pub mode: PutMode,
     /// the note of a version made is the one given, even empty (else a word of the tool: made, changed)
     pub is_note_exact: bool,
+    /// the text written, when the data is written otherwise than its language writes it (a large reading as
+    /// compact JSON); None: as its language writes the data
+    pub text: Option<&'a str>,
 }
 
 impl Default for Put<'_> {
     fn default() -> Self {
-        Put { folder: None, lang: "yaml", name: None, path_list: None, note: "", mode: PutMode::Version, is_note_exact: false }
+        Put { folder: None, lang: "yaml", name: None, path_list: None, note: "", mode: PutMode::Version, is_note_exact: false, text: None }
     }
 }
 
@@ -309,7 +312,10 @@ impl Workspace {
     /// its text changed (mode version) or its head rewritten where it is (mode in-place). Answers
     /// { key, versionId, isChanged }. What it names must lie in its own folder while either is an example
     pub fn put(&mut self, project: &mut Project, kind: &str, key: &str, data: &Value, put: &Put) -> Result<Value> {
-        let text = text_of(data, put.lang);
+        let text = match put.text {
+            Some(text) => text.to_string(),
+            None => text_of(data, put.lang),
+        };
         let before = self.record(key).cloned();
         let folder = match &before {
             Some(record) => record.folder.clone(),
@@ -428,6 +434,17 @@ impl Workspace {
     pub fn head_set(&mut self, key: &str, version_id: &str) -> Result<()> {
         self.object_of_write(key)?.version_head_set(key, version_id).map_err(core_error)?;
         self.reread()
+    }
+
+    /// a version of an item removed for good (never its head, never its only one)
+    pub fn version_remove(&mut self, key: &str, version_id: &str) -> Result<()> {
+        self.object_of_write(key)?.version_remove(key, version_id).map_err(core_error)?;
+        self.reread()
+    }
+
+    /// the name of the workspace object as its entry says it (the name of the project when it was made)
+    pub fn object_name(&self) -> String {
+        self.object.as_ref().and_then(|object| object.entry().ok()).map(|entry| entry.name).unwrap_or_else(|| self.name.clone())
     }
 
     /// a version of an item kept as it was (locked: never rewritten in place, never removed), or no longer

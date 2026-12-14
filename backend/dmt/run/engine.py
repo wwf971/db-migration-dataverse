@@ -367,7 +367,7 @@ class Engine:
                         state.task(step['id'], task['id'])
                     step_started_count += 1
                 # tasks to run: while a step of every run is not done again, only its tasks
-                gate = self._gate_of(state)
+                gate = self._gate_of(state, allowed, step_limit is None or step_started_count < int(step_limit))
                 slot = max_concurrency - len(in_flight)
                 if slot > 0:
                     for step in self.step_list:
@@ -441,9 +441,16 @@ class Engine:
             except Exception:
                 pass
 
-    def _gate_of(self, state) -> set:
-        """the steps of every run not done again yet, with what they depend on: only these run"""
-        out, todo = set(), [step_id for step_id in self.reopen_list if state.step(step_id)['status'] != 'done']
+    def _gate_of(self, state, allowed: Optional[set] = None, is_start_left: bool = True) -> set:
+        """the steps of every run not done again yet, with what they depend on: only these run. One this run will
+        not start (out of its scope: allowed, or past its limit of steps: is_start_left) holds nothing back, else
+        a step it started would wait for it for ever"""
+        def is_held(step_id: str) -> bool:
+            status = state.step(step_id)['status']
+            if status == 'running':
+                return True
+            return status != 'done' and is_start_left and (allowed is None or step_id in allowed)
+        out, todo = set(), [step_id for step_id in self.reopen_list if is_held(step_id)]
         while todo:
             one = todo.pop()
             if one in out or one not in self.step_by_id:

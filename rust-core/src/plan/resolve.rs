@@ -91,6 +91,9 @@ pub struct TableResolver<'a> {
     /// the user being resolved (who meets an abnormality): { id, name, expect, effect, param, logical, tableId }
     pub now: Map<String, Value>,
     pub left_out_why: String,
+    /// tables of a database known otherwise than by its reading, as a kind of plan knows them (a check plan,
+    /// through the migration plans it is given): [{ database, plan, planName, side, tableList }], in order
+    pub elsewhere: Vec<Value>,
 }
 
 impl<'a> TableResolver<'a> {
@@ -116,6 +119,7 @@ impl<'a> TableResolver<'a> {
             param_unrunnable: Map::new(),
             now: Map::new(),
             left_out_why: String::new(),
+            elsewhere: Vec::new(),
         };
         out.tables_set(table_list, choice_list);
         out
@@ -252,23 +256,65 @@ impl<'a> TableResolver<'a> {
         self.definition_by[param_id].clone()
     }
 
-    /// What is of concern of a database parameter: its definitions narrowed by its scopes. A parameter naming
-    /// a scope is not resolved here yet (resolve.rs of rust-check passes it on)
+    /// What is of concern of a database parameter: its definitions narrowed by the scopes it names (rust-core
+    /// `scope.rs` reading_scoped). A scope that is gone, or keeps nothing, narrows nothing: said (lostList),
+    /// never an empty side
     pub fn reading(&mut self, param_id: &str) -> Option<Value> {
         if !self.reading_by.contains_key(param_id) {
+            let param = self.param_by_id.get(param_id).cloned().unwrap_or(Value::Null);
             let found = self.definition(param_id).map(|read| {
-                let schema = read["schema"].clone();
-                let table_count = list_at(&schema, "tableList").len();
-                let choice_count = list_at(&schema, "choiceList").len();
-                let mut out = read.as_object().cloned().unwrap_or_default();
-                out.insert("concern".into(), json!({ "tableTotal": table_count, "choiceTotal": choice_count, "tableCount": table_count, "choiceCount": choice_count }));
-                out.insert("problemList".into(), json!([]));
-                out.insert("lostList".into(), json!([]));
-                Value::Object(out)
+                let table_ref = param.get("tableScope").filter(|one| truthy(Some(one))).cloned();
+                let choice_ref = param.get("choiceScope").filter(|one| truthy(Some(one))).cloned();
+                if table_ref.is_none() && choice_ref.is_none() {
+                    let schema = read["schema"].clone();
+                    let table_count = list_at(&schema, "tableList").len();
+                    let choice_count = list_at(&schema, "choiceList").len();
+                    let mut out = read.as_object().cloned().unwrap_or_default();
+                    out.insert("concern".into(), json!({ "tableTotal": table_count, "choiceTotal": choice_count, "tableCount": table_count, "choiceCount": choice_count }));
+                    out.insert("problemList".into(), json!([]));
+                    out.insert("lostList".into(), json!([]));
+                    return Value::Object(out);
+                }
+                self.reading_scoped(&read, table_ref, choice_ref)
             });
             self.reading_by.insert(param_id.to_string(), found);
         }
         self.reading_by[param_id].clone()
+    }
+
+    fn reading_scoped(&self, read: &Value, mut table_ref: Option<Value>, choice_ref: Option<Value>) -> Value {
+        let scoped = |table: Option<&Value>, choice: Option<&Value>| -> Value {
+            crate::scope::reading_scoped(self.store, read, table, choice).unwrap_or_else(|error| {
+                let mut out = read.as_object().cloned().unwrap_or_default();
+                out.insert("concern".into(), json!({}));
+                out.insert("problemList".into(), json!([{ "level": "error", "message": error.message }]));
+                Value::Object(out)
+            })
+        };
+        let has_error = |one: &Value| list_at(one, "problemList").iter().any(|each| text_at(each, "level") == "error");
+        let mut found = scoped(table_ref.as_ref(), choice_ref.as_ref());
+        let mut lost: Vec<(&str, Value)> = Vec::new();
+        if has_error(&found) {
+            if let Some(reference) = table_ref.clone().filter(|reference| has_error(&scoped(Some(reference), None))) {
+                lost.push(("tableScope", reference));
+                table_ref = None;
+                found = scoped(None, choice_ref.as_ref());
+            }
+            if let Some(reference) = choice_ref.clone().filter(|_| has_error(&found)) {
+                lost.push(("choiceScope", reference));
+                found = scoped(table_ref.as_ref(), None);
+            }
+        }
+        for (key, reference) in &lost {
+            let mut said = reference.as_object().cloned().unwrap_or_default();
+            said.insert("isMissing".into(), json!(true));
+            if !found.get("concern").is_some_and(Value::is_object) {
+                found["concern"] = json!({});
+            }
+            found["concern"][*key] = Value::Object(said);
+        }
+        found["lostList"] = json!(lost.iter().map(|(key, reference)| json!([key, reference])).collect::<Vec<_>>());
+        found
     }
 
     fn reading_has_table(&mut self, param_id: &str, logical: &str) -> Option<bool> {
@@ -323,6 +369,23 @@ impl<'a> TableResolver<'a> {
                 one.insert("reading".into(), Value::Object(read_said));
                 one.insert("planTable".into(), json!({ "tableCount": self.tables.of_param(&pid).len(), "choiceCount": self.choice_list_of(&pid).len() }));
                 one.insert("concern".into(), reading.as_ref().and_then(|one| one.get("concern")).filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!({ "tableCount": 0, "tableTotal": 0, "choiceCount": 0, "choiceTotal": 0 })));
+                for pair in reading.as_ref().map(|one| list_at(one, "lostList").to_vec()).unwrap_or_default() {
+                    let key = text_of(&pair[0]);
+                    let reference = &pair[1];
+                    let word = if key == "tableScope" { "tables" } else { "option sets" };
+                    let said = abnormal(
+                        "scope-missing",
+                        "none",
+                        &format!("the scope of its {word} of concern is gone or keeps nothing: it narrows nothing"),
+                        vec![("param", json!(pid)), ("scope", reference.get("scope").cloned().unwrap_or(Value::Null)), ("expected", reference.clone())],
+                    );
+                    self.abnormal_add(said, &where_said);
+                }
+                for said in reading.as_ref().map(|one| list_at(one, "problemList").to_vec()).unwrap_or_default() {
+                    let level = text_at(&said, "level");
+                    let level = if level == "error" { "warning" } else { level };
+                    self.problem(level, &where_said, text_at(&said, "message"), vec![]);
+                }
             } else if !other(self, &param, &mut one, &where_said) {
                 self.problem("error", &where_said, &format!("a parameter is one of {}", super::table::python_list(type_list)), vec![]);
             }
@@ -409,6 +472,24 @@ impl<'a> TableResolver<'a> {
             "versionCount": list_at(&table, "versionList").len(), "from": table.get("from"),
         });
         Some((info, definition))
+    }
+
+    /// a table of a database known otherwise than by its reading (elsewhere): its latest version, said where it
+    /// came from; None when nothing knows it
+    pub fn table_elsewhere(&self, database_id: &str, logical: &str) -> Option<(Value, Value)> {
+        for one in &self.elsewhere {
+            if text_at(one, "database") != database_id {
+                continue;
+            }
+            let tables = PlanTableSet::new(list_at(one, "tableList"));
+            if let Some(found) = tables.find(text_at(one, "side"), logical) {
+                let latest = version_latest(found);
+                let from = json!({ "kind": "mig-plan", "plan": one["plan"], "planName": one["planName"], "table": found["id"], "tableName": table_label(found, Some(latest)),
+                                   "version": latest["number"], "time": crate::ids::time_now() });
+                return Some((latest["definition"].clone(), from));
+            }
+        }
+        None
     }
 
     /// a table of the plan assumed to be in a parameter, found by its logical name: the table a lookup refers to
@@ -520,7 +601,7 @@ impl<'a> TableResolver<'a> {
                 let said: Vec<String> = change_list
                     .iter()
                     .map(|one| {
-                        let or_none = |value: &Value| if truthy(Some(value)) { text_of(value) } else { "none".into() };
+                        let or_none = |value: &Value| if truthy(Some(value)) { dmt_base::value::py_str(value) } else { "none".into() };
                         format!("its {} {} → {}", text_at(one, "key"), or_none(&one["expected"]), or_none(&one["found"]))
                     })
                     .collect();

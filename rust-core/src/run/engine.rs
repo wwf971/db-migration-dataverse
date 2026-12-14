@@ -267,6 +267,11 @@ impl Engine {
         Engine { instance, step_list, handler_by_kind, option, scope, reopen_list, run_start: Map::new(), ctx, run_start_hook: None, stat_of: None, close_list: Vec::new() }
     }
 
+    /// what the start of every run says besides (python's run_start): what the run is bound to
+    pub fn run_start_set(&mut self, data: Map<String, Value>) {
+        self.run_start = data;
+    }
+
     /// the handlers of the kinds of step, given once what they need of the run is made (its context)
     pub fn handler_set(&mut self, handler_by_kind: HashMap<String, Arc<dyn StepHandler>>) {
         self.handler_by_kind = handler_by_kind;
@@ -420,9 +425,16 @@ impl Engine {
     }
 
     /// the steps of every run not done again yet, with what they depend on: only these run
-    fn gate_of(&self, state: &InstanceState) -> HashSet<String> {
+    /// the steps of every run not done again yet, with what they depend on: only these run. One this run will not
+    /// start (out of its scope: allowed, or past its limit of steps: is_start_left) holds nothing back, else a step
+    /// it started would wait for it for ever
+    fn gate_of(&self, state: &InstanceState, allowed: Option<&HashSet<String>>, is_start_left: bool) -> HashSet<String> {
         let mut out = HashSet::new();
-        let mut todo: Vec<String> = self.reopen_list.iter().filter(|one| state.step_status(one) != "done").cloned().collect();
+        let is_held = |one: &String| {
+            let status = state.step_status(one);
+            status == "running" || (status != "done" && is_start_left && allowed.is_none_or(|allowed| allowed.contains(one)))
+        };
+        let mut todo: Vec<String> = self.reopen_list.iter().filter(|one| is_held(one)).cloned().collect();
         while let Some(one) = todo.pop() {
             if out.contains(&one) {
                 continue;
@@ -582,7 +594,7 @@ impl Engine {
                     step_started_count += 1;
                 }
                 // tasks to run: while a step of every run is not done again, only its tasks
-                let gate = self.gate_of(&state);
+                let gate = self.gate_of(&state, allowed.as_ref(), step_limit.is_none_or(|limit| step_started_count < limit));
                 let mut slot = max_concurrency.saturating_sub(in_flight.len());
                 if slot > 0 {
                     for step in self.step_list.clone() {
@@ -795,5 +807,41 @@ mod tests {
         assert!(event_list.iter().all(|event| event["runId"].is_string()));
         assert!(!folder.join("run.lock").exists());
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// a run in a scope ends once its scope is reached: a step of every run it will not start holds nothing back
+    #[test]
+    fn a_run_in_a_scope_ends_however_its_step_of_every_run_lies() {
+        let step_list = vec![
+            json!({ "id": "connect", "kind": "count", "dependsOn": [] }),
+            json!({ "id": "account", "kind": "count", "dependsOn": ["connect"], "isPerRun": true }),
+            json!({ "id": "table", "kind": "count", "dependsOn": ["connect"] }),
+            json!({ "id": "record", "kind": "count", "dependsOn": ["table", "account"] }),
+        ];
+        let run_with = |folder: &std::path::Path, scope: Value| {
+            let handler: Arc<dyn StepHandler> = Arc::new(Count { failing: AtomicUsize::new(0) });
+            let mut engine = Engine::new(Instance::new(folder), step_list.clone(), HashMap::from([("count".to_string(), handler)]), json!({ "maxConcurrency": 1 }), scope, vec!["account".into()], None);
+            let (send, receive) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = send.send(engine.run().map(|end| end.reason));
+            });
+            receive.recv_timeout(std::time::Duration::from_secs(20)).expect("the run in a scope never ended").unwrap()
+        };
+        let done_list = |folder: &std::path::Path| {
+            let state = Instance::new(folder).state();
+            let mut out: Vec<String> = state.step_by_id.iter().filter(|(_, step)| step["status"] == "done").map(|(id, _)| id.clone()).collect();
+            out.sort();
+            out
+        };
+        for (name, scope, done) in [("until", json!({ "untilStep": "table" }), vec!["connect", "table"]), ("limit", json!({ "stepLimit": 2 }), vec!["account", "connect"])] {
+            let folder = std::env::temp_dir().join(format!("dmt-engine-scope-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            assert_eq!(run_with(&folder, scope), "scope");
+            assert_eq!(done_list(&folder), done);
+            assert_eq!(run_with(&folder, json!({})), "completed");
+            assert_eq!(done_list(&folder), vec!["account", "connect", "record", "table"]);
+            let _ = std::fs::remove_dir_all(&folder);
+        }
     }
 }

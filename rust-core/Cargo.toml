@@ -19,6 +19,8 @@ serde_json.workspace = true
 sha1.workspace = true
 # names compared as python compares them (suggest.rs): NFKC
 unicode-normalization.workspace = true
+# a database reached (connect.rs): the drivers of rust-common
+dmt-driver.workspace = true
 # react-doc's files: the workspace object, the config object (react-doc-core-rust, doc/core_embed.md there)
 react-doc-core.workspace = true
 

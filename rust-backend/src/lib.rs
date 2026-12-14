@@ -23,7 +23,7 @@ pub mod python;
 pub mod serve;
 
 /// A run of an execution in this process, when the program was started to do it: `--dmt-run check-exec run
-/// {id} --project {root}`, what a detached run starts (this executable, the command line `dmt` or the
+/// {id} --project {root}` (or mig-exec), what a detached run starts (this executable, the command line `dmt` or the
 /// window). None when it was not started so. Answers the code the process ends with
 pub fn run_command(arg_list: &[String]) -> Option<i32> {
     if arg_list.first().map(String::as_str) != Some("--dmt-run") {
@@ -33,8 +33,12 @@ pub fn run_command(arg_list: &[String]) -> Option<i32> {
     let root = option("--project").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     Some(match (arg_list.get(1).map(String::as_str), arg_list.get(2).map(String::as_str), arg_list.get(3)) {
         (Some("check-exec"), Some("run"), Some(id)) => dmt_check_tool::run_here(&root, id),
+        (Some("mig-exec"), Some("run"), Some(id)) => {
+            let limit = option("--action-limit").and_then(|one| one.parse::<i64>().ok());
+            dmt_migration::run_here(&root, id, option("--until-action").as_deref(), limit)
+        }
         _ => {
-            eprintln!("--dmt-run check-exec run <id> --project <root>");
+            eprintln!("--dmt-run check-exec | mig-exec run <id> --project <root>");
             2
         }
     })

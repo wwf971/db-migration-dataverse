@@ -5,19 +5,17 @@
 //! batch: a trial.
 
 use serde_json::{Map, Value, json};
-use std::sync::Arc;
 
-use dmt_base::error::{Result, external, invalid};
+use dmt_base::error::{Result, invalid};
 use dmt_base::value::{list_at, text_at, text_of, truthy};
 use dmt_check::action::{TargetIndex, id_list_cut, source_cut, target_index_build};
-use dmt_core::api::pass_on;
 use dmt_core::plan::take::sides_take;
 use dmt_core::resource::Store;
 use dmt_driver::Stop;
 use dmt_driver::webapi::Driver;
 
 use crate::action::action_check;
-use crate::exec::{batch_execute, batch_list_of, connection_of, index_file_of};
+use crate::exec::{batch_execute, batch_list_of, index_file_of};
 use crate::plan::{document_of, option_resolve, param_check_list};
 use crate::receipt::receipt_build;
 use crate::resolve::PlanResolver;
@@ -66,17 +64,7 @@ fn driver_of_param(store: &Store, param: &Value, stop: &Stop) -> Result<Driver> 
     } else {
         param.get("connection").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default()
     };
-    let raw = store.connection_raw(&connection_id)?;
-    let method = raw.get("method").map(text_of).filter(|one| !one.is_empty()).unwrap_or_else(|| "webapi".into());
-    let auth = raw.get("auth").map(|auth| text_at(auth, "kind").to_string()).unwrap_or_default();
-    if method != "local" && method != "webapi" {
-        return Err(pass_on(format!("a connection of the method {method}")));
-    }
-    if method == "webapi" && auth == "entra-user" {
-        return Err(pass_on("a connection signed in as a person (entra-user): its tokens are python's"));
-    }
-    let connection = Arc::new(connection_of(store, &connection_id)?);
-    Driver::new(connection, stop.clone()).map_err(|error| external(format!("the connection {connection_id} cannot be opened: {}", error.message)))
+    dmt_core::connect::driver_of_connection(store, &connection_id, stop)
 }
 
 /// An action run as the function it is: prepared, every batch done one after the other, its receipt answered,

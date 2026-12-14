@@ -12,4 +12,5 @@ dmt-check.workspace = true
 dmt-driver.workspace = true
 dmt-logic.workspace = true
 dmt-etl.workspace = true
+dmt-migration.workspace = true
 regex.workspace = true

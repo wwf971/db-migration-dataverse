@@ -5,6 +5,7 @@
 use serde_json::{Map, Value, json};
 
 use dmt_base::error::{Result, invalid, not_found};
+use dmt_core::plan::table::python_str;
 use dmt_base::value::{list_at, text_at, text_of, truthy};
 use dmt_core::ids::id_new;
 use dmt_core::plan::document::PlanDocument;
@@ -16,9 +17,9 @@ use dmt_logic as logic;
 
 use crate::depend::expect_update;
 use crate::plan::{option_resolve, plan_get, plan_open, plan_resolve};
-use crate::resolve::{ACTION_KIND_LIST, PlanResolver, resolvable_check};
+use crate::resolve::{ACTION_KIND_LIST, MigSaved, PARAM_MIG_PLAN, PlanResolver};
 use crate::rowset::row_set_check;
-use crate::rule::{identify_check, rule_check, rule_list_propose};
+use crate::rule::{identify_check, identify_of_table_map, rule_check, rule_list_of_table_map, rule_list_propose};
 
 const RULE_FROM_LIST: [&str; 2] = ["inline", "table-map"];
 
@@ -142,8 +143,15 @@ pub fn action_write(data: &mut Value, resolver: &mut PlanResolver, aid: &str, ac
             written.insert(key.clone(), value.clone());
         }
     }
+    // the rules an action taking them from a table map means: what it names
+    let mut rule_list = None;
+    if action.get("column").is_some_and(|said| text_at(said, "from") == "table-map") && !table_by["source"].is_null() && !table_by["target"].is_null() {
+        if let Some((mig, view)) = resolver.table_map(&action["column"], "action") {
+            rule_list = Some(rule_list_of_table_map(&view, &table_by["source"], &table_by["target"], &mig.view_by_target(), &python_str(action["column"].get("param"))).0);
+        }
+    }
     let expect_before = before.as_ref().unwrap_or(&action).get("expect").cloned();
-    let expect = expect_update(expect_before.as_ref(), &Value::Object(written.clone()), &table_by, None, is_accepted);
+    let expect = expect_update(expect_before.as_ref(), &Value::Object(written.clone()), &table_by, rule_list.as_deref(), is_accepted);
     written.insert("expect".into(), expect);
     let written = Value::Object(written);
     let mut action_list = list_at(data, "actionList").to_vec();
@@ -163,25 +171,39 @@ pub fn action_write(data: &mut Value, resolver: &mut PlanResolver, aid: &str, ac
 /// the columns left out when the columns of two tables are matched: what is said, else the config of the
 /// workspace, else the default
 fn column_exclude_list(store: &Store, said: Option<&Value>) -> Result<Vec<String>> {
-    if let Some(said) = said.filter(|one| !one.is_null()) {
-        let Some(list) = said.as_array().filter(|list| list.iter().all(Value::is_string)) else {
-            return Err(invalid("the columns left out are a list of logical or display names"));
-        };
-        return Ok(list.iter().map(|one| text_of(one).trim().to_string()).filter(|one| !one.is_empty()).collect());
-    }
-    let mut project = store.project.clone();
-    if let Ok(config) = dmt_core::app_config::AppConfig::open(&mut project).and_then(|config| config.get()) {
-        if let Some(Value::Array(list)) = config.get("value").and_then(|value| value.get("check.columnMatchExcludeList")) {
-            return Ok(list.iter().map(text_of).collect());
-        }
-    }
-    Ok(crate::rule::EXCLUDE_DEFAULT.iter().map(|one| one.to_string()).collect())
+    dmt_core::suggest::column_exclude_list(&store.project, said)
 }
 
-fn action_add_into(store: &Store, data: &mut Value, resolver: &mut PlanResolver, add: &Value) -> Result<Vec<String>> {
+pub(crate) fn action_add_into(store: &Store, data: &mut Value, resolver: &mut PlanResolver, add: &Value) -> Result<Vec<String>> {
     let mut made: Vec<(String, Value)> = Vec::new();
     if text_at(add, "from") == "table-map" {
-        return Err(dmt_core::api::pass_on("actions taken from the table maps of a migration plan"));
+        let param_id = add.get("param").filter(|one| truthy(Some(one))).map(python_str_of).unwrap_or_default();
+        let param = list_at(data, "paramList").iter().find(|one| text_at(one, "id") == param_id && text_at(one, "type") == PARAM_MIG_PLAN).cloned();
+        let Some(plan_id) = param.as_ref().and_then(|one| one.get("plan")).filter(|one| truthy(Some(one))).map(text_of) else {
+            return Err(invalid(format!("the plan has no migration plan parameter {param_id} bound to a migration plan")));
+        };
+        let mig = MigSaved::open(store, &plan_id)?;
+        let side_source = database_param_of(data, &mig.database_of("source"), "source");
+        let side_target = database_param_of(data, &mig.database_of("target"), "target");
+        for (key, found) in [("source", &side_source), ("target", &side_target)] {
+            if found.is_none() {
+                return Err(invalid(format!("the plan has no database parameter of the {key} of the migration plan {}: add it first", mig.name)));
+            }
+        }
+        for map_id in add.get("mapList").and_then(Value::as_array).into_iter().flatten().map(python_str_of) {
+            let view = mig.view_of(&map_id).cloned().ok_or_else(|| not_found(format!("the migration plan has no table map {map_id}")))?;
+            let label = view.get("name").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_else(|| map_id.clone());
+            if !truthy(view.get("target")) || truthy(view.get("isSkipped")) {
+                return Err(invalid(format!("{label} is not migrated by the migration plan: there is nothing to check it against")));
+            }
+            if Some(text_at(&view, "match")).filter(|one| !one.is_empty()).unwrap_or("guid") == "pair" {
+                return Err(invalid(format!("{label}: the rows of an N:N relationship are not checked yet")));
+            }
+            let reference = json!({ "from": "table-map", "param": param_id, "map": map_id });
+            let action = json!({ "kind": "row-compare", "name": "", "source": { "param": side_source, "table": view["source"] }, "target": { "param": side_target, "table": view["target"] },
+                                 "identify": reference, "column": reference });
+            made.push((id_new(), sides_take(data, &mut resolver.base, &action, false)?));
+        }
     } else if truthy(add.get("action")) {
         let action = action_check(&add["action"])?;
         made.push((id_new(), sides_take(data, &mut resolver.base, &action, false)?));
@@ -242,7 +264,6 @@ pub fn plan_action_add(store: &mut Store, pid: &str, add: &Value) -> Result<Valu
         let mut resolver = resolver_of(store, &data)?;
         action_add_into(store, &mut data, &mut resolver, add)?
     };
-    resolvable_check(&data)?;
     plan.data = data;
     plan.write(store, "actions added")?;
     let mut out = plan_get(store, pid, "")?;
@@ -294,7 +315,6 @@ pub fn plan_action_set(store: &mut Store, pid: &str, aid: &str, action: &Value) 
         let mut resolver = resolver_of(store, &data)?;
         action_write(&mut data, &mut resolver, aid, &checked, false)?;
     }
-    resolvable_check(&data)?;
     plan.data = data;
     plan.write(store, &format!("action {aid}"))?;
     plan_action_get(store, pid, aid)
@@ -316,4 +336,105 @@ pub fn plan_action_remove(store: &mut Store, pid: &str, aid: &str) -> Result<Val
 /// the plan resolved, for whoever reads its specs (an execution made of it)
 pub fn plan_specs(store: &Store, data: &Value) -> Result<Map<String, Value>> {
     Ok(plan_resolve(store, data)?.spec_by_id)
+}
+
+fn python_str_of(value: &Value) -> String {
+    python_str(Some(value))
+}
+
+/// the database parameter of the plan bound to a database: the one preferred when it is, else the first
+pub(crate) fn database_param_of(data: &Value, database: &str, prefer: &str) -> Option<String> {
+    let found: Vec<String> = list_at(data, "paramList").iter().filter(|one| text_at(one, "type") == "database" && one.get("database").and_then(Value::as_str) == Some(database)).map(|one| text_of(&one["id"])).collect();
+    if found.iter().any(|one| one == prefer) { Some(prefer.to_string()) } else { found.into_iter().next() }
+}
+
+/// what an action takes from a table map written into it: its rules and how rows are found, as the map means
+/// them now
+pub(crate) fn action_inline(data: &mut Value, resolver: &mut PlanResolver, aid: &str) -> Result<()> {
+    let found = list_at(data, "actionList").iter().find(|one| text_at(one, "id") == aid).cloned().ok_or_else(|| not_found(format!("the plan has no action {aid}")))?;
+    let action = Value::Object(found.as_object().into_iter().flatten().filter(|(key, _)| *key != "id").map(|(key, value)| (key.clone(), value.clone())).collect());
+    let spec = resolver.action_resolve(aid, &action);
+    let mut next = action.clone();
+    for key in ["identify", "column"] {
+        let said = action.get(key).filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!({}));
+        if text_at(&said, "from") != "table-map" {
+            continue;
+        }
+        let Some((_, view)) = resolver.table_map(&said, "action") else {
+            let message = resolver.base.problem_list.last().map(|one| text_at(one, "message").to_string()).unwrap_or_default();
+            return Err(invalid(message));
+        };
+        if key == "identify" {
+            let mut made = Map::new();
+            made.insert("from".into(), json!("inline"));
+            made.extend(identify_of_table_map(&view)?.as_object().cloned().unwrap_or_default());
+            next[key] = Value::Object(made);
+        } else {
+            let Some(rule_list) = spec.as_ref().and_then(|one| one.get("ruleList")).cloned() else {
+                let name = action.get("name").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_else(|| aid.to_string());
+                return Err(invalid(format!("the action {name} cannot be resolved as it is: see its problems")));
+            };
+            next[key] = json!({ "from": "inline", "columnList": rule_list });
+        }
+    }
+    action_write(data, resolver, aid, &action_check(&next)?, false)?;
+    Ok(())
+}
+
+/// what an action takes from a table map written into it (its rules, how rows are found), so it can be changed
+pub fn plan_action_inline(store: &mut Store, pid: &str, aid: &str) -> Result<Value> {
+    let mut plan = plan_open(store, pid, "")?;
+    plan_here(store, &plan)?;
+    if !list_at(&plan.data, "actionList").iter().any(|one| text_at(one, "id") == aid) {
+        return Err(not_found(format!("the plan has no action {aid}")));
+    }
+    let mut data = plan.data.clone();
+    {
+        let mut resolver = resolver_of(store, &data)?;
+        action_inline(&mut data, &mut resolver, aid)?;
+    }
+    plan.data = data;
+    plan.write(store, "rules written into the action")?;
+    plan_action_get(store, pid, aid)
+}
+
+/// the table maps of a migration plan parameter, each with whether it can be checked, and its option set mappings
+pub fn plan_table_map_list(store: &Store, pid: &str, param: &str) -> Result<Value> {
+    let plan = plan_open(store, pid, "")?;
+    let resolver = resolver_of(store, &plan.data)?;
+    let Some(mig) = resolver.mig_plan(param) else {
+        return Err(invalid(format!("the plan has no migration plan parameter {param} bound to a migration plan that is there")));
+    };
+    let used: Vec<Value> = list_at(&plan.data, "actionList")
+        .iter()
+        .filter(|action| action.get("column").and_then(|said| said.get("param")).and_then(Value::as_str) == Some(param))
+        .map(|action| action["column"].get("map").cloned().unwrap_or(Value::Null))
+        .collect();
+    let map_list: Vec<Value> = mig
+        .view_list
+        .iter()
+        .map(|one| {
+            let match_said = Some(text_at(one, "match")).filter(|value| !value.is_empty()).unwrap_or("guid");
+            let reason = if truthy(one.get("isSkipped")) {
+                "not migrated"
+            } else if !truthy(one.get("target")) {
+                "no target table yet"
+            } else if match_said == "pair" {
+                "an N:N relationship: not checked yet"
+            } else {
+                ""
+            };
+            let or_empty = |key: &str| one.get(key).filter(|value| truthy(Some(value))).cloned().unwrap_or(json!(""));
+            json!({ "id": one["id"], "name": or_empty("name"), "source": or_empty("source"), "target": or_empty("target"), "match": match_said,
+                    "columnCount": list_at(one, "columnList").len(), "isUsed": used.contains(&one["id"]), "reason": reason })
+        })
+        .collect();
+    let choice_map_list: Vec<Value> = dmt_migration::plan::choice_map_list_of(&mig.data)
+        .into_iter()
+        .map(|(key, one)| {
+            let name = one.get("name").filter(|value| truthy(Some(value))).cloned().unwrap_or_else(|| json!(key));
+            json!({ "key": key, "name": name, "source": one.get("source").and_then(|side| side.get("choice")), "target": one.get("target").and_then(|side| side.get("choice")) })
+        })
+        .collect();
+    Ok(json!({ "tableMapList": map_list, "choiceMapList": choice_map_list }))
 }

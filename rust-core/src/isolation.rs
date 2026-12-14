@@ -80,8 +80,32 @@ pub fn references_of(kind: &str, data: &Value) -> Result<Vec<Ref>> {
             }
             out
         }
+        // what a migration execution froze names the databases of its two sides; the execution what it is bound to
+        "mig-plan-frozen" => {
+            let side = |name: &str| get("compiled").and_then(|compiled| compiled.get(name)).and_then(|one| one.get("database"));
+            key_list(&[side("source"), side("target")])
+        }
+        "mig-exec" => {
+            let mut out = Vec::new();
+            for one in get("binding").and_then(Value::as_object).into_iter().flatten().map(|(_, one)| one) {
+                out.extend(key_list(&[one.get("pool"), one.get("connection"), one.get("connectionList")]));
+            }
+            out
+        }
+        // a diagram is of what it is attached to and of the source it is imported from; a source of the files it names
+        "diagram" => {
+            let mut out: Vec<Ref> = get("attachList").and_then(Value::as_array).into_iter().flatten().filter_map(|one| one.as_str().map(|path| Ref::Path(path.to_string()))).collect();
+            out.extend(key_list(&[get("import").and_then(|one| one.get("source"))]));
+            out
+        }
+        "diagram-source" => match get("path").filter(|one| !one.is_null() && one.as_str() != Some("")) {
+            Some(path) => vec![Ref::File(dmt_base::value::py_str(path))],
+            None => Vec::new(),
+        },
         // a scope is held by a database or a plan and lies in its folder; imported, it says where from
         "scope" => key_list(&[get("from").and_then(|from| from.get("holder"))]),
+        // a migration order names the canvas it was computed from and the holder of its scope
+        "table-order" => key_list(&[get("from").and_then(|from| from.get("item")), get("scope").and_then(|scope| scope.get("holder"))]),
         _ => return Err(invalid(format!("the kind {kind} declares nothing of what it names (REFERENCE_BY_KIND of dmt/core/isolation.py): every kind of the workspace object says it, so example data stays isolated"))),
     };
     Ok(if data.is_object() { out } else { Vec::new() })

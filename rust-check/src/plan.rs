@@ -236,36 +236,7 @@ fn action_list_of(data: &Value) -> Vec<(String, Value)> {
 /// what each side of a user reads, as a page says it: { side: { id, version, param, logical, name, versionCount,
 /// isLatest, isMissing? } }
 pub fn table_by_side_of(resolver: &crate::resolve::PlanResolver, user: &Value) -> Value {
-    let mut out = Map::new();
-    for side in ["source", "target"] {
-        if side == "target" && user.get("target").is_none() {
-            continue;
-        }
-        let reference = user.get(side).filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!({}));
-        let table_id = reference.get("table").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default();
-        let table = resolver.base.tables.get(&table_id);
-        let version = table.and_then(|table| dmt_core::plan::table::version_get(table, reference.get("version")));
-        match (table, version) {
-            (Some(table), Some(version)) => {
-                let definition = &version["definition"];
-                let count = list_at(table, "versionList").len();
-                out.insert(
-                    side.into(),
-                    json!({ "id": table["id"], "version": version["number"], "param": table["param"], "logical": text_at(definition, "logical"), "name": text_at(definition, "name"),
-                            "versionCount": count, "isLatest": version["number"].as_u64() == Some(count as u64) }),
-                );
-            }
-            _ => {
-                let expected = user.get("expect").and_then(|one| one.get(side)).and_then(|one| one.get("table")).cloned().unwrap_or_else(|| json!({}));
-                out.insert(
-                    side.into(),
-                    json!({ "id": reference.get("table"), "version": reference.get("version"), "param": table.map(|one| one["param"].clone()).unwrap_or(Value::Null),
-                            "logical": text_at(&expected, "logical"), "name": text_at(&expected, "name"), "isMissing": true }),
-                );
-            }
-        }
-    }
-    Value::Object(out)
+    dmt_core::plan::tables::table_by_side_of(&resolver.base, user)
 }
 
 /// a spec as a page reads it: without what only a batch needs
@@ -304,7 +275,6 @@ pub fn choice_map_list_of(data: &Value) -> Vec<(String, Value)> {
 
 /// every action resolved once
 pub fn plan_resolve<'a>(store: &'a Store, data: &Value) -> dmt_base::error::Result<Resolved<'a>> {
-    crate::resolve::resolvable_check(data)?;
     let option = option_resolve(store, data.get("option"))?;
     let choice_map_by: Map<String, Value> = choice_map_list_of(data).into_iter().collect();
     let mut resolver = crate::resolve::PlanResolver::new(store, list_at(data, "paramList"), choice_map_by, option, list_at(data, "tableList"), list_at(data, "choiceList"));
@@ -406,75 +376,14 @@ fn choice_map_check(data: &Value, resolver: &mut crate::resolve::PlanResolver) {
 
 /// the tables of the plan as its page lists them: what each is, where it is assumed to be, where it came
 /// from, its versions, the actions reading each version, what it is against its database as read
-fn table_describe_list(store: &Store, data: &Value, resolver: &crate::resolve::PlanResolver, action_out: &[Value], table_state: &Map<String, Value>) -> Vec<Value> {
-    let mut database_name: Map<String, Value> = Map::new();
-    for param in list_at(data, "paramList") {
-        let id = text_of(param.get("id").unwrap_or(&Value::Null));
-        database_name.insert(id.clone(), param.get("name").filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!(id)));
-    }
-    for param in list_at(data, "paramList") {
-        if text_at(param, "type") == "database" && truthy(param.get("database")) {
-            let database_id = text_of(&param["database"]);
-            let name = store.find("database", &database_id).and_then(|one| one.get("name").filter(|name| truthy(Some(name))).cloned()).unwrap_or_else(|| json!(database_id));
-            database_name.insert(text_of(param.get("id").unwrap_or(&Value::Null)), name);
-        }
-    }
-    let mut out = Vec::new();
-    for table in &resolver.base.tables.table_list {
-        let latest = dmt_core::plan::table::version_latest(table);
-        let table_id = text_at(table, "id");
-        let mut reader_list = Vec::new();
-        for one in action_out {
-            for side in ["source", "target"] {
-                let reference = one.get(side).cloned().unwrap_or_else(|| json!({}));
-                if reference.get("table").map(text_of).as_deref() == Some(table_id) && truthy(reference.get("table")) {
-                    let name = Some(text_at(one, "name")).filter(|one| !one.is_empty()).map(str::to_string).unwrap_or_else(|| resolver.action_label(one));
-                    reader_list.push(json!({ "id": one["id"], "name": name, "side": side, "version": reference.get("version"), "isLeftOut": truthy(one.get("isLeftOut")) }));
-                }
-            }
-        }
-        let definition = &latest["definition"];
-        let param = text_at(table, "param");
-        let version_list: Vec<Value> = list_at(table, "versionList")
-            .iter()
-            .map(|one| {
-                let reader_count = reader_list.iter().filter(|each| each["version"] == one["number"]).count();
-                json!({ "number": one["number"], "time": one.get("time"), "note": text_at(one, "note"), "columnCount": list_at(&one["definition"], "columnList").len(),
-                        "logical": text_at(&one["definition"], "logical"), "readerCount": reader_count })
-            })
-            .collect();
-        out.push(json!({
-            "id": table["id"], "param": param, "databaseName": database_name.get(param).filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!(param)),
-            "logical": text_at(definition, "logical"), "name": text_at(definition, "name"), "note": text_at(table, "note"),
-            "from": table.get("from").filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!({})), "columnCount": list_at(definition, "columnList").len(),
-            "version": latest["number"], "versionList": version_list, "actionList": reader_list, "isReferred": resolver.base.table_referred.contains_key(table_id),
-            "state": table_state.get(table_id).cloned().unwrap_or_else(|| json!({ "state": "unused", "text": "" })),
-        }));
-    }
-    out
+fn table_describe_list(_store: &Store, data: &Value, resolver: &crate::resolve::PlanResolver, action_out: &[Value], table_state: &Map<String, Value>) -> Vec<Value> {
+    let label = |one: &Value| Some(text_at(one, "name")).filter(|one| !one.is_empty()).map(str::to_string).unwrap_or_else(|| resolver.action_label(one));
+    dmt_core::plan::tables::table_describe_list(&resolver.base, list_at(data, "paramList"), action_out, table_state, "action", &label)
 }
 
 /// the tables of a plan as its page lists them, of a plan resolved
 pub fn table_describe_list_of(store: &Store, data: &Value, resolved: &Resolved) -> Vec<Value> {
     table_describe_list(store, data, &resolved.resolver, &resolved.action_list, &resolved.table_state)
-}
-
-/// every table of the plan with the definition of each version an action reads and of the latest
-fn table_by_id_of(resolver: &crate::resolve::PlanResolver) -> Value {
-    let mut out = Map::new();
-    for table in &resolver.base.tables.table_list {
-        let table_id = text_at(table, "id").to_string();
-        let latest = dmt_core::plan::table::version_latest(table)["number"].as_i64().unwrap_or(0);
-        let mut wanted: Vec<i64> = resolver.base.table_used.get(&table_id).map(|by| by.keys().copied().collect()).unwrap_or_default();
-        wanted.push(latest);
-        let definition_by: Map<String, Value> = list_at(table, "versionList")
-            .iter()
-            .filter(|one| one["number"].as_i64().is_some_and(|number| wanted.contains(&number)))
-            .map(|one| (text_of(&one["number"]), one["definition"].clone()))
-            .collect();
-        out.insert(table_id.clone(), json!({ "id": table_id, "param": table["param"], "version": latest, "versionCount": list_at(table, "versionList").len(), "definitionByVersion": definition_by }));
-    }
-    Value::Object(out)
 }
 
 /// A check plan as a person works on it (its changes not saved included): its parameters with what each stands
@@ -486,16 +395,12 @@ pub fn plan_get(store: &Store, pid: &str, version: &str) -> dmt_base::error::Res
 }
 
 pub fn plan_describe(store: &Store, plan: &PlanDocument) -> dmt_base::error::Result<Value> {
-    let prefix = format!("{}.scope.", plan.id);
-    if store.workspace.records(Some("scope")).iter().any(|one| one.key.starts_with(&prefix)) {
-        return Err(pass_on("a check plan holding scopes of its own: scopes are python's"));
-    }
     let resolved = plan_resolve(store, &plan.data)?;
-    Ok(plan_describe_resolved(store, plan, &resolved))
+    plan_describe_resolved(store, plan, &resolved)
 }
 
 /// a plan described in detail, of a plan resolved
-pub fn plan_describe_resolved(store: &Store, plan: &PlanDocument, resolved: &Resolved) -> Value {
+pub fn plan_describe_resolved(store: &Store, plan: &PlanDocument, resolved: &Resolved) -> dmt_base::error::Result<Value> {
     let data = &plan.data;
     let mut out = plan_describe_short(store, plan).as_object().cloned().unwrap_or_default();
     let resolver = &resolved.resolver;
@@ -513,7 +418,9 @@ pub fn plan_describe_resolved(store: &Store, plan: &PlanDocument, resolved: &Res
         })
         .collect();
     out.insert("choiceMapList".into(), json!(choice_map_list));
-    out.insert("scopeList".into(), json!([]));
+    let scopes = dmt_core::scope::ScopeStore::open(store, &plan.id)?;
+    let scope_list: Vec<Value> = scopes.list(store, None)?.iter().map(|scope| scopes.describe(scope, None, false)).collect();
+    out.insert("scopeList".into(), json!(scope_list));
     out.insert("problemList".into(), json!(resolver.base.problem_list));
     out.insert("dependList".into(), json!(dmt_core::plan::depend::abnormality_group_list(&resolver.base.abnormal_list, "action")));
     let is_runnable = resolver.base.error_count() == 0 && resolved.action_list.iter().any(|one| truthy(one.get("isRunnable")));
@@ -523,55 +430,10 @@ pub fn plan_describe_resolved(store: &Store, plan: &PlanDocument, resolved: &Res
     out.insert("revision".into(), json!(revision));
     out.insert("versionByKey".into(), json!({ plan.id.clone(): revision }));
     out.insert("tableList".into(), json!(table_describe_list(store, data, resolver, &resolved.action_list, &resolved.table_state)));
-    out.insert("tableById".into(), table_by_id_of(resolver));
-    // the option sets the columns of those use: what the pages draw
-    let mut used_by_param: Vec<(String, Vec<String>)> = Vec::new();
-    for table in list_at(data, "tableList") {
-        let table_id = text_at(table, "id").to_string();
-        let param = text_at(table, "param").to_string();
-        let mut number_list: Vec<i64> = resolver.base.table_used.get(&table_id).map(|by| by.keys().copied().collect()).unwrap_or_default();
-        let latest = dmt_core::plan::table::version_latest(table)["number"].as_i64().unwrap_or(0);
-        if !number_list.contains(&latest) {
-            number_list.push(latest);
-        }
-        let used = match used_by_param.iter_mut().find(|(one, _)| *one == param) {
-            Some((_, used)) => used,
-            None => {
-                used_by_param.push((param.clone(), Vec::new()));
-                &mut used_by_param.last_mut().expect("just pushed").1
-            }
-        };
-        for number in number_list {
-            let version = dmt_core::plan::table::version_get(table, Some(&json!(number)));
-            for name in dmt_core::plan::table::choice_used_of(version.map(|one| &one["definition"])) {
-                if !used.contains(&name) {
-                    used.push(name);
-                }
-            }
-        }
-    }
-    let mut choice_by_param = Map::new();
-    for (param, used) in &used_by_param {
-        let found: Map<String, Value> = resolver.base.choice_by(param).into_iter().filter(|(name, _)| used.contains(name)).collect();
-        choice_by_param.insert(param.clone(), Value::Object(found));
-    }
-    // and the option sets of the plan's own mappings: their scenes draw both with their options
-    for one in &choice_map_list {
-        for side in ["source", "target"] {
-            let said = one.get(side).cloned().unwrap_or_else(|| json!({}));
-            let param = said.get("param").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default();
-            let name = said.get("choice").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default();
-            if param.is_empty() || name.is_empty() {
-                continue;
-            }
-            if let Some(choice) = resolver.base.choice_by(&param).get(&name).cloned() {
-                let entry = choice_by_param.entry(param).or_insert_with(|| json!({}));
-                entry[name.as_str()] = choice;
-            }
-        }
-    }
-    out.insert("choiceByParam".into(), Value::Object(choice_by_param));
-    Value::Object(out)
+    out.insert("tableById".into(), dmt_core::plan::tables::table_by_id_of(&resolver.base));
+    // the option sets the columns of those use, and those of the plan's own mappings: what the pages draw
+    out.insert("choiceByParam".into(), dmt_core::plan::tables::choice_by_param_of(&resolver.base, data, &choice_map_list, false));
+    Ok(Value::Object(out))
 }
 
 pub const FROZEN_FORMAT: &str = "dmt.check-plan-frozen/3";
@@ -581,7 +443,7 @@ pub const FROZEN_FORMAT: &str = "dmt.check-plan-frozen/3";
 /// Refused while the plan has an error, or nothing to run
 pub fn plan_freeze(store: &Store, plan: &PlanDocument) -> dmt_base::error::Result<Value> {
     let resolved = plan_resolve(store, &plan.data)?;
-    let mut view = plan_describe_resolved(store, plan, &resolved);
+    let mut view = plan_describe_resolved(store, plan, &resolved)?;
     let resolver = &resolved.resolver;
     let error_count = resolver.base.error_count();
     if error_count > 0 {
@@ -634,14 +496,9 @@ pub fn plan_freeze(store: &Store, plan: &PlanDocument) -> dmt_base::error::Resul
 
 // ---------- the plan changed
 
-/// whether Rust answers a call on a plan whatever it writes: what it reads now and what it reads after are
-/// both resolved in Rust (else the call is passed on whole, before anything is written)
-pub fn here_check(store: &Store, pid: &str, data: &Value) -> dmt_base::error::Result<()> {
-    crate::resolve::resolvable_check(data)?;
-    let prefix = format!("{pid}.scope.");
-    if store.workspace.records(Some("scope")).iter().any(|one| one.key.starts_with(&prefix)) {
-        return Err(pass_on("a check plan holding scopes of its own: scopes are python's"));
-    }
+/// whether Rust answers a call changing a plan: one kept in a file opened as External is python's (the call is
+/// passed on whole, before anything is written)
+pub fn here_check(store: &Store, pid: &str, _data: &Value) -> dmt_base::error::Result<()> {
     if store.workspace.is_external(pid) {
         return Err(pass_on("a check plan kept in a file opened as External"));
     }
@@ -725,17 +582,29 @@ fn param_id_ok(text: &str) -> bool {
 }
 
 /// a parameter as it may be written: a name, a type, and what it is bound to (an instance of the type that is
-/// there, or none). A parameter naming a scope, or a migration plan, is python's for now
-fn param_check(store: &Store, param: &Value, taken: &[String]) -> dmt_base::error::Result<Value> {
+/// there, or none); a database parameter with the scopes saying which of its tables and option sets are of
+/// concern. plan_id: the plan it is of (what holds a scope named without its holder)
+fn param_check(store: &Store, param: &Value, taken: &[String], plan_id: &str) -> dmt_base::error::Result<Value> {
     let kind = text_at(param, "type").to_string();
     if !crate::resolve::PARAM_TYPE_LIST.contains(&kind.as_str()) {
         return Err(dmt_base::error::invalid(format!("a parameter of a check plan is one of {}", dmt_core::plan::table::python_list(&crate::resolve::PARAM_TYPE_LIST))));
     }
     if kind != "database" {
-        return Err(pass_on("a migration plan parameter: migration plans are python's"));
-    }
-    if truthy(param.get("tableScope")) || truthy(param.get("choiceScope")) {
-        return Err(pass_on("a parameter naming a scope: scopes are python's"));
+        let mut out = Map::new();
+        out.insert("type".into(), json!(kind));
+        match param.get("plan").filter(|one| truthy(Some(one))) {
+            Some(plan) => {
+                let key = text_of(plan);
+                if store.workspace.record(&key).is_none_or(|record| record.kind != dmt_migration::plan::KIND_PLAN) {
+                    return Err(dmt_base::error::not_found(format!("no migration plan {}", dmt_core::plan::table::python_str(Some(plan)))));
+                }
+                out.insert("plan".into(), json!(key));
+            }
+            None => {
+                out.insert("plan".into(), Value::Null);
+            }
+        }
+        return param_named(param, out, taken, "migration");
     }
     let mut out = Map::new();
     out.insert("type".into(), json!(kind));
@@ -765,7 +634,35 @@ fn param_check(store: &Store, param: &Value, taken: &[String]) -> dmt_base::erro
         }
         out.insert("workerPerConnection".into(), per.clone());
     }
+    // the scopes saying which of its tables and option sets are of concern, whoever holds them
+    for (scope_type, key) in [("table", "tableScope"), ("choice", "choiceScope")] {
+        let mut reference = dmt_core::scope::scope_ref_check(param.get(key), scope_type)?;
+        if let Some(said) = reference.clone().filter(|one| truthy(one.get("scope"))) {
+            let database_id = database.as_ref().map(|one| text_of(&one["id"])).unwrap_or_default();
+            let holder = [said.get("holder").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default(), database_id, plan_id.to_string()].into_iter().find(|one| !one.is_empty()).unwrap_or_default();
+            if holder.is_empty() {
+                return Err(dmt_base::error::invalid(format!("the {key} of a parameter names the holder of its scope")));
+            }
+            let scope = dmt_core::scope::ScopeStore::open(store, &holder)?.get(store, &text_of(&said["scope"]), Some(scope_type))?;
+            let group_list = dmt_core::scope::group_id_list_resolve(&scope, said.get("groupList"))?;
+            let mut one = Map::new();
+            one.insert("holder".into(), json!(holder));
+            one.insert("scope".into(), said["scope"].clone());
+            if !group_list.is_empty() {
+                one.insert("groupList".into(), json!(group_list));
+            }
+            reference = Some(Value::Object(one));
+        }
+        if let Some(one) = reference.filter(|one| truthy(Some(one))) {
+            out.insert(key.into(), one);
+        }
+    }
     let word = if !taken.iter().any(|one| one == "source") { "source" } else if !taken.iter().any(|one| one == "target") { "target" } else { "database" };
+    param_named(param, out, taken, word)
+}
+
+/// a parameter given its id (none said: the word, made unique) and its label
+fn param_named(param: &Value, mut out: Map<String, Value>, taken: &[String], word: &str) -> dmt_base::error::Result<Value> {
     let mut pid = param.get("id").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default();
     if pid.is_empty() {
         pid = word.to_string();
@@ -792,7 +689,7 @@ pub fn param_check_list(store: &Store, param_list: &[Value]) -> dmt_base::error:
     let mut checked: Vec<Value> = Vec::new();
     for one in param_list {
         let taken: Vec<String> = checked.iter().map(|param| text_of(&param["id"])).collect();
-        checked.push(param_check(store, one, &taken)?);
+        checked.push(param_check(store, one, &taken, "")?);
     }
     Ok(checked)
 }
@@ -804,7 +701,7 @@ pub fn plan_param_set(store: &mut Store, pid: &str, param: &Value) -> dmt_base::
     let current = list_at(&plan.data, "paramList").to_vec();
     let existing = current.iter().position(|one| param.get("id").is_some_and(|id| one.get("id") == Some(id)));
     let taken: Vec<String> = current.iter().enumerate().filter(|(index, _)| Some(*index) != existing).map(|(_, one)| text_of(one.get("id").unwrap_or(&Value::Null))).collect();
-    let checked = param_check(store, param, &taken)?;
+    let checked = param_check(store, param, &taken, pid)?;
     if let Some(index) = existing {
         if current[index].get("type") != checked.get("type") {
             return Err(dmt_base::error::invalid(format!("the parameter {} is a {}: a parameter keeps its type", text_of(&current[index]["id"]), text_of(&current[index]["type"]))));
@@ -816,7 +713,6 @@ pub fn plan_param_set(store: &mut Store, pid: &str, param: &Value) -> dmt_base::
         None => next.push(checked.clone()),
     }
     plan.data["paramList"] = json!(next);
-    crate::resolve::resolvable_check(&plan.data)?;
     plan.write(store, &format!("parameter {}", text_of(&checked["id"])))?;
     plan_get(store, pid, "")
 }
@@ -857,16 +753,23 @@ pub fn plan_param_remove(store: &mut Store, pid: &str, param_id: &str) -> dmt_ba
     plan_get(store, pid, "")
 }
 
-/// A check plan made at once, its first version: empty, or with the parameters given (one made from a
-/// migration plan is python's)
+/// A check plan made at once, its first version: empty, with the parameters given, or from a migration plan (its
+/// two databases and itself as parameters, an action for every table map that can be checked, its rules taken
+/// from the map)
 pub fn plan_create(store: &mut Store, name: &str, description: &str, mig_plan: &str, param_list: Option<&Value>) -> dmt_base::error::Result<Value> {
-    if !mig_plan.is_empty() {
-        return Err(pass_on("a check plan made from a migration plan"));
+    let found_mig = if mig_plan.is_empty() { None } else { Some(crate::resolve::MigSaved::open(store, mig_plan)?) };
+    let mut said: Vec<Value> = Vec::new();
+    if let Some(mig) = &found_mig {
+        let database_of = |side: &str| Some(mig.database_of(side)).filter(|one| !one.is_empty()).map(Value::from).unwrap_or(Value::Null);
+        said.push(json!({ "id": "source", "type": "database", "database": database_of("source") }));
+        said.push(json!({ "id": "target", "type": "database", "database": database_of("target") }));
+        said.push(json!({ "id": "migration", "type": crate::resolve::PARAM_MIG_PLAN, "plan": mig.id }));
     }
+    said.extend(param_list.and_then(Value::as_array).cloned().unwrap_or_default());
     let mut checked: Vec<Value> = Vec::new();
-    for one in param_list.and_then(Value::as_array).into_iter().flatten() {
+    for one in &said {
         let taken: Vec<String> = checked.iter().map(|param| text_of(&param["id"])).collect();
-        checked.push(param_check(store, one, &taken)?);
+        checked.push(param_check(store, one, &taken, "")?);
     }
     let pid = dmt_core::ids::id_new();
     let name = if name.trim().is_empty() {
@@ -877,7 +780,21 @@ pub fn plan_create(store: &mut Store, name: &str, description: &str, mig_plan: &
     };
     let reference_list = dmt_core::isolation::references_of(KIND_PLAN, &json!({ "paramList": checked }))?;
     let partition = dmt_core::isolation::folder_for(&store.workspace, &reference_list, &format!("the check plan {name}"))?;
-    let data = document_of(&json!({ "name": name, "description": description, "paramList": checked, "timeCreated": dmt_core::ids::time_now() }));
+    let mut data = document_of(&json!({ "name": name, "description": description, "paramList": checked, "timeCreated": dmt_core::ids::time_now() }));
+    if let Some(mig) = &found_mig {
+        let map_list: Vec<Value> = mig
+            .view_list
+            .iter()
+            .filter(|one| !truthy(one.get("isSkipped")) && truthy(one.get("target")) && Some(text_at(one, "match")).filter(|value| !value.is_empty()).unwrap_or("guid") != "pair")
+            .map(|one| one["id"].clone())
+            .collect();
+        if !map_list.is_empty() {
+            let option = option_resolve(store, data.get("option"))?;
+            let mut resolver = crate::resolve::PlanResolver::new(store, list_at(&data, "paramList"), Map::new(), option, list_at(&data, "tableList"), list_at(&data, "choiceList"));
+            crate::action::action_add_into(store, &mut data, &mut resolver, &json!({ "from": "table-map", "param": "migration", "mapList": map_list }))?;
+        }
+    }
+    let data = document_of(&data);
     let path_list = vec![plan_path(&pid)];
     let Store { project, workspace } = store;
     workspace.put(project, KIND_PLAN, &pid, &data, &dmt_core::workspace::Put { folder: Some(&partition), lang: "json", name: Some(&name), path_list: Some(&path_list), note: "made", ..Default::default() })?;

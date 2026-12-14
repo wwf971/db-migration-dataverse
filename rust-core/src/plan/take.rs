@@ -120,6 +120,10 @@ pub fn read_table(resolver: &mut TableResolver, param_id: &str, database_id: &st
         from.insert("time".into(), json!(time_now()));
         return Ok((found, Value::Object(from)));
     }
+    let database_found = database.get("id").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default();
+    if let Some(found) = Some(()).filter(|_| !database_found.is_empty()).and_then(|_| resolver.table_elsewhere(&database_found, logical)) {
+        return Ok(found);
+    }
     let said = [database.get("name"), Some(&json!(param_id)), Some(&json!(database_id))].into_iter().flatten().find(|one| truthy(Some(one))).map(text_of).unwrap_or_default();
     Err(invalid(format!("{logical} is not in {said} as read: scan its tables, or make the table in the plan")))
 }

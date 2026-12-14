@@ -1542,6 +1542,750 @@ class TestCheckInput(MadeIdCase):
         self.files_same()
 
 
+class TestCanvasReading(MadeIdCase):
+    """what was read of the databases (their name lists, option sets, the versions of what was read) and their
+    canvases made, drawn, copied and removed by each: every answer the same and the same files left"""
+    MADE_PATTERN = TestSql2FetchXmlStore.MADE_PATTERN
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    @staticmethod
+    def time_put_aside(value):
+        """the time of a version as the version system says it (versionTime), the times in the text of a data
+        item shown (dataPreview): when each side wrote them. The event of a version made is named by python's
+        writer "update", by react-doc's asset layer (its Rust core) "versionCreate": the same event"""
+        if isinstance(value, dict):
+            out = {}
+            for key, one in value.items():
+                if key == 'versionTime' and one:
+                    one = '<time>'
+                elif key == 'dataPreview' and isinstance(one, str):
+                    one = re.sub(r'\d{4}-\d{2}-\d{2}T[0-9:.]+[+-]\d{2}:\d{2}', '<time>', one)
+                elif key == 'eventType' and one == 'update':
+                    one = 'versionCreate'
+                out[key] = TestCanvasReading.time_put_aside(one)
+            return out
+        if isinstance(value, list):
+            return [TestCanvasReading.time_put_aside(one) for one in value]
+        return value
+
+    def made_aliased(self, value, made: dict):
+        return self.time_put_aside(super().made_aliased(value, made))
+
+    def test_readings_and_canvases(self):
+        both = self.both
+        both('canvas/list', {})
+        for database in ('cloud', 'legacy', 'nobody'):
+            both('canvas/list', {'database': database})
+            both('database/table/list', {'id': database})
+            both('database/table/list', {'id': database, 'isRead': False})
+            both('database/choice/list', {'id': database})
+        scan = {one['database']: one['id'] for one in self.python('canvas/list', {})['data']['canvasList']}
+        for table in ('new_member', 'new_area', 'new_unit'):
+            both('database/table/get', {'id': 'cloud', 'table': table})
+        both('database/choice/get', {'id': 'cloud', 'name': 'new_layout'})
+        both('database/choice/get', {'id': 'cloud', 'name': 'nothing'})
+        for key in ('table-list', 'choice-list', f'canvas.{scan["cloud"]}', 'nothing'):
+            both('database/item/version/list', {'id': 'cloud', 'key': key})
+            both('database/item/get', {'id': 'cloud', 'key': key})
+        both('database/item/get', {'id': 'cloud', 'key': 'table-list', 'version': 'nothing'})
+        for database, canvas in scan.items():
+            both('canvas/get', {'database': database, 'id': canvas})
+        both('canvas/get', {'database': 'cloud', 'id': 'nothing'})
+        both('canvas/get', {'database': 'cloud', 'id': scan['cloud'], 'version': 'nothing'})
+        # canvases of a person
+        made = both('canvas/create', {'database': 'cloud', 'name': 'Members'})['data']
+        both('canvas/create', {'database': 'cloud'})
+        both('canvas/create', {'database': 'legacy', 'description': 'by hand'})
+        both('canvas/update', {'database': 'cloud', 'id': made['id'], 'name': 'Members again', 'isSystemColumnShown': True})
+        both('canvas/update', {'database': 'cloud', 'id': made['id'], 'name': '  '})
+        both('canvas/update', {'database': 'cloud', 'id': made['id'], 'description': 'what is drawn'})
+        copy = both('canvas/duplicate', {'database': 'cloud', 'id': scan['cloud']})['data']
+        both('canvas/duplicate', {'database': 'cloud', 'id': scan['cloud'], 'name': 'Second copy'})
+        both('canvas/save', {'database': 'cloud', 'id': copy['id'], 'diagram': {'nodes': [{'id': 'a', 'x': 1}], 'connections': []}})
+        both('canvas/save', {'database': 'cloud', 'id': copy['id'], 'diagram': {'nodes': [], 'connections': []}, 'tableList': ['new_member', 'new_area']})
+        both('canvas/save', {'database': 'cloud', 'id': copy['id'], 'diagram': [1]})
+        both('canvas/save', {'database': 'cloud', 'id': scan['cloud'], 'diagram': {}})
+        both('canvas/table/remove', {'database': 'cloud', 'id': copy['id'], 'tableList': ['new_area']})
+        both('canvas/table/remove', {'database': 'cloud', 'id': scan['cloud'], 'tableList': ['new_area']})
+        both('canvas/get', {'database': 'cloud', 'id': copy['id']})
+        version_list = both('database/item/version/list', {'id': 'cloud', 'key': f'canvas.{copy["id"]}'})['data']['versionList']
+        oldest = version_list[-1]['versionId']
+        rust_list = self.rust('database/item/version/list', {'id': 'cloud', 'key': f'canvas.{self.rust_param({"x": copy["id"]})["x"]}'})['data']['versionList']
+        python_version, rust_version = {'oldest': oldest, 'head': version_list[0]['versionId']}, {'oldest': rust_list[-1]['versionId'], 'head': rust_list[0]['versionId']}
+        for name, param in (('canvas/get', {'database': 'cloud', 'id': copy['id'], 'version': '{oldest}'}),
+                            ('database/item/get', {'id': 'cloud', 'key': f'canvas.{copy["id"]}', 'version': '{oldest}'}),
+                            ('database/item/version/remove', {'id': 'cloud', 'key': f'canvas.{copy["id"]}', 'version': '{head}'}),
+                            ('database/item/head/set', {'id': 'cloud', 'key': f'canvas.{copy["id"]}', 'version': '{oldest}'}),
+                            ('database/item/head/set', {'id': 'cloud', 'key': f'canvas.{copy["id"]}', 'version': 'nothing'}),
+                            ('database/item/version/remove', {'id': 'cloud', 'key': f'canvas.{copy["id"]}', 'version': '{head}'}),
+                            ('database/item/version/remove', {'id': 'cloud', 'key': f'canvas.{copy["id"]}', 'version': '{oldest}'}),
+                            ('database/item/version/remove', {'id': 'cloud', 'key': 'table-list', 'version': 'nothing'})):
+            python_param = json.loads(json.dumps(param).replace('{oldest}', python_version['oldest']).replace('{head}', python_version['head']))
+            rust_param = json.loads(json.dumps(self.rust_param(param)).replace('{oldest}', rust_version['oldest']).replace('{head}', rust_version['head']))
+            one, two = self.python(name, python_param), self.rust(name, rust_param)
+            python_said = self.made_aliased(normalized(self.said(one, {}, self.example.root)), self.made_python)
+            rust_said = self.made_aliased(normalized(self.said(two, {}, self.rust_root)), self.made_rust)
+            if python_said != rust_said and os.environ.get('DMT_PARITY_DUMP'):
+                for side, said in (('python', python_said), ('rust', rust_said)):
+                    with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}.json'), 'w', encoding='utf-8') as f:
+                        json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+            self.assertEqual(python_said, rust_said, f'{name} {param}')
+        both('canvas/list', {})
+        both('canvas/remove', {'database': 'cloud', 'id': made['id']})
+        both('canvas/remove', {'database': 'cloud', 'id': made['id']})
+        both('canvas/list', {'database': 'cloud'})
+        self.files_same()
+
+
+class TestScope(TestCanvasReading):
+    """scopes of every holder (a database, a check plan, a migration plan) made, filled, grouped, ordered,
+    imported, derived, named by text and by reference, and used to narrow a canvas, by each: every answer the
+    same and the same files left"""
+
+    def test_readings_and_canvases(self):
+        pass
+
+    def test_scopes(self):
+        both = self.both
+        for tool in ('', 'check', 'migration', 'check-input', 'nothing'):
+            both('scope/holder/list', {'tool': tool})
+        plan = self.one
+        for holder in ('cloud', 'legacy', plan, self.three, 'nobody'):
+            both('scope/list', {'holder': holder})
+        both('scope/list', {'holder': plan, 'database': 'target'})
+        both('scope/list', {'holder': plan, 'database': 'nothing'})
+        for scope_type in ('table', 'choice', 'nothing'):
+            both('scope/candidate/list', {'holder': 'cloud', 'type': scope_type})
+        members = both('scope/create', {'holder': 'cloud', 'type': 'table', 'name': 'Members', 'itemList': ['new_member', {'name': 'エリア'}, 'nothing', {'logical': 'new_room'}, 'new_member'], 'description': 'what is checked'})['data']['scope']
+        kinds = both('scope/create', {'holder': 'cloud', 'type': 'choice'})['data']['scope']
+        both('scope/create', {'holder': 'cloud', 'type': 'table'})
+        both('scope/create', {'holder': 'cloud', 'type': 'nothing'})
+        both('scope/create', {'holder': 'cloud', 'type': 'table', 'itemList': [{}]})
+        both('scope/create', {'holder': plan, 'type': 'table', 'name': 'Of the plan', 'itemList': ['new_member']})
+        mid = members['id']
+        both('scope/get', {'holder': 'cloud', 'id': mid})
+        both('scope/get', {'holder': 'cloud', 'id': 'nothing'})
+        both('scope/update', {'holder': 'cloud', 'id': mid, 'name': 'Members again', 'description': 'changed'})
+        both('scope/update', {'holder': 'cloud', 'id': mid, 'name': ' '})
+        both('scope/item/add', {'holder': 'cloud', 'id': mid, 'itemList': ['new_area', {'logical': 'new_estate', 'name': '物件基本'}, 'new_member']})
+        group = both('scope/group/create', {'holder': 'cloud', 'id': mid, 'name': 'Main', 'itemList': ['new_member', 'new_unit']})['data']['scope']['group']
+        both('scope/group/create', {'holder': 'cloud', 'id': mid})
+        for bad in ('all', 'a:b', 'main', ''):
+            both('scope/group/create', {'holder': 'cloud', 'id': mid, 'name': bad})
+        both('scope/group/update', {'holder': 'cloud', 'id': mid, 'group': 'Main', 'name': 'Masters', 'description': 'the masters'})
+        both('scope/group/update', {'holder': 'cloud', 'id': mid, 'group': 'nothing', 'name': 'x'})
+        both('scope/item/add', {'holder': 'cloud', 'id': mid, 'itemList': ['new_area'], 'groupList': ['Masters', 'Group 2']})
+        both('scope/item/add', {'holder': 'cloud', 'id': mid, 'itemList': ['new_area'], 'groupList': ['nothing']})
+        both('scope/group/item/set', {'holder': 'cloud', 'id': mid, 'group': 'Masters', 'itemList': ['new_room', 'new_estate']})
+        both('scope/group/item/set', {'holder': 'cloud', 'id': mid, 'group': group['id'], 'itemList': ['new_member'], 'isIn': False})
+        both('scope/item/move', {'holder': 'cloud', 'id': mid, 'item': 'new_area', 'before': 'new_member'})
+        both('scope/item/move', {'holder': 'cloud', 'id': mid, 'item': 'new_member', 'after': 'new_area'})
+        both('scope/item/move', {'holder': 'cloud', 'id': mid, 'item': {'name': 'エリア'}})
+        both('scope/item/move', {'holder': 'cloud', 'id': mid, 'item': 'new_area', 'before': 'new_area'})
+        both('scope/item/move', {'holder': 'cloud', 'id': mid, 'item': 'nothing'})
+        both('scope/item/move', {'holder': 'cloud', 'id': mid, 'item': 'new_area', 'before': 'new_room', 'after': 'new_room'})
+        both('scope/item/remove', {'holder': 'cloud', 'id': mid, 'itemList': ['new_room', {'name': 'nothing'}]})
+        both('scope/get', {'holder': 'cloud', 'id': mid})
+        for text in ('Members again', 'members again:Masters', 'Members again:{Masters,Group 2}', 'Members again:all', mid, 'nothing', 'Members again:nothing', ':'):
+            both('scope/ref/resolve', {'holder': 'cloud', 'text': text})
+        both('scope/select', {'ref': {'holder': 'cloud', 'scope': mid, 'groupList': [group['id']]}})
+        both('scope/select', {'ref': {'holder': 'cloud', 'scope': mid}, 'database': 'nothing'})
+        both('scope/select', {'ref': {'scope': mid}})
+        # derived, copied, imported, ordered
+        for kind, more in (('both', {}), ('global', {'groupList': ['Masters']}), ('local', {'name': 'Local ones'}), ('nothing', {})):
+            both('scope/derive', {'holder': 'cloud', 'id': mid, 'kind': kind, **more})
+        both('scope/derive', {'holder': 'cloud', 'id': mid, 'into': kinds['id']})
+        both('scope/derive', {'holder': 'cloud', 'id': kinds['id']})
+        copy = both('scope/duplicate', {'holder': 'cloud', 'id': mid})['data']['scope']
+        both('scope/duplicate', {'holder': 'cloud', 'id': mid, 'name': 'Given'})
+        both('scope/import', {'holder': plan, 'source': {'holder': 'cloud', 'scope': mid}})
+        both('scope/import', {'holder': 'cloud', 'source': {'holder': 'cloud', 'scope': mid}})
+        both('scope/import', {'holder': 'cloud', 'source': {'holder': 'nobody', 'scope': mid}})
+        both('scope/import/candidate/list', {'holder': plan})
+        both('scope/import/candidate/list', {'holder': 'cloud'})
+        both('scope/move', {'holder': 'cloud', 'id': copy['id'], 'before': mid})
+        both('scope/move', {'holder': 'cloud', 'id': mid})
+        both('scope/move', {'holder': 'cloud', 'id': mid, 'before': kinds['id']})
+        both('scope/move', {'holder': 'cloud', 'id': 'nothing'})
+        both('scope/missing/remove', {'holder': 'cloud', 'id': copy['id']})
+        both('scope/list', {'holder': 'cloud'})
+        # a canvas narrowed by them
+        canvas = self.python('canvas/list', {'database': 'cloud'})['data']['canvasList'][0]['id']
+        for table_scope, choice_scope in (({'scope': mid}, None), ({'scope': mid, 'groupList': [group['id']]}, {'from': 'tables', 'kind': 'global'}), (None, {'scope': kinds['id']}),
+                                          ({'scope': 'nothing'}, None), ({'holder': 'legacy', 'scope': mid}, None), ({'scope': kinds['id']}, None)):
+            both('canvas/get', {'database': 'cloud', 'id': canvas, 'tableScope': table_scope, 'choiceScope': choice_scope})
+        # what a plan takes from them keeps them
+        self.both('check/plan/param/set', {'id': plan, 'param': {'id': 'target', 'type': 'database', 'database': 'cloud', 'tableScope': {'holder': 'cloud', 'scope': mid, 'groupList': [group['id']]}}})
+        both('scope/get', {'holder': 'cloud', 'id': mid})
+        both('scope/group/remove', {'holder': 'cloud', 'id': mid, 'group': group['id']})
+        both('scope/remove', {'holder': 'cloud', 'id': mid})
+        both('scope/group/remove', {'holder': 'cloud', 'id': mid, 'group': 'Group 2'})
+        both('scope/remove', {'holder': 'cloud', 'id': copy['id']})
+        both('scope/remove', {'holder': 'cloud', 'id': copy['id']})
+        both('scope/list', {'holder': 'cloud'})
+        self.files_same()
+
+
+class TestSuggestAndOrder(TestCanvasReading):
+    """suggestions of tables and columns over what was read of two databases, narrowed by scopes or not, and
+    migration orders of tables computed, read and removed, by each: every answer the same and the same files"""
+
+    def test_readings_and_canvases(self):
+        pass
+
+    def test_suggestions_and_orders(self):
+        both = self.both
+        both('suggest/list', {})
+        legacy, cloud = {'database': 'legacy'}, {'database': 'cloud'}
+        source_list = [one['logical'] for one in self.python('database/table/list', {'id': 'legacy'})['data']['tableList']]
+        target_list = [one['logical'] for one in self.python('database/table/list', {'id': 'cloud'})['data']['tableList']]
+        for table in source_list + ['nothing']:
+            both('suggest/table/match', {'source': legacy, 'table': table, 'target': cloud})
+        both('suggest/table/match', {'source': legacy, 'table': source_list[0], 'target': cloud, 'limit': 2})
+        for more in ({}, {'scoreMin': 0.3}, {'scoreMin': 0.95}, {'tableList': source_list[:2]}):
+            both('suggest/table/pair', {'source': legacy, 'target': cloud, **more})
+        both('suggest/table/pair', {'source': 'nothing', 'target': cloud})
+        both('suggest/table/pair', {'source': {}, 'target': cloud})
+        both('suggest/table/pair', {'source': {'database': 'nobody'}, 'target': cloud})
+        for source in source_list:
+            for target in target_list:
+                both('suggest/column/match', {'source': legacy, 'sourceTable': source, 'target': cloud, 'targetTable': target})
+        both('suggest/column/match', {'source': legacy, 'sourceTable': 'new_memberbasic', 'target': cloud, 'targetTable': 'new_member', 'excludeList': ['new_name', '作成者'], 'scoreMin': 0.4})
+        both('suggest/column/match', {'source': legacy, 'sourceTable': 'new_memberbasic', 'target': cloud, 'targetTable': 'new_member', 'excludeList': 'x'})
+        columns = self.python('database/table/get', {'id': 'legacy', 'table': 'new_memberbasic'})['data']['table']['columnList']
+        for column in columns:
+            both('suggest/column/rank', {'source': legacy, 'sourceTable': 'new_memberbasic', 'column': column['logical'], 'target': cloud, 'targetTable': 'new_member', 'takenList': ['new_name']})
+        both('suggest/column/rank', {'source': legacy, 'sourceTable': 'new_memberbasic', 'column': 'nothing', 'target': cloud, 'targetTable': 'new_member'})
+        # narrowed by scopes
+        scope = both('scope/create', {'holder': 'cloud', 'type': 'table', 'name': 'Some', 'itemList': ['new_member', 'new_area', 'nothing']})['data']['scope']
+        narrowed = {'database': 'cloud', 'tableScope': {'scope': scope['id']}, 'choiceScope': {'from': 'tables', 'kind': 'global'}}
+        both('suggest/table/pair', {'source': legacy, 'target': narrowed})
+        both('suggest/table/match', {'source': legacy, 'table': 'new_memberbasic', 'target': {'database': 'cloud', 'tableScope': {'scope': 'nothing'}}})
+        # migration orders of tables
+        for database in ('cloud', 'legacy'):
+            both('database/order/list', {'id': database})
+        canvas = self.python('canvas/list', {'database': 'cloud'})['data']['canvasList'][0]['id']
+        first = both('database/order/run', {'id': 'cloud'})['data']['order']
+        both('database/order/run', {'id': 'cloud', 'canvas': canvas, 'name': 'Of the scan'})
+        both('database/order/run', {'id': 'cloud', 'scope': {'scope': scope['id']}})
+        both('database/order/run', {'id': 'legacy'})
+        both('database/order/run', {'id': 'cloud', 'canvas': 'nothing'})
+        both('database/order/run', {'id': 'cloud', 'scope': {'scope': 'nothing'}})
+        both('database/order/get', {'id': 'cloud', 'order': first['id']})
+        both('database/order/get', {'id': 'cloud', 'order': 'nothing'})
+        both('database/order/list', {'id': 'cloud'})
+        both('database/order/remove', {'id': 'cloud', 'order': first['id']})
+        both('database/order/remove', {'id': 'cloud', 'order': first['id']})
+        both('database/order/list', {'id': 'cloud'})
+        self.files_same()
+
+
+
+class TestMigPlan(TestCanvasReading):
+    """migration plans made, decided (option set mappings, table maps written, proposed, added, taken out), their
+    tables worked on, what they depend on processed, their parameters bound, saved in versions, compared, put in
+    order and taken out, by each: every answer the same and the same files"""
+
+    def test_readings_and_canvases(self):
+        pass
+
+    def decide(self, pid: str) -> None:
+        """what a person decides of a plan, as the example decides it, through the apis"""
+        from dmt.example.small import _entry, _target
+        both = self.both
+        choice = {}
+        for source, target in (('new_areamailstatus', 'new_areamailstatus'), ('new_listingstatus', 'new_status'), ('new_layout', 'new_layout')):
+            proposed = both('mig-plan/choice/propose', {'id': pid, 'source': source, 'target': target})['data']
+            choice[source] = both('mig-plan/choice/set', {'id': pid, 'data': proposed, 'key': source.replace('_', '-')})['data']['choiceMap']['key']
+        system = [_entry(name, process='skip', reason='written by the platform') for name in ('createdby', 'modifiedby', 'modifiedon')]
+        both('mig-plan/map/set', {'id': pid, 'map': 'systemuser', 'data': {
+            'target': _target('systemuser'), 'match': 'key', 'write': 'none', 'note': 'found by their sign-in name',
+            'matchColumnList': [{'source': 'domainname', 'target': 'domainname', 'stepList': [{'op': 'upn', 'name': 'UPN', 'domainMap': {'CORP': 'example.com'}}]}],
+            'columnList': [_entry(name, process='skip', reason='only found') for name in ('systemuserid', 'domainname', 'fullname', 'createdon', 'modifiedon', 'createdby', 'modifiedby')]}})
+        both('mig-plan/map/set', {'id': pid, 'map': 'new_propertymaster', 'data': {
+            'target': _target('new_propertymaster'), 'match': 'key', 'write': 'create', 'matchColumnList': [{'source': 'new_code', 'target': 'new_code'}],
+            'columnList': [_entry('new_propertymasterid', 'new_propertymasterid'), _entry('new_code', 'new_code'), _entry('new_name', 'new_name'),
+                           _entry('createdon', 'createdon'), _entry('overriddencreatedon', process='skip', reason='createdon is written into it'), *system]}})
+        both('mig-plan/map/set', {'id': pid, 'map': 'new_memberbasic', 'data': {
+            'target': _target('new_member'), 'match': 'guid',
+            'columnList': [_entry('new_memberbasicid', 'new_memberid'), _entry('createdon', 'createdon'), *system,
+                           _entry('new_desiredmasterid', 'new_desiredmasterid'), _entry('new_bonusplan', 'new_bonusplan'),
+                           _entry('new_street', 'new_street', stepList=[{'op': 'check-length', 'max': 50, 'name': '桁数の確認'}]),
+                           _entry('new_phone', 'new_phone', stepList=[{'op': 'digits', 'name': 'ハイフンを除く'}, {'op': 'check-length', 'max': 15}, {'op': 'text', 'description': 'by hand'}]),
+                           _entry('new_phonearea', 'new_phone1'), _entry('new_gone', 'new_phone'), _entry('new_town', 'new_nothing'),
+                           _entry('new_contactmethod', 'new_preferredcontact', 'choice', choiceMapInline={'optionList': [{'source': 1, 'target': 10}, {'source': 2, 'target': 99}], 'onMissing': 'fail'}),
+                           _entry('new_webjoin', process='undecided'), _entry('new_nowhere', process='skip')]}})
+        both('mig-plan/map/set', {'id': pid, 'map': 'new_property', 'data': {
+            'target': _target('new_estate'), 'match': 'guid',
+            'columnList': [_entry('new_propertyid', 'new_estateid'), _entry('new_name', 'new_name'), _entry('createdon', 'createdon'), *system,
+                           _entry('new_propertymasterid', 'new_propertymasterid'), _entry('new_thirdareaid', 'new_thirdareaid'),
+                           _entry('new_areamailstatus', 'new_areamailstatus', 'choice', choiceMap=choice['new_areamailstatus']),
+                           _entry('new_address', 'new_location', stepList=[{'op': 'check-length', 'max': 100}]),
+                           _entry('new_listingstatus', 'new_status', 'choice', choiceMap=choice['new_listingstatus']),
+                           _entry('new_name', 'new_source', 'choice', choiceMap='nothing'), _entry('new_name', 'new_source', 'choice'),
+                           _entry(target='new_source', process='const', value='Legacy')]}})
+        both('mig-plan/map/set', {'id': pid, 'map': 'new_unit', 'data': {
+            'target': _target('new_room'), 'match': 'guid',
+            'columnList': [_entry('new_unitid', 'new_roomid'), _entry('new_number', 'new_number'), _entry('new_propertyid', 'new_estateid'),
+                           _entry('new_layout', 'new_layout', 'choice', choiceMap=choice['new_layout']), _entry('createdon', 'createdon'), *system]}})
+        both('mig-plan/map/set', {'id': pid, 'map': 'new_systemuser_new_area', 'data': {
+            'target': _target('new_systemuser_new_area'), 'match': 'pair', 'write': 'associate',
+            'columnList': [_entry('new_systemuser_new_areaid', 'new_systemuser_new_areaid'), _entry('systemuserid', 'systemuserid'), _entry('new_areaid', 'new_areaid')]}})
+
+    def test_migration_plans(self):
+        from tests.fixture import SOURCE_TABLE_LIST
+        both = self.both
+        both('mig-plan/list', {})
+        example = self.python('mig-plan/list', {})['data']['planList'][0]['id']
+        both('mig-plan/get', {'id': example})
+        for version in ('v1', 'v9'):
+            both('mig-plan/get', {'id': example, 'version': version})
+        both('mig-plan/get', {'id': 'nobody'})
+        both('mig-plan/version/list', {'id': example})
+        both('mig-plan/version/compare', {'id': example})
+        both('mig-plan/version/compare', {'id': example, 'before': 'v1', 'after': 'v2', 'context': 1})
+        # made at once: of the tables named, of those of concern, of none, refused
+        one = both('mig-plan/create', {'source': 'legacy', 'target': 'cloud', 'name': 'One', 'tableList': SOURCE_TABLE_LIST})['data']['id']
+        both('mig-plan/create', {'source': 'legacy', 'target': 'cloud'})
+        both('mig-plan/create', {'name': 'Empty'})
+        both('mig-plan/create', {'source': 'nobody'})
+        both('mig-plan/create', {'paramList': [{'id': 'other'}]})
+        both('mig-plan/create', {'paramList': [{'id': 'source', 'database': 'legacy', 'tableScope': {'scope': 'nothing'}}]})
+        three = both('mig-plan/create', {'source': 'legacy', 'target': 'cloud', 'name': 'Three', 'tableList': ['new_area', 'new_unit', 'new_unit'], 'isProposed': False})['data']['id']
+        self.decide(one)
+        for map_id in SOURCE_TABLE_LIST + ['nothing']:
+            both('mig-plan/map/get', {'id': one, 'map': map_id})
+        both('mig-plan/get', {'id': one})
+        # the option set mappings: proposed, refused, taken out
+        both('mig-plan/choice/propose', {'id': one, 'source': 'nothing', 'target': 'new_layout'})
+        both('mig-plan/choice/set', {'id': one, 'data': {'source': {}}})
+        both('mig-plan/choice/set', {'id': one, 'data': {'source': {'choice': 'new_layout'}, 'target': {'choice': 'new_layout'}, 'onMissing': 'bad'}})
+        both('mig-plan/choice/set', {'id': one, 'data': {'name': 'Spare', 'source': {'choice': 'new_layout'}, 'target': {'choice': 'nothing'}, 'optionList': [{'source': 1, 'target': 5}]}, 'key': 'spare'})
+        both('mig-plan/choice/remove', {'id': one, 'key': 'new-layout'})
+        both('mig-plan/choice/remove', {'id': one, 'key': 'spare'})
+        # the columns of a map, one by one; a map proposed again, added three ways, refused, taken out
+        both('mig-plan/map/column/set', {'id': one, 'map': 'new_unit', 'entry': {'source': 'new_number', 'process': 'skip', 'reason': 'not needed'}})
+        both('mig-plan/map/column/set', {'id': one, 'map': 'new_unit', 'entry': {'target': 'new_note', 'process': 'const', 'value': 'from Legacy'}})
+        both('mig-plan/map/column/set', {'id': one, 'map': 'new_unit', 'entry': {'source': 'createdon', 'target': 'createdon', 'process': 'copy'}, 'index': 0})
+        both('mig-plan/map/column/set', {'id': one, 'map': 'new_unit', 'entry': {'source': 'createdon', 'process': 'nothing'}})
+        both('mig-plan/map/column/set', {'id': one, 'map': 'new_unit', 'entry': {'process': 'copy'}})
+        both('mig-plan/map/column/set', {'id': one, 'map': 'new_unit', 'entry': {'target': 'x', 'process': 'const'}})
+        both('mig-plan/map/column/set', {'id': one, 'map': 'nothing', 'entry': {'source': 'x', 'process': 'skip'}})
+        both('mig-plan/map/propose', {'id': three, 'map': 'new_unit'})
+        both('mig-plan/map/set', {'id': three, 'map': 'new_unit', 'data': {'target': {'param': 'target', 'table': 'new_room'}}})
+        both('mig-plan/map/propose', {'id': three, 'map': 'new_unit'})
+        both('mig-plan/map/set', {'id': three, 'map': 'new_unit', 'data': {'target': None}})
+        both('mig-plan/map/set', {'id': three, 'map': 'new_area', 'data': {'isSkipped': 1, 'reason': 'later'}})
+        both('mig-plan/map/set', {'id': three, 'map': 'new_area', 'data': {'match': 'nothing'}})
+        both('mig-plan/map/set', {'id': three, 'map': 'new_area', 'data': {'write': 'nothing'}})
+        both('mig-plan/map/set', {'id': three, 'map': 'new_area', 'data': {'match': 'key', 'matchColumnList': [{'source': 'new_name'}]}})
+        both('mig-plan/map/set', {'id': three, 'map': 'nothing', 'data': {}})
+        both('mig-plan/map/add', {'id': three, 'add': {'pairList': [{'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'copyOf': 'source', 'logical': 'new_unitnext'}}]}})
+        both('mig-plan/map/add', {'id': three, 'add': {'tableList': ['new_property', 'new_systemuser_new_area', 'nothing']}})
+        both('mig-plan/map/add', {'id': three, 'add': {'map': {'source': {'param': 'source', 'table': 'new_memberbasic'}, 'target': {'param': 'target', 'table': 'new_member'}, 'columnList': []}}})
+        both('mig-plan/map/add', {'id': three, 'add': {'pairList': []}})
+        both('mig-plan/map/add', {'id': three, 'add': {}})
+        both('mig-plan/map/add', {'id': three, 'add': {'pairList': [{'source': {'param': 'other', 'table': 'x'}}]}})
+        both('mig-plan/map/remove', {'id': three, 'map': 'new_area'})
+        both('mig-plan/map/remove', {'id': three, 'map': 'new_area'})
+        # what a plan says of itself
+        map_list = [entry['id'] for entry in self.python('mig-plan/get', {'id': one})['data']['tableMapList']]
+        both('mig-plan/update', {'id': one, 'patch': {'note': 'decided', 'option': {'rangeCount': 3, 'abnormal': {'minCount': 10}, 'pageSize': ''},
+                                                       'manualList': [{'label': 'Stop the jobs', 'text': 'every night job'}, {'id': 'last', 'label': 'Tell them', 'place': 'after'}],
+                                                       'mapIdList': [map_list[-1], 'nothing', map_list[0]]}})
+        both('mig-plan/update', {'id': one, 'patch': {'option': {'nothing': 1}}})
+        both('mig-plan/update', {'id': one, 'patch': {'manualList': [{'place': 'never'}]}})
+        both('mig-plan/update', {'id': one, 'patch': {'manualList': [{'id': 'a'}, {'id': 'a'}]}})
+        both('mig-plan/update', {'id': one, 'patch': {'name': ' '}})
+        both('mig-plan/update', {'id': one, 'patch': {'option': {'rangeCount': 1, 'stateSeparate': False}}})
+        # its tables
+        both('mig-plan/table/list', {'id': one})
+        for param in ('source', 'target', 'nothing'):
+            both('mig-plan/table/list', {'id': one, 'param': param})
+        table_list = self.python('mig-plan/table/list', {'id': one})['data']['tableList']
+        table_of = {(table['param'], table['logical']): table['id'] for table in table_list}
+        estate = table_of[('target', 'new_estate')]
+        both('mig-plan/table/get', {'id': one, 'table': estate})
+        both('mig-plan/table/get', {'id': one, 'table': estate, 'version': 3})
+        both('mig-plan/table/get', {'id': one, 'table': 'new_estate', 'param': 'target'})
+        both('mig-plan/table/get', {'id': one, 'table': 'nothing', 'param': 'target'})
+        both('mig-plan/table/version/add', {'id': one, 'table': estate, 'note': 'without new_location', 'isMoved': True})
+        both('mig-plan/table/column/remove', {'id': one, 'table': estate, 'column': 'new_location'})
+        both('mig-plan/table/column/set', {'id': one, 'table': estate, 'data': {'logical': 'new_place', 'name': '所在地', 'type': 'String'}})
+        both('mig-plan/depend/rebind', {'id': one, 'table': estate, 'to': 'new_place', 'column': 'new_location', 'side': 'target'})
+        both('mig-plan/table/use', {'id': one, 'table': estate, 'version': 1})
+        both('mig-plan/depend/drop', {'id': one, 'table': estate, 'column': 'new_place', 'side': 'target'})
+        area = table_of[('source', 'new_area')]
+        both('mig-plan/table/column/set', {'id': one, 'table': area, 'data': {'logical': 'new_name', 'name': 'エリア名', 'type': 'Memo'}, 'column': 'new_name'})
+        both('mig-plan/get', {'id': one})
+        both('mig-plan/depend/accept', {'id': one, 'map': 'new_area'})
+        master = table_of[('target', 'new_propertymaster')]
+        both('mig-plan/table/column/remove', {'id': one, 'table': master, 'column': 'new_code'})
+        both('mig-plan/depend/drop', {'id': one, 'table': master, 'column': 'new_code', 'side': 'target'})
+        both('mig-plan/depend/rebind', {'id': one, 'table': master, 'to': estate})
+        both('mig-plan/depend/accept', {'id': one, 'table': estate})
+        both('mig-plan/table/add', {'id': one, 'param': 'target', 'logical': 'new_extra', 'name': 'Extra'})
+        both('mig-plan/table/add', {'id': one, 'param': 'source', 'copyFrom': {'table': estate, 'version': 2}})
+        both('mig-plan/table/add', {'id': one, 'param': 'nothing', 'logical': 'x'})
+        extra = [table['id'] for table in self.python('mig-plan/table/list', {'id': one})['data']['tableList'] if table['logical'] == 'new_extra'][0]
+        both('mig-plan/table/set', {'id': one, 'table': extra, 'patch': {'note': 'kept', 'entitySet': 'new_extras', 'primaryId': 'new_extraid'}})
+        both('mig-plan/table/remove', {'id': one, 'table': extra})
+        both('mig-plan/table/remove', {'id': one, 'table': estate})
+        both('mig-plan/choice/copy', {'id': one, 'param': 'target', 'choiceList': ['new_layout', 'nothing']})
+        # its parameters
+        both('mig-plan/param/set', {'id': one, 'param': {'id': 'target', 'database': None}})
+        both('mig-plan/param/set', {'id': one, 'param': {'id': 'target', 'database': 'cloud'}})
+        both('mig-plan/param/set', {'id': one, 'param': {'id': 'other'}})
+        both('mig-plan/param/set', {'id': one, 'param': {'id': 'source', 'database': 'nobody'}})
+        scope = both('scope/create', {'holder': 'legacy', 'type': 'table', 'name': 'Some', 'itemList': ['new_area', 'new_unit']})['data']['scope']
+        both('mig-plan/param/set', {'id': one, 'param': {'id': 'source', 'database': 'legacy', 'tableScope': {'scope': scope['id']}, 'choiceScope': {'from': 'tables', 'kind': 'global'}}})
+        both('mig-plan/table/list', {'id': one, 'param': 'source'})
+        both('mig-plan/create', {'name': 'Scoped', 'paramList': [{'id': 'source', 'database': 'legacy', 'tableScope': {'scope': scope['id']}}], 'target': 'cloud'})
+        both('mig-plan/localize', {'id': one, 'param': 'source'})
+        both('mig-plan/localize', {'id': one, 'param': 'target', 'choiceList': ['new_layout', 'nothing'], 'isScopeTaken': False})
+        both('mig-plan/localize', {'id': one, 'param': 'nothing'})
+        both('scope/list', {'holder': one})
+        # its versions, its place among the plans
+        both('mig-plan/save', {'id': one, 'isNewVersion': True, 'note': 'decided'})
+        both('mig-plan/save', {'id': one, 'isNewVersion': True})
+        both('mig-plan/update', {'id': one, 'patch': {'description': 'later'}})
+        # compared: the text of what each side made differs by its ids and times, so the example's plan is
+        # compared whole, the plan made here by what each says of it
+        for param in ({'id': one}, {'id': one, 'before': 'v1', 'after': 'unsaved', 'context': None}):
+            python_said, rust_said = self.python('mig-plan/version/compare', param), self.rust('mig-plan/version/compare', self.rust_param(param))
+            self.assertEqual((python_said['code'], len(python_said['data']['itemList'])), (rust_said['code'], len(rust_said['data']['itemList'])))
+        both('mig-plan/update', {'id': example, 'patch': {'description': 'line one\nline two\n', 'mapIdList': ['new_unit', 'new_area']}})
+        both('mig-plan/map/remove', {'id': example, 'map': 'new_property'})
+        both('mig-plan/version/compare', {'id': example})
+        both('mig-plan/version/compare', {'id': example, 'before': 'v1', 'after': 'unsaved', 'context': None})
+        both('mig-plan/version/compare', {'id': example, 'before': 'nothing'})
+        both('mig-plan/version/checkout', {'id': one, 'version': 'v1'})
+        both('mig-plan/version/checkout', {'id': one, 'version': 'v1', 'isDiscarded': True})
+        both('mig-plan/update', {'id': one, 'patch': {'description': 'thrown away'}})
+        both('mig-plan/discard', {'id': one})
+        both('mig-plan/save', {'id': one})
+        both('mig-plan/version/alias/set', {'id': one, 'version': 'v2', 'alias': 'decided'})
+        both('mig-plan/version/alias/set', {'id': one, 'version': 'v9', 'alias': 'none'})
+        both('mig-plan/version/list', {'id': one})
+        both('mig-plan/move', {'id': three, 'before': example})
+        both('mig-plan/move', {'id': one})
+        both('mig-plan/move', {'id': one, 'before': one})
+        both('mig-plan/list', {})
+        both('mig-plan/remove', {'id': three})
+        both('mig-plan/remove', {'id': three})
+        both('mig-plan/list', {})
+        self.files_same()
+
+    def test_check_plans_of_migration_plans(self):
+        """a check plan given a migration plan: made of it, its actions taking their rules from its table maps,
+        written into the actions, its option set mappings copied, localized; a check plan narrowed by a scope;
+        suggestions over a plan's parameter"""
+        both = self.both
+        example = self.python('mig-plan/list', {})['data']['planList'][0]['id']
+        pid = both('check/plan/create', {'name': 'Of the migration', 'migPlan': example})['data']['id']
+        both('check/plan/create', {'migPlan': 'nobody'})
+        both('check/plan/get', {'id': pid})
+        both('check/plan/table-map/list', {'id': pid, 'param': 'migration'})
+        both('check/plan/table-map/list', {'id': pid, 'param': 'source'})
+        action_list = self.python('check/plan/get', {'id': pid})['data']['actionList']
+        for action in action_list:
+            both('check/plan/action/get', {'id': pid, 'action': action['id']})
+        both('check/plan/action/add', {'id': pid, 'add': {'from': 'table-map', 'param': 'migration', 'mapList': ['new_unit', 'new_systemuser_new_area']}})
+        both('check/plan/action/add', {'id': pid, 'add': {'from': 'table-map', 'param': 'migration', 'mapList': ['nothing']}})
+        both('check/plan/action/add', {'id': pid, 'add': {'from': 'table-map', 'param': 'migration', 'mapList': ['new_unit']}})
+        both('check/plan/action/add', {'id': pid, 'add': {'from': 'table-map', 'param': 'source', 'mapList': ['new_unit']}})
+        both('check/plan/choice/import', {'id': pid, 'param': 'migration', 'key': 'new-layout', 'name': 'Layouts'})
+        both('check/plan/choice/import', {'id': pid, 'param': 'migration', 'key': 'new-layout'})
+        both('check/plan/choice/import', {'id': pid, 'param': 'migration', 'key': 'nothing'})
+        both('check/plan/action/inline', {'id': pid, 'action': action_list[0]['id']})
+        both('check/plan/action/inline', {'id': pid, 'action': 'nothing'})
+        both('check/exec/create', {'plan': pid, 'name': 'Of the migration'})
+        both('check/plan/localize', {'id': pid, 'param': 'migration'})
+        both('check/plan/localize', {'id': pid, 'param': 'nothing'})
+        both('check/plan/param/remove', {'id': pid, 'param': 'migration'})
+        both('check/plan/get', {'id': pid})
+        # the migration plan changed under a check plan given it: a map gone, the plan gone
+        other = both('check/plan/create', {'name': 'Second', 'migPlan': example})['data']['id']
+        both('mig-plan/map/remove', {'id': example, 'map': 'new_area'})
+        both('mig-plan/save', {'id': example})
+        both('check/plan/get', {'id': other})
+        both('check/plan/param/set', {'id': other, 'param': {'id': 'migration', 'type': 'mig-plan', 'plan': None}})
+        both('check/plan/get', {'id': other})
+        both('check/plan/param/set', {'id': other, 'param': {'id': 'migration', 'type': 'mig-plan', 'plan': 'nobody'}})
+        both('check/plan/param/set', {'id': other, 'param': {'id': 'migration', 'type': 'mig-plan', 'plan': example}})
+        # a check plan narrowed by scopes
+        scope = both('scope/create', {'holder': 'legacy', 'type': 'table', 'name': 'Some', 'itemList': ['new_area', 'new_unit']})['data']['scope']
+        both('check/plan/param/set', {'id': other, 'param': {'id': 'source', 'type': 'database', 'database': 'legacy', 'tableScope': {'scope': scope['id']}, 'choiceScope': {'from': 'tables', 'kind': 'global'}}})
+        both('check/plan/param/set', {'id': other, 'param': {'id': 'target', 'type': 'database', 'database': 'cloud', 'tableScope': {'scope': 'nothing'}}})
+        both('check/plan/get', {'id': other})
+        both('check/plan/table/list', {'id': other, 'param': 'source'})
+        both('scope/create', {'holder': other, 'type': 'table', 'name': 'Its own', 'itemList': ['new_room']})
+        both('check/plan/get', {'id': other})
+        both('check/plan/localize', {'id': other, 'param': 'source'})
+        both('check/plan/localize', {'id': other, 'param': 'target', 'choiceList': ['new_layout', 'nothing'], 'isScopeTaken': False})
+        # suggestions over a plan's parameter
+        both('suggest/table/pair', {'source': {'plan': example, 'param': 'source'}, 'target': {'plan': example, 'param': 'target'}})
+        both('suggest/table/match', {'source': {'plan': other, 'param': 'source'}, 'table': 'new_unit', 'target': {'plan': example, 'param': 'target'}})
+        both('suggest/column/match', {'source': {'plan': other, 'param': 'source'}, 'sourceTable': 'new_unit', 'target': {'database': 'cloud'}, 'targetTable': 'new_room'})
+        both('suggest/table/pair', {'source': {'plan': 'nobody', 'param': 'source'}, 'target': {'database': 'cloud'}})
+        both('suggest/table/pair', {'source': {'plan': example, 'param': 'nothing'}, 'target': {'database': 'cloud'}})
+        both('check/plan/list', {})
+        self.files_same()
+
+
+class TestScan(TestCanvasReading):
+    """the scans of a database run by each (its names, its option sets, its tables), canvases given tables read
+    now and read again, a table read live: every answer the same and the same files, the times each side read
+    put aside"""
+
+    def test_readings_and_canvases(self):
+        pass
+
+    @staticmethod
+    def read_time_put_aside(value):
+        """when each side read a table (tableTime: { logical: time }); the size of a file of a reading, which says
+        where its local database lies (the workspace of each side)"""
+        if isinstance(value, dict):
+            return {key: ({logical: '<time>' for logical in one} if key == 'tableTime' and isinstance(one, dict) else '<size>' if key == 'size' and isinstance(one, int)
+                          else TestScan.read_time_put_aside(one)) for key, one in value.items()}
+        if isinstance(value, list):
+            return [TestScan.read_time_put_aside(one) for one in value]
+        return value
+
+    def made_aliased(self, value, made: dict):
+        return self.read_time_put_aside(super().made_aliased(value, made))
+
+    def files_same(self):
+        """the readings say where their local database lies: in the workspace of each side"""
+        python = self.said(normalized(workspace_files(self.example.root)), {}, self.example.root)
+        rust = self.said(normalized(workspace_files(self.rust_root)), {}, self.rust_root)
+        self.assertEqual(self.made_aliased(python, self.made_python), self.made_aliased(rust, self.made_rust))
+
+    def test_scans_and_tables_read_now(self):
+        both = self.both
+        for database in ('legacy', 'cloud', 'nobody'):
+            both('database/action/list', {'id': database})
+            both('database/action/progress', {'id': database})
+        for action in ('scan-table-list', 'scan-choice-list', 'scan-all', 'scan-custom', 'scan-system', 'scan-intersect', 'scan-plan', 'nothing'):
+            both('database/action/run', {'id': 'legacy', 'action': action})
+        both('database/action/run', {'id': 'cloud', 'action': 'scan-choice-list', 'param': {'scope': 'all', 'columns': True}})
+        both('database/action/run', {'id': 'cloud', 'action': 'scan-choice-list', 'param': {'scope': 'global', 'columns': True}})
+        both('database/action/run', {'id': 'cloud', 'action': 'scan-choice-list', 'param': {'scope': 'nothing'}})
+        both('database/action/run', {'id': 'cloud', 'action': 'scan-all', 'param': {'scope': 'all'}})
+        both('database/action/run', {'id': 'cloud', 'action': 'scan-custom'})
+        for database in ('legacy', 'cloud'):
+            both('database/action/list', {'id': database})
+            both('canvas/list', {'database': database})
+            both('database/table/list', {'id': database})
+            both('database/choice/list', {'id': database})
+        canvas = both('canvas/create', {'database': 'legacy', 'name': 'Two tables', 'tableList': ['new_area', 'new_unit', 'new_area']})['data']['id']
+        both('canvas/create', {'database': 'legacy', 'tableList': ['nothing']})
+        both('canvas/table/add', {'database': 'legacy', 'id': canvas, 'tableList': ['new_property']})
+        both('canvas/table/add', {'database': 'legacy', 'id': canvas, 'tableList': ['nothing']})
+        both('canvas/refresh', {'database': 'legacy', 'id': canvas})
+        empty = both('canvas/create', {'database': 'cloud', 'name': 'Empty'})['data']['id']
+        both('canvas/refresh', {'database': 'cloud', 'id': empty})
+        for one in self.python('canvas/list', {'database': 'cloud'})['data']['canvasList']:
+            if one.get('origin') == 'action':
+                both('canvas/refresh', {'database': 'cloud', 'id': one['id']})
+        both('canvas/table/add', {'database': 'cloud', 'id': self.python('canvas/list', {'database': 'cloud'})['data']['canvasList'][0]['id'], 'tableList': ['new_room']})
+        for table in ('new_area', 'new_memberbasic', 'nothing'):
+            both('database/table/get', {'id': 'legacy', 'table': table, 'isLive': True})
+        both('database/item/version/list', {'id': 'legacy', 'key': 'table-list'})
+        both('database/item/version/list', {'id': 'cloud', 'key': 'choice-list'})
+        self.files_same()
+
+
+class TestScanWebApi(TestScan):
+    """the scans of TestScan, the two databases reached through the Web API (the mock of
+    dmt/local/mock_webapi.py): its metadata read by each, a table at a time"""
+
+    def prepare(self) -> None:
+        from dmt.local.mock_webapi import MockServer
+        from dmt.local.store import LocalDataverse
+        super().prepare()
+        project = self.example.project
+        for database in ('legacy', 'cloud'):
+            server = MockServer(LocalDataverse(project.path('local-db', database)), option={'token': f'token-{database}'}).start()
+            self.addCleanup(server.stop)
+            self.assertEqual(self.python('connection/update', {'id': f'{database}-local', 'patch': {'method': 'webapi', 'url': server.url, 'auth': {'kind': 'bearer'}}})['code'], 0)
+            self.assertEqual(self.python('connection/secret/set', {'id': f'{database}-local', 'secret': {'token': f'token-{database}'}})['code'], 0)
+
+
+class TestMigExec(TestCanvasReading):
+    """migration executions made of a plan, bound, run by each in its process (a page of records at a time,
+    written into its own copy of the local databases), read, reported, ended and taken out: every answer the same,
+    the same files, and the same run folders (their journals, every record's outcome, the id maps)"""
+
+    def test_readings_and_canvases(self):
+        pass
+
+    def test_executions(self):
+        both = self.both
+        example = self.python('mig-plan/list', {})['data']['planList'][0]['id']
+        both('mig-exec/list', {})
+        made = both('mig-exec/create', {'plan': example, 'name': 'First'})['data']['id']
+        both('mig-exec/create', {'plan': 'nobody'})
+        both('mig-exec/get', {'id': made})
+        both('mig-exec/get', {'id': 'nobody'})
+        both('mig-exec/frozen', {'id': made})
+        # one action at a time: the log of a run in the order its actions end, the same in both
+        both('mig-exec/bind', {'id': made, 'maxConcurrency': 1, 'abnormal': {'minCount': 500}})
+        both('mig-exec/bind', {'id': made, 'binding': {'source': {'connection': 'nothing'}}})
+        both('mig-exec/bind', {'id': made, 'binding': {'other': {}}})
+        both('mig-exec/bind', {'id': made, 'binding': {'source': {'connection': 'legacy-local'}, 'target': {}}})
+        # runs in a scope: up to an action, then a number of actions (the step of every run done again first)
+        both('mig-exec/run', {'id': made, 'isDetached': False, 'untilAction': 'preflight-table.target'})
+        both('mig-exec/get', {'id': made})
+        both('mig-exec/run', {'id': made, 'isDetached': False, 'actionLimit': 4})
+        both('mig-exec/get', {'id': made})
+        both('mig-exec/run', {'id': made, 'isDetached': False})
+        both('mig-exec/get', {'id': made})
+        both('mig-exec/report', {'id': made})
+        both('mig-exec/outcome/list', {'id': made})
+        both('mig-exec/outcome/list', {'id': made, 'outcome': 'created', 'limit': 3})
+        both('mig-exec/outcome/list', {'id': made, 'table': 'new_unit'})
+        both('mig-exec/event/list', {'id': made, 'since': 2, 'limit': 5})
+        both('mig-exec/export/size', {'id': made})
+        both('mig-exec/run', {'id': made, 'isDetached': False})
+        both('mig-exec/exit', {'id': made})
+        both('mig-exec/pause', {'id': made})
+        second = both('mig-exec/create', {'plan': example, 'binding': {'target': {'connection': 'cloud-local'}}, 'maxConcurrency': 3})['data']['id']
+        both('mig-exec/update', {'id': second, 'patch': {'name': 'Second', 'note': 'later'}})
+        both('mig-exec/update', {'id': second, 'patch': {'name': ' '}})
+        both('mig-exec/manual/done', {'id': second, 'action': 'nothing'})
+        both('mig-exec/exit', {'id': second, 'note': 'not needed'})
+        both('mig-exec/exit', {'id': second})
+        both('mig-exec/report', {'id': second})
+        both('mig-exec/list', {})
+        both('mig-exec/remove', {'id': second})
+        both('mig-exec/remove', {'id': second})
+        both('mig-exec/list', {})
+        self.files_same()
+        python_run = self.made_aliased(run_files(self.example.root), self.made_python)
+        rust_run = self.made_aliased(run_files(self.rust_root), self.made_rust)
+        self.assertEqual(sorted(python_run), sorted(rust_run))
+        for path in python_run:
+            self.assertEqual(python_run[path], rust_run[path], path)
+
+
+class TestMigExecWebApi(TestMigExec):
+    """the executions of TestMigExec, the two databases reached through the Web API (the mock of
+    dmt/local/mock_webapi.py): records written in $batch requests, rows found by their columns"""
+
+    def prepare(self) -> None:
+        from dmt.local.mock_webapi import MockServer
+        from dmt.local.store import LocalDataverse
+        super().prepare()
+        project = self.example.project
+        for database in ('legacy', 'cloud'):
+            server = MockServer(LocalDataverse(project.path('local-db', database)), option={'token': f'token-{database}'}).start()
+            self.addCleanup(server.stop)
+            self.url_python[database] = server.url
+            self.assertEqual(self.python('connection/update', {'id': f'{database}-local', 'patch': {'method': 'webapi', 'url': server.url, 'auth': {'kind': 'bearer'}}})['code'], 0)
+            self.assertEqual(self.python('connection/secret/set', {'id': f'{database}-local', 'secret': {'token': f'token-{database}'}})['code'], 0)
+
+    def files_same(self):
+        """the connections of each side name the mock of its own databases"""
+        python = json.loads(json.dumps(normalized(workspace_files(self.example.root))))
+        text = json.dumps(normalized(workspace_files(self.rust_root)))
+        for database, url in self.url_rust.items():
+            text = text.replace(url, self.url_python[database])
+        rust = json.loads(text)
+        for database in self.url_rust:
+            # the copy's connection pointed at its mock: one version more
+            note_list = rust[f'{database}-local']['noteList']
+            if len(note_list) == len(python[f'{database}-local']['noteList']) + 1 and 'changed' in note_list:
+                note_list.remove('changed')
+        self.assertEqual(self.made_aliased(python, self.made_python), self.made_aliased(rust, self.made_rust))
+
+    def setUp(self):
+        """each side writes into its own databases: the copy of the workspace is reached through a mock of its own"""
+        from dmt.local.mock_webapi import MockServer
+        from dmt.local.store import LocalDataverse
+        self.url_python, self.url_rust = {}, {}
+        super().setUp()
+        for database in ('legacy', 'cloud'):
+            server = MockServer(LocalDataverse(os.path.join(self.rust_root, 'local-db', database)), option={'token': f'token-{database}'}).start()
+            self.addCleanup(server.stop)
+            self.url_rust[database] = server.url
+            self.assertEqual(self.rust('connection/update', {'id': f'{database}-local', 'patch': {'url': server.url}})['code'], 0)
+
+
+class TestDiagram(TestCanvasReading):
+    """diagrams held and imported (from a file, from the blocks of the documents of a doc page), attached, put in
+    order, taken again from their sources, relinked, kept as held and taken out, by each"""
+
+    def test_readings_and_canvases(self):
+        pass
+
+    def sources_write(self) -> None:
+        """the same sources in the folder of each workspace"""
+        page = '<!-- renderComp=CardDiagram,title=Flow -->\n\n```yaml\nnodes:\n  - id: a\nconnections: []\n```\n\nText.\n\n' \
+               '<!-- renderComp=CardDiagramSwitch -->\n```yaml\nsceneList:\n  - id: one\n```\n<!-- renderComp=Other -->\n```\nx: 1\n```\n'
+        for root in (self.example.root, self.rust_root):
+            os.makedirs(os.path.join(root, 'diagram-in', 'page', 'part'), exist_ok=True)
+            with open(os.path.join(root, 'diagram-in', 'one.yaml'), 'w', encoding='utf-8') as f:
+                f.write('nodes:\n  - id: n1\n    label: One\nconnections: []\n')
+            with open(os.path.join(root, 'diagram-in', 'page', 'index.md'), 'w', encoding='utf-8') as f:
+                f.write(page)
+            with open(os.path.join(root, 'diagram-in', 'page', 'part', 'more.md'), 'w', encoding='utf-8') as f:
+                f.write('<!-- renderComp=CardDiagramAnimation -->\n~~~\ndiagram:\n  nodes: []\nstateList: []\n~~~\n')
+
+    def test_diagrams(self):
+        both = self.both
+        self.sources_write()
+        both('diagram/list', {})
+        held = both('diagram/create', {'name': 'Held', 'data': {'nodes': [{'id': 'x'}], 'connections': []}, 'attachList': ['/database/legacy', '/database/legacy']})['data']['id']
+        both('diagram/create', {})
+        both('diagram/create', {'format': 'nothing'})
+        both('diagram/create', {'format': 'card-diagram-switch', 'data': {'nodes': []}})
+        both('diagram/create', {'data': 'text'})
+        both('diagram/get', {'id': held})
+        both('diagram/update', {'id': held, 'name': 'Held again', 'data': {'sceneList': []}, 'format': 'card-diagram-switch'})
+        both('diagram/update', {'id': held, 'description': 'what it shows'})
+        both('diagram/attach', {'id': held, 'path': 'database//cloud/'})
+        both('diagram/detach', {'id': held, 'path': '/database/legacy'})
+        both('diagram/list', {'path': '/database/cloud'})
+        file_source = both('diagram/source/create', {'path': 'diagram-in/one.yaml'})['data']['id']
+        page_source = both('diagram/source/create', {'path': 'diagram-in/page', 'name': 'The page'})['data']['id']
+        gone = both('diagram/source/create', {'path': 'diagram-in/nothing'})['data']['id']
+        both('diagram/source/create', {'path': ' '})
+        both('diagram/source/list', {})
+        for sid in (file_source, page_source, gone, 'nobody'):
+            both('diagram/source/scan', {'id': sid})
+        offer = self.python('diagram/source/scan', {'id': page_source})['data']['candidateList']
+        imported = both('diagram/import', {'source': page_source, 'locatorList': [one['locator'] for one in offer], 'attachList': ['/database/cloud']})['data']['diagramList']
+        from_file = both('diagram/import', {'source': file_source, 'locatorList': [{'file': 'one.yaml'}]})['data']['diagramList'][0]['id']
+        both('diagram/import', {'source': file_source, 'locatorList': [{'file': 'nothing.yaml'}]})
+        both('diagram/import', {'source': gone, 'locatorList': []})
+        both('diagram/source/scan', {'id': page_source})
+        for root in (self.example.root, self.rust_root):
+            with open(os.path.join(root, 'diagram-in', 'one.yaml'), 'w', encoding='utf-8') as f:
+                f.write('nodes:\n  - id: n2\nconnections: []\n')
+        both('diagram/get', {'id': from_file})
+        both('diagram/import/refresh', {'id': from_file})
+        both('diagram/import/refresh', {'id': held})
+        both('diagram/update', {'id': from_file, 'data': {'nodes': []}})
+        both('diagram/import/locate', {'id': imported[0]['id'], 'locator': {'document': 'index.md', 'block': 1}})
+        both('diagram/import/locate', {'id': imported[1]['id'], 'locator': {'document': 'index.md', 'block': 9}})
+        both('diagram/source/update', {'id': file_source, 'name': 'Renamed'})
+        both('diagram/source/update', {'id': gone, 'path': 'diagram-in/one.yaml'})
+        both('diagram/source/update', {'id': 'nobody', 'name': 'x'})
+        both('diagram/import/drop', {'id': from_file})
+        both('diagram/move', {'id': from_file, 'before': held})
+        both('diagram/move', {'id': held})
+        both('diagram/move', {'id': held, 'before': held})
+        both('diagram/source/move', {'id': gone, 'before': file_source})
+        both('diagram/source/list', {})
+        both('diagram/list', {})
+        both('diagram/remove', {'id': held})
+        both('diagram/remove', {'id': held})
+        both('diagram/list', {})
+        self.files_same()
+
 def config_files(root: str, said_root: str) -> dict:
     """the items of the config object, read by python: kind, partition, name, data, notes of its versions"""
     from dmt.core.app_config import AppConfig

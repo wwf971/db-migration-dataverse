@@ -26,6 +26,8 @@ use dmt_base::value::{Row, text_at, text_of};
 /// a local database opened: its schema indexed, its rows behind one lock (python's RLock)
 pub struct LocalStore {
     pub folder: PathBuf,
+    /// its schema as schema.json says it: its tables, option sets, relationships
+    pub schema: Value,
     info: Value,
     table_by: HashMap<String, Value>,
     sql: Mutex<Sql>,
@@ -76,7 +78,7 @@ impl LocalStore {
                 .map_err(|error| sql_error(folder, error))?;
             table_by.insert(logical, table.clone());
         }
-        Ok(LocalStore { folder: folder.to_path_buf(), info: schema.get("info").cloned().unwrap_or_else(|| json!({})), table_by, sql: Mutex::new(sql) })
+        Ok(LocalStore { folder: folder.to_path_buf(), info: schema.get("info").cloned().unwrap_or_else(|| json!({})), table_by, sql: Mutex::new(sql), schema })
     }
 
     fn table_require(&self, logical: &str) -> Result<&Value, DriverError> {
@@ -222,6 +224,332 @@ impl LocalStore {
             }
         }
         Ok(out)
+    }
+}
+
+/// the columns the database sets itself, never required of a write
+const SYSTEM_COLUMN_AUTO: [&str; 4] = ["createdon", "modifiedon", "createdby", "modifiedby"];
+const CHOICE_TYPE_LIST: [&str; 4] = ["Picklist", "State", "Status", "MultiSelectPicklist"];
+const LOOKUP_TYPE_LIST: [&str; 3] = ["Lookup", "Customer", "Owner"];
+
+/// a guid as python's uuid.UUID reads one: 32 hex digits, its hyphens, braces and urn: prefix aside
+pub fn guid_is(value: &Value) -> bool {
+    let text = match value {
+        Value::String(text) => text.clone(),
+        Value::Null => return false,
+        other => py_str(other),
+    };
+    let hex: String = text.replace("urn:", "").replace("uuid:", "").trim_matches(['{', '}']).replace('-', "");
+    hex.len() == 32 && hex.chars().all(|one| one.is_ascii_hexdigit())
+}
+
+/// a new guid, made at random (version 4)
+pub fn guid_new() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let state = std::collections::hash_map::RandomState::new();
+    let mut part = [0u64; 2];
+    for (index, one) in part.iter_mut().enumerate() {
+        let mut hasher = state.build_hasher();
+        hasher.write_u64(COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        hasher.write_usize(index);
+        hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|now| now.as_nanos()).unwrap_or(0));
+        *one = hasher.finish();
+    }
+    let mut byte: Vec<u8> = part.iter().flat_map(|one| one.to_be_bytes()).collect();
+    byte[6] = (byte[6] & 0x0f) | 0x40;
+    byte[8] = (byte[8] & 0x3f) | 0x80;
+    let hex: String = byte.iter().map(|one| format!("{one:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
+}
+
+/// ISO 8601 with the local offset, to the millisecond, as the tool says a time
+pub fn time_now() -> String {
+    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%.3f%:z").to_string()
+}
+
+fn py_str(value: &Value) -> String {
+    dmt_base::value::py_str(value)
+}
+
+/// the rows a statement answers on a database held already, each its JSON
+fn query_on(sql: &Sql, folder: &Path, statement: &str, arg_list: Vec<String>) -> Result<Vec<Map<String, Value>>, DriverError> {
+    let mut prepared = sql.prepare_cached(statement).map_err(|error| sql_error(folder, error))?;
+    let text_list = prepared.query_map(params_from_iter(arg_list.iter()), |row| row.get::<_, String>(0)).map_err(|error| sql_error(folder, error))?;
+    let mut out = Vec::new();
+    for text in text_list {
+        let text = text.map_err(|error| sql_error(folder, error))?;
+        match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(row)) => out.push(row),
+            _ => return Err(DriverError::new(format!("a row of the local database {} is not JSON", folder.display()), 500)),
+        }
+    }
+    Ok(out)
+}
+
+/// an integer as python's int() makes one of a value: a number cut, a yes-or-no, a text of one
+fn int_of(value: &Value) -> Option<i64> {
+    match value {
+        Value::Bool(flag) => Some(i64::from(*flag)),
+        Value::Number(number) => number.as_i64().or_else(|| number.as_f64().filter(|one| one.is_finite()).map(|one| one.trunc() as i64)),
+        Value::String(text) => text.trim().replace('_', "").parse::<i64>().ok(),
+        _ => None,
+    }
+}
+
+/// a number as python's float() makes one of a value
+fn float_of(value: &Value) -> Option<f64> {
+    match value {
+        Value::Bool(flag) => Some(if *flag { 1.0 } else { 0.0 }),
+        Value::Number(number) => number.as_f64(),
+        Value::String(text) => {
+            let text = text.trim().to_lowercase();
+            match text.as_str() {
+                "inf" | "+inf" | "infinity" => Some(f64::INFINITY),
+                "-inf" | "-infinity" => Some(f64::NEG_INFINITY),
+                "nan" => Some(f64::NAN),
+                _ => text.replace('_', "").parse::<f64>().ok(),
+            }
+        }
+        _ => None,
+    }
+}
+
+impl LocalStore {
+    fn sql(&self) -> std::sync::MutexGuard<'_, Sql> {
+        self.sql.lock().unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    fn row_on(&self, sql: &Sql, logical: &str, id: &str) -> Result<Option<Map<String, Value>>, DriverError> {
+        Ok(query_on(sql, &self.folder, &format!("SELECT data FROM \"{}\" WHERE id = ?", table_name_of(logical)), vec![id.to_lowercase()])?.into_iter().next())
+    }
+
+    /// how many rows a table holds
+    pub fn count(&self, logical: &str) -> Result<i64, DriverError> {
+        self.table_require(logical)?;
+        let sql = self.sql();
+        sql.query_row(&format!("SELECT COUNT(*) FROM \"{}\"", table_name_of(logical)), [], |row| row.get::<_, i64>(0)).map_err(|error| sql_error(&self.folder, error))
+    }
+
+    /// every row of a table, in the order of their ids
+    pub fn row_all(&self, logical: &str) -> Result<Vec<Map<String, Value>>, DriverError> {
+        self.table_require(logical)?;
+        self.row_query(&format!("SELECT data FROM \"{}\" ORDER BY sk", table_name_of(logical)), Vec::new())
+    }
+
+    /// rows whose columns hold what is said (a text against a text whatever its case), as they are asked
+    pub fn row_find(&self, table: &TableRef, where_said: &[(String, Value)], column_list: &[ReadColumn]) -> Result<Vec<Row>, DriverError> {
+        let equal = |stored: Option<&Value>, wanted: &Value| match (stored, wanted) {
+            (Some(Value::String(one)), Value::String(two)) => one.to_lowercase() == two.to_lowercase(),
+            (stored, wanted) => stored.unwrap_or(&Value::Null) == wanted,
+        };
+        let mut out = Vec::new();
+        for row in self.row_all(&table.logical)? {
+            if where_said.iter().all(|(key, value)| equal(row.get(key), value)) {
+                out.push(self.project(row, table, column_list)?);
+            }
+        }
+        Ok(out)
+    }
+
+    fn value_check(&self, sql: &Sql, table: &Value, column: &Value, value: &Value) -> Result<Value, DriverError> {
+        let logical = text_at(column, "logical");
+        let kind = text_at(column, "type");
+        if value.is_null() {
+            return Ok(Value::Null);
+        }
+        let refused = |message: String, code: &str| local_error(400, message, code);
+        if kind == "Uniqueidentifier" {
+            if !guid_is(value) {
+                return Err(refused(format!("the value of {logical} is not a guid: {}", py_str(value)), ""));
+            }
+            return Ok(json!(py_str(value).to_lowercase()));
+        }
+        if kind == "String" || kind == "Memo" {
+            let text = py_str(value);
+            if let Some(limit) = column.get("maxLength").filter(|one| dmt_base::value::truthy(Some(one))).and_then(int_of) {
+                if text.chars().count() as i64 > limit {
+                    return Err(refused(
+                        format!("A validation error occurred. The length of the '{logical}' attribute of the '{}' entity exceeded the maximum allowed length of '{}'.", text_at(table, "logical"), py_str(&column["maxLength"])),
+                        "0x80044331",
+                    ));
+                }
+            }
+            return Ok(json!(text));
+        }
+        if kind == "Integer" || kind == "BigInt" {
+            return int_of(value).map(|one| json!(one)).ok_or_else(|| refused(format!("the value of {logical} is not an integer: {}", py_str(value)), ""));
+        }
+        if kind == "Decimal" || kind == "Double" || kind == "Money" {
+            return float_of(value).map(|one| json!(one)).ok_or_else(|| refused(format!("the value of {logical} is not a number: {}", py_str(value)), ""));
+        }
+        if kind == "Boolean" {
+            if !value.is_boolean() {
+                return Err(refused(format!("the value of {logical} is not true or false: {}", py_str(value)), ""));
+            }
+            return Ok(value.clone());
+        }
+        if CHOICE_TYPE_LIST.contains(&kind) {
+            let Some(number) = int_of(value) else { return Err(refused(format!("the value of {logical} is not an option value: {}", py_str(value)), "")) };
+            let choice_name = text_at(column, "choice");
+            let choice = dmt_base::value::list_at(&self.schema, "choiceList").iter().rev().find(|one| text_at(one, "name") == choice_name);
+            if let Some(choice) = choice {
+                if !dmt_base::value::list_at(choice, "optionList").iter().any(|option| option.get("value").and_then(int_of) == Some(number)) {
+                    return Err(refused(format!("A validation error occurred. The value {number} of '{logical}' on record of type '{}' is outside the valid range.", text_at(table, "logical")), "0x8004431a"));
+                }
+            }
+            return Ok(json!(number));
+        }
+        if LOOKUP_TYPE_LIST.contains(&kind) {
+            let target_list: Vec<String> = dmt_base::value::list_at(column, "targetList").iter().map(text_of).collect();
+            let (target, id) = match value {
+                Value::Object(said) => (said.get("table").map(text_of).unwrap_or_default(), said.get("id").cloned().unwrap_or(Value::Null)),
+                other => (target_list.first().cloned().unwrap_or_default(), other.clone()),
+            };
+            if !target_list.is_empty() && !target_list.contains(&target) {
+                return Err(refused(format!("{logical} cannot refer to the table {target}"), ""));
+            }
+            if !guid_is(&id) {
+                return Err(refused(format!("the lookup {logical} is not a guid: {}", py_str(&id)), ""));
+            }
+            let id = py_str(&id).to_lowercase();
+            if self.table_by.contains_key(&target) && self.row_on(sql, &target, &id)?.is_none() {
+                return Err(refused(format!("{target} With Id = {id} Does Not Exist"), "0x80040217"));
+            }
+            return Ok(json!(id));
+        }
+        Ok(value.clone())
+    }
+
+    fn values_check(&self, sql: &Sql, table: &Value, values: &Map<String, Value>, is_create: bool) -> Result<Map<String, Value>, DriverError> {
+        let mut out = Map::new();
+        let column_list = dmt_base::value::list_at(table, "columnList");
+        for (logical, value) in values {
+            if logical == "overriddencreatedon" && is_create {
+                out.insert("createdon".into(), value.clone());
+                continue;
+            }
+            let Some(column) = column_list.iter().rev().find(|one| text_at(one, "logical") == logical) else {
+                return Err(local_error(400, format!("An undeclared property '{logical}' which only has property annotations in the payload but no property value was found in the payload."), "0x80060888"));
+            };
+            if is_create && column.get("isValidForCreate") == Some(&Value::Bool(false)) {
+                return Err(local_error(400, format!("the column {logical} cannot be set on create"), "0x80048d19"));
+            }
+            if !is_create && column.get("isValidForUpdate") == Some(&Value::Bool(false)) {
+                return Err(local_error(400, format!("the column {logical} cannot be set on update"), "0x80048d19"));
+            }
+            out.insert(logical.clone(), self.value_check(sql, table, column, value)?);
+        }
+        Ok(out)
+    }
+
+    fn required_check(table: &Value, row: &Map<String, Value>) -> Result<(), DriverError> {
+        let primary = text_at(table, "primaryId");
+        for column in dmt_base::value::list_at(table, "columnList") {
+            let logical = text_at(column, "logical");
+            if dmt_base::value::truthy(column.get("isRequired")) && logical != primary && !SYSTEM_COLUMN_AUTO.contains(&logical) {
+                let value = row.get(logical).unwrap_or(&Value::Null);
+                if value.is_null() || value.as_str() == Some("") {
+                    return Err(local_error(400, format!("A record with the specified key values does not exist or required field missing: {logical} of {} is required", text_at(table, "logical")), "0x80040220"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A row written: mode create (refused when it exists), update (refused when it does not), else either.
+    /// Answers its id and whether it was created
+    pub fn upsert(&self, logical: &str, rid: Option<&str>, values: &Map<String, Value>, mode: &str) -> Result<(String, bool), DriverError> {
+        let table = self.table_require(logical)?.clone();
+        let primary = text_at(&table, "primaryId").to_string();
+        let mut values = values.clone();
+        let mut rid = rid.filter(|one| !one.is_empty()).map(str::to_string);
+        if let Some(given) = values.shift_remove(&primary) {
+            if rid.is_none() && dmt_base::value::truthy(Some(&given)) {
+                rid = Some(py_str(&given));
+            }
+        }
+        let rid = rid.map(|one| one.to_lowercase());
+        let sql = self.sql();
+        let existing = match &rid {
+            Some(rid) => self.row_on(&sql, logical, rid)?,
+            None => None,
+        };
+        if existing.is_some() && mode == "create" {
+            return Err(local_error(409, format!("Cannot insert duplicate key: {logical} {}", rid.clone().unwrap_or_default()), "0x80040237"));
+        }
+        if existing.is_none() && mode == "update" {
+            return Err(local_error(404, format!("{logical} With Id = {} Does Not Exist", rid.clone().unwrap_or_else(|| "None".into())), "0x80040217"));
+        }
+        let is_create = existing.is_none();
+        let checked = self.values_check(&sql, &table, &values, is_create)?;
+        let now = time_now();
+        let name = table_name_of(logical);
+        match existing {
+            None => {
+                let rid = rid.unwrap_or_else(guid_new).to_lowercase();
+                if !guid_is(&json!(rid)) {
+                    return Err(local_error(400, format!("the id is not a guid: {rid}"), ""));
+                }
+                let mut row = Map::new();
+                row.insert(primary.clone(), json!(rid));
+                row.insert("createdon".into(), json!(now));
+                row.insert("modifiedon".into(), json!(now));
+                row.extend(checked);
+                Self::required_check(&table, &row)?;
+                sql.execute(&format!("INSERT INTO \"{name}\" (id, sk, data) VALUES (?, ?, ?)"), rusqlite::params![rid, guid_sort_key(&rid), dmt_base::json_text::json_text(&Value::Object(row), None, false)])
+                    .map_err(|error| sql_error(&self.folder, error))?;
+                Ok((rid, true))
+            }
+            Some(mut row) => {
+                let rid = rid.unwrap_or_default();
+                row.extend(checked);
+                row.insert("modifiedon".into(), json!(now));
+                Self::required_check(&table, &row)?;
+                sql.execute(&format!("UPDATE \"{name}\" SET data = ? WHERE id = ?"), rusqlite::params![dmt_base::json_text::json_text(&Value::Object(row), None, false), rid]).map_err(|error| sql_error(&self.folder, error))?;
+                Ok((rid, false))
+            }
+        }
+    }
+
+    /// an N:N association: a row of the intersect table holding both ids
+    pub fn associate(&self, table: &str, rid: &str, navigation: &str, target_table: &str, target_id: &str) -> Result<String, DriverError> {
+        let _ = target_table;
+        let found = dmt_base::value::list_at(&self.schema, "relationshipManyToManyList").iter().find_map(|rel| {
+            if text_at(rel, "table1") == table && text_at(rel, "navigation1") == navigation {
+                Some((rel.clone(), 1))
+            } else if text_at(rel, "table2") == table && text_at(rel, "navigation2") == navigation {
+                Some((rel.clone(), 2))
+            } else {
+                None
+            }
+        });
+        let Some((rel, side)) = found else { return Err(local_error(400, format!("no many-to-many relationship {navigation} on {table}"), "")) };
+        let (id1, id2) = if side == 1 { (rid, target_id) } else { (target_id, rid) };
+        let sql = self.sql();
+        for (table_said, id) in [(text_at(&rel, "table1"), id1), (text_at(&rel, "table2"), id2)] {
+            self.table_require(table_said)?;
+            if self.row_on(&sql, table_said, id)?.is_none() {
+                return Err(local_error(404, format!("{table_said} With Id = {id} Does Not Exist"), "0x80040217"));
+            }
+        }
+        let intersect_name = text_at(&rel, "intersect").to_string();
+        let intersect = self.table_require(&intersect_name)?.clone();
+        let (column1, column2) = (text_at(&rel, "column1").to_string(), text_at(&rel, "column2").to_string());
+        let (id1, id2) = (id1.to_lowercase(), id2.to_lowercase());
+        for row in query_on(&sql, &self.folder, &format!("SELECT data FROM \"{}\" ORDER BY sk", table_name_of(&intersect_name)), Vec::new())? {
+            if row.get(&column1).and_then(Value::as_str) == Some(id1.as_str()) && row.get(&column2).and_then(Value::as_str) == Some(id2.as_str()) {
+                return Err(local_error(409, "Cannot insert duplicate key.", "0x80040237"));
+            }
+        }
+        let rid_new = guid_new();
+        let mut row = Map::new();
+        row.insert(text_at(&intersect, "primaryId").to_string(), json!(rid_new));
+        row.insert(column1, json!(id1));
+        row.insert(column2, json!(id2));
+        sql.execute(&format!("INSERT INTO \"{}\" (id, sk, data) VALUES (?, ?, ?)", table_name_of(&intersect_name)), rusqlite::params![rid_new, guid_sort_key(&rid_new), dmt_base::json_text::json_text(&Value::Object(row), None, true)])
+            .map_err(|error| sql_error(&self.folder, error))?;
+        Ok(rid_new)
     }
 }
 

@@ -3,14 +3,16 @@
 //! the plan says wrongly is a problem; whatever is not found as expected an abnormality besides, said as a
 //! warning; never an error.
 //!
-//! What python still resolves itself (the call is passed on whole, nothing written): a plan with a migration
-//! plan parameter (its table maps are python's until the migration is moved), and one naming a scope.
+//! A migration plan parameter is the migration plan as saved (rust-migration `plan.rs`): what an action may take
+//! its rules from (its table maps), its option set mappings, and the tables it holds, known of its databases
+//! though they are not read there yet.
 
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+use std::rc::Rc;
 
 use dmt_base::error::Result;
 use dmt_base::value::{list_at, text_at, text_of, truthy};
-use dmt_core::api::pass_on;
 use dmt_core::plan::depend::SIDE_LIST;
 use dmt_core::plan::resolve::TableResolver;
 use dmt_core::plan::table::{python_list, table_label, version_get};
@@ -21,36 +23,55 @@ use dmt_etl::op::step_list_column_list;
 use dmt_logic as logic;
 
 use crate::rowset::{row_set_spec, row_set_text};
-use crate::rule::{RuleContext, RuleHost};
+use crate::rule::{RuleContext, RuleHost, identify_of_table_map, rule_list_of_table_map};
 
 pub const PARAM_MIG_PLAN: &str = "mig-plan";
 pub const PARAM_TYPE_LIST: [&str; 2] = ["database", PARAM_MIG_PLAN];
 pub const ACTION_KIND_LIST: [&str; 2] = ["row-compare", "row-count"];
 pub const OPTION_KEY_LIST: [&str; 6] = ["batchSize", "pageSize", "maxConcurrency", "sampleMax", "retryMax", "workerCheckMaxSec"];
 
-/// whether Rust resolves a plan: one naming a migration plan, or a scope, is python's for now
-pub fn resolvable_check(data: &Value) -> Result<()> {
-    for param in list_at(data, "paramList") {
-        if text_at(param, "type") == PARAM_MIG_PLAN {
-            return Err(pass_on("a check plan with a migration plan parameter: its table maps are python's"));
-        }
-        if truthy(param.get("tableScope")) || truthy(param.get("choiceScope")) {
-            return Err(pass_on("a check plan narrowed by a scope: scopes are python's"));
-        }
+/// a migration plan a parameter is bound to, as saved (its head version): what its actions take rules from
+pub struct MigSaved {
+    pub id: String,
+    pub name: String,
+    pub partition: String,
+    pub data: Value,
+    pub version: Value,
+    /// its table maps as another resource reads them (rust-migration plan.rs map_view_list)
+    pub view_list: Vec<Value>,
+}
+
+impl MigSaved {
+    pub fn open(store: &Store, plan_id: &str) -> Result<MigSaved> {
+        let plan = dmt_migration::plan::plan_saved(store, plan_id)?;
+        let view_list = dmt_migration::plan::map_view_list(store, &plan.data).unwrap_or_default();
+        let name = Some(text_at(&plan.data, "name")).filter(|one| !one.is_empty()).unwrap_or(&plan.id).to_string();
+        Ok(MigSaved { id: plan.id.clone(), name, partition: plan.partition.clone(), version: plan.version_info(store), data: plan.data, view_list })
     }
-    for action in list_at(data, "actionList") {
-        for key in ["identify", "column"] {
-            if action.get(key).is_some_and(|one| text_at(one, "from") == "table-map") {
-                return Err(pass_on("an action taking its rules from a table map of a migration plan"));
+
+    pub fn database_of(&self, side: &str) -> String {
+        dmt_migration::plan::database_of(&self.data, side)
+    }
+
+    /// a table map as another resource reads it; None when the plan has none of that id
+    pub fn view_of(&self, map_id: &str) -> Option<&Value> {
+        self.view_list.iter().rev().find(|one| text_at(one, "id") == map_id)
+    }
+
+    /// its table maps by the logical name of their targets, those migrated: what a lookup refers to
+    pub fn view_by_target(&self) -> Map<String, Value> {
+        let mut out = Map::new();
+        for one in &self.view_list {
+            if truthy(one.get("target")) && !truthy(one.get("isSkipped")) {
+                out.insert(text_of(&one["target"]), one.clone());
             }
         }
+        out
     }
-    for map in list_at(data, "choiceMapList") {
-        if map.get("from").is_some_and(|from| truthy(Some(from))) && text_at(&map["from"], "kind") == PARAM_MIG_PLAN {
-            return Err(pass_on("an option set map taken from a migration plan"));
-        }
+
+    pub fn choice_map_of(&self, key: &str) -> Option<Value> {
+        dmt_migration::plan::choice_map_list_of(&self.data).into_iter().rev().find(|(one, _)| one == key).map(|(_, one)| one)
     }
-    Ok(())
 }
 
 /// a check plan against what it is given, its actions compiled
@@ -60,17 +81,71 @@ pub struct PlanResolver<'a> {
     pub option: Value,
     /// where a rule being compiled is said: its action
     where_now: String,
+    /// the migration plans the migration plan parameters are bound to, as saved; None: bound to none, or gone
+    mig_by: HashMap<String, Option<Rc<MigSaved>>>,
 }
 
 impl<'a> PlanResolver<'a> {
     pub fn new(store: &'a Store, param_list: &[Value], choice_map_by_key: Map<String, Value>, option: Value, table_list: &[Value], choice_list: &[Value]) -> PlanResolver<'a> {
-        PlanResolver { base: TableResolver::new(store, "action", "action", param_list, table_list, choice_list), choice_map_by_key, option, where_now: String::new() }
+        let mut base = TableResolver::new(store, "action", "action", param_list, table_list, choice_list);
+        let mut mig_by: HashMap<String, Option<Rc<MigSaved>>> = HashMap::new();
+        for param in param_list {
+            if text_at(param, "type") != PARAM_MIG_PLAN {
+                continue;
+            }
+            let pid = text_of(param.get("id").unwrap_or(&Value::Null));
+            let found = param.get("plan").filter(|one| truthy(Some(one))).and_then(|plan| MigSaved::open(store, &text_of(plan)).ok()).map(Rc::new);
+            if let Some(mig) = &found {
+                for side in SIDE_LIST {
+                    let table_list: Vec<Value> = list_at(&mig.data, "tableList").iter().filter(|table| text_at(table, "param") == side).cloned().collect();
+                    base.elsewhere.push(json!({ "database": mig.database_of(side), "side": side, "plan": mig.id, "planName": mig.name, "tableList": table_list }));
+                }
+            }
+            mig_by.entry(pid).or_insert(found);
+        }
+        PlanResolver { base, choice_map_by_key, option, where_now: String::new(), mig_by }
+    }
+
+    /// the migration plan a parameter is bound to, as saved; None when it is bound to none, or to one gone
+    pub fn mig_plan(&self, param_id: &str) -> Option<Rc<MigSaved>> {
+        self.mig_by.get(param_id).cloned().flatten()
+    }
+
+    /// the table map a rule set is taken from, by its id in a migration plan parameter: (the migration plan as
+    /// saved, the map by the logical names of its tables); None when it is not there (said)
+    pub fn table_map(&mut self, reference: &Value, where_said: &str) -> Option<(Rc<MigSaved>, Value)> {
+        let param_id = reference.get("param").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default();
+        if self.base.param_by_id.get(&param_id).is_none_or(|one| text_at(one, "type") != PARAM_MIG_PLAN) {
+            self.base.problem("error", where_said, &format!("its rules come from the parameter {param_id}, which is no migration plan of the plan"), vec![]);
+            return None;
+        }
+        let mig = self.mig_plan(&param_id);
+        let map_id = reference.get("map").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default();
+        let view = mig.as_ref().and_then(|mig| mig.view_of(&map_id).cloned());
+        match (mig, view) {
+            (Some(mig), Some(view)) => Some((mig, view)),
+            (mig, _) => {
+                let said = match &mig {
+                    None => format!("the migration plan of the parameter {param_id} is gone"),
+                    Some(mig) => format!("the migration plan {} has no table map {map_id}", mig.name),
+                };
+                let one = self.base.abnormal_of_now(
+                    "table-map-missing",
+                    "action",
+                    &format!("{said}: write its rules into the action, or bind the parameter to another migration plan"),
+                    vec![("param", json!(param_id)), ("tableMap", if map_id.is_empty() { Value::Null } else { json!(map_id) })],
+                );
+                self.base.abnormal_add(one, where_said);
+                None
+            }
+        }
     }
 
     /// the parameters with what each stands for: a database with what it is reached through and its workers
     pub fn param_describe_list(&mut self) -> Vec<Value> {
         let store = self.base.store;
-        let mut other = |_: &mut TableResolver<'a>, _: &Value, _: &mut Map<String, Value>, _: &str| false;
+        let mig_by = &self.mig_by;
+        let mut other = |base: &mut TableResolver<'a>, param: &Value, one: &mut Map<String, Value>, where_said: &str| mig_param_describe(store, base, mig_by, param, one, where_said);
         let mut through = |base: &mut TableResolver<'a>, param: &Value, one: &mut Map<String, Value>, database: &Value, where_said: &str| through_describe(store, base, param, one, database, where_said);
         self.base.param_describe_list(&mut other, &mut through, &PARAM_TYPE_LIST)
     }
@@ -94,7 +169,14 @@ impl<'a> PlanResolver<'a> {
                 if !self.base.param_by_id.contains_key(&param) {
                     return (None, format!("the plan has no migration plan parameter {}", python_str(reference.get("param"))));
                 }
-                (None, format!("the migration plan of the parameter {} is gone: its option set mapping {} is not known", python_str(reference.get("param")), python_str(reference.get("key"))))
+                let Some(mig) = self.mig_plan(&param) else {
+                    return (None, format!("the migration plan of the parameter {} is gone: its option set mapping {} is not known", python_str(reference.get("param")), python_str(reference.get("key"))));
+                };
+                let key = reference.get("key").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default();
+                match mig.choice_map_of(&key) {
+                    Some(found) => (Some(found), String::new()),
+                    None => (None, format!("the migration plan {} has no option set mapping {}", mig.name, python_str(reference.get("key")))),
+                }
             }
             _ => (None, String::new()),
         }
@@ -241,13 +323,59 @@ impl<'a> PlanResolver<'a> {
         let column_said = action.get("column").filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!({ "from": "inline", "columnList": [] }));
         spec.insert("identifyFrom".into(), json!(Some(text_at(&identify_said, "from")).filter(|one| !one.is_empty()).unwrap_or("inline")));
         spec.insert("columnFrom".into(), json!(Some(text_at(&column_said, "from")).filter(|one| !one.is_empty()).unwrap_or("inline")));
-        self.base.now.insert("effect".into(), json!("action"));
         self.where_now = where_said.clone();
-        let rule_list: Vec<Value> = list_at(&column_said, "columnList").to_vec();
-        let (identify, column_list, left_out) = {
+        // how a row of the source finds its row of the target, and how each column is judged: as the action
+        // says, or as a table map of a migration plan parameter does
+        let identify_from_map = if text_at(&identify_said, "from") == "table-map" {
+            match self.table_map(&identify_said, &where_said) {
+                Some((_, view)) => match identify_of_table_map(&view) {
+                    Ok(one) => Some(one),
+                    Err(error) => {
+                        self.base.problem("error", &where_said, &error.message, vec![]);
+                        None
+                    }
+                },
+                None => None,
+            }
+        } else {
+            Some(identify_said.clone())
+        };
+        self.base.now.insert("effect".into(), json!("action"));
+        let identify = match &identify_from_map {
+            Some(said) => {
+                let mut host = Host { resolver: self };
+                let mut ctx = RuleContext::new(&source_table, &target_table, &source_choice, &target_choice, &mut host);
+                ctx.identify_compile(said)
+            }
+            None => None,
+        };
+        let mut rule_list: Vec<Value> = list_at(&column_said, "columnList").to_vec();
+        if text_at(&column_said, "from") == "table-map" {
+            rule_list = Vec::new();
+            if let Some((mig, table_map)) = self.table_map(&column_said, &where_said) {
+                let (rules, note_list) = rule_list_of_table_map(&table_map, &source_table, &target_table, &mig.view_by_target(), &python_str(column_said.get("param")));
+                rule_list = rules;
+                if let Some(Value::Array(list)) = spec.get_mut("noteList") {
+                    list.extend(note_list.into_iter().map(Value::from));
+                }
+                for (expected, side) in [(table_map.get("source"), &source), (table_map.get("target"), &target)] {
+                    if expected.is_some_and(|one| truthy(Some(one)) && Some(one) != side["table"].get("logical")) {
+                        let message = format!(
+                            "its rules come from the table map {} → {}, and it checks {} → {}",
+                            python_str(table_map.get("source")),
+                            python_str(table_map.get("target")),
+                            python_str(source["table"].get("logical")),
+                            python_str(target["table"].get("logical"))
+                        );
+                        self.base.problem("warning", &where_said, &message, vec![]);
+                        break;
+                    }
+                }
+            }
+        }
+        let (column_list, left_out) = {
             let mut host = Host { resolver: self };
             let mut ctx = RuleContext::new(&source_table, &target_table, &source_choice, &target_choice, &mut host);
-            let identify = ctx.identify_compile(&identify_said);
             ctx.host_effect_set("rule");
             let mut column_list = Vec::new();
             let mut left_out = Vec::new();
@@ -264,7 +392,7 @@ impl<'a> PlanResolver<'a> {
                 }
             }
             ctx.host_effect_set("action");
-            (identify, column_list, left_out)
+            (column_list, left_out)
         };
         spec.insert("identify".into(), identify.clone().unwrap_or(Value::Null));
         spec.insert("ruleList".into(), json!(rule_list));
@@ -290,6 +418,39 @@ impl<'a> PlanResolver<'a> {
         }
         Some(Value::Object(spec))
     }
+}
+
+/// a migration plan parameter described: the plan with its two databases
+fn mig_param_describe(_store: &Store, base: &mut TableResolver, mig_by: &HashMap<String, Option<Rc<MigSaved>>>, param: &Value, one: &mut Map<String, Value>, where_said: &str) -> bool {
+    if text_at(param, "type") != PARAM_MIG_PLAN {
+        return false;
+    }
+    let pid = text_of(param.get("id").unwrap_or(&Value::Null));
+    let plan_said = param.get("plan").filter(|value| truthy(Some(value))).cloned();
+    match mig_by.get(&pid).cloned().flatten() {
+        None => {
+            one.insert("name".into(), json!(plan_said.as_ref().map(text_of).unwrap_or_default()));
+            one.insert("isMissing".into(), json!(true));
+            one.insert("binding".into(), json!(if plan_said.is_some() { "missing" } else { "none" }));
+            let (kind, message) = match &plan_said {
+                Some(plan) => ("binding-missing", format!("the migration plan {} the parameter {pid} is bound to is gone: bind it to another, or localize what the actions take from it", python_str(Some(plan)))),
+                None => ("binding-none", format!("the parameter {pid} is bound to no migration plan")),
+            };
+            let said = dmt_core::plan::depend::abnormal(kind, "none", &message, vec![("param", json!(pid))]);
+            base.abnormal_add(said, where_said);
+        }
+        Some(mig) => {
+            one.insert("name".into(), json!(mig.name));
+            one.insert("isExample".into(), json!(dmt_core::workspace::folder_is_example(&mig.partition)));
+            one.insert("source".into(), json!(mig.database_of("source")));
+            one.insert("target".into(), json!(mig.database_of("target")));
+            one.insert("tableMapCount".into(), json!(list_at(&mig.data, "tableMapList").len()));
+            one.insert("choiceMapCount".into(), json!(list_at(&mig.data, "choiceMapList").len()));
+            one.insert("version".into(), mig.version.clone());
+            one.insert("binding".into(), json!("bound"));
+        }
+    }
+    true
 }
 
 /// what a bound database parameter is reached through, and its workers

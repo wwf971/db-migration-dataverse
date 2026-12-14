@@ -63,7 +63,7 @@ loop  take a pause or stop request (control.json, or a signal)
       task not admitted: wait and ask again
 ```
 
-**Pause** (`pause`): no new task, the tasks in flight finish. **Stop** (`stop`): the tasks in flight are told (`ctx.is_cancelled()`), stop at their next check, and are done again by the next run. A migration execution pauses with a stop: an action checks between its pages, so it ends at the next page with its checkpoint, in seconds, and goes on from it. **Steps of every run** (`reopen_list`: the account checks) are reopened when a run starts (`step-reopen`), and the gate keeps every other task waiting until they are done again. **The scope of a run**: `untilStep`, `stepLimit` (at most so many steps started).
+**Pause** (`pause`): no new task, the tasks in flight finish. **Stop** (`stop`): the tasks in flight are told (`ctx.is_cancelled()`), stop at their next check, and are done again by the next run. A migration execution pauses with a stop: an action checks between its pages, so it ends at the next page with its checkpoint, in seconds, and goes on from it. **Steps of every run** (`reopen_list`: the account checks) are reopened when a run starts (`step-reopen`), and the gate keeps every other task waiting until they are done again. **The scope of a run**: `untilStep`, `stepLimit` (at most so many steps started). A step of every run the run will not start (out of its scope, or past its limit of steps) holds nothing back: the steps it started run, and the run ends with reason `scope` (`tests/test_run_engine.py`; before 2026-12-14 such a run waited for ever).
 
 ### Admission
 

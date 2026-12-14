@@ -54,15 +54,28 @@ pub struct TableLive {
     pub column_by: HashMap<String, (String, bool)>,
 }
 
-struct Answer {
-    status: u16,
-    header: HeaderMap,
-    body: Vec<u8>,
+pub(crate) struct Answer {
+    pub(crate) status: u16,
+    pub(crate) header: HeaderMap,
+    pub(crate) body: Vec<u8>,
 }
 
 impl Answer {
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).to_string()
+    }
+}
+
+/// what a request asks: its method, and what it sends
+pub(crate) struct Ask<'a> {
+    pub(crate) method: &'a str,
+    pub(crate) body: Option<Vec<u8>>,
+}
+
+impl Ask<'_> {
+    /// how a message says the request: GET and its path without the query; another method with its path
+    fn said(&self, path: &str) -> String {
+        if self.method == "GET" { format!("GET {}", path.split('?').next().unwrap_or(path)) } else { format!("{} {path}", self.method) }
     }
 }
 
@@ -80,7 +93,7 @@ enum Way {
 }
 
 /// a text as part of a url: everything but letters, digits and `-._~/` escaped
-fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 3);
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
@@ -107,7 +120,7 @@ fn error_chain(error: &reqwest::Error) -> String {
     text
 }
 
-fn error_of_answer(answer: &Answer, what: &str) -> DriverError {
+pub(crate) fn error_of_answer(answer: &Answer, what: &str) -> DriverError {
     let text = answer.text();
     let mut code = String::new();
     let mut message: String = text.chars().take(500).collect();
@@ -167,10 +180,27 @@ impl Driver {
         &self.connection.config.name
     }
 
+    /// the local database it reads, when it is one
+    pub fn local(&self) -> Option<&Arc<LocalStore>> {
+        match &self.way {
+            Way::Local(store) => Some(store),
+            Way::Web { .. } => None,
+        }
+    }
+
+    /// another way to the same database, for another worker: an http connection of its own
+    pub fn worker(&self) -> Result<Driver, DriverError> {
+        Driver::new(Arc::clone(&self.connection), self.stop.clone())
+    }
+
+    pub fn stop(&self) -> &Stop {
+        &self.stop
+    }
+
     // ---------- transport
 
     /// the http client, the root of the Web API, how many times a request is made: of a way over http alone
-    fn web(&self) -> Result<(&reqwest::blocking::Client, &str, u32), DriverError> {
+    pub(crate) fn web(&self) -> Result<(&reqwest::blocking::Client, &str, u32), DriverError> {
         match &self.way {
             Way::Web { client, base, retry_max } => Ok((client, base, *retry_max)),
             Way::Local(store) => Err(DriverError::new(format!("{} is a local database: it has no Web API to ask", store.folder.display()), 400)),
@@ -181,9 +211,13 @@ impl Driver {
         if path.starts_with("http://") || path.starts_with("https://") { path.to_string() } else { format!("{base}{path}") }
     }
 
-    fn send_once(&self, path: &str, header: &[(&str, &str)], authorization: Option<&str>) -> Result<Answer, DriverError> {
+    fn send_once(&self, ask: &Ask, path: &str, header: &[(&str, &str)], authorization: Option<&str>) -> Result<Answer, DriverError> {
         let (client, base, _) = self.web()?;
-        let mut request = client.get(Self::url_of(base, path)).header("OData-MaxVersion", "4.0").header("OData-Version", "4.0").header("Accept", "application/json");
+        let method = reqwest::Method::from_bytes(ask.method.as_bytes()).map_err(|_| DriverError::new(format!("no http method {}", ask.method), 0))?;
+        let mut request = client.request(method, Self::url_of(base, path)).header("OData-MaxVersion", "4.0").header("OData-Version", "4.0").header("Accept", "application/json");
+        if let Some(body) = &ask.body {
+            request = request.body(body.clone());
+        }
         for (key, value) in header {
             request = request.header(*key, *value);
         }
@@ -192,18 +226,18 @@ impl Driver {
             value.set_sensitive(true);
             request = request.header("Authorization", value);
         }
-        let short = path.split('?').next().unwrap_or(path);
-        let answer = request.send().map_err(|error| DriverError::transient(format!("GET {short}: {}", error_chain(&error)), 0))?;
+        let short = ask.said(path);
+        let answer = request.send().map_err(|error| DriverError::transient(format!("{short}: {}", error_chain(&error)), 0))?;
         let status = answer.status().as_u16();
         let header = answer.headers().clone();
         // read whole, whatever the status: a connection is only used again once its answer was read
-        let body = answer.bytes().map_err(|error| DriverError::transient(format!("GET {short}: the answer broke off: {}", error_chain(&error)), 0))?;
+        let body = answer.bytes().map_err(|error| DriverError::transient(format!("{short}: the answer broke off: {}", error_chain(&error)), 0))?;
         Ok(Answer { status, header, body: body.to_vec() })
     }
 
     /// the handshake of ntlm, made on the connection a 401 came from: negotiate, the challenge of
     /// the server, authenticate. The connection is signed in from then on
-    fn ntlm_handshake(&self, path: &str, header: &[(&str, &str)], first: Answer) -> Result<Answer, DriverError> {
+    fn ntlm_handshake(&self, ask: &Ask, path: &str, header: &[(&str, &str)], first: Answer) -> Result<Answer, DriverError> {
         let offered: Vec<String> = first.header.get_all("www-authenticate").iter().filter_map(|value| value.to_str().ok()).map(str::to_string).collect();
         let scheme = if offered.iter().any(|value| value.to_ascii_lowercase().starts_with("ntlm")) {
             "NTLM"
@@ -216,7 +250,7 @@ impl Driver {
             return Err(DriverError::new("the connection has no password (auth ntlm)", 401));
         };
         let credentials = ntlm_credentials(&self.connection.config, &password);
-        let second = self.send_once(path, header, Some(&format!("{scheme} {}", ntlm_negotiate()?)))?;
+        let second = self.send_once(ask, path, header, Some(&format!("{scheme} {}", ntlm_negotiate()?)))?;
         if second.status != 401 {
             return Ok(second);
         }
@@ -230,27 +264,27 @@ impl Driver {
         let Some(challenge) = challenge else {
             return Err(DriverError::new("the server did not answer the ntlm negotiation with a challenge (the connection may not have been kept between the two requests: a proxy between)", 401));
         };
-        let third = self.send_once(path, header, Some(&format!("{scheme} {}", ntlm_authenticate(&challenge, &credentials)?)))?;
+        let third = self.send_once(ask, path, header, Some(&format!("{scheme} {}", ntlm_authenticate(&challenge, &credentials)?)))?;
         if third.status == 401 {
             return Err(DriverError::new(format!("the server refused the user and password of {} (ntlm)", credentials.username), 401));
         }
         Ok(third)
     }
 
-    fn request_once(&self, path: &str, header: &[(&str, &str)]) -> Result<Answer, DriverError> {
+    fn request_once(&self, ask: &Ask, path: &str, header: &[(&str, &str)]) -> Result<Answer, DriverError> {
         self.stop.check()?;
         self.connection.stat.request.fetch_add(1, Ordering::Relaxed);
         let authorization = self.connection.authorization()?;
-        let mut answer = self.send_once(path, header, authorization.as_deref())?;
+        let mut answer = self.send_once(ask, path, header, authorization.as_deref())?;
         if answer.status == 401 && self.connection.config.auth_kind() == "ntlm" {
-            answer = self.ntlm_handshake(path, header, answer)?;
+            answer = self.ntlm_handshake(ask, path, header, answer)?;
         }
-        let short = path.split('?').next().unwrap_or(path);
+        let short = ask.said(path);
         if answer.status == 401 && self.connection.token_refresh()? {
-            return Err(DriverError::transient(format!("GET {short}: 401, the token was asked again"), 401));
+            return Err(DriverError::transient(format!("{short}: 401, the token was asked again"), 401));
         }
         if TRANSIENT_STATUS_LIST.contains(&answer.status) {
-            let mut error = DriverError::transient(format!("GET {short}: {} {}", answer.status, answer.text().chars().take(200).collect::<String>()), answer.status);
+            let mut error = DriverError::transient(format!("{short}: {} {}", answer.status, answer.text().chars().take(200).collect::<String>()), answer.status);
             if answer.status == 429 {
                 self.connection.stat.throttled.fetch_add(1, Ordering::Relaxed);
                 error.retry_after = answer.header.get("retry-after").and_then(|value| value.to_str().ok()).and_then(|value| value.trim().parse::<f64>().ok()).map(|seconds| seconds.max(0.0));
@@ -260,13 +294,18 @@ impl Driver {
         Ok(answer)
     }
 
-    /// a request, asked again while it fails for a reason that passes, at most retryMax times
+    /// a GET, asked again while it fails for a reason that passes, at most retryMax times
     fn request(&self, path: &str, header: &[(&str, &str)]) -> Result<Answer, DriverError> {
+        self.send(&Ask { method: "GET", body: None }, path, header)
+    }
+
+    /// a request, asked again while it fails for a reason that passes, at most retryMax times
+    pub(crate) fn send(&self, ask: &Ask, path: &str, header: &[(&str, &str)]) -> Result<Answer, DriverError> {
         let retry_max = self.web()?.2;
         let mut attempt = 0u32;
         loop {
             attempt += 1;
-            match self.request_once(path, header) {
+            match self.request_once(ask, path, header) {
                 Ok(answer) => return Ok(answer),
                 Err(error) => {
                     if error.is_stopped {
@@ -280,6 +319,7 @@ impl Driver {
                     let jitter = 0.75 + 0.5 * (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|now| now.subsec_nanos()).unwrap_or(0) as f64 / 1e9);
                     let wait = error.retry_after.map(|seconds| seconds.min(600.0)).unwrap_or_else(|| (0.5 * 2f64.powi(attempt as i32 - 1)).min(30.0) * jitter);
                     self.connection.stat.retried.fetch_add(1, Ordering::Relaxed);
+                    self.connection.stat.wait_add(wait);
                     self.stop.wait(wait)?;
                 }
             }
@@ -370,7 +410,7 @@ impl Driver {
         }))
     }
 
-    fn select_of(table: &TableRef, column_list: &[ReadColumn]) -> String {
+    pub(crate) fn select_of(table: &TableRef, column_list: &[ReadColumn]) -> String {
         let mut name_list: Vec<String> = vec![table.primary_id.clone()];
         for column in column_list {
             let name = if column.is_lookup { format!("_{}_value", column.logical) } else { column.logical.clone() };
@@ -381,7 +421,7 @@ impl Driver {
         name_list.join(",")
     }
 
-    fn row_of(table: &TableRef, record: &Value, column_list: &[ReadColumn]) -> Row {
+    pub(crate) fn row_of(table: &TableRef, record: &Value, column_list: &[ReadColumn]) -> Row {
         let mut row = Row::new();
         row.insert(table.primary_id.clone(), record.get(&table.primary_id).cloned().unwrap_or(Value::Null));
         for column in column_list {
@@ -395,7 +435,7 @@ impl Driver {
     }
 
     /// the name of what a lookup refers to is an annotation of its value, sent when asked for
-    fn read_header(column_list: &[ReadColumn]) -> Vec<(&'static str, String)> {
+    pub(crate) fn read_header(column_list: &[ReadColumn]) -> Vec<(&'static str, String)> {
         if column_list.iter().any(|column| column.is_name_wanted) { vec![("Prefer", format!("odata.include-annotations=\"{FORMATTED_VALUE}\""))] } else { Vec::new() }
     }
 

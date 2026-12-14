@@ -186,7 +186,7 @@ impl InputStore {
     fn put(&mut self, pid: &str, data: &Value, partition: Option<&str>) -> Result<()> {
         let name = text_or(data["plan"].get("name"));
         let path_list = vec![plan_path(pid)];
-        let put = Put { folder: partition, lang: "yaml", name: Some(&name), path_list: Some(&path_list), note: "", mode: PutMode::InPlace, is_note_exact: true };
+        let put = Put { folder: partition, lang: "yaml", name: Some(&name), path_list: Some(&path_list), note: "", mode: PutMode::InPlace, is_note_exact: true, text: None };
         self.workspace.put(&mut self.project, KIND_ITEM, pid, data, &put)?;
         Ok(())
     }

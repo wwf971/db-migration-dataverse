@@ -51,7 +51,8 @@ pub const STEP_PARAM_BY_OP: [(&str, &[&str]); 22] = [
 ];
 
 /// the operators a compiled pipeline may hold beside those: written by the tool, never by a file
-const OP_INTERNAL_LIST: [&str; 2] = ["map", "abandon"];
+// map: an option set mapping resolved; abandon: a value let go; text: a step described, never executed
+const OP_INTERNAL_LIST: [&str; 3] = ["map", "abandon", "text"];
 
 pub fn op_is_known(op: &str) -> bool {
     STEP_PARAM_BY_OP.iter().any(|(id, _)| *id == op) || OP_INTERNAL_LIST.contains(&op)
@@ -197,6 +198,7 @@ pub fn step_apply(value: Value, step: &Value, row: &Row) -> Result<Value, RowErr
         },
         "map" => map_apply(value, step)?,
         "abandon" => Value::Null,
+        "text" => value,
         other => return Err(RowError(format!("unknown operator {other}"))),
     })
 }

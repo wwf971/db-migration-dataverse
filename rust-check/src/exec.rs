@@ -28,14 +28,13 @@
 
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use dmt_base::error::{Error, Result, conflict, invalid, not_found};
 use dmt_base::value::{list_at, text_at, text_of, truthy};
 use dmt_check::action::{Batch, BatchEnv, BatchError, IndexStat, TableSet, TargetIndex, batch_run, count_run, source_cut, target_index_build};
 use dmt_check::compile::{ActionSpec, Identify};
-use dmt_core::api::pass_on;
 use dmt_core::fileio::{hash_data, json_read, json_write_atomic};
 use dmt_core::ids::time_now;
 use dmt_core::project::Project;
@@ -47,7 +46,6 @@ use dmt_core::run::run_log::{journal_log, process_log_of};
 use dmt_core::run::worker::{CHECK_MAX_SEC_DEFAULT, Probe, Worker, WorkerPool};
 use dmt_core::workspace::{Put, Workspace, folder_describe};
 use dmt_driver::auth::Connection;
-use dmt_driver::connection::{ConnectionConfig, SecretMap};
 use dmt_driver::webapi::Driver;
 use dmt_driver::{DriverError, Stop};
 
@@ -393,14 +391,7 @@ impl CheckExec {
         for param in param_used_list(&frozen) {
             for connection_id in connection_list_of_param(&self.store, &param)? {
                 let Some(raw) = self.store.find("connection", &connection_id) else { continue };
-                let method = Some(text_at(&Value::Object(raw.clone()), "method")).filter(|one| !one.is_empty()).unwrap_or("webapi").to_string();
-                let auth = raw.get("auth").map(|auth| text_at(auth, "kind").to_string()).unwrap_or_default();
-                if method != "local" && method != "webapi" {
-                    return Err(pass_on(format!("a connection of the method {method}")));
-                }
-                if method == "webapi" && auth == "entra-user" {
-                    return Err(pass_on("a connection signed in as a person (entra-user): its tokens are python's"));
-                }
+                dmt_core::connect::reached_here(&Value::Object(raw))?;
             }
         }
         Ok(())
@@ -782,52 +773,9 @@ impl Probe for WorkerDriver {
     }
 }
 
-/// a connection of the workspace as rust-common/driver reaches it: a local database named relative to
-/// the workspace is found in it; the secrets of a sign-in read from where the workspace keeps them
+/// a connection of the workspace as rust-common/driver reaches it (rust-core connect.rs)
 pub fn connection_of(store: &Store, connection_id: &str) -> Result<Connection> {
-    let raw = Value::Object(store.connection_raw(connection_id)?);
-    let method = Some(text_at(&raw, "method")).filter(|one| !one.is_empty()).unwrap_or("webapi").to_string();
-    let mut url = text_at(&raw, "url").to_string();
-    // a local database named relative to the workspace travels with it
-    if method == "local" && !url.is_empty() && !url.starts_with("file://") {
-        let expanded = if url.starts_with('~') { dmt_core::fileio::path_absolute(&url) } else { PathBuf::from(&url) };
-        url = if expanded.is_absolute() { expanded } else { normalize(&store.project.root.join(&url)) }.to_string_lossy().into_owned();
-    }
-    let mut secret = SecretMap::new();
-    if method == "webapi" {
-        for key in ["password", "clientSecret", "token", "refreshToken"] {
-            if let Some(value) = store.connection_secret_get(connection_id, key)? {
-                secret.insert(key.to_string(), value);
-            }
-        }
-    }
-    let config = ConnectionConfig {
-        name: Some(text_at(&raw, "name")).filter(|one| !one.is_empty()).unwrap_or(connection_id).to_string(),
-        key: connection_id.to_string(),
-        method,
-        url: url.trim().trim_end_matches('/').to_string(),
-        api_version: raw.get("apiVersion").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_else(|| "9.2".into()),
-        auth: raw.get("auth").cloned().unwrap_or_else(|| json!({ "kind": "none" })),
-        option: raw.get("option").cloned().unwrap_or_else(|| json!({})),
-        path: String::new(),
-        text: String::new(),
-    };
-    Ok(Connection::new(config, secret))
-}
-
-/// a path with its `.` and `..` taken away (python's normpath)
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for part in path.components() {
-        match part {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
+    dmt_core::connect::connection_of(store, connection_id)
 }
 
 type ConnectionBy = Vec<(String, Arc<Connection>)>;

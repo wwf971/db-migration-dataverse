@@ -1003,6 +1003,7 @@ dependencies = [
  "dmt-driver",
  "dmt-etl",
  "dmt-logic",
+ "dmt-migration",
  "regex",
  "serde_json",
 ]
@@ -1014,6 +1015,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "dmt-base",
+ "dmt-driver",
  "dmt-etl",
  "dmt-pack",
  "libc",
@@ -1030,6 +1032,7 @@ name = "dmt-driver"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "chrono",
  "dmt-base",
  "ntlmclient",
  "reqwest",
@@ -1064,6 +1067,9 @@ version = "0.1.0"
 dependencies = [
  "dmt-base",
  "dmt-core",
+ "dmt-driver",
+ "dmt-etl",
+ "regex",
  "serde_json",
 ]
 

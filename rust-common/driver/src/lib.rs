@@ -1,6 +1,6 @@
 //! Reaching a database (doc/dmt_impl_connection.md#drivers): the Dataverse Web API, which an
 //! on-premises database and the online one both expose, and a local database of the app. What is above speaks of tables, columns and
-//! rows; a url, a query and a token are here alone. This tool only reads.
+//! rows; a url, a query and a token are here alone.
 //!
 //! ```text
 //! connection.rs   a connection as its resource file says it; the secrets typed for it
@@ -10,12 +10,18 @@
 //!                 order of their ids, rows by their ids; retrying what fails for a reason that passes
 //! local.rs        the method local: a local database (schema.json, data.sqlite) read in the process,
 //!                 what the examples and the tests of the app check against
+//! write.rs        what the migration writes (records created, updated, associations), and what it asks to
+//!                 find what is there (rows by their columns, how many a table holds)
+//! schema.rs       what the database says of itself (backend/dmt/driver/webapi.py, base.py): the names of
+//!                 its tables, its option sets, its tables with their columns, keys and relationships
 //! ```
 
 pub mod auth;
 pub mod connection;
 pub mod local;
+pub mod schema;
 pub mod webapi;
+pub mod write;
 
 use std::fmt;
 use std::sync::Arc;

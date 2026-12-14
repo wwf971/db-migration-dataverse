@@ -203,6 +203,284 @@ pub fn column_match(source_table: &Value, target_table: &Value, exclude_list: Op
     json!({ "pairList": pair_list, "excludeList": excluded, "unmatchedSourceList": unmatched_source, "unmatchedTargetList": unmatched_target })
 }
 
+// ---------- tables (suggest_table.py)
+
+/// the columns every table has: they say nothing of which table a table corresponds to
+const COLUMN_COMMON_SET: [&str; 17] = [
+    "createdby", "createdon", "createdonbehalfby", "modifiedby", "modifiedon", "modifiedonbehalfby", "ownerid", "owningbusinessunit", "owningteam", "owninguser",
+    "statecode", "statuscode", "versionnumber", "importsequencenumber", "overriddencreatedon", "timezoneruleversionnumber", "utcconversiontimezonecode",
+];
+const NAME_WEIGHT: f64 = 0.65;
+const COLUMN_WEIGHT: f64 = 0.35;
+const COUNT_RATIO_MIN: f64 = 0.5;
+const COUNT_FACTOR: f64 = 0.85;
+pub const PAIR_SCORE_MIN: f64 = 0.6;
+const CANDIDATE_MAX: usize = 40;
+
+fn piece_list(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for index in 0..chars.len().saturating_sub(2).max(1) {
+        let piece: String = chars[index..(index + 3).min(chars.len())].iter().collect();
+        if !out.contains(&piece) {
+            out.push(piece);
+        }
+    }
+    out
+}
+
+/// names { logical, name } indexed for a search by likeness: the few sharing pieces of three letters
+pub struct NameIndex {
+    entry_list: Vec<Value>,
+    by_piece: std::collections::HashMap<String, Vec<usize>>,
+    by_exact: std::collections::HashMap<String, Vec<usize>>,
+}
+
+fn text_list(entry: &Value) -> Vec<String> {
+    let core = name_norm(&name_core(&entry.get("logical").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default()));
+    let name = name_norm(&entry.get("name").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default());
+    let mut out: Vec<String> = Vec::new();
+    for text in [core, name] {
+        if !text.is_empty() && !out.contains(&text) {
+            out.push(text);
+        }
+    }
+    out
+}
+
+impl NameIndex {
+    pub fn new(entry_list: &[Value]) -> NameIndex {
+        let mut index = NameIndex { entry_list: entry_list.to_vec(), by_piece: Default::default(), by_exact: Default::default() };
+        for (place, entry) in entry_list.iter().enumerate() {
+            for text in text_list(entry) {
+                index.by_exact.entry(text.clone()).or_default().push(place);
+                for piece in piece_list(&text) {
+                    index.by_piece.entry(piece).or_default().push(place);
+                }
+            }
+        }
+        index
+    }
+
+    pub fn candidate_list(&self, entry: &Value, limit: usize) -> Vec<Value> {
+        let mut count: Vec<(usize, i64)> = Vec::new();
+        let mut add = |place: usize, amount: i64| match count.iter_mut().find(|(one, _)| *one == place) {
+            Some(found) => found.1 += amount,
+            None => count.push((place, amount)),
+        };
+        for text in text_list(entry) {
+            for place in self.by_exact.get(&text).into_iter().flatten() {
+                add(*place, 1000);
+            }
+            for piece in piece_list(&text) {
+                for place in self.by_piece.get(&piece).into_iter().flatten() {
+                    add(*place, 1);
+                }
+            }
+        }
+        count.sort_by(|a, b| (-a.1, a.0).cmp(&(-b.1, b.0)));
+        count.into_iter().take(limit).map(|(place, _)| self.entry_list[place].clone()).collect()
+    }
+}
+
+fn column_own_list(table: &Value) -> Vec<Value> {
+    list_at(table, "columnList").iter().filter(|column| column.get("logical") != table.get("primaryId") && !COLUMN_COMMON_SET.contains(&text_at(column, "logical"))).cloned().collect()
+}
+
+fn column_key_by(table: &Value) -> Vec<(String, Value)> {
+    let mut out: Vec<(String, Value)> = Vec::new();
+    for column in column_own_list(table) {
+        for key in [name_norm(&name_core(text_at(&column, "logical"))), name_norm(&column.get("name").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default())] {
+            if !key.is_empty() && !out.iter().any(|(one, _)| *one == key) {
+                out.push((key, column.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// the share of the columns of the smaller table found in the other by name with a type that fits
+pub fn column_overlap(source_table: &Value, target_table: &Value) -> Option<f64> {
+    let (source_list, target_list) = (column_own_list(source_table), column_own_list(target_table));
+    if source_list.is_empty() || target_list.is_empty() {
+        return None;
+    }
+    let (small, large) = if source_list.len() <= target_list.len() { (source_table, target_table) } else { (target_table, source_table) };
+    let large_by = column_key_by(large);
+    let find = |key: &str| large_by.iter().find(|(one, _)| one == key).map(|(_, column)| column.clone());
+    let mut found = 0;
+    for column in column_own_list(small) {
+        let other = find(&name_norm(&name_core(text_at(&column, "logical")))).or_else(|| find(&name_norm(&column.get("name").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default())));
+        if let Some(other) = other {
+            let (one, two) = (text_at(&column, "type"), text_at(&other, "type"));
+            if one.is_empty() || two.is_empty() || type_fits(one, two) {
+                found += 1;
+            }
+        }
+    }
+    Some(found as f64 / source_list.len().min(target_list.len()) as f64)
+}
+
+/// how likely a target table is the table a source table corresponds to: { score, reasonList, nameScore, columnScore? }
+pub fn table_score(source_table: &Value, target_table: &Value) -> Value {
+    let (name, why) = name_score(source_table, target_table);
+    let mut reason_list = vec![why.to_string()];
+    let overlap = column_overlap(source_table, target_table);
+    let mut score = match overlap {
+        None => name,
+        Some(overlap) => {
+            let mut score = NAME_WEIGHT * name + COLUMN_WEIGHT * overlap;
+            reason_list.push(format!("{}% of the columns in common", dmt_base::value::round_python(overlap * 100.0, 0) as i64));
+            let (source_count, target_count) = (list_at(source_table, "columnList").len(), list_at(target_table, "columnList").len());
+            let ratio = source_count.min(target_count) as f64 / source_count.max(target_count) as f64;
+            if ratio < COUNT_RATIO_MIN {
+                score *= COUNT_FACTOR;
+                reason_list.push(format!("{source_count} columns against {target_count}"));
+            }
+            if name >= 0.9 { score.max(name * 0.9) } else { score }
+        }
+    };
+    if truthy(source_table.get("isIntersect")) != truthy(target_table.get("isIntersect")) {
+        score *= 0.5;
+        reason_list.push("one is the table of an N:N relationship, the other is not".into());
+    }
+    let mut out = json!({ "score": round4(score), "reasonList": reason_list, "nameScore": round4(name) });
+    if let Some(overlap) = overlap {
+        out["columnScore"] = json!(round4(overlap));
+    }
+    out
+}
+
+fn table_candidate_of(target: &Value, found: &Value) -> Value {
+    let mut out = json!({ "logical": target["logical"], "name": target.get("name").filter(|one| truthy(Some(one))).cloned().unwrap_or(json!("")), "columnCount": list_at(target, "columnList").len() });
+    for (key, value) in found.as_object().into_iter().flatten() {
+        out[key.as_str()] = value.clone();
+    }
+    out
+}
+
+fn score_of(one: &Value) -> f64 {
+    one.get("score").and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+/// the tables of a target a source table most likely corresponds to, the likeliest first
+pub fn table_rank(source_table: &Value, target_table_list: &[Value], limit: usize, index: Option<&NameIndex>) -> Vec<Value> {
+    let own;
+    let index = match index {
+        Some(index) => index,
+        None => {
+            own = NameIndex::new(target_table_list);
+            &own
+        }
+    };
+    let mut out: Vec<Value> = index.candidate_list(source_table, CANDIDATE_MAX).iter().map(|target| table_candidate_of(target, &table_score(source_table, target))).filter(|one| score_of(one) > 0.0).collect();
+    out.sort_by(|a, b| score_of(b).partial_cmp(&score_of(a)).unwrap_or(std::cmp::Ordering::Equal).then_with(|| text_at(a, "logical").cmp(text_at(b, "logical"))));
+    if limit > 0 {
+        out.truncate(limit);
+    }
+    out
+}
+
+/// a target table for every source table, one to one
+pub fn table_pair(source_table_list: &[Value], target_table_list: &[Value], score_min: f64, candidate_count: usize) -> Vec<Value> {
+    let index = NameIndex::new(target_table_list);
+    let ranked: Vec<(String, Vec<Value>)> = source_table_list.iter().map(|table| (text_at(table, "logical").to_string(), table_rank(table, target_table_list, candidate_count.max(6), Some(&index)))).collect();
+    let mut wanted: Vec<(f64, String, Value)> = Vec::new();
+    for (logical, candidate_list) in &ranked {
+        for candidate in candidate_list {
+            if score_of(candidate) >= score_min {
+                wanted.push((score_of(candidate), logical.clone(), candidate.clone()));
+            }
+        }
+    }
+    wanted.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(&b.1)).then_with(|| text_at(&a.2, "logical").cmp(text_at(&b.2, "logical"))));
+    let mut chosen: Vec<(String, Value)> = Vec::new();
+    let mut taken: Vec<String> = Vec::new();
+    for (_, logical, candidate) in wanted {
+        let target = text_at(&candidate, "logical").to_string();
+        if chosen.iter().any(|(one, _)| *one == logical) || taken.contains(&target) {
+            continue;
+        }
+        taken.push(target);
+        chosen.push((logical, candidate));
+    }
+    source_table_list
+        .iter()
+        .map(|table| {
+            let logical = text_at(table, "logical");
+            let found = chosen.iter().find(|(one, _)| one == logical).map(|(_, candidate)| candidate.clone());
+            let candidate_list: Vec<Value> = ranked.iter().find(|(one, _)| one == logical).map(|(_, list)| list.iter().take(candidate_count).cloned().collect()).unwrap_or_default();
+            json!({
+                "source": { "logical": logical, "name": table.get("name").filter(|one| truthy(Some(one))).cloned().unwrap_or(json!("")) },
+                "target": found.as_ref().map(|found| json!({ "logical": found["logical"], "name": found["name"] })).unwrap_or(Value::Null),
+                "score": found.as_ref().map(|found| found["score"].clone()).unwrap_or(json!(0)),
+                "reasonList": found.as_ref().map(|found| found["reasonList"].clone()).unwrap_or(json!([])),
+                "candidateList": candidate_list,
+            })
+        })
+        .collect()
+}
+
+/// the columns of a target table a source column most likely corresponds to, the likeliest first
+pub fn column_rank(source_column: &Value, target_table: &Value, limit: usize, taken: &[String]) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    for target in list_at(target_table, "columnList") {
+        let (score, reason_list) = column_score(source_column, target);
+        if score <= 0.0 {
+            continue;
+        }
+        let mut one = json!({ "logical": target["logical"], "name": target.get("name").filter(|one| truthy(Some(one))).cloned().unwrap_or(json!("")), "type": target.get("type").cloned().unwrap_or(Value::Null), "score": score, "reasonList": reason_list });
+        if taken.iter().any(|one| one == text_at(target, "logical")) {
+            one["isTaken"] = json!(true);
+        }
+        out.push(one);
+    }
+    out.sort_by(|a, b| score_of(b).partial_cmp(&score_of(a)).unwrap_or(std::cmp::Ordering::Equal).then_with(|| truthy(a.get("isTaken")).cmp(&truthy(b.get("isTaken")))).then_with(|| text_at(a, "logical").cmp(text_at(b, "logical"))));
+    if limit > 0 {
+        out.truncate(limit);
+    }
+    out
+}
+
+/// the columns left out when the columns of two tables are matched: what is said, else the config of the
+/// workspace (check.columnMatchExcludeList), else the default
+pub fn column_exclude_list(project: &crate::project::Project, said: Option<&Value>) -> dmt_base::error::Result<Vec<String>> {
+    if let Some(said) = said.filter(|one| !one.is_null()) {
+        let Some(list) = said.as_array().filter(|list| list.iter().all(Value::is_string)) else {
+            return Err(dmt_base::error::invalid("the columns left out are a list of logical or display names"));
+        };
+        return Ok(list.iter().map(|one| text_of(one).trim().to_string()).filter(|one| !one.is_empty()).collect());
+    }
+    let mut project = project.clone();
+    if let Ok(config) = crate::app_config::AppConfig::open(&mut project).and_then(|config| config.get()) {
+        if let Some(Value::Array(list)) = config.get("value").and_then(|value| value.get("check.columnMatchExcludeList")) {
+            return Ok(list.iter().map(text_of).collect());
+        }
+    }
+    Ok(EXCLUDE_DEFAULT.iter().map(|one| one.to_string()).collect())
+}
+
+/// what each suggestion is, for whoever lists them (suggest/list)
+pub fn suggest_list() -> Value {
+    json!([
+        { "id": "table-match", "label": "Corresponding table", "api": "suggest/table/match",
+          "description": "Given a source table, the tables of the target it most likely corresponds to: by their names (logical, without the prefix of the publisher, display), the names and types of their columns, and how many columns each has.",
+          "optionList": [{ "key": "scoreMin", "type": "number", "default": PAIR_SCORE_MIN, "label": "Least likeliness of a pair proposed" }] },
+        { "id": "column-match", "label": "Matching columns", "api": "suggest/column/match",
+          "description": "Given a pair of tables, their columns matched one to one by their names and types; some columns are left out.",
+          "optionList": [{ "key": "excludeList", "type": "string-list", "default": EXCLUDE_DEFAULT, "label": "Columns left out", "config": "check.columnMatchExcludeList" },
+                         { "key": "scoreMin", "type": "number", "default": MATCH_SCORE_MIN, "label": "Least likeliness of a pair proposed" }] },
+        { "id": "column-rank", "label": "Corresponding column", "api": "suggest/column/rank",
+          "description": "Given a column of a source table, the columns of a target table it most likely corresponds to.", "optionList": [] },
+        { "id": "choice-derive", "label": "Option sets of tables", "api": "scope/derive",
+          "description": "The option sets the columns of some tables use: the local ones, the global ones, or both. What an option set scope is derived from a table scope by.",
+          "optionList": [{ "key": "kind", "type": "enum", "valueList": ["both", "local", "global"], "default": "both", "label": "Which option sets" }] },
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

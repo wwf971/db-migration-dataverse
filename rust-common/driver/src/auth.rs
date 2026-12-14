@@ -43,6 +43,9 @@ pub struct Stat {
     pub retried: AtomicU64,
     pub failed: AtomicU64,
     pub row_read: AtomicU64,
+    pub row_written: AtomicU64,
+    /// how long its requests waited before they were asked again, in microseconds
+    pub wait_micro: AtomicU64,
 }
 
 impl Stat {
@@ -50,7 +53,12 @@ impl Stat {
         json!({
             "request": self.request.load(Ordering::Relaxed), "throttled": self.throttled.load(Ordering::Relaxed), "retried": self.retried.load(Ordering::Relaxed),
             "failed": self.failed.load(Ordering::Relaxed), "rowRead": self.row_read.load(Ordering::Relaxed),
+            "rowWritten": self.row_written.load(Ordering::Relaxed), "waitSec": self.wait_micro.load(Ordering::Relaxed) as f64 / 1e6,
         })
+    }
+
+    pub fn wait_add(&self, seconds: f64) {
+        self.wait_micro.fetch_add((seconds.max(0.0) * 1e6) as u64, Ordering::Relaxed);
     }
 }
 

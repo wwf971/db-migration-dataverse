@@ -15,7 +15,11 @@ use crate::plan::{plan_discard, plan_get, plan_list, plan_save, plan_update, pla
 use crate::receipt::OUTCOME_LIST;
 
 pub fn api_register(registry: &mut Registry) {
-    let list: [ApiEntry; 59] = [
+    let list: [ApiEntry; 63] = [
+        ApiEntry { name: "check/plan/localize", description: "what a check plan takes from a parameter copied into it: of a database (whose tables are the plan's already), the option sets their columns use (choiceList; none named: all) and the scopes of the database it is narrowed by; of a migration plan, the rules and mappings its actions take from it. No action changes", is_project: true, param_list: const { &[need("id"), need("param"), may("tableList"), may("choiceList"), may("isScopeTaken")] }, is_open: false, call: api_check_plan_localize },
+        ApiEntry { name: "check/plan/table-map/list", description: "the table maps and option set mappings of a migration plan parameter: what an action may take its rules from", is_project: true, param_list: const { &[need("id"), need("param")] }, is_open: false, call: api_check_plan_table_map_list },
+        ApiEntry { name: "check/plan/action/inline", description: "what an action takes from a table map written into it (its rules, how rows are found), so it can be changed", is_project: true, param_list: const { &[need("id"), need("action")] }, is_open: false, call: api_check_plan_action_inline },
+        ApiEntry { name: "check/plan/choice/import", description: "an option set mapping of a migration plan parameter copied into the plan under a name of its own (name: an alias): its option sets those of the database parameters standing for the migration plan's databases", is_project: true, param_list: const { &[need("id"), need("param"), need("key"), may("name")] }, is_open: false, call: api_check_plan_choice_import },
         ApiEntry {
             name: "check/exec/derive",
             description: "an execution derived from another: the rows of some outcomes it found (outcomeList; none: those that are a problem) gathered across its batches into a set of rows per action, checked again by the actions chosen (actionList; none: every one holding such rows, and a row count that differed), in the plan it froze narrowed to them. It says where it came from and follows none of it. isPreview: what would be made, nothing made. Refused for an execution holding no plan as frozen, or going",
@@ -658,4 +662,22 @@ fn api_check_exec_derive(ctx: &ApiContext, param: &Value) -> Result<Value> {
         return crate::derive::derive_preview(&project, &id, param_of(param, "outcomeList"), param_of(param, "actionList"));
     }
     crate::derive::exec_derive(&project, &id, param_of(param, "outcomeList"), param_of(param, "actionList"), &text_param(param, "name")?)
+}
+
+fn api_check_plan_localize(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let is_scope_taken = param_of(param, "isScopeTaken").is_none_or(|one| dmt_base::value::truthy(Some(one)));
+    let choice_list = text_list_param(param, "choiceList")?;
+    crate::tables::plan_localize(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "param")?, choice_list.as_deref(), is_scope_taken)
+}
+
+fn api_check_plan_table_map_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::action::plan_table_map_list(&store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "param")?)
+}
+
+fn api_check_plan_action_inline(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::action::plan_action_inline(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "action")?)
+}
+
+fn api_check_plan_choice_import(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::tables::plan_choice_import(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "param")?, &text_param(param, "key")?, &text_param(param, "name")?)
 }
