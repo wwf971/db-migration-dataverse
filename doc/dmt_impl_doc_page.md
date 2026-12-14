@@ -17,7 +17,7 @@ dmt/docpage/bridge.py
 
 ## Serving it
 
-`doc/server/start` starts `react-doc dev` once per workspace, on a free port of localhost (react-doc's `--host` would open every address, so it is not given), and waits for `/__doc-asset/status`. `doc-server.lock` holds `{ pid, port, url }`, so the next process (the ui, the cli) finds it running; `doc/server/stop` ends it with its process group. The objects of the workspace are then drawn by react-doc as any frontend object (the built-in overview: their items, their partitions, their versions).
+`doc/server/start` starts `react-doc dev` once per workspace, on a free port of localhost (react-doc's `--host` would open every address, so it is not given), and waits for `/__doc-asset/status`. `doc-server.lock` holds `{ pid, port, url }`, so the next process (the ui, the cli) finds it running; `doc/server/stop` ends it with its process group: asked to end (TERM), and ended for good after five seconds when it has not (react-doc's server may not close while vite is busy). The Rust version of the app does the same (rust-core `docpage.rs`). The objects of the workspace are then drawn by react-doc as any frontend object (the built-in overview: their items, their partitions, their versions).
 
 ## Objects the tool writes itself
 

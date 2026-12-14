@@ -6,8 +6,8 @@
 //! POST /api/{name}     the parameters as a JSON object, X-Dmt-Token when there is a token: an api of
 //!                      the Rust registry answered here, any other passed to python with its own token and
 //!                      its answer given back as it came
-//! GET /health          GET /tutorial/{path}: passed to python (its version, its project; a file of the
-//!                      static build of the tutorial, without a token)
+//! GET /health          its version, its project
+//! GET /tutorial/{path} a file of the static build of the tutorial, without a token (rust-core `tutorial.rs`)
 //! OPTIONS              a preflight: no body
 //! anything else        refused, in the one shape { code, message, data } (as python refuses it)
 //! ```
@@ -164,11 +164,27 @@ fn request_answer(shared: &Shared, request: &crate::http::Request) -> Answered {
     let path = request.path();
     match request.method.as_str() {
         "OPTIONS" => (204, vec![], vec![]),
-        "GET" if path == "/health" || path.starts_with("/tutorial/") => python_pass(shared, request, &[]),
+        "GET" if path == "/health" => {
+            let project = shared.ctx.project_root.as_ref().map(|root| json!(root.to_string_lossy())).unwrap_or(Value::Null);
+            json_answer(200, serde_json::to_vec(&json!({ "code": 0, "data": { "version": env!("CARGO_PKG_VERSION"), "project": project }, "message": "" })).unwrap_or_default())
+        }
+        "GET" if path.starts_with("/tutorial/") => tutorial_answer(shared, &path["/tutorial/".len()..]),
         "GET" => json_answer(404, envelope(-2, "POST /api/{name}")),
         "POST" => api_answer(shared, request),
         "PUT" | "DELETE" | "PATCH" | "HEAD" => json_answer(405, envelope(-1, format!("{} is not taken: POST /api/{{name}}, GET /health, GET /tutorial/{{path}}", request.method))),
         other => json_answer(501, envelope(-1, format!("Unsupported method ('{other}')"))),
+    }
+}
+
+/// a file of the static build of the tutorial, without a token: the file itself, or this shape when there is none
+fn tutorial_answer(shared: &Shared, sub_path: &str) -> Answered {
+    let decoded = percent_encoding::percent_decode_str(sub_path).decode_utf8_lossy().into_owned();
+    match dmt_core::tutorial::tutorial_static_get(&shared.ctx.home, &decoded) {
+        Some((data, media)) => (200, vec![("Content-Type".into(), media), ("Cache-Control".into(), "no-cache".into())], data),
+        None => json_answer(
+            404,
+            envelope(-2, format!("the tutorial has no static build holding {} (tutorial.sourceList, doc/dmt_impl_tutorial.md)", if sub_path.is_empty() { "index.html" } else { sub_path })),
+        ),
     }
 }
 

@@ -42,7 +42,7 @@ A path is absolute, `~/…`, or relative to the repository (the folder holding `
 `dmt/docpage/tutorial.py`, the api `tutorial/find` (`dmt/api/api_tutorial.py`, no project):
 
 - `tutorial_find()` tries the places in order and answers `{ isFound, found: { source, kind, location, path }, portal, triedList: [{ source, kind, location, why }] }`. `kind` is `url`, `build` or `file`; `path` is where the window opens it: the url itself, or the route of the transport for a build. **No place answering is an answer, not an error** (`isFound: false`): the app says it.
-- **A static build is served by the http transport** at `GET /tutorial/{path}` (`dmt/api/transport.py`): the files of the first build or html file found, with their media types, `/tutorial/` alone its `index.html`; a path leaving the build, or naming nothing, is answered `404` in the one shape. A frame opens it without the token the apis ask for: it is a published doc page, read only, bound to `127.0.0.1` as the transport is. A build opened from a file would have no http origin, and the page of the app in a browser could not frame it.
+- **A static build is served by the http transport** at `GET /tutorial/{path}` (`dmt/api/transport.py`): the files of the first build or html file found, with their media types, `/tutorial/` alone its `index.html`; a path leaving the build, or naming nothing, is answered `404` in the one shape. The Rust version of the app finds and serves it the same way (rust-core `tutorial.rs`, rust-backend `serve.rs`). A frame opens it without the token the apis ask for: it is a published doc page, read only, bound to `127.0.0.1` as the transport is. A build opened from a file would have no http origin, and the page of the app in a browser could not frame it.
 
 ## In the app
 

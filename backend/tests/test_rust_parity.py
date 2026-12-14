@@ -2946,6 +2946,194 @@ class TestQueryPluginWebApi(TestQueryPlugin):
             self.assertEqual(self.python('connection/secret/set', {'id': f'{database}-local', 'secret': {'token': f'token-{database}'}})['code'], 0)
 
 
+def folder_files(root: str) -> dict:
+    """every file under a folder: its text (or its size when it is no text)"""
+    out = {}
+    for base, _, name_list in os.walk(root):
+        for name in name_list:
+            path = os.path.join(base, name)
+            try:
+                with open(path, encoding='utf-8') as f:
+                    out[os.path.relpath(path, root)] = f.read()
+            except (UnicodeDecodeError, OSError):
+                out[os.path.relpath(path, root)] = os.path.getsize(path)
+    return out
+
+
+class TestProjectInit(MadeIdCase):
+    """workspaces made by each in an empty data folder of its own (the one the app opens in, one named, one in a
+    folder given), their doc pages made by react-doc, react-doc's server of one started and stopped: every answer
+    and every file the same"""
+
+    def prepare(self) -> None:
+        self.python_data = os.path.join(tempfile.mkdtemp(prefix='dmt-parity-data-'), 'data')
+        self.addCleanup(shutil.rmtree, os.path.dirname(self.python_data), True)
+        kept = os.environ.get('DMT_DATA_DIR')
+        os.environ['DMT_DATA_DIR'] = self.python_data
+        self.addCleanup(lambda: os.environ.__setitem__('DMT_DATA_DIR', kept) if kept is not None else os.environ.pop('DMT_DATA_DIR', None))
+
+    def test_a_story_of_check_plans_leaves_the_same_answers_and_files(self):
+        pass
+
+    def said(self, value, alias: dict, root: str):
+        is_rust = root == self.rust_root
+        text = json.dumps(value)
+        for path, name in ((os.path.join(self.copy, 'data'), '<data>'), (self.python_data, '<data>'), (self.side_dir(is_rust), '<side>')):
+            text = text.replace(path, name)
+        out = super().said(json.loads(text), alias, root)
+        # react-doc's server of each: a process and a port of its own
+        if isinstance(out, dict) and isinstance(out.get('data'), dict) and 'pid' in out['data']:
+            out['data'] = {**out['data'], 'pid': '<pid>', 'port': '<port>', 'url': '<url>', 'time': '<time>'}
+        return out
+
+    def side_dir(self, is_rust: bool) -> str:
+        return os.path.join(self.copy, 'side-rust' if is_rust else 'side-python')
+
+    def both_side(self, name: str, param: dict) -> dict:
+        """a call naming a folder of each side's own"""
+        python_param = json.loads(json.dumps(param).replace('<side>', self.side_dir(False)))
+        rust_param = json.loads(json.dumps(param).replace('<side>', self.side_dir(True)))
+        one, two = self.python(name, python_param), self.rust(name, self.rust_param(rust_param))
+        python_said = self.made_aliased(normalized(self.said(one, {}, self.example.root)), self.made_python)
+        rust_said = self.made_aliased(normalized(self.said(two, {}, self.rust_root)), self.made_rust)
+        self.assertEqual(python_said, rust_said, f'{name} {param}')
+        return one
+
+    def python(self, name: str, param: dict, root: str = '') -> dict:
+        return json.loads(json.dumps(api_call(name, param, ApiContext(root or self.example.root))))
+
+    def rust_at(self, name: str, param: dict, root: str) -> dict:
+        request = urllib.request.Request(f'{self.url}/api/{name}', data=json.dumps({**param, 'project': root}).encode(), headers={'Content-Type': 'application/json', 'X-Dmt-Token': self.token})
+        with urllib.request.urlopen(request, timeout=120) as answer:
+            return json.loads(answer.read())
+
+    def both_at(self, name: str, param: dict, root: dict) -> dict:
+        """a call on another workspace of each side"""
+        one, two = self.python(name, param, root['python']), self.rust_at(name, param, root['rust'])
+        python_said = self.made_aliased(normalized(self.said(one, {}, self.example.root)), self.made_python)
+        rust_said = self.made_aliased(normalized(self.said(two, {}, self.rust_root)), self.made_rust)
+        self.assertEqual(python_said, rust_said, f'{name} {param}')
+        return one
+
+    def tree_same(self, python_root: str, rust_root: str):
+        python = self.made_aliased(normalized(self.said(folder_files(python_root), {}, self.example.root)), self.made_python)
+        rust = self.made_aliased(normalized(self.said(folder_files(rust_root), {}, self.rust_root)), self.made_rust)
+        # the times a file says it was made at
+        time_aside = lambda value: json.loads(re.sub(r'\d{4}-\d{2}-\d{2}T[0-9:.]+[+-]\d{2}:\d{2}', '<time>', json.dumps(value)))  # noqa: E731
+        self.assertEqual(time_aside(python), time_aside(rust))
+
+    def test_workspaces_and_doc_pages_made(self):
+        both = self.both
+        both('home/get', {})
+        made = both('home/workspace', {})['data']
+        both('home/workspace', {})
+        both('project/init', {})
+        both('project/init', {'name': 'Legacy → Cloud', 'isDocPage': False})
+        both('project/init', {'name': 'Legacy → Cloud', 'isDocPage': False})
+        self.both_side('project/init', {'dir': '<side>/given', 'name': 'Given', 'description': 'in a folder of its own'})
+        self.both_side('project/init', {'dir': '<side>/given', 'name': 'Given'})
+        both('project/recent/list', {})
+        both('home/get', {})
+        self.tree_same(os.path.join(self.python_data, 'project'), os.path.join(self.copy, 'data', 'project'))
+        self.tree_same(os.path.join(self.side_dir(False), 'given'), os.path.join(self.side_dir(True), 'given'))
+        self.assertTrue(os.path.isfile(os.path.join(made['root'], 'doc', '.doc-page', 'entry.yaml')))
+        # the doc page of the workspace of the story, and react-doc's server of it
+        both('doc/server/status', {})
+        both('doc/server/start', {})
+        both('doc/init', {'title': 'The example'})
+        both('doc/init', {})
+        self.tree_same(os.path.join(self.example.root, 'doc', '.doc-page'), os.path.join(self.rust_root, 'doc', '.doc-page'))
+        # react-doc's server of a workspace that has a doc page: started, found again, stopped
+        given = {side: os.path.join(self.side_dir(side == 'rust'), 'given') for side in ('python', 'rust')}
+        self.addCleanup(lambda: [self.python('doc/server/stop', {}, given['python']), self.rust_at('doc/server/stop', {}, given['rust'])])
+        for name in ('doc/server/status', 'doc/server/start', 'doc/server/status', 'doc/server/start', 'doc/server/stop', 'doc/server/status', 'doc/server/stop'):
+            self.both_at(name, {}, given)
+        self.both_at('doc/init', {}, given)
+
+
+class TestTutorial(TestProjectInit):
+    """the tutorial found by each where the configuration says (pages that answer, that refuse, that nobody
+    serves; folders with and without a static build; an html file), and its static build served by each at
+    /tutorial/ (nothing outside it): every answer the same"""
+
+    def test_workspaces_and_doc_pages_made(self):
+        pass
+
+    def get_both(self, path: str):
+        """GET path of the python transport and of the Rust serve: (status, media, body) of each"""
+        import http.client
+        from http.server import ThreadingHTTPServer
+        import threading
+        from dmt.api.transport import _HttpHandler
+        if not hasattr(self, 'python_server'):
+            handler = type('Handler', (_HttpHandler,), {'token': 'a-token', 'project_root': None})
+            self.python_server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+            threading.Thread(target=self.python_server.serve_forever, daemon=True).start()
+            self.addCleanup(self.python_server.server_close)
+            self.addCleanup(self.python_server.shutdown)
+        out = []
+        for port in (self.python_server.server_address[1], int(self.url.rsplit(':', 1)[1])):
+            connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+            try:
+                connection.request('GET', path)
+                answer = connection.getresponse()
+                body = answer.read()
+                # an answer of JSON read as JSON (python writes it with spaces, Rust without)
+                if (answer.getheader('Content-Type') or '').startswith('application/json'):
+                    body = json.loads(body)
+                out.append((answer.status, answer.getheader('Content-Type'), answer.getheader('Cache-Control'), body))
+            finally:
+                connection.close()
+        return out
+
+    def test_tutorial_found_and_served(self):
+        import http.server
+        import threading
+        base = tempfile.mkdtemp(prefix='dmt-parity-tutorial-')
+        self.addCleanup(shutil.rmtree, base, True)
+        build = os.path.join(base, 'build')
+        os.makedirs(os.path.join(build, 'assets'))
+        for name, text in (('index.html', '<!doctype html><title>tutorial</title>'), ('assets/page.js', 'export const a = 1;'), ('assets/style.css', 'a {}'),
+                           ('assets/data.json', '{}'), ('assets/font.woff2', 'x'), ('assets/thing.unknown', 'x'), ('one.html', '<p>one</p>')):
+            with open(os.path.join(build, name), 'w', encoding='utf-8') as stream:
+                stream.write(text)
+        with open(os.path.join(base, 'secret.txt'), 'w', encoding='utf-8') as stream:
+            stream.write('not served')
+        os.makedirs(os.path.join(base, 'empty'))
+        # a page that answers, one that refuses, a port nothing listens on
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(404 if self.path.startswith('/missing') else 200)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+        page = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Page)
+        threading.Thread(target=page.serve_forever, daemon=True).start()
+        self.addCleanup(page.server_close)
+        self.addCleanup(page.shutdown)
+        probe = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Page)
+        dead = f'http://127.0.0.1:{probe.server_address[1]}'
+        probe.server_close()
+        live = f'http://127.0.0.1:{page.server_address[1]}'
+        both = self.both
+        both('tutorial/find', {})
+        for source_list, portal in (([dead, f'{live}/missing', os.path.join(base, 'nothing'), os.path.join(base, 'empty'), os.path.join(base, 'secret.html'), live], 'tutorial'),
+                                    ([dead, build], ' Tutorial '), ([os.path.join(build, 'one.html')], ''), ([dead], 'tutorial'), (['../nowhere-at-all', '~/nowhere-either'], 'x')):
+            both('config/update', {'patch': {'tutorial': {'sourceList': source_list, 'portal': portal}}})
+            both('tutorial/find', {})
+        both('config/update', {'patch': {'tutorial': {'sourceList': [dead, build]}}})
+        for path in ('/tutorial/index.html?portal=tutorial', '/tutorial/', '/tutorial/assets/page.js', '/tutorial/assets/style.css', '/tutorial/assets/data.json', '/tutorial/assets/font.woff2',
+                     '/tutorial/assets/thing.unknown', '/tutorial/one.html#x', '/tutorial/../secret.txt', '/tutorial/%2e%2e/secret.txt', '/tutorial/assets/../../secret.txt', '/tutorial/nothing.js',
+                     '/tutorial/assets', '/health'):
+            python, rust = self.get_both(path)
+            self.assertEqual(python, rust, path)
+        both('config/update', {'patch': {'tutorial': {'sourceList': [os.path.join(build, 'one.html')]}}})
+        for path in ('/tutorial/', '/tutorial/index.html', '/tutorial/assets/page.js'):
+            python, rust = self.get_both(path)
+            self.assertEqual(python, rust, path)
+
+
 def config_files(root: str, said_root: str) -> dict:
     """the items of the config object, read by python: kind, partition, name, data, notes of its versions"""
     from dmt.core.app_config import AppConfig

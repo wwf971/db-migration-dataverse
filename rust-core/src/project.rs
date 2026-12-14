@@ -30,6 +30,25 @@ const FOLDER_LEGACY_LIST: [&str; 7] = ["snapshot", "canvas", "connection", "data
 
 const PROJECT_HEADER: &str = "The project file of db-migration-tool (doc/dmt_impl_project.md).\ndocPage: the folder of its doc page; workspaceObject: the frontend object holding every resource\n(doc/dmt_core.md#where-it-is-kept); configObject: the frontend object of the config layers.";
 const RECENT_HEADER: &str = "the projects db-migration-tool opened last";
+const GITIGNORE_TEXT: &str = "# what a project of db-migration-tool keeps out of git (doc/dmt_impl_project.md#what-git-keeps)
+# the secrets of the connections, always
+secret/
+# what the tool writes while it runs
+*.tmp
+*.lock
+# the partition real of the frontend objects: what a person made (the example stays)
+**/.doc-page/object-frontend/*/item/real/
+**/.doc-page/object-frontend/*/item/local/
+# the files opened as External: their items while they are open, and which are (the files are the truth)
+**/.doc-page/object-frontend/*/item/external/
+external/
+# the runs of real executions, and what was moved aside when the layout changed
+run/real/
+.legacy/
+export/
+# what the plugins keep: a person's queries, comparisons and what they answered
+plugin/
+";
 
 #[derive(Debug, Clone)]
 pub struct Project {
@@ -120,6 +139,36 @@ impl Project {
 }
 
 /// the project of a call: the one it names, else the one holding the current folder
+/// a new project: its file and its .gitignore; the doc page is made by the doc page layer (docpage.rs)
+pub fn project_init(root: &Path, name: &str, description: &str) -> Result<Project> {
+    let root = path_absolute(&root.to_string_lossy());
+    let file = root.join(PROJECT_FILE_NAME);
+    if file.exists() {
+        return Err(invalid(format!("{} is a project already", root.display())));
+    }
+    std::fs::create_dir_all(&root).map_err(|error| crate::fileio::disk_error(&root, error))?;
+    let name = if name.is_empty() { root.file_name().map(|one| one.to_string_lossy().into_owned()).unwrap_or_default() } else { name.to_string() };
+    let data = json!({ "id": crate::ids::id_new(), "name": name, "description": description, "docPage": format!("./{FOLDER_DOC}"), "timeCreated": time_now() });
+    yaml_write_atomic(&file, &data, PROJECT_HEADER)?;
+    let gitignore = root.join(".gitignore");
+    if !gitignore.exists() {
+        crate::fileio::text_write_atomic(&gitignore, GITIGNORE_TEXT)?;
+    }
+    Project::read(&root)
+}
+
+/// a folder of the data folder for a new project of this name: its slug, which must be free
+pub fn home_project_dir_new(home: &Path, name: &str) -> Result<PathBuf> {
+    let path = home_project_dir(home).join(crate::ids::slug_from(name, "project"));
+    if path.exists() {
+        return Err(dmt_base::error::conflict(format!(
+            "the data folder has a project folder {} already: give another name, or a folder",
+            path.file_name().map(|one| one.to_string_lossy().into_owned()).unwrap_or_default()
+        )));
+    }
+    Ok(path)
+}
+
 pub fn project_of(root: Option<&Path>) -> Result<Project> {
     let root = match root {
         Some(root) => root.to_path_buf(),

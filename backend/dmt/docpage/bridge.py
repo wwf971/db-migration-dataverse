@@ -35,6 +35,7 @@ TOOL_MAIN_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
 PACKAGE_DIR = os.path.join(TOOL_MAIN_DIR, 'react-doc-package')
 DOC_ALIAS = 'migration'
 SERVER_LOCK = 'doc-server.lock'
+STOP_WAIT_SEC = 5.0
 PACKAGE_LIST_TEXT = """
 # the packages of the objects of the workspace (db-migration-tool doc/dmt_impl_doc_page.md): the type
 # db-migration.workspace of db-migration-tool (served with --package-dir naming its folder), the config
@@ -84,6 +85,19 @@ def doc_page_init(project: Project, title: str = '') -> dict:
     entry = os.path.join(folder, '.doc-page', 'entry.yaml')
     text_write_atomic(entry, text_read(entry).rstrip('\n') + '\n' + PACKAGE_LIST_TEXT)
     return {'dir': folder, 'output': done.stdout}
+
+
+def process_tree_kill(pid) -> None:
+    """a process and its group ended for good (KILL): what a TERM did not end. Windows' taskkill /F ends it already"""
+    if os.name == 'nt':
+        return
+    try:
+        os.killpg(os.getpgid(int(pid)), 9)
+    except (OSError, ProcessLookupError, TypeError, ValueError):
+        try:
+            os.kill(int(pid), 9)
+        except (OSError, ProcessLookupError, TypeError, ValueError):
+            pass
 
 
 def _port_free() -> int:
@@ -138,6 +152,12 @@ class DocServer:
         lock = json_read(self.lock_file, None) if os.path.exists(self.lock_file) else None
         if lock and pid_alive(lock.get('pid')):
             process_tree_end(lock['pid'])
+            # react-doc closes its server on TERM, which may never end (vite busy): ended for good after a while
+            deadline = time.time() + STOP_WAIT_SEC
+            while pid_alive(lock['pid']) and time.time() < deadline:
+                time.sleep(0.1)
+            if pid_alive(lock['pid']):
+                process_tree_kill(lock['pid'])
         if os.path.exists(self.lock_file):
             os.remove(self.lock_file)
         return {'isRunning': False}

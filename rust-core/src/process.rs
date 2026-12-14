@@ -42,6 +42,11 @@ pub fn pid_alive(pid: u32) -> bool {
 /// A process that outlives the one starting it, with no window of its own (python's detached_kwargs): a
 /// session of its own on macOS and Linux, a group of its own and no console on Windows. Answers its id
 pub fn detached_spawn(command: &mut std::process::Command) -> std::io::Result<u32> {
+    detached_child(command).map(|child| child.id())
+}
+
+/// a process that outlives the one starting it (detached_spawn), its child kept to ask whether it ended at once
+pub fn detached_child(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -62,7 +67,46 @@ pub fn detached_spawn(command: &mut std::process::Command) -> std::io::Result<u3
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     }
-    command.spawn().map(|child| child.id())
+    command.spawn()
+}
+
+/// a process and its group ended for good (KILL): what a TERM did not end. Windows' taskkill /F ends it already
+pub fn process_tree_kill(pid: u32) {
+    #[cfg(unix)]
+    {
+        // SAFETY: signals only: the group of the process, else the process itself
+        unsafe {
+            let group = libc::getpgid(pid as libc::pid_t);
+            if group < 0 || libc::killpg(group, libc::SIGKILL) != 0 {
+                libc::kill(pid as libc::pid_t, libc::SIGKILL);
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+    }
+}
+
+/// a process ended with what it started (its group, started detached): python's process_tree_end
+pub fn process_tree_end(pid: u32) {
+    #[cfg(windows)]
+    {
+        let mut command = std::process::Command::new("taskkill");
+        command.args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        windowless(&mut command);
+        let _ = command.status();
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: signals only: the group of the process, else the process itself
+        unsafe {
+            let group = libc::getpgid(pid as libc::pid_t);
+            if group < 0 || libc::killpg(group, libc::SIGTERM) != 0 {
+                libc::kill(pid as libc::pid_t, libc::SIGTERM);
+            }
+        }
+    }
 }
 
 /// the name of this machine, as python's socket.gethostname() says it: who holds the lock of a run is

@@ -2,23 +2,26 @@
 //! Migration check input keeps everything it keeps, a folder of its own apart from every workspace of the
 //! tools that run something (`{data folder}-input`, or DMT_INPUT_DATA_DIR).
 //!
-//! The first time it is asked for, the folder is made with a doc page of react-doc: python makes it (the
-//! call is passed on), Rust opens it from then on.
+//! It is made the first time it is asked for.
 
+use serde_json::json;
 use std::path::Path;
 
 use dmt_base::error::{Result, refused};
-use dmt_core::api::pass_on;
 use dmt_core::home::input_dir;
-use dmt_core::project::{PROJECT_FILE_NAME, Project};
+use dmt_core::project::{PROJECT_FILE_NAME, Project, project_init};
 
 pub const INPUT_ROLE: &str = "check-input";
+const INPUT_PROJECT_NAME: &str = "Migration check input";
 
-/// the input workspace of a data folder; not made yet: python makes it
+/// the input workspace of a data folder, made the first time it is asked for. A folder there that is a project of
+/// another role (or of none) is refused: nothing of another tool is ever taken for the input workspace
 pub fn input_project(home: &Path) -> Result<Project> {
     let root = input_dir(home);
     if !root.join(PROJECT_FILE_NAME).is_file() {
-        return Err(pass_on("the input workspace made the first time it is asked for (a doc page of react-doc)"));
+        let mut project = project_init(&root, INPUT_PROJECT_NAME, "The resources written with Migration check input: sent as packs, never read where they lie by another tool.")?;
+        project.update(&[("role".to_string(), json!(INPUT_ROLE))].into_iter().collect())?;
+        return Ok(project);
     }
     let project = Project::open(&root)?;
     if project.role() != INPUT_ROLE {

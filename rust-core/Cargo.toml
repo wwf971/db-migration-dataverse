@@ -25,6 +25,8 @@ unicode-normalization.workspace = true
 dmt-driver.workspace = true
 # react-doc's files: the workspace object, the config object (react-doc-core-rust, doc/core_embed.md there)
 react-doc-core.workspace = true
+# whether react-doc's server of a doc page answers (docpage.rs)
+reqwest.workspace = true
 
 # whether a process lives (process.rs)
 [target.'cfg(unix)'.dependencies]

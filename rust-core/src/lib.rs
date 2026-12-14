@@ -5,7 +5,7 @@
 //! ```text
 //! api            the registry: every capability an api with a name, one value in, { code, message, data } out
 //! api_core       the apis of the core answered here: config/*, ui-state/*, instance/*
-//! api_project    home/get, home/workspace, project/get, update, recent/list, open, forget
+//! api_project    home/get, home/workspace, project/init, get, update, recent/list, open, forget; doc/init, doc/server/*
 //! api_resource   connection/*, database/* (but what reaches a database or reads one), pool/*
 //! api_reach      what reaches a database through a connection: connection/test, a sign-in, the environments of
 //!                an account, api/system/list; the message actions of a connection and of a pool
@@ -17,13 +17,15 @@
 //! graph          the words every graph of a tool says (the graphs are the tools')
 //! app_config     the config layers of a workspace (react-doc's stack): app-config/get, set, layer/create, update
 //! fileio         files written whole or not at all, as python writes them (YAML, JSON)
-//! process        whether a process lives
+//! process        whether a process lives; one started apart from this one, ended with what it started
 //! home           the data folder, the folder of the input workspace
 //! config         config.yaml: the settings a person chooses
 //! ui_state       ui-state.json: the shape the app was left in
 //! app_instance   the windows of a data folder: one writes an area at a time (the lease)
 //! ids            ids and times, as python gives them
-//! project        a workspace's folder and file; the workspaces the data folder knows
+//! project        a workspace's folder and file, made; the workspaces the data folder knows
+//! docpage        the doc page of a workspace through react-doc's command line: made, its server started and stopped
+//! tutorial       the tutorial, a doc page outside the tool: found where the configuration says, its static build served
 //! workspace      the workspace object on react-doc's core: its data folders, its items read and written
 //! isolation      example data relates only to itself: every write checked, a new resource's folder
 //! rank           the order a person gives a list
@@ -41,7 +43,7 @@
 //! plan           what every plan shares: its tables in versions, what it depends on, option set mappings
 //! run            the engine of runs: an instance's journal, lock and state, steps and tasks, workers, the
 //!                log of what the runs did
-//! (next)         Excel, the plugins, the example builder, the doc page
+//! (next)         Excel, the example builder
 //! ```
 
 pub mod api;
@@ -55,6 +57,7 @@ pub mod config;
 pub mod connect;
 pub mod data_folder;
 pub mod doc_diff;
+pub mod docpage;
 pub mod export_file;
 pub mod file_import;
 pub mod file_kind;
@@ -77,6 +80,7 @@ pub mod run;
 pub mod schema;
 pub mod scope;
 pub mod suggest;
+pub mod tutorial;
 pub mod ui_state;
 pub mod workspace;
 pub mod yaml_text;
