@@ -85,6 +85,44 @@ pub struct Driver {
     pub connection: Arc<Connection>,
     way: Way,
     stop: Stop,
+    /// rows of one table read with one list of columns remembered (a table comparison keeps the rows it judged)
+    recorder: Option<Arc<Recorder>>,
+}
+
+/// The rows of one table a driver answered with one list of columns, remembered by their id (lowercase) until they
+/// are taken: what a batch read, kept with what became of each row. Anything else read through the driver (the ids
+/// scanned to cut batches, the keys of the target) is not remembered
+pub struct Recorder {
+    logical: String,
+    primary: String,
+    read: Vec<ReadColumn>,
+    row_by: std::sync::Mutex<Vec<(String, Row)>>,
+}
+
+impl Recorder {
+    pub fn new(logical: &str, primary: &str, read: &[ReadColumn]) -> Arc<Recorder> {
+        Arc::new(Recorder { logical: logical.to_string(), primary: primary.to_string(), read: read.to_vec(), row_by: std::sync::Mutex::new(Vec::new()) })
+    }
+
+    fn keep<'a>(&self, table: &TableRef, row_list: impl Iterator<Item = &'a Row>, column_list: &[ReadColumn]) {
+        if table.logical != self.logical || column_list != self.read.as_slice() {
+            return;
+        }
+        let Ok(mut by) = self.row_by.lock() else { return };
+        for row in row_list {
+            let Some(id) = row.get(&self.primary).filter(|one| !one.is_null()) else { continue };
+            let id = dmt_base::value::text_of(id).to_lowercase();
+            match by.iter_mut().find(|(one, _)| *one == id) {
+                Some(found) => found.1 = row.clone(),
+                None => by.push((id, row.clone())),
+            }
+        }
+    }
+
+    /// the rows remembered, and forgotten
+    pub fn take(&self) -> Vec<(String, Row)> {
+        self.row_by.lock().map(|mut by| std::mem::take(&mut *by)).unwrap_or_default()
+    }
 }
 
 enum Way {
@@ -145,7 +183,7 @@ impl Driver {
                 return Err(DriverError::new("a local connection names the folder of its database as its url", 400));
             }
             let store = local_store_open(&local_folder_of(&config.url))?;
-            return Ok(Driver { connection, way: Way::Local(store), stop });
+            return Ok(Driver { connection, way: Way::Local(store), stop, recorder: None });
         }
         let timeout = config.option_f64("timeoutSec", 60.0).clamp(1.0, 3600.0);
         // a database on this machine is never asked through a proxy of the system: Windows itself
@@ -173,7 +211,20 @@ impl Driver {
             },
             connection,
             stop,
+            recorder: None,
         })
+    }
+
+    /// the driver remembering the rows of one table read with one list of columns
+    pub fn record(mut self, recorder: Arc<Recorder>) -> Driver {
+        self.recorder = Some(recorder);
+        self
+    }
+
+    fn keep<'a>(&self, table: &TableRef, row_list: impl Iterator<Item = &'a Row>, column_list: &[ReadColumn]) {
+        if let Some(recorder) = &self.recorder {
+            recorder.keep(table, row_list, column_list);
+        }
     }
 
     pub fn name(&self) -> &str {
@@ -441,6 +492,12 @@ impl Driver {
 
     /// rows in the order of the primary id as the database orders it, after an id, within [lo, hi)
     pub fn row_page(&self, table: &TableRef, column_list: &[ReadColumn], after: Option<&str>, page_size: usize, lo: Option<&str>, hi: Option<&str>) -> Result<Vec<Row>, DriverError> {
+        let row_list = self.row_page_read(table, column_list, after, page_size, lo, hi)?;
+        self.keep(table, row_list.iter(), column_list);
+        Ok(row_list)
+    }
+
+    fn row_page_read(&self, table: &TableRef, column_list: &[ReadColumn], after: Option<&str>, page_size: usize, lo: Option<&str>, hi: Option<&str>) -> Result<Vec<Row>, DriverError> {
         if let Way::Local(store) = &self.way {
             return self.local_read(|| store.row_page(table, column_list, after, page_size, Bound::Range(lo, hi)));
         }
@@ -471,6 +528,12 @@ impl Driver {
     /// the rows of a target a page of the source finds by the same id are among them (a page of ids in
     /// one request, not 50 ids a request)
     pub fn row_page_between(&self, table: &TableRef, column_list: &[ReadColumn], after: Option<&str>, from: &str, to: &str, page_size: usize) -> Result<Vec<Row>, DriverError> {
+        let row_list = self.row_page_between_read(table, column_list, after, from, to, page_size)?;
+        self.keep(table, row_list.iter(), column_list);
+        Ok(row_list)
+    }
+
+    fn row_page_between_read(&self, table: &TableRef, column_list: &[ReadColumn], after: Option<&str>, from: &str, to: &str, page_size: usize) -> Result<Vec<Row>, DriverError> {
         if let Way::Local(store) = &self.way {
             return self.local_read(|| store.row_page(table, column_list, after, page_size, Bound::Between(from, to)));
         }
@@ -490,6 +553,12 @@ impl Driver {
 
     /// rows by their ids, { id (lowercased): row }; what is not found is absent
     pub fn row_get_many(&self, table: &TableRef, id_list: &[String], column_list: &[ReadColumn]) -> Result<HashMap<String, Row>, DriverError> {
+        let found = self.row_get_many_read(table, id_list, column_list)?;
+        self.keep(table, found.values(), column_list);
+        Ok(found)
+    }
+
+    fn row_get_many_read(&self, table: &TableRef, id_list: &[String], column_list: &[ReadColumn]) -> Result<HashMap<String, Row>, DriverError> {
         if let Way::Local(store) = &self.way {
             self.stop.check()?;
             self.connection.stat.request.fetch_add(1, Ordering::Relaxed);

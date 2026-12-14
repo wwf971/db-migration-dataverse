@@ -14,19 +14,28 @@
 //!           check's own
 //! file_external a pack opened as External (file/*): its resources worked on where the file is
 //! table     tables found and copied from the databases of the input workspace as they were read; rules proposed
+//! graph     the resources of the tool as a graph of /check-input, and as the tree of entries a pack is made from
+//! plugin    the plugins the tool holds (plugin/*): instances, things kept as files, the resources they name, results
+//! plugin_compare  the plugin Table comparison (plugin/table-compare/*): comparisons, run, their results and rows
+//! plugin_query    the things of the plugin Query as files (its runs are python's)
+//! plugin_entry    a thing of a plugin in a pack: written, said against the workspace, taken in
 //! api       the apis
 //! ```
 //!
-//! What python still answers (rust-backend passes it on): the graph and the tree of entries (they hold the
-//! plugins), the Excel workbooks, a pack carrying things of plugins, the input workspace made the first time, a
-//! table read from the database itself.
+//! What python still answers (rust-backend passes it on): the Excel workbooks, the input workspace made the first
+//! time, a table read from the database itself, the plugin Query (its runs ask FetchXML of a database).
 
 pub mod api;
 pub mod check_import;
 pub mod file_external;
+pub mod graph;
 pub mod home;
 pub mod pack;
 pub mod pack_main;
+pub mod plugin;
+pub mod plugin_compare;
+pub mod plugin_entry;
+pub mod plugin_query;
 pub mod problem;
 pub mod store;
 pub mod table;
@@ -40,4 +49,7 @@ pub fn api_register(registry: &mut Registry) {
     pack_main::api_register(registry);
     check_import::api_register(registry);
     file_external::api_register(registry);
+    graph::api_register(registry);
+    plugin::api_register(registry);
+    plugin_compare::api_register(registry);
 }

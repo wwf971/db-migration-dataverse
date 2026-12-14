@@ -305,7 +305,7 @@ impl TargetIndex {
 
 /// the key of a row as one text: each value as a text, trimmed, without case (as the database
 /// itself compares texts); None when a part of it is empty
-fn key_text_of(value_list: &[&Value]) -> Option<String> {
+pub fn key_text_of(value_list: &[&Value]) -> Option<String> {
     let mut part_list: Vec<String> = Vec::with_capacity(value_list.len());
     for value in value_list {
         if is_empty(value) {
@@ -320,7 +320,7 @@ fn key_text_of(value_list: &[&Value]) -> Option<String> {
     Some(part_list.join(&KEY_SEPARATOR.to_string()))
 }
 
-fn key_shown(key: &str) -> String {
+pub fn key_shown(key: &str) -> String {
     key.split(KEY_SEPARATOR).collect::<Vec<_>>().join(" · ")
 }
 
@@ -403,7 +403,7 @@ pub fn target_index_build(spec: &ActionSpec, target: &Driver, table: &TableRef, 
 
 /// a row that cannot be judged, with what says why: written into its outcome (cause, column, …)
 #[derive(Debug, Clone)]
-struct NotJudged {
+pub struct NotJudged {
     message: String,
     detail: Map<String, Value>,
 }
@@ -417,7 +417,7 @@ fn shown_value(value: &Value) -> Value {
 }
 
 /// the value after every step, saying which step refused which value
-fn steps_apply(value: Value, step_list: &[Value], row: &Row, column: &str, side: &str) -> Result<Value, NotJudged> {
+pub fn steps_apply(value: Value, step_list: &[Value], row: &Row, column: &str, side: &str) -> Result<Value, NotJudged> {
     let mut value = value;
     for (index, step) in step_list.iter().enumerate() {
         let given = value.clone();

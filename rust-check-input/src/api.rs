@@ -73,11 +73,16 @@ fn store_of(ctx: &ApiContext) -> Result<InputStore> {
     InputStore::open(project_of(ctx.project_root.as_deref())?)
 }
 
-/// a path of Migration check input given another name (dmt/core/resource_rename.py): an action a versioned plan
-/// holds (its name in the latest version of the plan), a resource (its name in its file, and where the others
-/// name it). Ok(false) when it is not one
+/// a path of Migration check input given another name (dmt/core/resource_rename.py): a thing of a plugin (plugin.rs,
+/// plugin_rename), an action a versioned plan holds (its name in the latest version of the plan), a resource (its
+/// name in its file, and where the others name it). Ok(false) when it is not one
 fn rename(ctx: &ApiContext, part: &[String], name: &str) -> Result<bool> {
     match part.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        // a thing of a plugin, or an instance of one: the plugin's to rename
+        ["check-input", "plugin", _, ..] => {
+            let store = dmt_core::resource::Store::open(project_of(ctx.project_root.as_deref())?)?;
+            crate::plugin::plugin_rename(&store, &format!("/{}", part.join("/")), name)?;
+        }
         ["check-input", "versioned-plan", plan, "action", action] => {
             let mut store = store_of(ctx)?;
             let mut body = store.versioned_latest(plan)?;

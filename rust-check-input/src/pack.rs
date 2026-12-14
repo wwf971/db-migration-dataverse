@@ -11,8 +11,8 @@
 //!
 //! A pack may carry base resources and things of plugins beside them (input_entry.py, rust-core `pack_entry.rs`):
 //! a base resource is written, read, said against the workspace and taken in by rust-core; a thing of a plugin is
-//! read here, and said and taken in by its plugin (python's while the plugins are). A resource file of a version
-//! before packs is read as a pack of one. Passed on: a file of the input workspace whose YAML does not read.
+//! written, said and taken in by its plugin (plugin_entry.rs). A resource file of a version before packs is read
+//! as a pack of one. Passed on: a file of the input workspace whose YAML does not read.
 
 use std::io::{Cursor, Read};
 
@@ -28,6 +28,7 @@ use dmt_core::resource::Store;
 use dmt_pack::write::{EXTENSION, PACK_FORMAT, pack_zip_write};
 use dmt_pack::{LOCK_NAME, MANIFEST_NAME};
 
+use crate::plugin_entry::{plugin_entry_import, plugin_entry_state, plugin_file_build};
 use crate::problem::{Find, problem_count_of, problem_list_of};
 use crate::store::{InputStore, ref_name_set, resource_body, resource_text, text_or, yaml_text_read};
 
@@ -250,7 +251,7 @@ fn name_set(resource: &mut Value, name: &str) {
 }
 
 /// A pack of exactly the entries listed, in their order, each under the name given for the pack: a resource of the
-/// tool, a base resource (its resource file), a thing of a plugin (its plugin's, passed on)
+/// tool, a base resource (its resource file), a thing of a plugin (its file, as its plugin keeps it)
 pub fn pack_build_entries(store: &InputStore, entry_list: &[Value], name: &str, description: &str, is_locked: bool) -> Result<(Vec<u8>, Value)> {
     let mut chosen: Vec<(String, String, String, String)> = Vec::new();
     for one in entry_list {
@@ -263,9 +264,6 @@ pub fn pack_build_entries(store: &InputStore, entry_list: &[Value], name: &str, 
     }
     if chosen.is_empty() {
         return Err(invalid("a pack holds at least one thing: choose what goes into it"));
-    }
-    if chosen.iter().any(|(entry_type, ..)| entry_type == TYPE_PLUGIN) {
-        return Err(pass_on("a thing of a plugin written into a pack: the plugins are python's"));
     }
     let mut resource_by: Vec<((String, String), Value)> = Vec::new();
     let mut renamed: Vec<(String, String, String)> = Vec::new();
@@ -296,6 +294,12 @@ pub fn pack_build_entries(store: &InputStore, entry_list: &[Value], name: &str, 
         if entry_type == TYPE_INPUT {
             let resource = &resource_by.iter().find(|(key, _)| *key == (kind.clone(), rid.clone())).expect("a resource read").1;
             listed.push(json!({ "type": TYPE_INPUT, "kind": kind, "id": rid, "name": shown_or_id(resource), "file": format!("{kind}/{rid}.yaml") }));
+            continue;
+        }
+        if entry_type == TYPE_PLUGIN {
+            let (file, shown, data) = plugin_file_build(&store.project, kind, rid, said)?;
+            listed.push(json!({ "type": entry_type, "kind": kind, "id": rid, "name": shown, "file": file }));
+            carried.push((file, data));
             continue;
         }
         let built = resource_file_build(core.as_ref().expect("the workspace of the base resources"), kind, rid, said, Some(&[TOOL_ID.to_string()]), false)?;
@@ -571,11 +575,8 @@ pub fn state_against(here: Option<&Value>, one: &Value) -> &'static str {
 /// What a pack holds, for a person to look at before anything is written: each resource with what it is, its
 /// problems, and (store given) what it is to the input workspace; entryList says everything the pack holds in its
 /// order, the base resources and the things of plugins it carries too, said against a workspace (core: the one of
-/// the tools taking them, tools: their ids). The things of plugins are their plugins' to say (python's)
+/// the tools taking them, tools: their ids). A thing of a plugin is its plugin's to say
 pub fn pack_describe(pack: &PackRead, store: Option<&InputStore>, core: Option<&Store>, tools: Option<&[String]>, is_read_only_taken: bool, holder: &str) -> Result<Value> {
-    if pack.carried.iter().any(|one| one.entry_type() == TYPE_PLUGIN) {
-        return Err(pass_on("a pack carrying a thing of a plugin: the plugins are python's"));
-    }
     let find = pack_find(pack);
     let find_dyn: Find = Some(&find);
     let mut out = Vec::new();
@@ -627,6 +628,19 @@ pub fn pack_describe(pack: &PackRead, store: Option<&InputStore>, core: Option<&
             "id": one.id(), "type": one.entry_type(), "kind": kind, "key": one.key(), "name": one.name(), "file": one.said["file"], "error": 0, "warning": 0, "namedList": [],
             "kindLabel": dmt_core::file_kind::file_kind(&kind).map(|declared| declared.label.to_string()).unwrap_or_else(|| kind.clone()), "summary": "",
         });
+        if one.entry_type() == TYPE_PLUGIN {
+            said["kindLabel"] = json!(crate::plugin::kind_label(&kind));
+            said["plugin"] = one.said["plugin"].clone();
+            said["what"] = one.said["what"].clone();
+            if let Some(project) = core.map(|core| &core.project).or(store.map(|store| &store.project)) {
+                for (key, value) in plugin_entry_state(project, one, tools).as_object().into_iter().flatten() {
+                    said[key.as_str()] = value.clone();
+                }
+                said["canReplace"] = json!(true);
+            }
+            by_id.push((one.id(), said));
+            continue;
+        }
         let resource_pack = one.pack.as_ref().expect("a base resource carries its pack");
         if let Some(held) = resource_pack.value.get("heldBy").filter(|one| truthy(Some(one))) {
             said["heldBy"] = json!({ "kind": text_or(held.get("kind")), "key": text_or(held.get("key")), "name": text_or(held.get("name")) });
@@ -754,9 +768,6 @@ pub fn pack_import(store: &mut InputStore, pack: &PackRead, on_conflict: &str, p
     if taken.is_empty() && carried.is_empty() {
         return Err(invalid("nothing of the pack was chosen"));
     }
-    if carried.iter().any(|one| one.entry_type() == TYPE_PLUGIN) {
-        return Err(pass_on("a thing of a plugin taken in: the plugins are python's"));
-    }
     // a name given here is the name the others taken in name it by
     for index in 0..taken.len() {
         let said = name_by.iter().find(|(key, _)| *key == input_id(&taken[index])).map(|(_, value)| value.clone());
@@ -822,9 +833,10 @@ pub fn pack_import(store: &mut InputStore, pack: &PackRead, on_conflict: &str, p
     if !carried.is_empty() {
         let mut core = Store::open(store.project.clone())?;
         let name_map: std::collections::HashMap<String, String> = name_by.iter().cloned().collect();
-        let (resource_out, _key_after) = resource_entry_import(
+        let resource_list: Vec<Carried> = carried.iter().filter(|one| one.entry_type() == TYPE_RESOURCE).cloned().collect();
+        let (resource_out, key_after) = resource_entry_import(
             &mut core,
-            &carried,
+            &resource_list,
             Some(&[TOOL_ID.to_string()]),
             on_conflict,
             &name_map,
@@ -833,7 +845,9 @@ pub fn pack_import(store: &mut InputStore, pack: &PackRead, on_conflict: &str, p
             "",
             &text_or(pack.value.get("fileName")),
         )?;
-        for one in resource_out {
+        // the project as the base resources taken in left it (its workspace object made by the first of them)
+        let plugin_out = plugin_entry_import(&core.project, &carried, Some(&[TOOL_ID.to_string()]), on_conflict, &name_map, &key_after, &mut note_list);
+        for one in resource_out.into_iter().chain(plugin_out) {
             let id = text_of(&one["entryId"]);
             match done.iter().position(|(each, _)| *each == id) {
                 Some(at) => done[at].1 = one,

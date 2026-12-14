@@ -126,7 +126,7 @@ fn carried_import(store: &mut Store, pack: &PackRead, carried_list: &[String], n
 // ---------- the format, as the tool keeps it
 
 /// a table of the format as a table of a plan describes one: its names, its columns
-fn definition_of(table: &Value) -> Value {
+pub fn definition_of(table: &Value) -> Value {
     let mut out = Map::new();
     for key in TABLE_KEY_LIST {
         if table.get(key).is_some_and(|one| !one.is_null() && one.as_str() != Some("")) {
@@ -496,6 +496,28 @@ impl<'a, 'b> Translation<'a, 'b> {
 
 fn text_or_empty(value: Option<&Value>) -> String {
     value.filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default()
+}
+
+/// **One action of the format as the action the Migration check runs, for no plan** (a table comparison run as a
+/// function): its rules, its key, its conditions translated as those of a pack are, here and nowhere else.
+/// table_id: { (side, logical name): the id of the table the caller made for it }. A rule going through a mapping
+/// kept as a resource is kept as not compared. What was left out or decided is added to note_list; None: the action
+/// has no table
+pub fn action_translate(action: &Value, table_id: Vec<((String, String), String)>, note_list: &mut Vec<String>) -> Option<Value> {
+    let mut translation = Translation {
+        plan: None,
+        find: Box::new(|_: &str, _: &str| None),
+        param_by_side: SIDE_LIST.iter().map(|side| (side.to_string(), side.to_string())).collect(),
+        note_list,
+        from_said: Value::Null,
+        table_id,
+        table_reused: Vec::new(),
+        map_key_by_id: Vec::new(),
+        added: Vec::new(),
+        table_id_given: Vec::new(),
+        is_id_kept: false,
+    };
+    translation.action_of(action)
 }
 
 /// the options of a plan of the format as the tool takes them: one beyond what the tool allows brought to its bound, said

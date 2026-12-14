@@ -2702,6 +2702,133 @@ class TestExternal(TestPack):
         both('data/folder/list', {})
         self.files_same()
 
+def plugin_files(root: str) -> dict:
+    """what the plugins of Migration check input keep (plugin/check-input/…): each YAML file's comment at its
+    head and its data, the rows of a result line by line"""
+    import yaml
+    out = {}
+    folder = os.path.join(root, 'plugin')
+    for base, _, name_list in os.walk(folder):
+        for name in name_list:
+            path = os.path.join(base, name)
+            with open(path, encoding='utf-8') as f:
+                text = f.read()
+            if name.endswith('.jsonl'):
+                out[os.path.relpath(path, folder)] = [normalized(json.loads(line)) for line in text.splitlines() if line.strip()]
+            else:
+                out[os.path.relpath(path, folder)] = {'header': [line for line in text.splitlines() if line.startswith('#')], 'data': normalized(yaml.safe_load(text))}
+    return out
+
+
+class TestPlugin(TestCheckInput):
+    """the plugins of Migration check input in each: the mechanism (its plugins, the resources they name, their
+    things), a table comparison made, compiled, run on the two local databases, its rows read and its result kept
+    and removed, renamed by its path; the resource graph and the tree of the input workspace holding them; packs
+    carrying a comparison written, read and taken in"""
+    ROW_COUNT = 30
+
+    def test_resources_versions_and_packs(self):
+        pass
+
+    def plugin_same(self):
+        python = self.made_aliased(normalized(self.said(plugin_files(self.example.root), {}, self.example.root)), self.made_python)
+        rust = self.made_aliased(normalized(self.said(plugin_files(self.rust_root), {}, self.rust_root)), self.made_rust)
+        self.assertEqual(python, rust)
+
+    def test_plugins_and_table_comparison(self):
+        both = self.both
+        host = {'host': 'check-input'}
+        compare = {**host, 'instance': 'table-compare'}
+        both('plugin/list', host)
+        both('plugin/list', {'host': 'nothing'})
+        both('plugin/resource/list', host)
+        both('plugin/resource/list', {**host, 'type': 'database'})
+        both('plugin/resource/resolve', {**host, 'refList': [{'type': 'database', 'id': 'legacy'}, {'type': 'database', 'id': 'nowhere', 'name': 'Test bed'}, None]})
+        both('plugin/item/list', host)
+        both('plugin/instance/create', {**host, 'plugin': 'query'})
+        both('plugin/instance/rename', {**compare, 'name': 'Comparisons'})
+        both('plugin/instance/rename', {**host, 'instance': 'nobody', 'name': 'x'})
+        both('check-input/graph', {})
+        both('check-input/entry/tree', {})
+        # a query of the plugin Query (made by python: its runs are python's), seen by the graph, the tree and the lists
+        self.both('plugin/query/create', {**host, 'instance': 'query', 'name': 'Units', 'data': {'text': 'SELECT new_number FROM new_unit', 'database': {'id': 'legacy'}, 'rowMax': 0}})
+        # a comparison: made at once, refused to run while it lacks its tables, what the format does not say refused
+        both('plugin/table-compare/home', compare)
+        both('plugin/table-compare/format', compare)
+        made = both('plugin/table-compare/create', compare)['data']
+        both('plugin/table-compare/run', {**compare, 'id': made['id'], 'isWait': True})
+        both('plugin/table-compare/update', {**compare, 'id': made['id'], 'patch': {'action': {'identify': {'by': 'nothing'}}}})
+        both('plugin/table-compare/create', {**compare, 'data': {'action': {'check': 'row-count'}}})
+        both('plugin/table-compare/table/search', {**compare, 'database': 'cloud', 'text': 'area'})
+        both('plugin/table-compare/table/search', {**compare, 'database': 'nobody'})
+        side = {name: both('plugin/table-compare/table/take', {**compare, 'database': db, 'table': 'new_area'})['data']['side'] for name, db in (('source', 'legacy'), ('target', 'cloud'))}
+        both('plugin/table-compare/table/take', {**compare, 'database': 'cloud', 'table': 'new_nothing'})
+        both('plugin/table-compare/table/referred', {**compare, 'database': 'cloud', 'table': 'new_propertymaster'})
+        rule = both('plugin/table-compare/rule/propose', {**compare, 'source': side['source']['table'], 'target': side['target']['table']})['data']['ruleList']
+        both('plugin/table-compare/update', {**compare, 'id': made['id'], 'patch': {'name': 'Areas', 'database': {'source': {'id': 'legacy'}, 'target': {'id': 'cloud'}},
+                                                                                     'action': {**side, 'columnList': rule}}})
+        both('plugin/table-compare/get', {**compare, 'id': made['id']})
+        both('plugin/table-compare/spec', {**compare, 'id': made['id']})
+        both('plugin/table-compare/spec', {**compare, 'id': 'nobody'})
+        # run: its four outcomes, its rows by page, its result kept
+        result = both('plugin/table-compare/run', {**compare, 'id': made['id'], 'isWait': True})['data']
+        for name in ('same', 'different', 'source-only', 'target-only', 'ambiguous', 'failed', 'nothing'):
+            both('plugin/table-compare/result/rows', {**compare, 'id': result['id'], 'set': name, 'limit': 5})
+        both('plugin/table-compare/result/rows', {**compare, 'id': result['id'], 'set': 'same', 'offset': 3, 'limit': 2})
+        both('plugin/table-compare/result/get', {**compare, 'id': result['id']})
+        both('plugin/table-compare/result/keep', {**compare, 'id': result['id'], 'name': 'Kept'})
+        both('plugin/table-compare/result/cancel', {**compare, 'id': result['id']})
+        keyed = both('plugin/table-compare/duplicate', {**compare, 'id': made['id'], 'name': 'Areas by code'})['data']
+        both('plugin/table-compare/update', {**compare, 'id': keyed['id'], 'patch': {'action': {'identify': {'by': 'key', 'columnList': [{'source': 'new_name', 'target': 'new_name'}]}}}})
+        again = both('plugin/table-compare/run', {**compare, 'id': keyed['id'], 'isWait': True})['data']
+        both('plugin/table-compare/result/rows', {**compare, 'id': again['id'], 'set': 'different'})
+        both('plugin/table-compare/result/list', compare)
+        both('plugin/table-compare/result/list', {**compare, 'isKept': True})
+        both('plugin/table-compare/result/list', {**compare, 'owner': keyed['id']})
+        both('plugin/table-compare/home', compare)
+        both('plugin/item/list', host)
+        # renamed by its path, as every resource is
+        both('resource/rename', {'path': f'/check-input/plugin/table-compare/comparison/{keyed["id"]}', 'name': 'Areas by name'})
+        both('resource/rename', {'path': f'/check-input/plugin/table-compare/result/{result["id"]}', 'name': 'Kept again'})
+        both('resource/rename', {'path': '/check-input/plugin/table-compare', 'name': 'x'})
+        both('resource/rename', {'path': '/check-input/plugin/nobody/comparison/x', 'name': 'x'})
+        both('check-input/graph', {})
+        both('check-input/entry/tree', {})
+        # a pack carrying the comparison and the database it reads: written, read, taken in
+        param = {'entryList': [{'type': 'plugin', 'kind': 'table-compare.comparison', 'id': made['id'], 'name': 'Areas in the pack'}, 'resource:database:cloud'], 'name': 'Compared'}
+        path = {side: os.path.join(root, 'out', 'compared.zip') for side, root in (('python', self.example.root), ('rust', self.rust_root))}
+        self.both_pair('check-input/pack/export', {**param, 'path': path['python']}, {**self.rust_param(param), 'path': path['rust']})
+        # a canvas each side made in the story holds the times it was made at in its text
+        packed = [json.loads(re.sub(r'\d{4}-\d{2}-\d{2}T[0-9:.]+[+-]\d{2}:\d{2}', '<time>', json.dumps(self.made_aliased(normalized(pack_contents(path[side])), made))))
+                  for side, made in (('python', self.made_python), ('rust', self.made_rust))]
+        if packed[0] != packed[1] and os.environ.get('DMT_PARITY_DUMP'):
+            for side, said in zip(('python', 'rust'), packed):
+                with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}-pack.json'), 'w', encoding='utf-8') as f:
+                    json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+        self.assertEqual(packed[0], packed[1])
+        both('check-input/pack/export', {'entryList': ['plugin:table-compare.comparison:nobody']})
+        both('check-input/pack/export', {'entryList': ['plugin:nothing.thing:x']})
+        self.both_pair('check-input/pack/inspect', {'path': path['python']}, {'path': path['rust']})
+        self.both_pair('check-input/pack/import', {'path': path['python']}, {'path': path['rust']})
+        both('plugin/table-compare/update', {**compare, 'id': made['id'], 'patch': {'description': 'changed here'}})
+        both('database/update', {'id': 'cloud', 'patch': {'name': 'Cloud here'}})
+        self.both_pair('check-input/pack/inspect', {'path': path['python']}, {'path': path['rust']})
+        for conflict in ('skip', 'copy', 'replace'):
+            self.both_pair('check-input/pack/import', {'path': path['python'], 'onConflict': conflict, 'nameBy': {f'plugin:table-compare.comparison:{made["id"]}': f'Taken {conflict}'}},
+                           {'path': path['rust'], 'onConflict': conflict, 'nameBy': {f'plugin:table-compare.comparison:{self.rust_param(made["id"])}': f'Taken {conflict}'}})
+        # removed: a thing of a plugin by the mechanism or by its plugin; a result kept stays
+        both('plugin/item/remove', {**compare, 'what': 'comparison', 'id': keyed['id']})
+        both('plugin/item/remove', {**compare, 'what': 'nothing', 'id': 'x'})
+        both('plugin/table-compare/remove', {**compare, 'id': made['id']})
+        both('plugin/table-compare/result/get', {**compare, 'id': result['id']})
+        both('plugin/table-compare/result/remove', {**compare, 'id': result['id']})
+        both('plugin/table-compare/result/list', compare)
+        both('plugin/table-compare/home', compare)
+        both('check-input/entry/tree', {})
+        self.plugin_same()
+        self.files_same()
+
+
 def config_files(root: str, said_root: str) -> dict:
     """the items of the config object, read by python: kind, partition, name, data, notes of its versions"""
     from dmt.core.app_config import AppConfig

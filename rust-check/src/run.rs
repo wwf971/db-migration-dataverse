@@ -23,7 +23,7 @@ use crate::spec::{KIND_ROW_COMPARE, action_spec_of, identify_reads_target, table
 
 /// An action given with everything it needs and kept nowhere: { paramList, tableList?, choiceList?,
 /// choiceMapList?, option?, action }. Answers its spec, the parameters described, the problems of the plan
-fn spec_of_anonymous(store: &Store, said: &Value) -> Result<(Value, Vec<Value>, Value, Vec<Value>)> {
+pub fn spec_of_anonymous(store: &Store, said: &Value) -> Result<(Value, Vec<Value>, Value, Vec<Value>)> {
     let checked = param_check_list(store, list_at(said, "paramList"))?;
     let option = option_resolve(store, said.get("option"))?;
     let map_by: Map<String, Value> = list_at(said, "choiceMapList").iter().map(|one| (dmt_core::plan::table::python_str(one.get("key")), one.clone())).collect();
