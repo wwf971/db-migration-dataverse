@@ -66,8 +66,9 @@ rust_xlsxwriter = "0.105.0"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 # preserve_order: a file is written with its keys in the order they are said (format first); a hash never
-# depends on it (value::canonical_json sorts the keys itself)
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
+# depends on it (value::canonical_json sorts the keys itself). float_roundtrip: a number read as python reads it
+# (the nearest float; else 92.22222222222223 is read back as 92.22222222222224)
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 serde_yaml = "0.9.34"
 sha1 = "0.10.7"
 sha2 = "0.11.3"

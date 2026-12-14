@@ -13,3 +13,7 @@ reqwest.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# a FetchXML query answered by a local database: its like as a pattern (local_fetch.rs)
+regex.workspace = true
+# the paging cookie of the Web API, encoded twice (fetchxml.rs)
+percent-encoding.workspace = true

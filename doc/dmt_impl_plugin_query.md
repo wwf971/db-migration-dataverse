@@ -22,6 +22,7 @@ kept ── under a name, until removed          ──▶ an Excel workbook: wh
 | a result as an Excel workbook | `query_excel.py` |
 | its apis | `query_api.py` |
 | the app | `app/frontend/src/plugins/query/` (`QueryPage.jsx`, `QueryResult.jsx`, `query-act.js`, `query-data.js`, `i18n-ja.js`) |
+| the Rust version of the app (its queries, runs and apis; the workbook still python's) | `rust-check-input/src/plugin_query.rs`; FetchXML read: rust-common `driver/fetchxml.rs`, `driver/local_fetch.rs` |
 
 ## What it keeps
 

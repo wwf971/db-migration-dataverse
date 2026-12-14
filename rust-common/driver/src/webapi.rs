@@ -23,7 +23,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use super::auth::{Connection, ntlm_authenticate, ntlm_credentials, ntlm_negotiate};
+use super::fetchxml::{FetchPage, MORE_RECORDS, PAGING_COOKIE, cookie_of, fetch_entity, fetch_paged, record_row};
 use super::local::{Bound, LocalStore, local_folder_of, local_store_open};
+use super::local_fetch;
 use super::{DriverError, Stop};
 use crate::ReadColumn;
 use dmt_base::value::{Row, text_at};
@@ -87,6 +89,8 @@ pub struct Driver {
     stop: Stop,
     /// rows of one table read with one list of columns remembered (a table comparison keeps the rows it judged)
     recorder: Option<Arc<Recorder>>,
+    /// the name of the set of each table in the Web API, asked once per table (a FetchXML query)
+    entity_set_by: std::sync::Mutex<HashMap<String, String>>,
 }
 
 /// The rows of one table a driver answered with one list of columns, remembered by their id (lowercase) until they
@@ -143,6 +147,11 @@ pub(crate) fn quote(text: &str) -> String {
     out
 }
 
+/// a text as python's quote(text, safe='') writes it into a url: all but letters, digits and _.-~ escaped
+fn quote_all(text: &str) -> String {
+    quote(text).replace('/', "%2F")
+}
+
 /// an error with what caused it, as one line: a refused certificate or an unreachable proxy says so
 fn error_chain(error: &reqwest::Error) -> String {
     let mut text = error.to_string();
@@ -171,7 +180,7 @@ pub(crate) fn error_of_answer(answer: &Answer, what: &str) -> DriverError {
             }
         }
     }
-    DriverError { code, is_transient: TRANSIENT_STATUS_LIST.contains(&answer.status), ..DriverError::new(format!("{what}: {} {message}", answer.status), answer.status) }
+    DriverError { code, is_transient: TRANSIENT_STATUS_LIST.contains(&answer.status), ..DriverError::new(format!("{what}: {message}"), answer.status) }
 }
 
 impl Driver {
@@ -183,7 +192,7 @@ impl Driver {
                 return Err(DriverError::new("a local connection names the folder of its database as its url", 400));
             }
             let store = local_store_open(&local_folder_of(&config.url))?;
-            return Ok(Driver { connection, way: Way::Local(store), stop, recorder: None });
+            return Ok(Driver { connection, way: Way::Local(store), stop, recorder: None, entity_set_by: Default::default() });
         }
         let timeout = config.option_f64("timeoutSec", 60.0).clamp(1.0, 3600.0);
         // a database on this machine is never asked through a proxy of the system: Windows itself
@@ -212,6 +221,7 @@ impl Driver {
             connection,
             stop,
             recorder: None,
+            entity_set_by: Default::default(),
         })
     }
 
@@ -385,7 +395,7 @@ impl Driver {
             return Ok(None);
         }
         if answer.status >= 400 {
-            return Err(error_of_answer(&answer, &format!("GET {short}")));
+            return Err(error_of_answer(&answer, &format!("GET {path}")));
         }
         serde_json::from_slice(&answer.body).map(Some).map_err(|error| DriverError::new(format!("GET {short}: the answer is no JSON ({error}): {}", answer.text().chars().take(200).collect::<String>()), answer.status))
     }
@@ -586,6 +596,42 @@ impl Driver {
 }
 
 impl Driver {
+    // ---------- a FetchXML query (fetchxml.rs)
+
+    /// the name of the set of a table in the Web API, asked once per table
+    fn entity_set_of(&self, logical: &str) -> Result<String, DriverError> {
+        if let Some(found) = self.entity_set_by.lock().unwrap_or_else(|poison| poison.into_inner()).get(logical) {
+            return Ok(found.clone());
+        }
+        let data = self.get_json(&format!("EntityDefinitions(LogicalName='{}')?$select=EntitySetName", quote(logical)), &[])?.unwrap_or_else(|| json!({}));
+        let Some(name) = data.get("EntitySetName").and_then(Value::as_str).filter(|name| !name.is_empty()) else {
+            return Err(DriverError::new(format!("no table {logical} in this database"), 404));
+        };
+        self.entity_set_by.lock().unwrap_or_else(|poison| poison.into_inner()).insert(logical.to_string(), name.to_string());
+        Ok(name.to_string())
+    }
+
+    /// one page of what a FetchXML query answers: { rowList: [{ value, text }], isMore, cookie }
+    pub fn fetch_page(&self, fetch_xml: &str, page: i64, page_size: i64, cookie: Option<&str>) -> Result<FetchPage, DriverError> {
+        if let Way::Local(store) = &self.way {
+            self.stop.check()?;
+            self.connection.stat.request.fetch_add(1, Ordering::Relaxed);
+            let found = local_fetch::fetch_run(store, &fetch_paged(fetch_xml, page, page_size, None)?)?;
+            self.connection.stat.row_read.fetch_add(found.row_list.len() as u64, Ordering::Relaxed);
+            return Ok(FetchPage { row_list: found.row_list, is_more: found.is_more, cookie: None });
+        }
+        let entity_set = self.entity_set_of(&fetch_entity(fetch_xml)?)?;
+        let text = fetch_paged(fetch_xml, page, page_size, cookie)?;
+        let data = self.get_json(&format!("{entity_set}?fetchXml={}", quote_all(&text)), &[("Prefer", "odata.include-annotations=\"*\"")])?.unwrap_or_else(|| json!({}));
+        let record_list = data.get("value").and_then(Value::as_array).cloned().unwrap_or_default();
+        self.connection.stat.row_read.fetch_add(record_list.len() as u64, Ordering::Relaxed);
+        Ok(FetchPage {
+            row_list: record_list.iter().map(|record| record_row(record.as_object().unwrap_or(&serde_json::Map::new()))).collect(),
+            is_more: data.get(MORE_RECORDS) == Some(&Value::Bool(true)),
+            cookie: cookie_of(data.get(PAGING_COOKIE)),
+        })
+    }
+
     /// a page of a local database, counted as a request is
     fn local_read(&self, read: impl FnOnce() -> Result<Vec<Row>, DriverError>) -> Result<Vec<Row>, DriverError> {
         self.stop.check()?;

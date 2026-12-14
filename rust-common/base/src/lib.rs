@@ -11,6 +11,7 @@
 //!            yaml_dump_block: texts of several lines as blocks, as a plan is compared line by line
 //! difflib    python's difflib.SequenceMatcher (no junk): matching blocks, opcodes, ratio
 //! json_text  a value written as the python backend writes JSON (json.dumps), byte for byte
+//! xml        XML read and written as python's ElementTree reads and writes it, refused in expat's words
 //! ```
 
 pub mod difflib;
@@ -18,5 +19,6 @@ pub mod error;
 pub mod guid;
 pub mod json_text;
 pub mod value;
+pub mod xml;
 pub mod yaml;
 pub mod yaml_dump;

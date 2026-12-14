@@ -2829,6 +2829,123 @@ class TestPlugin(TestCheckInput):
         self.files_same()
 
 
+# FetchXML a query asks of the local databases, each meeting another part of what the local database answers
+QUERY_FETCH_LIST = [
+    '<fetch><entity name="new_unit"><attribute name="new_number"/><attribute name="new_layout"/><attribute name="new_propertyid"/>'
+    '<filter><condition attribute="new_layout" operator="eq" value="1"/><condition attribute="new_number" operator="like" value="1%"/></filter><order attribute="new_number" descending="true"/></entity></fetch>',
+    '<fetch><entity name="new_unit"><attribute name="new_layout"/><filter type="or"><condition attribute="new_layout" operator="eq" value="2"/>'
+    '<filter type="and"><condition attribute="new_layout" operator="in"><value>3</value><value>9</value></condition><condition attribute="new_number" operator="not-null"/></filter></filter></entity></fetch>',
+    '<fetch><entity name="new_unit"><attribute name="new_number"/><link-entity name="new_property" from="new_propertyid" to="new_propertyid" alias="p">'
+    '<attribute name="new_name"/><attribute name="new_name" alias="property"/><attribute name="new_thirdareaid"/></link-entity><order attribute="new_name" entityname="p"/></entity></fetch>',
+    '<fetch aggregate="true"><entity name="new_unit"><attribute name="new_layout" groupby="true" alias="layout"/><attribute name="new_unitid" aggregate="count" alias="n"/>'
+    '<attribute name="new_number" aggregate="countcolumn" distinct="true" alias="numbers"/><attribute name="new_number" aggregate="max" alias="last"/><order alias="n" descending="true"/></entity></fetch>',
+    '<fetch aggregate="true"><entity name="new_memberbasic"><attribute name="new_contactmethod" groupby="true" alias="method"/><attribute name="new_bonusplan" aggregate="sum" alias="total"/>'
+    '<attribute name="new_bonusplan" aggregate="avg" alias="mean"/><attribute name="new_bonusplan" aggregate="min" alias="least"/><attribute name="new_town" aggregate="countcolumn" alias="towns"/></entity></fetch>',
+    '<fetch><entity name="new_property"><attribute name="new_name"/><link-entity name="new_unit" from="new_propertyid" to="new_propertyid" link-type="any">'
+    '<filter><condition attribute="new_layout" operator="eq" value="3"/></filter></link-entity></entity></fetch>',
+    '<fetch><entity name="new_property"><attribute name="new_name"/><link-entity name="new_unit" from="new_propertyid" to="new_propertyid" link-type="not any"/></entity></fetch>',
+    '<fetch distinct="true"><entity name="new_unit"><attribute name="new_layout"/><link-entity name="new_property" from="new_propertyid" to="new_propertyid" link-type="outer">'
+    '<attribute name="new_listingstatus"/><link-entity name="new_area" from="new_areaid" to="new_thirdareaid"><attribute name="new_name"/></link-entity></link-entity></entity></fetch>',
+    '<fetch top="4"><entity name="new_memberbasic"><all-attributes/><filter><condition attribute="new_bonusplan" operator="between"><value>1</value><value>800000</value></condition>'
+    '<condition attribute="new_town" operator="not-like" value="%x%"/><condition attribute="new_phone" operator="ne" value="0"/></filter><order attribute="new_bonusplan"/></entity></fetch>',
+    '<fetch><entity name="new_area"><attribute name="new_name"/><attribute name="createdon"/><filter type="or"><condition attribute="new_name" operator="begins-with" value="東"/>'
+    '<condition attribute="new_name" operator="ends-with" value="区"/><condition attribute="createdon" operator="last-x-days" value="3"/><condition attribute="createdon" operator="this-year"/>'
+    '<condition attribute="createdon" operator="on-or-before" value="2000-01-01"/><condition attribute="createdby" operator="eq-userid"/></filter></entity></fetch>',
+    '<fetch count="5" page="2"><entity name="new_unit"><attribute name="new_number"/><order attribute="new_number"/></entity></fetch>',
+    '<fetch><entity name="new_property"><attribute name="new_name"/><filter><condition attribute="new_name" operator="ne" valueof="new_address"/>'
+    '<condition attribute="new_listingstatus" operator="not-in"><value>1</value></condition></filter></entity></fetch>',
+    # what it has no rule for, or what is not there: a run that failed, in words
+    '<fetch><entity name="new_unit"><attribute name="nothing"/></entity></fetch>',
+    '<fetch><entity name="new_unit"><filter><condition attribute="new_number" operator="under" value="1"/></filter></entity></fetch>',
+    '<fetch><entity name="no_such_table"/></fetch>',
+    '<fetch top="5.0"><entity name="new_unit"><attribute name="new_number"/></entity></fetch>',
+    '<fetch aggregate="true"><entity name="new_unit"><attribute name="new_layout" groupby="true"/></entity></fetch>',
+    '<fetch><entity name="new_unit"><link-entity name="new_property" from="new_propertyid" to="new_propertyid" link-type="sideways"/></entity></fetch>',
+]
+
+
+class TestQueryPlugin(TestPlugin):
+    """the plugin Query in each: queries made in SQL and in FetchXML, translated, run on the local databases (every
+    part of FetchXML the local database answers, and what it refuses), their rows read, results kept, renamed and
+    removed; carried in a pack"""
+
+    FETCH_LIST = QUERY_FETCH_LIST
+
+    def test_plugins_and_table_comparison(self):
+        pass
+
+    def test_queries(self):
+        both = self.both
+        query = {'host': 'check-input', 'instance': 'query'}
+        both('plugin/query/home', query)
+        made = both('plugin/query/create', query)['data']
+        both('plugin/query/translate', {**query, 'id': made['id']})
+        both('plugin/query/run', {**query, 'id': made['id'], 'isWait': True})
+        both('plugin/query/create', {**query, 'data': {'language': 'fetchxml'}})
+        both('plugin/query/create', {**query, 'data': {'language': 'odata'}})
+        both('plugin/query/update', {**query, 'id': made['id'], 'patch': {'database': {'id': 'nowhere'}}})
+        both('plugin/query/update', {**query, 'id': made['id'], 'patch': {'text': 'SELECT u.new_number, u.new_layout, p.new_name AS property FROM new_unit u JOIN new_property p '
+                                                                                   'ON u.new_propertyid = p.new_propertyid ORDER BY u.new_number', 'database': {'id': 'legacy'}, 'rowMax': 7, 'name': 'Units'}})
+        both('plugin/query/translate', {**query, 'id': made['id']})
+        first = both('plugin/query/run', {**query, 'id': made['id'], 'isWait': True})['data']
+        both('plugin/query/result/rows', {**query, 'id': first['id']})
+        both('plugin/query/result/rows', {**query, 'id': first['id'], 'offset': 5, 'limit': 1})
+        again = both('plugin/query/run', {**query, 'id': made['id'], 'isWait': True})['data']
+        both('plugin/query/result/list', query)
+        both('plugin/query/result/keep', {**query, 'id': again['id'], 'name': 'Units kept'})
+        both('plugin/query/result/cancel', {**query, 'id': again['id']})
+        for text in ('SELECT TOP 3 new_name, new_listingstatus FROM new_property WHERE new_name LIKE N\'%1%\'', 'SELECT COUNT(*) AS n, new_layout FROM new_unit GROUP BY new_layout',
+                     'SELECT nothing FROM', 'SELECT * FROM new_area'):
+            both('plugin/query/translate', {**query, 'query': {'text': text, 'database': {'id': 'legacy'}}})
+            both('plugin/query/run', {**query, 'query': {'text': text, 'database': {'id': 'legacy'}, 'rowMax': 0}, 'isWait': True})
+        for text in ('<fetch><entity', '<fetch/>', '', '  <fetch><entity name="new_unit"><attribute name="new_number"/></entity></fetch>\n', '<?xml version="1.0"?>\n<a>\n</b>'):
+            both('plugin/query/translate', {**query, 'query': {'language': 'fetchxml', 'text': text}})
+        for index, text in enumerate(self.FETCH_LIST):
+            written = both('plugin/query/create', {**query, 'name': f'Fetch {index}', 'data': {'language': 'fetchxml', 'text': text, 'database': {'id': 'legacy'}, 'rowMax': 0}})['data']
+            result = both('plugin/query/run', {**query, 'id': written['id'], 'isWait': True})['data']
+            both('plugin/query/result/rows', {**query, 'id': result['id'], 'limit': 50})
+        both('plugin/query/run', {**query, 'query': {'language': 'fetchxml', 'text': QUERY_FETCH_LIST[0], 'database': {'id': 'cloud'}}, 'isWait': True})
+        both('plugin/query/home', query)
+        copy = both('plugin/query/duplicate', {**query, 'id': made['id'], 'name': 'Units again'})['data']
+        both('resource/rename', {'path': f'/check-input/plugin/query/query/{copy["id"]}', 'name': 'Units renamed'})
+        both('resource/rename', {'path': f'/check-input/plugin/query/result/{again["id"]}', 'name': 'Kept, renamed'})
+        both('check-input/graph', {})
+        both('check-input/entry/tree', {})
+        # a pack carrying a query and its database: written, read, taken in again
+        param = {'entryList': [{'type': 'plugin', 'kind': 'query.query', 'id': made['id']}, 'resource:database:legacy'], 'name': 'Asked'}
+        path = {side: os.path.join(root, 'out', 'asked.zip') for side, root in (('python', self.example.root), ('rust', self.rust_root))}
+        self.both_pair('check-input/pack/export', {**param, 'path': path['python']}, {**self.rust_param(param), 'path': path['rust']})
+        self.both_pair('check-input/pack/inspect', {'path': path['python']}, {'path': path['rust']})
+        both('plugin/item/remove', {**query, 'what': 'query', 'id': made['id']})
+        self.both_pair('check-input/pack/import', {'path': path['python']}, {'path': path['rust']})
+        both('plugin/query/remove', {**query, 'id': copy['id']})
+        both('plugin/query/result/remove', {**query, 'id': first['id']})
+        both('plugin/query/result/list', {**query, 'isKept': True})
+        both('plugin/query/home', query)
+        both('plugin/instance/remove', query)
+        both('plugin/query/home', query)
+        self.plugin_same()
+        self.files_same()
+
+
+class TestQueryPluginWebApi(TestQueryPlugin):
+    """the queries of TestQueryPlugin, the two databases reached through the Web API (the mock of
+    dmt/local/mock_webapi.py): each FetchXML query asked of it a page at a time"""
+    # a top that is no whole number ends the mock's answer (its handler raises): no Dataverse answers so
+    FETCH_LIST = [one for one in QUERY_FETCH_LIST if 'top="5.0"' not in one]
+
+    def prepare(self) -> None:
+        from dmt.local.mock_webapi import MockServer
+        from dmt.local.store import LocalDataverse
+        super().prepare()
+        project = self.example.project
+        for database in ('legacy', 'cloud'):
+            server = MockServer(LocalDataverse(project.path('local-db', database)), option={'token': f'token-{database}'}).start()
+            self.addCleanup(server.stop)
+            self.assertEqual(self.python('connection/update', {'id': f'{database}-local', 'patch': {'method': 'webapi', 'url': server.url, 'auth': {'kind': 'bearer'}}})['code'], 0)
+            self.assertEqual(self.python('connection/secret/set', {'id': f'{database}-local', 'secret': {'token': f'token-{database}'}})['code'], 0)
+
+
 def config_files(root: str, said_root: str) -> dict:
     """the items of the config object, read by python: kind, partition, name, data, notes of its versions"""
     from dmt.core.app_config import AppConfig

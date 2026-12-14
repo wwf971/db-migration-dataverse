@@ -28,7 +28,7 @@ use serde_json::{Map, Value, json};
 use dmt_base::error::{Result, conflict, invalid, not_found, refused};
 use dmt_base::value::{py_str, text_at, text_of, truthy};
 use dmt_base::yaml_dump::yaml_dump;
-use dmt_core::api::{ApiContext, ApiEntry, Registry, may, need, param_of, pass_on, text_param};
+use dmt_core::api::{ApiContext, ApiEntry, Registry, may, need, param_of, text_param};
 use dmt_core::fileio::{text_write_atomic, yaml_read};
 use dmt_core::ids::{id_new, slug_check, time_now};
 use dmt_core::project::{Project, project_of};
@@ -1034,8 +1034,7 @@ pub fn item_put(instance: &PluginInstance, what: &str, data: &Value, name: &str,
 pub fn item_remove(instance: &PluginInstance, what: &str, rid: &str) -> Result<Value> {
     item_kind_of(instance, what)?;
     match instance.plugin_id().as_str() {
-        // what a query ran is python's: removing a query takes its result away
-        "query" => Err(pass_on("a query removed with the result of its run: the runs of Query are python's")),
+        "query" => crate::plugin_query::query_remove(instance, rid),
         "table-compare" => crate::plugin_compare::comparison_remove(instance, rid),
         _ => Err(not_found(format!("no {what} {rid}"))),
     }
@@ -1180,9 +1179,6 @@ fn api_instance_rename(ctx: &ApiContext, param: &Value) -> Result<Value> {
 fn api_instance_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let project = project_of_ctx(ctx)?;
     let instance = instance_get(&project, &text_param(param, "host")?, &text_param(param, "instance")?, "")?;
-    if instance.plugin_id() == "query" {
-        return Err(pass_on("the instance of Query removed with its results: the runs of Query are python's"));
-    }
     write_guard()?;
     if instance.dir.is_dir() {
         std::fs::remove_dir_all(&instance.dir).map_err(|error| dmt_core::fileio::disk_error(&instance.dir, error))?;

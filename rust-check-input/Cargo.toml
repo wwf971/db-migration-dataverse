@@ -25,5 +25,7 @@ base64.workspace = true
 sha1.workspace = true
 # a table comparison reads its two databases, remembering the rows it judged
 dmt-driver.workspace = true
+# a query of the plugin Query in SQL translated into FetchXML
+dmt-sql2fetchxml.workspace = true
 zip.workspace = true
 unicode-normalization.workspace = true

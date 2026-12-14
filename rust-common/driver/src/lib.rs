@@ -14,11 +14,15 @@
 //!                 find what is there (rows by their columns, how many a table holds)
 //! schema.rs       what the database says of itself (backend/dmt/driver/webapi.py, base.py): the names of
 //!                 its tables, its option sets, its tables with their columns, keys and relationships
+//! fetchxml.rs     a FetchXML query read page by page, whatever the method: the page asked, a record as a row
+//! local_fetch.rs  a FetchXML query answered by a local database, as Dataverse answers one
 //! ```
 
 pub mod auth;
 pub mod connection;
+pub mod fetchxml;
 pub mod local;
+pub mod local_fetch;
 pub mod schema;
 pub mod webapi;
 pub mod write;

@@ -243,7 +243,7 @@ Beside a sheet stand the tables of the values it may hold (種類, 行の特定�
 
 Every answer is `{ code, message, data }` ([Answers](dmt_impl_api.md#answers)); from the command line every one is reached with `dmt call`.
 
-**The Rust version** (`rust-check-input/`, [dmt_impl_rust.md](dmt_impl_rust.md#status)) answers these under the same names, the same answers and the same files, but the graph, the tree of entries, the workbooks and a pack carrying a base resource or a thing of a plugin, which it passes to python while the core's graph, resource files and the plugins are python's.
+**The Rust version** (`rust-check-input/`, [dmt_impl_rust.md](dmt_impl_rust.md#status)) answers these under the same names, the same answers and the same files, its plugins and the packs carrying their things too; it passes the workbooks to python.
 
 ## Tests
 

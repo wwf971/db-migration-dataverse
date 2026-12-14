@@ -28,7 +28,7 @@ pub struct LocalStore {
     pub folder: PathBuf,
     /// its schema as schema.json says it: its tables, option sets, relationships
     pub schema: Value,
-    info: Value,
+    pub(crate) info: Value,
     table_by: HashMap<String, Value>,
     sql: Mutex<Sql>,
 }
@@ -81,7 +81,7 @@ impl LocalStore {
         Ok(LocalStore { folder: folder.to_path_buf(), info: schema.get("info").cloned().unwrap_or_else(|| json!({})), table_by, sql: Mutex::new(sql), schema })
     }
 
-    fn table_require(&self, logical: &str) -> Result<&Value, DriverError> {
+    pub(crate) fn table_require(&self, logical: &str) -> Result<&Value, DriverError> {
         self.table_by.get(logical).ok_or_else(|| local_error(404, format!("the table {logical} does not exist"), "0x80040217"))
     }
 
@@ -124,7 +124,7 @@ impl LocalStore {
     }
 
     /// one row by its id, as stored
-    fn row_get(&self, logical: &str, id: &str) -> Result<Option<Map<String, Value>>, DriverError> {
+    pub(crate) fn row_get(&self, logical: &str, id: &str) -> Result<Option<Map<String, Value>>, DriverError> {
         self.table_require(logical)?;
         Ok(self.row_query(&format!("SELECT data FROM \"{}\" WHERE id = ?", table_name_of(logical)), vec![id.to_lowercase()])?.into_iter().next())
     }
@@ -298,7 +298,7 @@ fn int_of(value: &Value) -> Option<i64> {
 }
 
 /// a number as python's float() makes one of a value
-fn float_of(value: &Value) -> Option<f64> {
+pub(crate) fn float_of(value: &Value) -> Option<f64> {
     match value {
         Value::Bool(flag) => Some(if *flag { 1.0 } else { 0.0 }),
         Value::Number(number) => number.as_f64(),

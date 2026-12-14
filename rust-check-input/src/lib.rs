@@ -17,13 +17,13 @@
 //! graph     the resources of the tool as a graph of /check-input, and as the tree of entries a pack is made from
 //! plugin    the plugins the tool holds (plugin/*): instances, things kept as files, the resources they name, results
 //! plugin_compare  the plugin Table comparison (plugin/table-compare/*): comparisons, run, their results and rows
-//! plugin_query    the things of the plugin Query as files (its runs are python's)
+//! plugin_query    the plugin Query (plugin/query/*): queries, run on their database as FetchXML, their results
 //! plugin_entry    a thing of a plugin in a pack: written, said against the workspace, taken in
 //! api       the apis
 //! ```
 //!
 //! What python still answers (rust-backend passes it on): the Excel workbooks, the input workspace made the first
-//! time, a table read from the database itself, the plugin Query (its runs ask FetchXML of a database).
+//! time, a table read from the database itself.
 
 pub mod api;
 pub mod check_import;
@@ -52,4 +52,5 @@ pub fn api_register(registry: &mut Registry) {
     graph::api_register(registry);
     plugin::api_register(registry);
     plugin_compare::api_register(registry);
+    plugin_query::api_register(registry);
 }
