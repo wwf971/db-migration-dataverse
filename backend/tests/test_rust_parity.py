@@ -1494,12 +1494,15 @@ class TestCheckInput(MadeIdCase):
         written = {}
         for label, param in (('named', {'refList': [{'kind': 'versioned-plan', 'id': plan['id']}, {'kind': 'plan', 'id': single['id']}], 'name': 'Checked', 'isLocked': True}),
                              ('entries', {'entryList': [{'kind': 'action', 'id': count['id'], 'name': 'In the pack'}, f'input:plan:{single["id"]}', {'kind': 'scope', 'id': scope['id']}], 'description': 'by hand'}),
+                             ('base', {'entryList': [f'input:plan:{single["id"]}', {'type': 'resource', 'kind': 'connection', 'id': 'legacy-local', 'name': 'Legacy in the pack'},
+                                                     'resource:database:cloud'], 'name': 'With base resources'}),
                              ('browser', {'refList': [{'kind': 'scope', 'id': scope['id']}]}),
                              ('nothing', {'refList': []}),
-                             ('bad', {'entryList': ['nothing']})):
+                             ('bad', {'entryList': ['nothing']}),
+                             ('not taken', {'entryList': ['resource:mig-plan:x']})):
             path = {}
             for side, root in (('python', self.example.root), ('rust', self.rust_root)):
-                path[side] = os.path.join(root, 'out', f'{label}.zip') if label in ('named', 'entries') else None
+                path[side] = os.path.join(root, 'out', f'{label}.zip') if label in ('named', 'entries', 'base') else None
             python_param = {**param, **({'path': path['python']} if path['python'] else {})}
             answer = self.both_pair('check-input/pack/export', python_param, {**self.rust_param(param), **({'path': path['rust']} if path['rust'] else {})})
             written[label] = path if path['python'] else answer.get('data')
@@ -1517,7 +1520,7 @@ class TestCheckInput(MadeIdCase):
             downloaded[side] = self.made_aliased(normalized({**answer, 'pack': pack}), made)
         self.assertEqual(downloaded['python'], downloaded['rust'])
         both('check-input/pack/download', {'exportId': 'nothing'})
-        for label in ('named', 'entries'):
+        for label in ('named', 'entries', 'base'):
             self.both_pair('check-input/pack/inspect', {'path': written[label]['python']}, {'path': written[label]['rust']})
             import base64
             content = {}
@@ -1533,6 +1536,12 @@ class TestCheckInput(MadeIdCase):
         for conflict, more in (('copy', {}), ('skip', {}), ('replace', {'pickList': [f'input:scope:{scope["id"]}', {'kind': 'action', 'id': count['id']}]}), ('copy', {'nameBy': {f'input:scope:{scope["id"]}': 'Renamed'}}), ('nothing', {})):
             self.both_pair('check-input/pack/import', {'path': written['entries']['python'], 'onConflict': conflict, **more}, {'path': written['entries']['rust'], 'onConflict': conflict, **self.rust_param(more)})
         self.both_pair('check-input/pack/import', {'path': written['named']['python']}, {'path': written['named']['rust']})
+        # the base resources it carries: the same here, then different here and taken in beside it
+        self.both_pair('check-input/pack/import', {'path': written['base']['python']}, {'path': written['base']['rust']})
+        both('connection/update', {'id': 'legacy-local', 'patch': {'description': 'changed here'}})
+        self.both_pair('check-input/pack/inspect', {'path': written['base']['python']}, {'path': written['base']['rust']})
+        self.both_pair('check-input/pack/import', {'path': written['base']['python'], 'pickList': ['resource:connection:legacy-local'], 'nameBy': {'resource:connection:legacy-local': 'Legacy taken'}},
+                       {'path': written['base']['rust'], 'pickList': ['resource:connection:legacy-local'], 'nameBy': {'resource:connection:legacy-local': 'Legacy taken'}})
         both('check-input/resource/remove', {'kind': 'scope', 'id': scope['id']})
         both('check-input/resource/remove', {'kind': 'versioned-plan', 'id': plan['id']})
         both('check-input/resource/remove', {'kind': 'scope', 'id': 'nobody'})
@@ -2373,6 +2382,324 @@ class TestGraphAndRename(TestCanvasReading):
         both('connection/test', {'id': 'nobody'})
         both('message/list', {})
         self.graphs()
+        self.files_same()
+
+
+class TestPack(TestGraphAndRename):
+    """packs of the main mode written by each (to a path, for a browser, locked, of chosen names), the same files in
+    them; a pack read, inspected and taken in by each (whole, picked, named, a scope into a holder, a resource here and
+    different taken in beside it); locked where it lies, copied unlocked; a scope imported from its file; a resource
+    file of a version before packs read as a pack of one"""
+    PACK_KEY = TestCheckReport.PACK_KEY
+    pack_said = TestCheckReport.pack_said
+
+    def prepare(self) -> None:
+        super().prepare()
+        from dmt.scope.scope_store import scope_create
+        # made before the copy: a pack of one side read by the other names the same scope
+        self.scope_id = scope_create(self.example.project, 'cloud', 'table', 'Members', ['new_member', 'new_area'])['id']
+
+    def test_graphs_renames_and_messages(self):
+        pass
+
+    def write_both(self, name: str, param: dict, file: str = '', path_key: str = 'path') -> dict:
+        """a pack written by each: into a folder of its own (file), or for a browser; the answers and what the packs
+        hold the same. Answers where each side's pack lies"""
+        said, pack, where = {}, {}, {}
+        for side, call, root, made in (('python', self.python, self.example.root, self.made_python), ('rust', self.rust, self.rust_root, self.made_rust)):
+            folder = os.path.join(self.out, side)
+            os.makedirs(folder, exist_ok=True)
+            answer = call(name, {**(param if side == 'python' else self.rust_param(param)), **({path_key: os.path.join(folder, file)} if file else {})})
+            data = answer.get('data') or {}
+            path = data.get('path') or (data.get('exportId') and os.path.join(root, 'export', 'pack', data['exportId'] + '.zip'))
+            where[side] = path
+            said[side] = self.made_aliased(self.pack_said(normalized(json.loads(json.dumps(answer).replace(os.path.realpath(folder), '<out>').replace(folder, '<out>')))), made)
+            pack[side] = self.made_aliased(normalized(pack_contents(path)), made) if path else None
+        self.assertEqual(said['python'], said['rust'], f'{name} {param} {file}')
+        self.assertEqual(pack['python'], pack['rust'], f'the pack of {name} {param} {file}')
+        return where
+
+    def test_packs(self):
+        import base64
+        both = self.both
+        self.out = tempfile.mkdtemp(prefix='dmt-pack-')
+        self.addCleanup(shutil.rmtree, self.out, True)
+        from dmt.core.project import Project
+        workspace = Project(self.example.root).workspace
+        by_kind = {}
+        for record in workspace.records():
+            by_kind.setdefault(record.get('kind'), []).append(record['key'])
+        scope_key = f'cloud.scope.{self.scope_id}'
+        for tool_list in (None, ['migration'], ['check'], ['nothing', 'check']):
+            both('pack/tree', {**({'toolList': tool_list} if tool_list else {})})
+        both('pack/tree', {'toolList': ['nothing']})
+        entry_list = [{'type': 'resource', 'kind': 'connection', 'id': 'legacy-local'}, {'type': 'resource', 'kind': 'database', 'id': 'cloud'},
+                      {'kind': 'pool', 'id': by_kind['pool'][0], 'name': 'Accounts named'}, {'type': 'resource', 'kind': 'mig-plan', 'id': by_kind['mig-plan'][0]},
+                      {'type': 'resource', 'kind': 'check-plan', 'id': self.one}, f'resource:scope:{scope_key}', {'type': 'resource', 'kind': 'diagram', 'id': by_kind['diagram'][0]}]
+        whole = self.write_both('pack/export', {'entryList': entry_list, 'name': 'Whole', 'description': 'every kind'}, 'whole.zip')
+        self.write_both('pack/export', {'entryList': entry_list[:2], 'isLocked': True}, 'locked.yaml')
+        self.write_both('pack/export', {'entryList': entry_list[2:4]})
+        self.write_both('pack/export', {'entryList': [entry_list[5]], 'fileName': 'scope.zip'})
+        scope_file = self.write_both('pack/export', {'entryList': [entry_list[5]]}, 'scope.zip')
+        for bad in ([], [{'type': 'input', 'kind': 'plan', 'id': 'x'}], ['resource:connection'], [{'kind': 'nothing', 'id': 'x'}], [{'kind': 'connection', 'id': 'nobody'}],
+                    [{'kind': 'connection', 'id': '../x'}]):
+            both('pack/export', {'entryList': bad})
+        both('pack/export', {'entryList': entry_list[:1], 'toolList': ['sql2fetchxml']})
+        # one pack read by both: the one python wrote
+        path = whole['python']
+        with open(path, 'rb') as f:
+            content = base64.b64encode(f.read()).decode()
+        for param in ({'path': path}, {'content': content, 'name': 'whole.zip'}, {'path': path, 'toolList': ['check']}, {'path': path, 'holder': 'legacy'},
+                      {'path': os.path.join(self.out, 'nothing.zip')}, {'content': 'not base64!'}, {}):
+            both('pack/inspect', param)
+        both('pack/integrity', {'path': path})
+        both('pack/integrity', {'path': whole['rust']})
+        # taken in: the same here, then picked and named, a scope into another holder
+        both('pack/import', {'path': path})
+        both('pack/import', {'path': path, 'pickList': [f'resource:scope:{scope_key}'], 'holder': 'legacy', 'nameBy': {f'resource:scope:{scope_key}': 'Members of legacy'}})
+        both('pack/import', {'path': path, 'pickList': [{'kind': 'connection', 'id': 'legacy-local'}, 'input:plan:nothing']})
+        both('pack/import', {'path': path, 'pickList': []})
+        # different here: taken in beside it
+        both('resource/rename', {'path': '/connection/legacy-local', 'name': 'Legacy here'})
+        both('connection/update', {'id': 'legacy-local', 'patch': {'description': 'changed here'}})
+        both('pack/inspect', {'path': path})
+        both('pack/import', {'path': path, 'pickList': ['resource:connection:legacy-local', 'resource:pool:' + by_kind['pool'][0]], 'nameBy': {'resource:connection:legacy-local': 'Legacy taken in'}})
+        both('pack/tree', {})
+        # a scope imported from its file, alone or named among several
+        both('scope/import', {'holder': 'legacy', 'source': {'path': scope_file['python']}, 'name': 'From the file'})
+        both('scope/import', {'holder': self.one, 'source': {'path': path, 'entry': f'resource:scope:{scope_key}'}})
+        both('scope/import', {'holder': 'legacy', 'source': {'path': path}})
+        both('scope/import', {'holder': 'legacy', 'source': {'path': path, 'entry': 'resource:scope:nothing'}})
+        # locked where it lies, then copied unlocked
+        for side in ('python', 'rust'):
+            shutil.copy(path, os.path.join(self.out, side, 'to-lock.zip'))
+        self.write_both('pack/lock', {}, 'to-lock.zip')
+        self.write_both('pack/lock', {}, 'to-lock.zip')
+        locked = os.path.join(self.out, 'python', 'to-lock.zip')
+        self.write_both('pack/unlocked-copy', {'path': locked}, 'unlocked.zip', path_key='targetPath')
+        self.write_both('pack/unlocked-copy', {'path': locked, 'fileName': 'copy.zip'})
+        self.write_both('pack/unlocked-copy', {'path': path})
+        both('pack/unlocked-copy', {'path': locked, 'targetPath': locked})
+        both('pack/inspect', {'path': locked})
+        # a resource file of a version before packs: a pack of one
+        from dmt.file.file_pack import pack_build, pack_bytes_build
+        legacy = os.path.join(self.out, 'connection.yaml')
+        data, _kept = pack_bytes_build(pack_build(Project(self.example.root), 'cloud-local'), 'yaml')
+        with open(legacy, 'wb') as f:
+            f.write(data)
+        both('pack/inspect', {'path': legacy})
+        both('pack/import', {'path': legacy})
+        with open(legacy, 'wb') as f:
+            f.write(b'format: nothing\n')
+        both('pack/inspect', {'path': legacy})
+        both('pack/tree', {})
+        self.files_same()
+
+
+class TestCheckInputImport(TestCanvasReading):
+    """packs of Migration check input (made in an input workspace of their own before the story) read by the
+    Migration check of each: inspected; their plans made check plans (a versioned one in as many versions, its
+    tables kept), what they lack said; their actions added to a plan there is; the base resources they carry taken
+    in: every answer the same and the same files left"""
+
+    def test_readings_and_canvases(self):
+        pass
+
+    def prepare(self) -> None:
+        super().prepare()
+        import base64
+        from tests.test_check_input_import import InputImportCase
+        from dmt.check_input.input_home import input_project
+        from dmt.check_input.input_pack import pack_build, pack_build_entries
+        from dmt.check_input.input_store import InputStore
+        from dmt.core.resource import ConnectionStore, DatabaseStore
+        self.input_dir = tempfile.mkdtemp(prefix='dmt-parity-input-')
+        self.addCleanup(shutil.rmtree, self.input_dir, True)
+        before = os.environ.get('DMT_INPUT_DATA_DIR')
+        os.environ['DMT_INPUT_DATA_DIR'] = self.input_dir
+        try:
+            maker = InputImportCase()
+            maker.project = self.example.project
+            maker.store = store = InputStore(input_project())
+            mapping = store.create('choice-map', {'source': {'choice': 'new_contactmethod'}, 'target': {'choice': 'new_preferredcontact'},
+                                                  'optionList': [{'source': 1, 'target': 10}, {'source': 2, 'target': 20}], 'onMissing': 'fail'}, 'Contact method')
+            member = maker.action('new_memberbasic', 'new_member', 'Members')
+            rule_list = [rule for rule in member['columnList'] if rule.get('source') != 'new_contactmethod']
+            rule_list.append({'source': 'new_contactmethod', 'target': 'new_preferredcontact', 'compare': 'choice', 'choice': {'by': 'map', 'map': {'ref': mapping['id'], 'name': mapping['name']}}})
+            rule_list.append({'source': 'new_town', 'compare': 'same'})
+            member = store.update('action', member['id'], {'columnList': rule_list})
+            count = maker.action('new_property', 'new_estate', 'Estates counted', check='row-count', filter={'column': 'new_name', 'op': 'is-not-empty'})
+            area = maker.action('new_area', 'new_area', 'Areas')
+            half = store.create('action', {'source': maker.side('legacy', 'new_unit')}, 'Units, no target yet')
+            scope = store.create('scope', {'type': 'table', 'itemList': [{'logical': 'new_memberbasic', 'groupList': ['g1']}, {'logical': 'new_property'}],
+                                           'groupList': [{'id': 'g1', 'name': 'Masters'}]}, 'Checked')
+            plan = store.create('plan', {'source': {'name': 'Legacy', 'note': 'the old one'}, 'target': {'name': 'Cloud'}, 'option': {'batchSize': 50},
+                                         'actionList': [{'id': member['id'], 'name': ''}, {'id': count['id'], 'name': ''}, {'id': 'gone', 'name': 'Gone'}],
+                                         'scope': {'source': {'table': {'id': scope['id'], 'name': 'Checked'}}, 'target': {'table': {'id': 'nothing', 'name': 'Nothing'}}}},
+                                'Legacy against Cloud')
+            whole = {key: value for key, value in store.get('action', member['id']).items() if key not in ('kind', 'timeCreated', 'timeUpdated', 'format')}
+            versioned = store.versioned.create('Kept in versions', {'source': {'name': 'Legacy'}, 'target': {'name': 'Cloud'}, 'actionList': [whole]})
+            store.versioned.keep(versioned['id'], note='the first', alias='first')
+            area_whole = {key: value for key, value in store.get('action', area['id']).items() if key not in ('kind', 'timeCreated', 'timeUpdated', 'format')}
+            store.versioned.write_latest(versioned['id'], {'source': {'name': 'Legacy'}, 'target': {'name': 'Cloud'}, 'actionList': [whole, area_whole], 'note': 'more'})
+            self.input_plan_id, self.versioned_id = plan['id'], versioned['id']
+            ConnectionStore(store.project).create({'id': 'carried-local', 'method': 'local', 'url': self.example.project.path('local-db', 'legacy')})
+            DatabaseStore(store.project).create({'id': 'carried-db', 'name': 'Carried', 'connection': 'carried-local'})
+            self.pack_path = {}
+            for label, ref_list, is_named in (('whole', [('plan', plan['id'])], True), ('half', [('plan', plan['id']), ('action', half['id'])], False),
+                                              ('versioned', [('versioned-plan', versioned['id'])], True), ('loose', [('action', area['id']), ('action', half['id'])], True)):
+                data = pack_build(store, [{'kind': kind, 'id': rid} for kind, rid in ref_list], label, '', is_named)['data']
+                self.pack_path[label] = os.path.join(self.input_dir, f'{label}.zip')
+                with open(self.pack_path[label], 'wb') as f:
+                    f.write(data)
+            data = pack_build_entries(store, [f'input:action:{area["id"]}', 'resource:connection:carried-local', 'resource:database:carried-db'], 'carried')['data']
+            self.pack_path['carried'] = os.path.join(self.input_dir, 'carried.zip')
+            with open(self.pack_path['carried'], 'wb') as f:
+                f.write(data)
+            with open(self.pack_path['whole'], 'rb') as f:
+                self.whole_content = base64.b64encode(f.read()).decode()
+        finally:
+            if before is None:
+                os.environ.pop('DMT_INPUT_DATA_DIR', None)
+            else:
+                os.environ['DMT_INPUT_DATA_DIR'] = before
+
+    def test_packs_read_by_the_check(self):
+        both = self.both
+        for label in ('whole', 'half', 'versioned', 'loose', 'carried'):
+            both('check/input/inspect', {'path': self.pack_path[label]})
+        both('check/input/inspect', {'content': self.whole_content, 'name': 'given.zip'})
+        both('check/input/inspect', {'path': os.path.join(self.input_dir, 'nothing.zip')})
+        both('check/input/inspect', {})
+        for label, param in (('whole', {}), ('half', {}), ('versioned', {}), ('loose', {}), ('whole', {'mode': 'nothing'}), ('whole', {'mode': 'base'}),
+                             ('whole', {'mode': 'into'}), ('whole', {'pickList': [{'kind': 'plan'}]}), ('versioned', {'pickList': [{'kind': 'plan', 'id': 'nothing'}]})):
+            both('check/input/import', {'path': self.pack_path[label], **param})
+        both('check/plan/list', {})
+        plan_list = self.python('check/plan/list', {})['data']['planList']
+        for one in plan_list:
+            both('check/plan/get', {'id': one['id']})
+            both('check/plan/version/list', {'id': one['id']})
+        # actions added to a plan there is: as the plan's parameters are, or as said
+        both('check/input/import', {'path': self.pack_path['loose'], 'mode': 'into', 'into': self.three})
+        both('check/input/import', {'path': self.pack_path['whole'], 'mode': 'into', 'into': self.three, 'pickList': [{'kind': 'plan', 'id': self.input_plan_id}]})
+        both('check/input/import', {'path': self.pack_path['versioned'], 'mode': 'into', 'into': self.one, 'pickList': [{'kind': 'versioned-plan', 'id': self.versioned_id}],
+                                    'paramBySide': {'source': 'source', 'target': 'target'}})
+        both('check/input/import', {'path': self.pack_path['versioned'], 'mode': 'into', 'into': self.one})
+        both('check/input/import', {'path': self.pack_path['loose'], 'mode': 'into', 'into': self.one, 'paramBySide': {'source': 'nothing'}})
+        both('check/input/import', {'path': self.pack_path['loose'], 'mode': 'into', 'into': 'nobody'})
+        both('check/plan/get', {'id': self.three})
+        # the base resources it carries
+        both('check/input/import', {'path': self.pack_path['carried'], 'mode': 'base', 'carriedList': ['resource:connection:carried-local', 'resource:database:carried-db']})
+        both('check/input/import', {'path': self.pack_path['carried'], 'mode': 'base', 'carriedList': ['resource:database:carried-db']})
+        both('check/input/import', {'path': self.pack_path['carried'], 'mode': 'into', 'into': self.three, 'carriedList': ['resource:connection:nothing']})
+        both('database/list', {})
+        self.files_same()
+
+
+class TestExternal(TestPack):
+    """a pack opened as External by each (its own copy of one file): listed, changed (the temp file written after the
+    call), saved over its text (the file before kept), saved as another file, locked, discarded, closed, opened again
+    from a temp left beside it: every answer, every file it wrote and every item the same"""
+
+    def test_packs(self):
+        pass
+
+    def made_aliased(self, value, made: dict):
+        """what a pack says of its bytes put aside: the times inside its files differ"""
+        return self.pack_said(super().made_aliased(value, made))
+
+    def said(self, value, alias: dict, root: str):
+        """the folder of each side's own files said as one"""
+        text = json.dumps(value)
+        for side in ('python', 'rust') if getattr(self, 'out', None) else ():
+            folder = os.path.join(self.out, side)
+            text = text.replace(os.path.realpath(folder), '<out>').replace(folder, '<out>')
+        return super().said(json.loads(text), alias, root)
+
+    def side_path(self, side: str, name: str) -> str:
+        return os.path.join(self.out, side, name)
+
+    def both_file(self, name: str, param: dict, file_param: dict = None, compare: tuple = ()) -> dict:
+        """a call naming a file of each side's own folder (file_param: { parameter: file name }); the files named in
+        compare read by both afterwards, the same. Answers what python answered"""
+        said, raw = {}, {}
+        for side, call, made in (('python', self.python, self.made_python), ('rust', self.rust, self.made_rust)):
+            folder = os.path.join(self.out, side)
+            given = {**(param if side == 'python' else self.rust_param(param)), **{key: os.path.join(folder, file) for key, file in (file_param or {}).items()}}
+            answer = raw[side] = call(name, given)
+            said[side] = self.made_aliased(self.pack_said(normalized(json.loads(json.dumps(answer).replace(os.path.realpath(folder), '<out>').replace(folder, '<out>')))), made)
+        self.assertEqual(said['python'], said['rust'], f'{name} {param} {file_param}')
+        for file in compare:
+            # a reading is a text of JSON in the pack: the times each side wrote into it put aside
+            found = {side: (json.loads(re.sub(r'\\"\d{4}-\d{2}-\d{2}T[0-9:.]+[+-]\d{2}:\d{2}\\"', '<time>',
+                                              json.dumps(self.made_aliased(normalized(pack_contents(self.side_path(side, file))), made)))) if os.path.isfile(self.side_path(side, file)) else None)
+                     for side, made in (('python', self.made_python), ('rust', self.made_rust))}
+            if found['python'] != found['rust'] and os.environ.get('DMT_PARITY_DUMP'):
+                for side in ('python', 'rust'):
+                    with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}.json'), 'w', encoding='utf-8') as f:
+                        json.dump(found[side], f, indent=1, ensure_ascii=False, sort_keys=True)
+            self.assertEqual(found['python'], found['rust'], f'{file} after {name}')
+        return raw['python']
+
+    def test_files_opened(self):
+        both = self.both
+        self.out = tempfile.mkdtemp(prefix='dmt-external-')
+        self.addCleanup(shutil.rmtree, self.out, True)
+        from dmt.core.project import Project
+        workspace = Project(self.example.root).workspace
+        # a plan of your data: a file opened as External relates to your data only
+        mig_plan = next(record['key'] for record in workspace.records('mig-plan') if (record.get('partition') or 'real') == 'real')
+        entry_list = ['resource:connection:legacy-local', 'resource:database:cloud', f'resource:mig-plan:{mig_plan}', f'resource:check-plan:{self.one}']
+        made = self.python('pack/export', {'entryList': entry_list, 'name': 'Opened', 'path': os.path.join(self.out, 'made.zip')})
+        self.assertEqual(made['code'], 0, made)
+        for side in ('python', 'rust'):
+            os.makedirs(os.path.join(self.out, side), exist_ok=True)
+            for name in ('work.zip', 'other.zip'):
+                shutil.copy(os.path.join(self.out, 'made.zip'), self.side_path(side, name))
+        both('file/kind/list', {})
+        both('file/list', {})
+        # the resources of a file here already: opened beside them under keys of their own
+        self.both_file('file/open', {'tool': 'migration'}, {'path': 'work.zip'})
+        opened = self.both_file('file/open', {'toolList': ['migration', 'check']}, {'path': 'work.zip'})
+        self.both_file('file/open', {'toolList': ['check']}, {'path': 'work.zip'})
+        self.both_file('file/open', {'toolList': ['sql2fetchxml']}, {'path': 'other.zip'})
+        both('file/open', {'path': ''})
+        key = opened['data']['key']
+        both('file/list', {})
+        both('file/get', {'key': key})
+        both('file/get', {'key': 'nobody'})
+        both('data/folder/list', {})
+        both('project/graph', {})
+        both('connection/list', {})
+        # changed: the temp file beside it written after the call
+        both('connection/update', {'id': key, 'patch': {'description': 'changed in the file'}})
+        self.both_file('file/list', {}, compare=('work-temp.zip',))
+        self.both_file('pack/inspect', {}, {'path': 'work.zip'})
+        self.both_file('file/save', {'key': key}, compare=('work.zip', 'work-back.zip'))
+        self.both_file('file/list', {}, compare=('work-temp.zip',))
+        both('connection/update', {'id': key, 'patch': {'description': 'changed again'}})
+        self.both_file('file/save', {'key': key}, {'path': 'saved-as.yaml'}, compare=('saved-as.zip',))
+        self.both_file('file/lock', {'key': key}, compare=('saved-as.zip',))
+        both('file/lock', {'key': key})
+        both('file/save', {'key': key})
+        both('connection/update', {'id': key, 'patch': {'description': 'not to be saved'}})
+        self.both_file('file/list', {}, compare=('saved-as-temp.zip',))
+        both('file/close', {'key': key})
+        self.both_file('file/discard', {'key': key}, compare=('saved-as-temp.zip',))
+        both('connection/get', {'id': key})
+        # a temp left beside a file: taken up when it is opened again
+        both('connection/update', {'id': key, 'patch': {'description': 'left in the temp'}})
+        for side in ('python', 'rust'):
+            shutil.copy(self.side_path(side, 'saved-as.zip'), self.side_path(side, 'again.zip'))
+            shutil.copy(self.side_path(side, 'saved-as-temp.zip'), self.side_path(side, 'again-temp.zip'))
+        self.both_file('file/close', {'key': key, 'isDiscarded': True}, compare=('saved-as-temp.zip',))
+        again = self.both_file('file/open', {}, {'path': 'again.zip'})
+        both('connection/get', {'id': again['data']['key']})
+        both('file/list', {})
+        for one in self.python('file/list', {})['data']['fileList']:
+            both('file/close', {'key': one['key'], 'isDiscarded': True})
+        both('file/list', {})
+        both('data/folder/list', {})
         self.files_same()
 
 def config_files(root: str, said_root: str) -> dict:

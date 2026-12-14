@@ -29,6 +29,7 @@ pub fn api_register(registry: &mut Registry) {
     dmt_core::hook::action_bind("database.scan", action_database_scan, Some(ready_database));
     dmt_core::hook::action_bind("database.order", action_database_order, None);
     dmt_core::hook::adopt_set(adopt);
+    dmt_core::hook::rebuild_set(rebuild);
 }
 
 fn store_of(ctx: &ApiContext) -> Result<Store> {
@@ -37,6 +38,10 @@ fn store_of(ctx: &ApiContext) -> Result<Store> {
 
 fn api_project_graph(ctx: &ApiContext, _param: &Value) -> Result<Value> {
     crate::graph::project_graph(&mut store_of(ctx)?)
+}
+
+fn rebuild(store: &mut Store, database_id: &str) -> Result<()> {
+    Known::open(store, database_id)?.summary_rebuild(store)
 }
 
 fn adopt(store: &mut Store, database_id: &str) -> Result<()> {

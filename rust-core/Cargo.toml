@@ -14,6 +14,8 @@ chrono.workspace = true
 # a file exported before, answered to download (export_file.rs export_read)
 base64.workspace = true
 regex.workspace = true
+# the zips of resource files read entry by entry (file_pack.rs)
+zip.workspace = true
 serde_json.workspace = true
 # the hash of a value as python takes it (fileio.rs hash_data)
 sha1.workspace = true

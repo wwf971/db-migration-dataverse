@@ -255,7 +255,8 @@ pub fn plan_choice_propose(store: &Store, pid: &str, source: &Value, target: &Va
     Ok(out)
 }
 
-fn choice_put(data: &mut Value, resolver: &mut PlanResolver, said: &Value, map_id: &str) -> Result<Value> {
+/// an option set map put into the plan (made, or the one of its key replaced): its two option sets the plan's own
+pub fn choice_put(data: &mut Value, resolver: &mut PlanResolver, said: &Value, map_id: &str) -> Result<Value> {
     let source_choice = choice_of(resolver, said.get("source").unwrap_or(&json!({})), "source")?;
     let target_choice = choice_of(resolver, said.get("target").unwrap_or(&json!({})), "target")?;
     // the two option sets the plan's own from then on: copied from the databases as read when they are not

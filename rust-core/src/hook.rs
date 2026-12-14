@@ -8,6 +8,8 @@
 //! rename_add(tool, fn)    resource/rename of a path a tool keeps: Ok(true) when the path was the tool's
 //! action_bind(kind, ..)   what a message action does (message.rs declares every action, in python's order)
 //! adopt_set(fn)           the canvas of a database's option sets, made once from their list (rust-migration)
+//! rebuild_set(fn)         what the entry keeps of a database made again from its items, after a file placed them
+//! after_write_set(fn)     after a call that wrote: the temp files of the files opened as External
 //! ```
 
 use serde_json::Value;
@@ -29,6 +31,11 @@ pub type ActionReadyFn = fn(&ApiContext, &str, &Value) -> Result<()>;
 /// them made one
 pub type AdoptFn = fn(&mut Store, &str) -> Result<()>;
 
+/// what the entry of the workspace keeps of a database made again from the heads of its items
+pub type RebuildFn = fn(&mut Store, &str) -> Result<()>;
+/// after a call that wrote, of a workspace (its root)
+pub type AfterWriteFn = fn(&std::path::Path);
+
 #[derive(Clone, Copy)]
 pub struct ActionBind {
     pub run: ActionFn,
@@ -39,9 +46,11 @@ struct Hook {
     rename: Vec<(&'static str, RenameFn)>,
     action: Vec<(&'static str, ActionBind)>,
     adopt: Option<AdoptFn>,
+    rebuild: Option<RebuildFn>,
+    after_write: Option<AfterWriteFn>,
 }
 
-static HOOK: RwLock<Hook> = RwLock::new(Hook { rename: Vec::new(), action: Vec::new(), adopt: None });
+static HOOK: RwLock<Hook> = RwLock::new(Hook { rename: Vec::new(), action: Vec::new(), adopt: None, rebuild: None, after_write: None });
 
 fn hook_read() -> std::sync::RwLockReadGuard<'static, Hook> {
     HOOK.read().unwrap_or_else(|poison| poison.into_inner())
@@ -79,4 +88,20 @@ pub fn adopt_set(adopt: AdoptFn) {
 
 pub fn adopt_of() -> Option<AdoptFn> {
     hook_read().adopt
+}
+
+pub fn rebuild_set(rebuild: RebuildFn) {
+    hook_write().rebuild = Some(rebuild);
+}
+
+pub fn rebuild_of() -> Option<RebuildFn> {
+    hook_read().rebuild
+}
+
+pub fn after_write_set(after: AfterWriteFn) {
+    hook_write().after_write = Some(after);
+}
+
+pub fn after_write_of() -> Option<AfterWriteFn> {
+    hook_read().after_write
 }

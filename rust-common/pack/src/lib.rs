@@ -11,12 +11,14 @@
 //!                              files (lock.yaml left out), ordered by path
 //! pack_file_check(path)        the same of a file (the api pack/check, chkexec pack-check)
 //! write::pack_zip_write(…)     a pack written: pack.yaml, its entries, and locked, lock.yaml
+//! read::…                      a pack read, its format checked, locked, copied unlocked
 //! ```
 //!
 //! A pack is locked when pack.yaml says `lock` or the zip holds lock.yaml. What the hashes prove is
 //! that the files are those that were locked, nothing of who locked them (there is no signature).
 //! Nothing is refused here: a pack locked and changed is still read, the warning beside it.
 
+pub mod read;
 pub mod write;
 
 use serde_json::{Value, json};
@@ -90,7 +92,7 @@ impl PackIntegrity {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hex::encode(hasher.finalize())

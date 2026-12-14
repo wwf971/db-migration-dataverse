@@ -955,6 +955,45 @@ pub fn scope_import(store: &mut Store, holder_id: &str, from_holder: &str, from_
     scope_create(store, holder_id, source.get("type"), &name, source.get("itemList"), &text_or(source.get("description")), &[("groupList", Value::Array(group_list_of(&source))), ("from", from)])
 }
 
+/// A scope read from a file (a pack of kind scope) copied into a holder a person chose, whatever held it where the
+/// file was written: its items in their order, its groups, its description, and where it came from (the file, and
+/// what held it there). { key, kind, name, path, folder, holder, scope }
+pub fn scope_import_pack(store: &mut Store, holder_id: &str, pack: &crate::file_pack::Pack, file_name: &str, name: &str) -> Result<Value> {
+    let what = if file_name.is_empty() { "the file" } else { file_name };
+    if pack.kind() != KIND_SCOPE {
+        return Err(invalid(format!("{what} holds a {}, not a scope", if pack.kind().is_empty() { "thing".to_string() } else { pack.kind() })));
+    }
+    let main = pack.item_list().first().and_then(|one| one.get("data")).cloned().unwrap_or(Value::Null);
+    if !main.is_object() {
+        return Err(invalid(format!("{what}: its scope is {{ type, name, itemList, groupList? }}")));
+    }
+    let scope_type = scope_type_check(main.get("type"))?;
+    let mut group_list: Vec<Value> = Vec::new();
+    for one in group_list_of(&main) {
+        let said = json!({ "groupList": group_list });
+        let mut group = json!({ "id": text_of(&one["id"]), "name": group_name_check(one.get("name"), &said, "")? });
+        if truthy(one.get("description")) {
+            group["description"] = json!(text_of(&one["description"]));
+        }
+        group_list.push(group);
+    }
+    let held = pack.value.get("heldBy").cloned().unwrap_or_else(|| json!({}));
+    let file = if !file_name.is_empty() { file_name.to_string() } else if !pack.name().is_empty() { pack.name() } else { "a file".into() };
+    let mut origin = Map::new();
+    for (key, value) in [("file", json!(file)), ("holderName", held.get("name").cloned().unwrap_or(Value::Null)), ("holderKind", held.get("kind").cloned().unwrap_or(Value::Null)), ("time", json!(time_now()))] {
+        if truthy(Some(&value)) {
+            origin.insert(key.into(), value);
+        }
+    }
+    let name = if !name.trim().is_empty() { name.trim().to_string() } else { [main.get("name"), pack.value.get("name")].into_iter().flatten().find(|one| truthy(Some(one))).map(text_of).unwrap_or_default() };
+    let made = scope_create(store, holder_id, Some(&json!(scope_type)), &name, main.get("itemList"), &text_or(main.get("description")), &[("groupList", Value::Array(group_list)), ("from", Value::Object(origin))])?;
+    let scopes = ScopeStore::open(store, holder_id)?;
+    Ok(json!({
+        "key": key_scope(&scopes.holder_id(), &text_of(&made["id"])), "kind": KIND_SCOPE, "name": made["name"], "path": made["path"], "folder": scopes.holder["partition"],
+        "holder": scopes.holder_id(), "scope": made,
+    }))
+}
+
 /// every resource that may hold a scope, of the tool named
 pub fn holder_list(store: &Store, tool: &str) -> Result<Vec<Value>> {
     let mut out = Vec::new();

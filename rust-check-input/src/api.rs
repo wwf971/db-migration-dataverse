@@ -635,7 +635,9 @@ fn api_pack_download(ctx: &ApiContext, param: &Value) -> Result<Value> {
 fn api_pack_inspect(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let (data, file_name) = bytes_of(param)?;
     let pack = pack_read(&data, &file_name)?;
-    pack_describe(&pack, &store_of(ctx)?)
+    let store = store_of(ctx)?;
+    let core = if pack.carried.is_empty() { None } else { Some(Store::open(store.project.clone())?) };
+    pack_describe(&pack, Some(&store), core.as_ref(), Some(&[crate::pack::TOOL_ID.to_string()]), false, "")
 }
 
 fn api_pack_import(ctx: &ApiContext, param: &Value) -> Result<Value> {

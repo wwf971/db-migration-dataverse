@@ -106,3 +106,17 @@ mod tests {
         assert!(!host_name().is_empty());
     }
 }
+
+/// a command started with no window of its own on Windows (python's windowless_kwargs)
+pub fn windowless(command: &mut std::process::Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = command;
+    }
+}

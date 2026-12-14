@@ -16,12 +16,15 @@
 //!
 //! Nothing is kept read between two calls: every call reads the object as it stands, so what python
 //! (or another window) wrote is seen at once. A write into the folder of a file opened as External is
-//! python's (`pass_on`): the file follows its items there (dmt/file/file_external.py).
+//! counted (write_count), so the call that made it has the file follow its items afterwards (the temp file
+//! of the file: rust-check-input `file_external.rs`, by the registry of the apis); what is made from such a
+//! resource lies in your data.
 
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dmt_base::error::{Error, Result, conflict, external, invalid, not_found, refused};
 use react_doc_core::answer::CoreError;
@@ -155,6 +158,18 @@ impl Default for Put<'_> {
     fn default() -> Self {
         Put { folder: None, lang: "yaml", name: None, path_list: None, note: "", mode: PutMode::Version, is_note_exact: false, text: None }
     }
+}
+
+/// how many writes this process made of the workspace objects (python's write_count): a call that wrote has the
+/// files opened as External follow their items
+static WRITE_COUNT: AtomicU64 = AtomicU64::new(0);
+
+pub fn write_count() -> u64 {
+    WRITE_COUNT.load(Ordering::SeqCst)
+}
+
+fn write_said() {
+    WRITE_COUNT.fetch_add(1, Ordering::SeqCst);
 }
 
 /// the text an item of data is written as: YAML as python dumps it, or JSON as python dumps it
@@ -317,18 +332,23 @@ impl Workspace {
             None => text_of(data, put.lang),
         };
         let before = self.record(key).cloned();
-        let folder = match &before {
+        let mut folder = match &before {
             Some(record) => record.folder.clone(),
             None => folder_check(put.folder)?,
         };
-        if folder_is_external(&folder) {
-            return Err(pass_on("a write into the folder of a file opened as External"));
+        if before.is_none() && folder_is_external(&folder) && !crate::data_folder::folder_holds(project, &folder, key) {
+            // the folder of a file holds its resources alone: what is made from one lies in your data
+            folder = FOLDER_REAL.to_string();
         }
         isolation_check(self, kind, key, data, &folder)?;
         let object = self.object_ensure(project)?;
+        write_said();
         let Some(record) = before else {
-            // a list of its own for the folder of an example instance; the partition's for real
+            // a list of its own for the folder of an example instance or of a file opened; the partition's for real
             if folder.contains('/') {
+                if folder_is_external(&folder) {
+                    object.partition_ensure(PARTITION_EXTERNAL).map_err(core_error)?;
+                }
                 object.list_ensure(&folder).map_err(core_error)?;
             } else {
                 object.partition_ensure(&folder).map_err(core_error)?;
@@ -423,11 +443,38 @@ impl Workspace {
     }
 
     fn object_of_write(&self, key: &str) -> Result<ObjectFrontend> {
-        let record = self.record(key).ok_or_else(|| not_found(format!("the workspace has no item {key}")))?;
-        if folder_is_external(&record.folder) {
-            return Err(pass_on("a write into the folder of a file opened as External"));
-        }
+        self.record(key).ok_or_else(|| not_found(format!("the workspace has no item {key}")))?;
+        write_said();
         self.object.clone().ok_or_else(|| not_found(format!("the workspace has no item {key}")))
+    }
+
+    /// the data folder of a file opened as External made (its list, under the partition external), empty
+    pub fn folder_ensure(&mut self, project: &mut Project, folder: &str) -> Result<()> {
+        let object = self.object_ensure(project)?;
+        write_said();
+        object.partition_ensure(PARTITION_EXTERNAL).map_err(core_error)?;
+        object.list_ensure(folder).map_err(core_error)?;
+        self.reread()
+    }
+
+    /// The data folder of an example instance, or of a file opened as External, taken away whole: its items and
+    /// their versions gone from the disk, whatever was changed, made or removed in it since. How many it held
+    pub fn folder_clear(&mut self, folder: &str) -> Result<usize> {
+        if example_of_folder(folder).is_none() && !folder_is_external(folder) {
+            return Err(invalid(format!("only the data folder of an example instance, or of a file opened as External, is taken away whole, not {folder}")));
+        }
+        if self.object.is_none() {
+            return Ok(0);
+        }
+        drop(react_doc_core::lock::write_begin().map_err(core_error)?);
+        write_said();
+        let count = self.records.iter().filter(|one| one.folder == folder).count();
+        let path = self.folder_dir(folder);
+        if path.is_dir() {
+            std::fs::remove_dir_all(&path).map_err(|error| crate::fileio::disk_error(&path, error))?;
+        }
+        self.reread()?;
+        Ok(count)
     }
 
     /// another version made the head of an item
@@ -478,6 +525,7 @@ impl Workspace {
     /// keys of the metadata written (a value null removes one), the entry rewritten in place
     pub fn metadata_set(&mut self, project: &mut Project, patch: &Map<String, Value>) -> Result<()> {
         let object = self.object_ensure(project)?;
+        write_said();
         object.metadata_merge(patch).map_err(core_error)?;
         Ok(())
     }
@@ -490,10 +538,8 @@ impl Workspace {
     /// every item under a key (a database and its readings): the keys removed
     pub fn remove_prefix(&mut self, prefix: &str) -> Result<Vec<String>> {
         let key_list: Vec<String> = self.records.iter().filter(|one| one.key.starts_with(prefix)).map(|one| one.key.clone()).collect();
-        if self.records.iter().any(|one| one.key.starts_with(prefix) && folder_is_external(&one.folder)) {
-            return Err(pass_on("a write into the folder of a file opened as External"));
-        }
         if let Some(object) = self.object.clone() {
+            write_said();
             for key in &key_list {
                 object.item_remove(key).map_err(core_error)?;
             }
@@ -508,21 +554,17 @@ impl Workspace {
         if name.is_none_or(|name| name == record.name) && path_list.is_none_or(|list| list == record.path_list.as_slice()) {
             return Ok(());
         }
-        if folder_is_external(&record.folder) {
-            return Err(pass_on("a write into the folder of a file opened as External"));
-        }
         let object = self.object.clone().ok_or_else(|| not_found(format!("the workspace has no item {key}")))?;
+        write_said();
         object.item_record_set(key, name, path_list, None).map_err(core_error)?;
         self.reread()
     }
 
     /// off its list, marked deleted: its files stay, as the asset layer deletes
     pub fn remove(&mut self, key: &str) -> Result<()> {
-        let record = self.record(key).cloned().ok_or_else(|| not_found(format!("the workspace has no item {key}")))?;
-        if folder_is_external(&record.folder) {
-            return Err(pass_on("a write into the folder of a file opened as External"));
-        }
+        self.record(key).ok_or_else(|| not_found(format!("the workspace has no item {key}")))?;
         let object = self.object.clone().ok_or_else(|| not_found(format!("the workspace has no item {key}")))?;
+        write_said();
         object.item_remove(key).map_err(core_error)?;
         self.reread()
     }

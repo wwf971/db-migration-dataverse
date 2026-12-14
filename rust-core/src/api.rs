@@ -145,7 +145,14 @@ impl Registry {
         }
         // a write asks the lease of the area of the workspace of this call (app_instance.rs)
         let before = crate::app_instance::write_root_set(ctx.project_root.clone());
+        let count_before = crate::workspace::write_count();
         let answer = (entry.call)(&ctx, &Value::Object(param));
+        // after a call that wrote: the files opened as External follow their items (never a failure of the call)
+        if answer.is_ok() && crate::workspace::write_count() != count_before {
+            if let (Some(after), Some(root)) = (crate::hook::after_write_of(), ctx.project_root.as_deref()) {
+                after(root);
+            }
+        }
         crate::app_instance::write_root_set(before);
         answer
     }

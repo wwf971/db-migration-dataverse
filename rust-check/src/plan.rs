@@ -181,7 +181,7 @@ pub fn plan_remove(store: &mut Store, pid: &str) -> Result<Value> {
 // ---------- the plan resolved
 
 const OPTION_DEFAULT: [(&str, i64); 6] = [("batchSize", 1000), ("pageSize", 500), ("maxConcurrency", 4), ("sampleMax", 100), ("retryMax", 3), ("workerCheckMaxSec", 120)];
-const OPTION_LIMIT: [(&str, i64, i64); 6] = [("batchSize", 1, 100000), ("pageSize", 1, 5000), ("maxConcurrency", 1, 64), ("sampleMax", 0, 5000), ("retryMax", 1, 10), ("workerCheckMaxSec", 5, 3600)];
+pub const OPTION_LIMIT: [(&str, i64, i64); 6] = [("batchSize", 1, 100000), ("pageSize", 1, 5000), ("maxConcurrency", 1, 64), ("sampleMax", 0, 5000), ("retryMax", 1, 10), ("workerCheckMaxSec", 5, 3600)];
 
 /// the options of a plan: the defaults, the config of the workspace, what the plan says
 pub fn option_resolve(store: &Store, option: Option<&Value>) -> dmt_base::error::Result<Value> {
@@ -584,7 +584,7 @@ fn param_id_ok(text: &str) -> bool {
 /// a parameter as it may be written: a name, a type, and what it is bound to (an instance of the type that is
 /// there, or none); a database parameter with the scopes saying which of its tables and option sets are of
 /// concern. plan_id: the plan it is of (what holds a scope named without its holder)
-fn param_check(store: &Store, param: &Value, taken: &[String], plan_id: &str) -> dmt_base::error::Result<Value> {
+pub fn param_check(store: &Store, param: &Value, taken: &[String], plan_id: &str) -> dmt_base::error::Result<Value> {
     let kind = text_at(param, "type").to_string();
     if !crate::resolve::PARAM_TYPE_LIST.contains(&kind.as_str()) {
         return Err(dmt_base::error::invalid(format!("a parameter of a check plan is one of {}", dmt_core::plan::table::python_list(&crate::resolve::PARAM_TYPE_LIST))));

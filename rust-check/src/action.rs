@@ -245,7 +245,8 @@ pub(crate) fn action_add_into(store: &Store, data: &mut Value, resolver: &mut Pl
     Ok(id_list)
 }
 
-fn resolver_of<'a>(store: &'a Store, data: &Value) -> Result<PlanResolver<'a>> {
+/// the resolver of the data of a plan
+pub fn resolver_of<'a>(store: &'a Store, data: &Value) -> Result<PlanResolver<'a>> {
     let option = option_resolve(store, data.get("option"))?;
     let map_by: Map<String, Value> = crate::plan::choice_map_list_of(data).into_iter().collect();
     Ok(PlanResolver::new(store, list_at(data, "paramList"), map_by, option, list_at(data, "tableList"), list_at(data, "choiceList")))

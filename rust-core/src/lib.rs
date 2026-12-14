@@ -31,12 +31,17 @@
 //! schema         the neutral form of a database schema, indexed; the active reading of a database
 //! suggest        names compared, the columns of two tables matched (proposed, never decided)
 //! doc_diff       two versions of a document compared: as lines (git style), its items matched one to one
-//! file_pack      a pack of one resource as a file (dmt.resource/1): one YAML file, or a zip with its run folder
+//! file_kind      what each kind of resource puts into its file (FILE_KIND)
+//! file_pack      a pack of one resource as a file (dmt.resource/1): one YAML file, or a zip with its run folder;
+//!                built from the workspace, read, written over its text before
+//! file_import    a pack of one resource written into the workspace: its key kept when free, its data folder
+//! pack_entry     the base resources a pack carries: built, read, said against a workspace, taken in
+//! yaml_text      the text of a YAML file a person may edit: react-doc's YAML utilities run, or the tool's dump
 //! export_file    files written for a person to download: the export folder, a sidecar of each
 //! plan           what every plan shares: its tables in versions, what it depends on, option set mappings
 //! run            the engine of runs: an instance's journal, lock and state, steps and tasks, workers, the
 //!                log of what the runs did
-//! (next)         files and packs, Excel, the example builder, the doc page
+//! (next)         Excel, the plugins, the example builder, the doc page
 //! ```
 
 pub mod api;
@@ -51,6 +56,8 @@ pub mod connect;
 pub mod data_folder;
 pub mod doc_diff;
 pub mod export_file;
+pub mod file_import;
+pub mod file_kind;
 pub mod file_pack;
 pub mod fileio;
 pub mod graph;
@@ -59,6 +66,7 @@ pub mod hook;
 pub mod ids;
 pub mod isolation;
 pub mod message;
+pub mod pack_entry;
 pub mod plan;
 pub mod process;
 pub mod project;
@@ -71,6 +79,7 @@ pub mod scope;
 pub mod suggest;
 pub mod ui_state;
 pub mod workspace;
+pub mod yaml_text;
 
 /// what a file the tool writes says wrote it (python's `dmt.__version__`)
 pub const TOOL_VERSION: &str = "0.1.0";

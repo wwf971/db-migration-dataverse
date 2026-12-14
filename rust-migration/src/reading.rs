@@ -491,6 +491,23 @@ impl Known {
         self.meta_set(store, &[("canvasById", Value::Object(by_id))])
     }
 
+    /// what the entry keeps of this database (its name lists, its canvases) made again from the heads of its items:
+    /// after its items were written by something else than a reading (a file imported or opened as External)
+    pub fn summary_rebuild(&self, store: &mut Store) -> Result<()> {
+        self.meta_set(store, &[(KIND_TABLE_LIST, Value::Null), (KIND_CHOICE_LIST, Value::Null), ("canvasById", Value::Null)])?;
+        for kind in [KIND_TABLE_LIST, KIND_CHOICE_LIST] {
+            if store.workspace.has(&self.k(kind)) {
+                self.item_summary_refresh(store, kind)?;
+            }
+        }
+        let prefix = self.k("canvas.");
+        let key_list: Vec<String> = store.workspace.records(Some(KIND_CANVAS)).iter().filter(|one| one.key.starts_with(&prefix)).map(|one| one.key[self.id.len() + 1..].to_string()).collect();
+        for key in key_list {
+            self.item_summary_refresh(store, &key)?;
+        }
+        Ok(())
+    }
+
     pub fn item_head_set(&self, store: &mut Store, key: &str, version_id: &str) -> Result<Vec<Value>> {
         let key = self.item_key(store, key)?;
         version_rule_check(store, &self.k(&key), version_id, false)?;

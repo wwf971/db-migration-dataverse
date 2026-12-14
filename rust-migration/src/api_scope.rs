@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use dmt_base::error::Result;
 use dmt_base::value::{py_str, truthy};
-use dmt_core::api::{ApiContext, ApiEntry, Registry, may, need, pass_on, text_param};
+use dmt_core::api::{ApiContext, ApiEntry, Registry, may, need, text_param};
 use dmt_core::project::project_of;
 use dmt_core::resource::Store;
 use dmt_core::scope;
@@ -120,11 +120,32 @@ fn api_duplicate(ctx: &ApiContext, param: &Value) -> Result<Value> {
 fn api_import(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let source = param.get("source").filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!({}));
     if truthy(source.get("path")) || source.get("content").is_some_and(|one| !one.is_null()) {
-        return Err(pass_on("a scope imported from a file: packs of resource files are python's"));
+        return import_file(ctx, param, &source);
     }
     let mut store = store_of(ctx)?;
     let made = scope::scope_import(&mut store, &text_param(param, "holder")?, &text_of_param(&source, "holder"), &text_of_param(&source, "scope"), &text_param(param, "name")?)?;
     Ok(scope_answer(made))
+}
+
+/// a scope of a pack imported into a holder: the one it holds, or of several the entry named (resource:scope:{key})
+fn import_file(ctx: &ApiContext, param: &Value, source: &Value) -> Result<Value> {
+    let (data, said_name, _real) = dmt_core::file_pack::source_bytes(source.get("path"), source.get("content"), source.get("name"))?;
+    let entry = source.get("entry").filter(|one| truthy(Some(one))).map(py_str).unwrap_or_default();
+    let what = if said_name.is_empty() { "the file".to_string() } else { said_name.clone() };
+    let mut scope_list: Vec<_> = dmt_core::pack_entry::pack_carried_read(&data, &said_name)?.into_iter().filter(|one| one.entry_type() == "resource" && one.kind() == "scope").collect();
+    if !entry.is_empty() {
+        scope_list.retain(|one| one.id() == entry);
+    }
+    if scope_list.is_empty() {
+        return Err(dmt_base::error::invalid(format!("{what} holds no scope{}", if entry.is_empty() { String::new() } else { format!(" {entry}") })));
+    }
+    if scope_list.len() > 1 {
+        return Err(dmt_base::error::invalid(format!("{what} holds {} scopes: name the one taken in (entry), or import the pack (Import…)", scope_list.len())));
+    }
+    let mut store = store_of(ctx)?;
+    let pack = scope_list.remove(0).pack.expect("a scope entry holds its pack");
+    let made = scope::scope_import_pack(&mut store, &text_param(param, "holder")?, &pack, &said_name, &text_param(param, "name")?)?;
+    Ok(json!({ "scope": made["scope"] }))
 }
 
 fn api_holder_list(ctx: &ApiContext, param: &Value) -> Result<Value> {

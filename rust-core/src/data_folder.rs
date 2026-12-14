@@ -158,6 +158,24 @@ pub fn registry_list(project: &Project) -> Vec<Value> {
     out
 }
 
+/// the entry of a file opened as External by its id, as the registry keeps it; None when it is not open here
+pub fn registry_get(project: &Project, file_id: &str) -> Option<Value> {
+    if file_id.is_empty() {
+        return None;
+    }
+    registry_list(project).into_iter().find(|one| one.get("id").and_then(Value::as_str) == Some(file_id))
+}
+
+/// whether an item of a key belongs into the data folder of an open file: a resource of the file and the parts its
+/// kind declares (its draft too); what else is written there goes into your data
+pub fn folder_holds(project: &Project, folder: &str, key: &str) -> bool {
+    let Some(file_id) = folder.strip_prefix("external/") else { return false };
+    let Some(entry) = registry_get(project, file_id) else { return false };
+    entry.get("resourceList").and_then(Value::as_array).into_iter().flatten().any(|one| {
+        crate::file_kind::part_of(text_at(one, "kind"), text_at(one, "key"), key, true).is_some()
+    })
+}
+
 /// { workspace: { root, name, docDir }, folderList: [{ id, partition, label, what, dir, fileDir?, resourceCount,
 /// isManaged, isDefault, isHidden?, example? }] }: your data, then each example instance, then each file opened
 pub fn data_folder_list(store: &Store) -> Result<Value> {
