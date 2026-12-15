@@ -1,0 +1,14 @@
+[package]
+name = "type-system"
+description = "Types of data: declared one file a version, checked, made of each other, narrowed, read across versions. General: it knows nothing of the program using it (../README.md)"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "type_system"
+
+[dependencies]
+serde_json.workspace = true
+serde_yaml.workspace = true
+# a pattern of a schema read as python's re reads it (lookaround, backreferences)
+fancy-regex.workspace = true

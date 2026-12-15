@@ -1,6 +1,7 @@
 # Every Rust program of db-migration-tool, in one Cargo workspace (doc/dmt_impl_rust.md): one Cargo.lock,
 # one target/, and the libraries they share (rust-common/) compiled once for all of them.
 #
+#   types/rust/        the type system (types/README.md): general, knowing nothing of the tool
 #   rust-common/       the libraries the programs share (doc/dmt_impl_rust.md#rust-common)
 #   rust-check-exec/   the Migration check execution tool (doc/chk_impl_exec_tool.md): its core, its window
 #   rust-core/ …       the Rust version of the app: its core, a crate per tool, the backend, the window
@@ -11,6 +12,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "types/rust",
   "rust-common/base",
   "rust-common/logic",
   "rust-common/etl",
@@ -35,6 +37,8 @@ edition = "2024"
 
 # one version of each library for every program; a member names it with `{ workspace = true }`
 [workspace.dependencies]
+# the type system (types/README.md): general, apart from the tool
+type-system = { path = "types/rust" }
 # the libraries of rust-common, by their place
 dmt-base = { path = "rust-common/base" }
 dmt-logic = { path = "rust-common/logic" }

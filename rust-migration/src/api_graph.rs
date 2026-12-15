@@ -12,7 +12,6 @@ use dmt_core::connect::reached_here;
 use dmt_core::project::project_of;
 use dmt_core::resource::Store;
 
-use crate::order::TableOrderStore;
 use crate::reading::{KIND_CANVAS, Known, scan_action_list};
 use crate::scan::choice_scan_tag;
 
@@ -27,7 +26,6 @@ pub fn api_register(registry: &mut Registry) {
     });
     dmt_core::hook::rename_add("migration", rename);
     dmt_core::hook::action_bind("database.scan", action_database_scan, Some(ready_database));
-    dmt_core::hook::action_bind("database.order", action_database_order, None);
     dmt_core::hook::adopt_set(adopt);
     dmt_core::hook::rebuild_set(rebuild);
 }
@@ -56,10 +54,6 @@ fn rename(ctx: &ApiContext, part: &[String], name: &str) -> Result<bool> {
         ["database", database, "canvas", canvas] => {
             let mut store = store_of(ctx)?;
             Known::open(&store, database)?.canvas_update(&mut store, canvas, &[("name", Some(json!(name)))])?;
-        }
-        ["database", database, "order", order] => {
-            let mut store = store_of(ctx)?;
-            TableOrderStore::open(&store, database)?.rename(&mut store, order, name)?;
         }
         // a table of a plan's own: the name its latest version says (the versions before keep theirs)
         ["mig-plan", plan, "table", table] => {
@@ -144,39 +138,4 @@ fn action_database_scan(ctx: &ApiContext, target: &str, param: &Value) -> Result
         content.push(resource_link(format!("/database/{database_id}/canvas/{}", text_at(&out["canvas"], "id"))));
     }
     Ok(json!({ "title": format!("{} listed", py_str(&count)), "content": content }))
-}
-
-/// the migration order of the tables of a database (doc/dmt_core_database.md#the-migration-order-of-tables):
-/// param { canvas?, version?, scope?, name? }, computed from what was read
-fn action_database_order(ctx: &ApiContext, target: &str, param: &Value) -> Result<Value> {
-    let database_id = target.split('/').nth(2).unwrap_or("").to_string();
-    let mut store = store_of(ctx)?;
-    let said = |key: &str| param.get(key).filter(|one| truthy(Some(one))).map(py_str).unwrap_or_default();
-    let orders = TableOrderStore::open(&store, &database_id)?;
-    let one = orders.run(&mut store, &said("canvas"), &said("version"), param.get("scope").filter(|one| !one.is_null()), &said("name"))?;
-    let count = one["result"]["count"].clone();
-    let number = |key: &str| count.get(key).and_then(Value::as_i64).unwrap_or(0);
-    let source = &one["from"];
-    let scope = one.get("scope").filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!({}));
-    let scope_said = [text_at(&scope, "text"), text_at(&scope, "name")].into_iter().find(|one| !one.is_empty()).unwrap_or("every table read").to_string();
-    let item_list = vec![
-        field("Computed from", if text_at(source, "kind") == "canvas" { source.get("name").cloned().unwrap_or(Value::Null) } else { json!("the active reading") }),
-        field("Scope", json!(scope_said)),
-        field("Tables", count["table"].clone()),
-        field("Levels", count["level"].clone()),
-        field("Cycles", if number("cycle") > 0 { json!(format!("{} ({} tables)", py_str(&count["cycle"]), py_str(&count["cycleTable"]))) } else { json!("none") }),
-        field("Tables looking themselves up", count["self"].clone()),
-        field("Lookups deferred", count["deferred"].clone()),
-    ];
-    let mut content = vec![json!({ "type": "fields", "itemList": item_list })];
-    for text in list_at(&one, "warningList") {
-        content.push(json!({ "type": "text", "text": text, "tone": "warning" }));
-    }
-    content.push(resource_link(format!("/database/{database_id}/order/{}", text_at(&one, "id"))));
-    let said_count = |number: i64, word: &str| format!("{number} {word}{}", if number == 1 { "" } else { "s" });
-    let mut title = format!("{} in {}", said_count(number("table"), "table"), said_count(number("level"), "level"));
-    if number("cycle") > 0 {
-        title += &format!(", {}", said_count(number("cycle"), "cycle"));
-    }
-    Ok(json!({ "status": "ok", "title": title, "content": content }))
 }

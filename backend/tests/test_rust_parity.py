@@ -26,79 +26,16 @@ TIME_KEY = re.compile(r'^time[A-Z]|^time$')
 MADE_KEY = {'id', 'thread', 'replyTo'}
 
 
-# ---------- where python is ahead (doc/dmt_impl_rust.md#what-python-is-ahead-by)
-# The migration orders, the ER diagram and the option set workbook are plugins of the framework now
-# (doc/dmt_core_resource.md, plugins/): python has no database/order/*, er-diagram-html/*, option-set-excel/* any
-# more, none of their requests of Activity, no order under a database (in its graphs, in the file of a database, in
-# what the example makes), and its graphs hold the plugins of the workspace. The Rust backend still has what was
-# there before and follows; until it does, what differs for that alone is put aside here, on both sides, and
-# nowhere else.
-# Each line goes with what it puts aside: none is left once the Rust backend has followed.
-# the requests of Activity that became actions and special exports of plugins
-AHEAD_ACTION_LIST = ['database.er.export', 'database.option-sets.export', 'database.order', 'database.order.export']
-INPUT_PLUGIN_LIST_PATH = '/check-input/plugin'
-EXAMPLE_ORDER_WORDS = ', the migration order of the tables'
-ORDER_STEP_TEXT = re.compile(r'; the migration order of \d+ tables: \d+ levels, \d+ cycles?')
-
-
-def ahead_put_aside(said):
-    """an answer without what python is ahead by: the same function for both sides (the files of a workspace:
-    workspace_files)"""
-    if isinstance(said, dict) and 'code' in said:
-        # what the medium example says it holds: no migration order of its tables any more
-        said = json.loads(json.dumps(said).replace(EXAMPLE_ORDER_WORDS, ''))
-    data = said.get('data') if isinstance(said, dict) else None
-    if isinstance(said, dict) and said.get('code') and isinstance(said.get('message'), str):
-        # a refusal listing the actions there are
-        message = said['message']
-        for one in AHEAD_ACTION_LIST:
-            message = message.replace(f"'{one}', ", '')
-        said = {**said, 'message': message}
-    if not isinstance(data, dict) or 'code' not in said:
-        return said
-    if isinstance(data.get('nodeList'), list) and isinstance(data.get('edgeList'), list):
-        from dmt.kind.kind_graph import plugin_kind_list
-        plugin_set = {kind['id'] for kind in plugin_kind_list()}
-        node_list = []
-        for node in data['nodeList']:
-            kind = str(node.get('kind') or '') if isinstance(node, dict) else ''
-            # the plugins of the framework (python alone), the orders under a database (Rust alone)
-            if kind == 'table-order' or (kind.startswith('plugin.') and kind.split('.')[1] in plugin_set):
-                continue
-            if kind == 'plugin-list':
-                # Plugins: python's in every tool working on databases, and counting the framework's too
-                if node.get('path') != INPUT_PLUGIN_LIST_PATH:
-                    continue
-                node = {**node, 'text': '<count>'}
-            node_list.append(node)
-        return {**said, 'data': {**data, 'nodeList': node_list}}
-    if 'instance' in data and 'folder' in data:
-        # an example made: the one of the Rust backend still plans the migration order of its source
-        return {**said, 'data': {key: [ORDER_STEP_TEXT.sub('', each) if isinstance(each, str) else each for each in one] if isinstance(one, list) else one
-                                 for key, one in data.items() if key != 'tableOrder'}}
-    if isinstance(data.get('kindList'), list) and any(isinstance(one, dict) and 'partList' in one for one in data['kindList']):
-        return {**said, 'data': {**data, 'kindList': [{**one, 'partList': [part for part in one.get('partList') or [] if part != '.table-order.*']} if isinstance(one, dict) else one
-                                                       for one in data['kindList']]}}
-    if isinstance(data.get('actionList'), list):
-        return {**said, 'data': {**data, 'actionList': [one for one in data['actionList'] if not (isinstance(one, dict) and one.get('kind') in AHEAD_ACTION_LIST)]}}
-    return said
-
-
 def normalized(value):
-    """an answer without what differs by when it was made (times, the ids of versions), and without what python is
-    ahead by"""
-    return ahead_put_aside(_normalized(value))
-
-
-def _normalized(value):
+    """an answer without what differs by when it was made: times, the ids of versions"""
     if isinstance(value, dict):
         # the version a plan reads: { id, number, isHead, ... }, its id made by each side
         if 'number' in value and 'isHead' in value and value.get('id'):
             value = {**value, 'id': '<version>'}
         return {key: ('<time>' if TIME_KEY.match(key) and value[key] else '<version>' if key in ('versionId', 'base') and value[key]
-                      else '<made>' if key in MADE_KEY and isinstance(value[key], str) and value.get('role') else _normalized(one)) for key, one in value.items()}
+                      else '<made>' if key in MADE_KEY and isinstance(value[key], str) and value.get('role') else normalized(one)) for key, one in value.items()}
     if isinstance(value, list):
-        return [_normalized(one) for one in value]
+        return [normalized(one) for one in value]
     # an object each side made itself (the config object of a workspace that had none)
     if isinstance(value, str) and value.startswith('frontend:'):
         return '<object>'
@@ -113,11 +50,8 @@ def workspace_files(root: str) -> dict:
     workspace = project.workspace
     out = {}
     for record in workspace.records():
-        if record.get('kind') == 'table-order':
-            # the orders the example of the Rust backend still makes under a database (ahead_put_aside)
-            continue
         out[record['key']] = {'kind': record.get('kind'), 'folder': record.get('partition'), 'name': record.get('name'), 'pathList': record.get('pathList'),
-                              'data': _normalized(workspace.data(record['key'])), 'noteList': [one['note'] for one in workspace.version_list(record['key'])]}
+                              'data': normalized(workspace.data(record['key'])), 'noteList': [one['note'] for one in workspace.version_list(record['key'])]}
     secret_dir = project.path('secret')
     for name in sorted(os.listdir(secret_dir)) if os.path.isdir(secret_dir) else []:
         with open(os.path.join(secret_dir, name), encoding='utf-8') as f:
@@ -1845,8 +1779,7 @@ class TestSuggestAndOrder(TestCanvasReading):
         narrowed = {'database': 'cloud', 'tableScope': {'scope': scope['id']}, 'choiceScope': {'from': 'tables', 'kind': 'global'}}
         both('suggest/table/pair', {'source': legacy, 'target': narrowed})
         both('suggest/table/match', {'source': legacy, 'table': 'new_memberbasic', 'target': {'database': 'cloud', 'tableScope': {'scope': 'nothing'}}})
-        # (the migration orders of tables are a plugin's in python: no story of database/order/* is told any more,
-        # doc/dmt_impl_rust.md#what-python-is-ahead-by)
+        # (the migration orders of tables are a plugin's: tests/test_plugin_mig_order.py, and TestGraphAndRename here)
         self.files_same()
 
 
@@ -2409,10 +2342,19 @@ class TestGraphAndRename(TestCanvasReading):
         for record in workspace.records():
             by_kind.setdefault(record.get('kind'), []).append(record['key'])
         example_database = [key for key in by_kind['database'] if key not in ('legacy', 'cloud')]
-        # what the example did not make: a scope
+        # what the example did not make: a scope; a migration order planned by the plugin of the workspace (python runs
+        # its code itself, Rust asks the plugin's host: the Rust graph draws what its instance holds, and renames it by its path)
         scope = both('scope/create', {'holder': 'cloud', 'type': 'table', 'name': 'Members', 'itemList': ['new_member', 'new_area']})['data']['scope']
         both('scope/create', {'holder': self.one, 'type': 'table', 'name': 'Of the plan', 'itemList': ['new_member']})
+        planning = {'kind': 'mig-order-planning', 'id': 'mig-order-planning'}
         self.graphs()
+        scan = next(one['ref'] for one in self.python('item/find', {'type': 'dmt.table-scan/1'})['data']['itemList'] if one['ref']['resource']['id'] == 'cloud')
+        order = both('action/run', {'resource': planning, 'action': 'plan', 'input': {'scan': scan}, 'param': {'name': 'All of cloud'}})['data']['execution']['outputList'][0]['ref']['item']
+        both('action/run', {'resource': planning, 'action': 'plan', 'input': {'scan': scan, 'scope': {'resource': {'kind': 'database', 'id': 'cloud'}, 'item': f'scope.{scope["id"]}'}}})
+        self.graphs()
+        both('check-input/graph', {})
+        self.one_api(planning, order, scope)
+        self.one_api_write(planning, order, scope, scan)
         both('api/system/list', {})
         both('message/action/list', {})
         both('etl/op/list', {})
@@ -2425,10 +2367,13 @@ class TestGraphAndRename(TestCanvasReading):
         for path in ('/connection/legacy-local', '/database/cloud', f'/pool/{by_kind["pool"][0]}', f'/database/cloud/canvas/{canvas.split(".", 2)[2]}',
                      f'/database/cloud/scope/{scope["id"]}', f'/mig-plan/{mig_plan}', f'/mig-exec/{by_kind["mig-exec"][0]}',
                      f'/diagram/{by_kind["diagram"][0]}', f'/check/plan/{self.one}', f'/check/exec/{by_kind["check-exec"][0]}', f'/check/plan/{self.three}/table/nothing',
-                     '/api/local', '/nothing/at/all', '/check-input/plugin/query/x', f'/mig-plan/{mig_plan}/table/nothing', '/database/nobody'):
+                     '/api/local', '/nothing/at/all', '/check-input/plugin/query/x', f'/mig-plan/{mig_plan}/table/nothing', '/database/nobody',
+                     f'/plugin/mig-order-planning/order/{order}', f'/check/plugin/mig-order-planning/order/{order}', '/plugin/mig-order-planning/order/nothing',
+                     '/plugin/mig-order-planning/order/NO', '/plugin/mig-order-planning', '/plugin/mig-order-planning/nothing/x', '/plugin/nothing/order/x'):
             both('resource/rename', {'path': path, 'name': f' Renamed {path.count("/")} '})
         both('resource/rename', {'path': '/connection/legacy-local', 'name': '  '})
         self.graphs()
+        self.plugin_files_same()
         # messages sent to resources
         for kind, target, param in (('connection.test', '/connection/legacy-local', {}), ('connection.test', '/database/cloud', {}), ('nothing', '/connection/legacy-local', {}),
                                     ('pool.test', f'/pool/{by_kind["pool"][0]}', {}), ('database.scan', f'/database/{example_database[0]}', {'action': 'scan-table-list'}),
@@ -2440,7 +2385,170 @@ class TestGraphAndRename(TestCanvasReading):
         both('connection/test', {'id': 'nobody'})
         both('message/list', {})
         self.graphs()
+        # what was done on a connection, a pool, a database: the requests of Activity sent to each
+        for resource in ({'kind': 'connection', 'id': 'legacy-local'}, {'kind': 'pool', 'id': by_kind['pool'][0]}, {'kind': 'database', 'id': 'cloud'}, {'kind': 'database', 'id': example_database[0]}):
+            both('execution/list', {'resource': resource})
+        both('item/list', {'resource': {'kind': 'database', 'id': 'cloud'}})
         self.files_same()
+
+    def both_with(self, name: str, param: dict, change=None, rust_param: dict = None):
+        """a call to each, what both answer changed alike before they are held equal (a text read as what it says,
+        bytes put aside); rust_param: what Rust is given instead, naming what it made itself"""
+        change = change or (lambda answer: answer)
+        one = self.python(name, param)
+        two = self.rust(name, rust_param if rust_param is not None else self.rust_param(param))
+        python_said = self.made_aliased(normalized(self.said(change(one), {}, self.example.root)), self.made_python)
+        rust_said = self.made_aliased(normalized(self.said(change(two), {}, self.rust_root)), self.made_rust)
+        if python_said != rust_said and os.environ.get('DMT_PARITY_DUMP'):
+            for side, said in (('python', python_said), ('rust', rust_said)):
+                with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}.json'), 'w', encoding='utf-8') as f:
+                    json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
+        self.assertEqual(python_said, rust_said, f'{name} {param}')
+        return one, two
+
+    def one_api_write(self, planning: dict, order: str, scope: dict, scan: dict):
+        """the one api, the part that writes: Rust resolves what a plugin takes and asks the plugin's host, python
+        runs the plugin's code itself; the answers and what the instance keeps the same"""
+        import base64
+        import io
+        import zipfile
+        both, both_with = self.both, self.both_with
+        database = {'kind': 'database', 'id': 'cloud'}
+        order_ref = {'resource': planning, 'item': order}
+        scope_ref = {'resource': database, 'item': f'scope.{scope["id"]}'}
+        # an item written as a file: answered as its text, read as what it says
+        def text_read(answer):
+            data = answer.get('data') or {}
+            return {**answer, 'data': {**data, 'text': json.loads(data['text'])}} if 'text' in data else answer
+        python_file, rust_file = both_with('item/file', {'resource': planning, 'item': order}, text_read)
+        both('item/file', {'resource': planning, 'item': 'nothing'})
+        both('item/file', {'resource': database, 'item': 'nothing'})
+        out = tempfile.mkdtemp(prefix='dmt-one-api-')
+        self.addCleanup(shutil.rmtree, out, True)
+        side_dir = {side: os.path.join(out, side) for side in ('python', 'rust')}
+        def out_put_aside(answer):
+            return json.loads(json.dumps(answer).replace(side_dir['python'], '<out>').replace(side_dir['rust'], '<out>'))
+        both_with('item/file', {'resource': planning, 'item': order, 'to': os.path.join(side_dir['python'], 'order.json')}, out_put_aside,
+                  rust_param=self.rust_param({'resource': planning, 'item': order, 'to': os.path.join(side_dir['rust'], 'order.json')}))
+        with open(os.path.join(side_dir['python'], 'order.json'), encoding='utf-8') as f:
+            python_written = json.load(f)
+        with open(os.path.join(side_dir['rust'], 'order.json'), encoding='utf-8') as f:
+            rust_written = json.load(f)
+        self.assertEqual(self.made_aliased(normalized(python_written), self.made_python), self.made_aliased(normalized(rust_written), self.made_rust))
+        # loaded again: as the file of an item (by its path, by its text), as its data alone saying its type, as YAML
+        python_text, rust_text = python_file['data']['text'], rust_file['data']['text']
+        loaded = both_with('item/load', {'resource': planning, 'text': python_text}, rust_param=self.rust_param({'resource': planning, 'text': rust_text}))[0]['data']['item']['id']
+        both_with('item/load', {'resource': planning, 'file': os.path.join(side_dir['python'], 'order.json')}, out_put_aside,
+                  rust_param=self.rust_param({'resource': planning, 'file': os.path.join(side_dir['rust'], 'order.json')}))
+        data = json.loads(python_text)['data']
+        both('item/load', {'resource': planning, 'text': json.dumps(data), 'name': 'the order.json'})
+        both('item/load', {'resource': planning, 'text': json.dumps(data), 'name': 'typed.yaml', 'type': 'dmt.table-order/1'})
+        import yaml
+        both('item/load', {'resource': planning, 'text': yaml.safe_dump(data, allow_unicode=True), 'name': '.hidden'})
+        # refused: nothing to read, what does not read, what holds no type it loads, what fails its type, a kind loading nothing
+        for param in ({}, {'text': '{ not json'}, {'text': 'a: [b'}, {'file': '/nothing/at/all.json'}, {'text': '{"format": "dmt.nothing/1"}', 'name': 'n.json'},
+                      {'text': '[1, 2]'}, {'text': json.dumps(data), 'type': 'dmt.nothing/1'}, {'text': json.dumps({**data, 'levelList': 'x'}), 'type': 'dmt.table-order/1'},
+                      {'text': json.dumps({'format': 'dmt.table-order/1'})}, {'text': ''}):
+            # what a parser says of a text it does not read is its own
+            for resource in (planning, database):
+                both_with('item/load', {'resource': resource, **param}, lambda answer: {**answer, 'message': re.sub(r'does not read: .*', 'does not read: <why>', answer['message'], flags=re.S)})
+        both('item/list', {'resource': planning})
+        self.plugin_files_same()
+        # renamed, removed
+        both('item/rename', {'resource': planning, 'item': loaded, 'name': ' Loaded again '})
+        both('item/rename', {'resource': planning, 'item': 'nothing', 'name': 'x'})
+        both('item/rename', {'resource': database, 'item': 'table-list', 'name': 'x'})
+        both('item/remove', {'resource': planning, 'item': loaded})
+        both('item/remove', {'resource': planning, 'item': loaded})
+        both('item/remove', {'resource': database, 'item': 'table-list'})
+        # an action run as each refuses it: no such action, its parameters, what it takes
+        for param in ({'action': 'nothing'}, {'action': 'plan', 'param': {'name': 3}}, {'action': 'plan', 'param': {'other': 1}}, {'action': 'plan'},
+                      {'action': 'plan', 'input': {'scan': scan, 'other': scan}}, {'action': 'plan', 'input': {'scan': {**scan, 'item': 'nothing'}}},
+                      {'action': 'plan', 'input': {'scan': 'x'}}, {'action': 'plan', 'input': {'scan': scope_ref}},
+                      {'action': 'plan', 'input': {'scan': scan, 'scope': [scope_ref, scope_ref]}}, {'action': 'plan', 'input': {'scan': {'resource': {'kind': 'database', 'id': 'nobody'}, 'item': 'x'}}},
+                      {'action': 'plan', 'input': {'scan': [scan, scan], 'scope': scope_ref}, 'param': {'name': 'Twice'}}, {'action': 'plan', 'input': {'scan': scan, 'scope': {**scope_ref, 'part': '/nothing'}}}):
+            both('action/run', {'resource': planning, **param})
+        both('action/run', {'resource': database, 'action': 'scan'})
+        # an execution removed: what it gave stays, saying it is gone
+        execution = self.python('execution/list', {'resource': planning})['data']['executionList'][0]['id']
+        both('execution/remove', {'resource': planning, 'execution': execution})
+        both('execution/remove', {'resource': planning, 'execution': execution})
+        for resource in (database, {'kind': 'connection', 'id': 'cloud-local'}, {'kind': 'pool', 'id': 'nobody'}):
+            both('execution/remove', {'resource': resource, 'execution': 'x'})
+        both('execution/list', {'resource': planning})
+        both('item/list', {'resource': planning})
+        # a special export written: answered as base64, or into a file or a folder; refused as each refuses it
+        def bytes_put_aside(answer):
+            """the bytes of a workbook, and so its size, differ by when it was written"""
+            data = answer.get('data') or {}
+            if not isinstance(data, dict):
+                return answer
+            record = data.get('record')
+            return {**answer, 'data': {**{key: ('<bytes>' if key in ('base64', 'size') else one) for key, one in data.items()},
+                                       **({'record': {**record, 'size': '<bytes>'}} if isinstance(record, dict) else {})}}
+        python_export, rust_export = both_with('export/run', {'resource': planning, 'export': 'workbook', 'item': order_ref, 'param': {'language': 'ja'}}, bytes_put_aside)
+        def sheets(answer, made: dict):
+            """the sheets of the workbook, the times it says (when the order was planned) put aside"""
+            with zipfile.ZipFile(io.BytesIO(base64.b64decode(answer['data']['base64']))) as pack:
+                said = {name: re.sub(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?([+-]\d\d:\d\d|Z)?', '<time>', pack.read(name).decode('utf-8', 'replace'))
+                        for name in pack.namelist() if not name.startswith('docProps/')}
+            return self.made_aliased(said, made)
+        self.assertEqual(sheets(python_export, self.made_python), sheets(rust_export, self.made_rust))
+        for to in ('', 'named.xlsx'):
+            both_with('export/run', {'resource': planning, 'export': 'workbook', 'item': order_ref, 'to': os.path.join(side_dir['python'], to)}, lambda answer: bytes_put_aside(out_put_aside(answer)),
+                      rust_param=self.rust_param({'resource': planning, 'export': 'workbook', 'item': order_ref, 'to': os.path.join(side_dir['rust'], to)}))
+        self.assertEqual(sorted(os.listdir(side_dir['python'])), sorted(os.listdir(side_dir['rust'])))
+        for param in ({'export': 'nothing', 'item': order_ref}, {'export': 'workbook', 'item': scan}, {'export': 'workbook', 'item': order_ref, 'param': {'language': 'fr'}},
+                      {'export': 'workbook', 'item': {'resource': planning, 'item': 'nothing'}}, {'export': 'workbook', 'item': 'x'}, {'export': 'workbook', 'item': order_ref, 'input': {'scope': scope_ref}}):
+            both('export/run', {'resource': planning, **param})
+        both('export/run', {'resource': database, 'export': 'x', 'item': order_ref})
+        def size_put_aside(value):
+            if isinstance(value, dict):
+                return {key: '<bytes>' if key == 'size' and isinstance(one, int) else size_put_aside(one) for key, one in value.items()}
+            return [size_put_aside(one) for one in value] if isinstance(value, list) else value
+        both_with('export/record/list', {'resource': planning}, size_put_aside)
+        self.plugin_files_same()
+
+    def one_api(self, planning: dict, order: str, scope: dict):
+        """the one api every kind answers, the part that reads"""
+        both = self.both
+        both('kind/list', {})
+        both('resource/list', {})
+        for kind in ('database', 'mig-order-planning', 'nothing'):
+            both('resource/list', {'kind': kind})
+        for type_ref in ('dmt.table-scan/1', 'dmt.canvas/1', 'dmt.option-set-scan/1', 'dmt.table-scope/1', 'dmt.schema/1', 'dmt.table-order/1', 'dmt.nothing/1'):
+            both('item/find', {'type': type_ref})
+        database = {'kind': 'database', 'id': 'cloud'}
+        for resource in (database, planning, {'kind': 'connection', 'id': 'cloud-local'}, {'kind': 'pool', 'id': 'nobody'}, {'kind': 'nothing', 'id': 'x'}, {'id': 'x'}, {'kind': 'mig-order-planning', 'id': 'other'}):
+            both('item/list', {'resource': resource})
+            both('action/list', {'resource': resource})
+            both('execution/list', {'resource': resource})
+            both('export/record/list', {'resource': resource})
+        both('item/list', {'resource': database, 'type': 'dmt.table-scope/1'})
+        both('item/list', {'resource': planning, 'type': 'dmt.table-order/1'})
+        canvas = next(one['id'] for one in self.python('item/list', {'resource': database, 'type': 'dmt.table-scan/1'})['data']['itemList'])
+        for item in (canvas, f'scope.{scope["id"]}', 'table-list', 'nothing'):
+            both('item/get', {'resource': database, 'item': item})
+            both('item/read', {'resource': database, 'item': item})
+        both('item/read', {'resource': database, 'item': canvas, 'part': '/schema'})
+        both('item/read', {'resource': database, 'item': canvas, 'part': '/nothing'})
+        both('item/get', {'resource': planning, 'item': order})
+        both('item/read', {'resource': planning, 'item': order, 'part': '/result/count'})
+        both('item/get', {'resource': planning, 'item': 'nothing'})
+        execution = self.python('execution/list', {'resource': planning})['data']['executionList'][0]['id']
+        both('execution/get', {'resource': planning, 'execution': execution})
+        both('execution/get', {'resource': planning, 'execution': 'nothing'})
+        for type_ref in ('', 'dmt.table-order/1', 'dmt.option-set-scan/1', 'dmt.canvas/1'):
+            both('export/list', {'type': type_ref} if type_ref else {})
+
+    def plugin_files_same(self):
+        def said(root: str):
+            # a special export of a workbook: its size differs by when it was written
+            return {path: {**one, 'data': {**one['data'], 'size': '<bytes>'}} if '/export/' in path.replace(os.sep, '/') and isinstance(one.get('data'), dict) and 'size' in one['data'] else one
+                    for path, one in plugin_files(root).items()}
+        python = self.made_aliased(normalized(self.said(said(self.example.root), {}, self.example.root)), self.made_python)
+        rust = self.made_aliased(normalized(self.said(said(self.rust_root), {}, self.rust_root)), self.made_rust)
+        self.assertEqual(python, rust)
 
 
 class TestPack(TestGraphAndRename):
@@ -2556,6 +2664,22 @@ class TestPack(TestGraphAndRename):
             f.write(data)
         both('pack/inspect', {'path': legacy})
         both('pack/import', {'path': legacy})
+        # a file of a database written before the migration orders were a plugin's: its orders loaded by the plugin (Rust
+        # passes the import on), a broken one said; opened as External, they are left out
+        # (of cloud: what it holds was made before the copy, so the file names the same in both)
+        pack = pack_build(Project(self.example.root), 'cloud')
+        result = {'tableList': [], 'groupList': [], 'levelList': [], 'edgeList': [], 'externalList': [], 'count': {'table': 0}, 'isOrdered': True}
+        pack['itemList'] += [{'part': '.table-order.o1', 'kind': 'table-order', 'name': 'Of before', 'lang': 'json', 'pathList': [],
+                              'data': {'format': 'dmt.table-order/1', 'name': 'Of before', 'time': '2026-12-01T10:00:00+09:00', 'from': {'kind': 'active'}, 'scope': None, 'warningList': [], 'result': result}},
+                             {'part': '.table-order.o2', 'kind': 'table-order', 'name': 'Broken', 'lang': 'json', 'pathList': [], 'data': {'format': 'dmt.table-order/1'}}]
+        before = os.path.join(self.out, 'cloud-before.zip')
+        data, _kept = pack_bytes_build(pack, 'zip')
+        with open(before, 'wb') as f:
+            f.write(data)
+        both('pack/inspect', {'path': before})
+        both('pack/import', {'path': before})
+        both('item/list', {'resource': {'kind': 'mig-order-planning', 'id': 'mig-order-planning'}})
+        self.plugin_files_same()
         with open(legacy, 'wb') as f:
             f.write(b'format: nothing\n')
         both('pack/inspect', {'path': legacy})

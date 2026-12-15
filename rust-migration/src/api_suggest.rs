@@ -7,14 +7,13 @@ use serde_json::{Value, json};
 
 use dmt_base::error::{Result, invalid, not_found};
 use dmt_base::value::{list_at, py_str, text_of, truthy};
-use dmt_core::api::{ApiContext, ApiEntry, Registry, may, need, pass_on, text_param};
+use dmt_core::api::{ApiContext, ApiEntry, Registry, may, need, pass_on};
 use dmt_core::project::project_of;
 use dmt_core::plan::resolve::TableResolver;
 use dmt_core::resource::Store;
 use dmt_core::schema::reading_active;
 use dmt_core::suggest::{MATCH_SCORE_MIN, PAIR_SCORE_MIN, column_exclude_list, column_match, column_rank, suggest_list, table_pair, table_rank};
 
-use crate::order::TableOrderStore;
 use crate::reading::{Index, Known};
 
 macro_rules! entry {
@@ -30,10 +29,6 @@ pub fn api_register(registry: &mut Registry) {
         entry!("suggest/table/pair", "a target table for every source table of a set (tableList: those alone), one to one: [{ source, target | null, score, reasonList, candidateList }]", [need("source"), need("target"), may("tableList"), may("scoreMin")], api_table_pair),
         entry!("suggest/column/match", "the columns of a pair of tables matched one to one: { pairList, excludeList, unmatchedSourceList, unmatchedTargetList }; excludeList: the columns left out (logical or display names; not said: the config check.columnMatchExcludeList)", [need("source"), need("sourceTable"), need("target"), need("targetTable"), may("excludeList"), may("scoreMin")], api_column_match),
         entry!("suggest/column/rank", "given a column of a source table, the columns of a target table it most likely corresponds to, the likeliest first; takenList: target columns held against another column already", [need("source"), need("sourceTable"), need("column"), need("target"), need("targetTable"), may("limit"), may("takenList")], api_column_rank),
-        entry!("database/order/list", "the migration orders computed for a database, the latest first: each with what it was computed from and its counts", [need("id")], api_order_list),
-        entry!("database/order/run", "a migration order of tables computed and kept: from a scan result (canvas, at its head or a version) or the active reading, of every table or of those of a table scope ({ holder?, scope, groupList? })", [need("id"), may("canvas"), may("version"), may("scope"), may("name")], api_order_run),
-        entry!("database/order/get", "one migration order: what it was computed from, its tables in order, its groups (cycles with the lookups deferred), its levels, the lookups between its tables", [need("id"), need("order")], api_order_get),
-        entry!("database/order/remove", "a migration order removed", [need("id"), need("order")], api_order_remove),
     ];
     for entry in list {
         registry.add(entry);
@@ -154,41 +149,4 @@ fn api_column_rank(ctx: &ApiContext, param: &Value) -> Result<Value> {
     };
     let taken: Vec<String> = list_at(param, "takenList").iter().map(text_of).collect();
     Ok(json!({ "column": param["column"], "candidateList": column_rank(&found, &table_of(&target, &param["targetTable"], "target")?, limit_param(param, "limit", 12), &taken) }))
-}
-
-fn api_order_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
-    let store = store_of(ctx)?;
-    let orders = TableOrderStore::open(&store, &text_param(param, "id")?)?;
-    let canvas_list: Vec<Value> = orders
-        .known
-        .canvas_summary_list(&store)?
-        .into_iter()
-        .filter(|one| truthy(one.get("tableCount")))
-        .map(|one| json!({ "id": one["id"], "name": one["name"], "origin": one.get("origin").cloned().unwrap_or(Value::Null), "action": one.get("action").cloned().unwrap_or(Value::Null), "time": one.get("time").cloned().unwrap_or(Value::Null), "tableCount": one.get("tableCount").cloned().unwrap_or(Value::Null) }))
-        .collect();
-    Ok(json!({ "orderList": orders.list(&store)?, "canvasList": canvas_list }))
-}
-
-fn api_order_run(ctx: &ApiContext, param: &Value) -> Result<Value> {
-    let mut store = store_of(ctx)?;
-    let orders = TableOrderStore::open(&store, &text_param(param, "id")?)?;
-    let one = orders.run(&mut store, &text_param(param, "canvas")?, &text_param(param, "version")?, param.get("scope"), &text_param(param, "name")?)?;
-    let mut said = one.clone();
-    said["count"] = one["result"]["count"].clone();
-    said["isOrdered"] = one["result"]["isOrdered"].clone();
-    Ok(json!({ "order": TableOrderStore::summary_of(&said) }))
-}
-
-fn api_order_get(ctx: &ApiContext, param: &Value) -> Result<Value> {
-    let store = store_of(ctx)?;
-    let orders = TableOrderStore::open(&store, &text_param(param, "id")?)?;
-    let order = orders.get(&store, &text_param(param, "order")?)?;
-    Ok(json!({ "order": order, "database": { "id": orders.known.id, "name": orders.known.label(), "isExample": orders.known.is_example } }))
-}
-
-fn api_order_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
-    let mut store = store_of(ctx)?;
-    let order = text_param(param, "order")?;
-    TableOrderStore::open(&store, &text_param(param, "id")?)?.remove(&mut store, &order)?;
-    Ok(json!({ "removed": order }))
 }

@@ -72,24 +72,6 @@ typeList:
               from: { type: object, required: [holder, scope], properties: { holder: { type: string }, scope: { type: string } } }
               derive: { type: object, required: [scope, kind], properties: { scope: { type: string }, kind: { enum: [both, local, global] }, database: { type: string } } }
         isIncomingRefused: true
-      # The migration order of the tables of a database (doc/dmt_core_database.md#the-migration-order-of-tables):
-      # computed from a reading and, when said, a table scope; the groups of tables that look each other up
-      - id: table-order
-        label: テーブルの移行順序
-        content:
-          form: data
-          langList: [json]
-          schema:
-            type: object
-            required: [format, name, from, result]
-            properties:
-              format: { const: dmt.table-order/1 }
-              name: { type: string }
-              from: { type: object }
-              scope: { type: [object, "null"] }
-              result: { type: object, required: [tableList, groupList, levelList, edgeList] }
-        pathPrefix: /database/
-        isIncomingRefused: true
       # The migration plan (doc/dmt_core_mig_plan.md): one document kept in versions, what should happen
       # between a source and a target database and how: its two database parameters, its own tables (each
       # copied in once, kept in versions, assumed to be in a parameter), its table maps (a table of the

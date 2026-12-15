@@ -6,6 +6,8 @@ edition.workspace = true
 
 [dependencies]
 dmt-base.workspace = true
+# the types of the items of resources (kind_declare.rs): the type system, general (types/README.md)
+type-system.workspace = true
 # packs written (file_pack.rs) and checked (a report exported says its integrity)
 dmt-pack.workspace = true
 # what a value is held against: the types that carry each other's values (suggest.rs)

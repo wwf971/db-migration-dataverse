@@ -30,14 +30,10 @@ const STATUS_LIST: [&str; 3] = ["ok", "error", "info"];
 
 /// the kinds of request there are, in the order python registers them: (kind, title, the kind of resource it
 /// is sent to). What each does is given by its tool (hook.rs, action_bind)
-pub const ACTION_LIST: [(&str, &str, &str); 7] = [
+pub const ACTION_LIST: [(&str, &str, &str); 3] = [
     ("connection.test", "Test the connection", "connection"),
     ("pool.test", "Test every connection of the pool", "pool"),
     ("database.scan", "Scan the database", "database"),
-    ("database.order", "Plan the migration order of the tables", "database"),
-    ("database.option-sets.export", "Export: option sets as Excel", "database"),
-    ("database.er.export", "Export: ER diagram as HTML", "database"),
-    ("database.order.export", "Export: migration order as Excel", "database"),
 ];
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {
@@ -127,19 +123,6 @@ fn api_message_action_list(_ctx: &ApiContext, _param: &Value) -> Result<Value> {
     Ok(json!({ "actionList": ACTION_LIST.iter().map(|(kind, title, target_kind)| json!({ "kind": kind, "title": title, "targetKind": target_kind })).collect::<Vec<_>>() }))
 }
 
-/// what the log keeps of what a request was sent, when that is large: the pictures of an export said by their ids
-fn param_logged(kind: &str, param: &Value) -> Value {
-    let Some(map) = param.as_object() else { return param.clone() };
-    if kind != "database.order.export" {
-        return param.clone();
-    }
-    let mut out: Map<String, Value> = map.iter().filter(|(key, _)| key.as_str() != "pictureList").map(|(key, value)| (key.clone(), value.clone())).collect();
-    if let Some(list) = map.get("pictureList").and_then(Value::as_array) {
-        out.insert("pictureList".into(), Value::Array(list.iter().filter(|one| one.is_object()).map(|one| one.get("id").cloned().unwrap_or(Value::Null)).collect()));
-    }
-    Value::Object(out)
-}
-
 /// a request sent to a resource, done, and answered: { request, reply }. An action no tool here does is
 /// python's: passed on before anything is kept
 fn api_message_send(ctx: &ApiContext, param: &Value) -> Result<Value> {
@@ -164,7 +147,7 @@ fn api_message_send(ctx: &ApiContext, param: &Value) -> Result<Value> {
     }
     let project = project_of(ctx.project_root.as_deref())?;
     let mut request = Map::new();
-    for (key, value) in [("role", json!("request")), ("kind", json!(kind)), ("target", json!(target)), ("title", json!(title)), ("param", param_logged(kind, &sent))] {
+    for (key, value) in [("role", json!("request")), ("kind", json!(kind)), ("target", json!(target)), ("title", json!(title)), ("param", sent.clone())] {
         request.insert(key.into(), value);
     }
     let request = message_append(&project, request)?;
@@ -198,11 +181,17 @@ fn api_message_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let project = project_of(ctx.project_root.as_deref())?;
     let (target, thread) = (text_param(param, "target")?, text_param(param, "thread")?);
     let limit = whole_number(param, "limit", 300)?.max(1) as usize;
+    Ok(json!({ "messageList": message_list(&project, &target, &thread, limit)? }))
+}
+
+/// the latest messages, oldest first: all, those sent to a resource (with what it holds: its path and the paths under
+/// it), or those of one thread ('' for none of either)
+pub fn message_list(project: &Project, target: &str, thread: &str, limit: usize) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     for line in line_list(&project)? {
         // a line cut by a process that died: the log goes on after it
         let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
-        if !thread.is_empty() && message.get("thread").and_then(Value::as_str) != Some(thread.as_str()) {
+        if !thread.is_empty() && message.get("thread").and_then(Value::as_str) != Some(thread) {
             continue;
         }
         let path = message.get("target").map(dmt_base::value::text_of).unwrap_or_default();
@@ -211,8 +200,8 @@ fn api_message_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
         }
         out.push(message);
     }
-    let start = out.len().saturating_sub(limit);
-    Ok(json!({ "messageList": out.split_off(start) }))
+    let start = out.len().saturating_sub(limit.max(1));
+    Ok(out.split_off(start))
 }
 
 /// something worth keeping that nobody asked for (or said under a thread)

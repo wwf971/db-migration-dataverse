@@ -161,6 +161,8 @@ pub fn check_graph(store: &mut Store) -> Result<Value> {
     }
     // the reports read from files: each says which execution it is of, and relates to nothing (no edge)
     node_list.extend(dmt_core::run::report_file::report_node_list(&crate::report::SPEC, store, ROOT_PATH, "Migration check execution reports")?);
+    // the plugins of the workspace, under the root of this tool (dmt_core::kind)
+    node_list.extend(dmt_core::kind::kind_graph(&store.project, ROOT_PATH, true));
     // an edge to a resource of another tool (a migration plan) is kept: whoever holds both graphs draws it
     Ok(json!({ "nodeList": node_list, "edgeList": edge_list }))
 }

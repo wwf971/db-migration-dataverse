@@ -387,6 +387,13 @@ class TestMigOrderPlanning(unittest.TestCase):
         self.assertEqual((order['source']['name'], order['source']['heldBy']['id'], order['source']['scanList'][0]['item'], order['scope']['item']), ('Scan: every table', placed['key'], 'canvas.c1', 'scope.s1'))
         # what a database is written as now carries no order
         self.assertFalse([one for one in pack_build(self.project, 'legacy')['itemList'] if one['part'].startswith('.table-order.')])
+        # a file opened as External is placed again each time it is read: such a part is left out there, never loaded twice
+        from dmt.file.file_import import pack_place
+        count = len(self.call('item/list', resource=PLUGIN, type=TYPE_ORDER)['itemList'])
+        placed = pack_place(self.project, {**pack, 'key': 'elsewhere'}, 'real', key='elsewhere')
+        self.assertNotIn('beforeList', placed)
+        self.assertEqual(len(self.call('item/list', resource=PLUGIN, type=TYPE_ORDER)['itemList']), count)
+        self.assertFalse([one for one in self.project.workspace.records() if '.table-order.' in one['key']])
 
 
 if __name__ == '__main__':

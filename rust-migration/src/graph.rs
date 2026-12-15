@@ -3,9 +3,9 @@
 //!
 //! ```text
 //! base_graph      what every tool working on databases stands on: the API systems, the connections and their
-//!                 pools, the databases with their canvases, scopes and migration orders (the migration check
-//!                 draws it under its own root)
-//! project_graph   project/graph: the migration's, with its plans, executions, reports read from files, diagrams
+//!                 pools, the databases with their canvases and scopes (the migration check draws it under its own root)
+//! project_graph   project/graph: the migration's, with its plans, executions, reports read from files, diagrams, and
+//!                 the plugins of the workspace (dmt_core::kind)
 //! ```
 
 use serde_json::{Map, Value, json};
@@ -17,11 +17,10 @@ use dmt_core::resource::Store;
 use dmt_core::run::instance::EARLIER_VERSION_TEXT;
 use dmt_core::scope::ScopeStore;
 
-use crate::order::TableOrderStore;
 use crate::reading::{KIND_TABLE_LIST, Known};
 
-/// what a resource holds one level down: /database/{id}/canvas/{id}, /database/{id}/scope/{id}, /database/{id}/order/{id}
-const HELD_KIND_LIST: [&str; 3] = ["canvas", "scope", "table-order"];
+/// what a resource holds one level down: /database/{id}/canvas/{id}, /database/{id}/scope/{id}
+const HELD_KIND_LIST: [&str; 2] = ["canvas", "scope"];
 
 /// a number of a value (None when it is not one), as python says it in a text
 fn number_of(value: Option<&Value>) -> usize {
@@ -162,23 +161,11 @@ pub fn base_graph(store: &mut Store, root: &str) -> Result<(Vec<Value>, Vec<Valu
             let text = [if origin == "action" { "scan".to_string() } else { String::new() }, count_text].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
             node(&mut node_list, &format!("/database/{id}/canvas/{}", text_at(canvas, "id")), "canvas", &name_or_id(canvas), &text, more(Vec::new(), { let mut all = mark.clone(); all.insert("origin".into(), origin); all }));
         }
-        // its scopes (sets of tables, sets of option sets) and the migration orders computed for it
+        // its scopes (sets of tables, sets of option sets)
         for scope in scope_node_list(store, &id)? {
             let mut said = mark.clone();
             said.insert("scopeType".into(), scope["scopeType"].clone());
             node(&mut node_list, text_at(&scope, "path"), "scope", text_at(&scope, "label"), text_at(&scope, "text"), said);
-        }
-        for order in TableOrderStore::open(store, &id)?.list(store)? {
-            let count = order.get("count").filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!({}));
-            let cycle = number_of(count.get("cycle"));
-            let text = [count_said(number_of(count.get("table")), "table", ""), if cycle > 0 { count_said(cycle, "cycle", "") } else { String::new() }]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let mut said = mark.clone();
-            said.insert("status".into(), json!(if cycle > 0 { "warning" } else { "" }));
-            node(&mut node_list, text_at(&order, "path"), "table-order", &name_or_id(&order), &text, said);
         }
     }
     Ok((node_list, edge_list))
@@ -305,6 +292,8 @@ pub fn project_graph(store: &mut Store) -> Result<Value> {
             edge_list.push(edge(&format!("/diagram/{id}"), &py_str(path), "explains"));
         }
     }
+    // the plugins of the workspace: each a node, with what it holds under it
+    node_list.extend(dmt_core::kind::kind_graph(&store.project, "/", true));
     let path_set: std::collections::HashSet<String> = node_list.iter().map(|one| text_of(&one["path"])).collect();
     edge_list.retain(|one| path_set.contains(text_at(one, "source")) && path_set.contains(text_at(one, "target")));
     Ok(json!({ "nodeList": node_list, "edgeList": edge_list }))

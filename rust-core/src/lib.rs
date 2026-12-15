@@ -68,6 +68,12 @@ pub mod home;
 pub mod hook;
 pub mod ids;
 pub mod isolation;
+pub mod kind;
+pub mod kind_declare;
+pub mod kind_find;
+pub mod kind_host;
+pub mod kind_resource;
+pub mod api_kind;
 pub mod message;
 pub mod pack_entry;
 pub mod plan;
@@ -98,5 +104,6 @@ pub fn api_register(registry: &mut api::Registry) {
     app_config::api_register(registry);
     rename::api_register(registry);
     data_folder::api_register(registry);
+    api_kind::api_register(registry);
 }
 pub use dmt_base::error;

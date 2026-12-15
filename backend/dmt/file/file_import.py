@@ -12,8 +12,10 @@ written into the run folder of its key in its data folder (run/{folder}/{key}/),
 
 **A part a kind of today keeps is loaded as an item of that kind** (doc/dmt_core_resource.md#what-was-there-before):
 a file of a database written before the migration orders were a plugin's carries them as parts; each is loaded
-into the plugin, saying the file, and never written under the database (dmt/kind/kind_before.py). One that does not
-read is said (beforeList of the answer), never an error of the import.
+into the plugin when the file is imported, saying the file, and never written under the database
+(dmt/kind/kind_before.py). One that does not read is said (beforeList of the answer), never an error of the import.
+A file opened as External is placed again each time it is read: there such a part is left out, and the file keeps
+it until it is saved.
 
 **The data folder of an import** is that of what it names (dmt/core/isolation.py folder_for): your data
 when it names nothing here, or names your data; an example instance when it names only resources of
@@ -70,9 +72,11 @@ def secret_carried(pack: dict) -> dict:
     return {key: value for key, value in said.items() if key in SECRET_KEY_LIST and value not in (None, '')}
 
 
-def pack_place(project, pack: dict, folder: str, key: Optional[str] = None) -> dict:
+def pack_place(project, pack: dict, folder: str, key: Optional[str] = None, is_before_loaded: bool = False) -> dict:
     """the items of a pack written into a data folder under key (key_for when not given), the main item
-    first: { key, kind, name, path, folder }. Every write passes the rule of the data folders"""
+    first: { key, kind, name, path, folder }. Every write passes the rule of the data folders. is_before_loaded:
+    a part a kind of today keeps is loaded as an item of it (an import); else it is left out (a file opened as
+    External, placed again each time it is read)"""
     workspace = project.workspace
     kind = str(pack['kind'])
     kind_declared(kind)
@@ -86,6 +90,8 @@ def pack_place(project, pack: dict, folder: str, key: Optional[str] = None) -> d
     for one in placed['itemList']:
         data = one.get('data')
         found = before_of(kind, one['part']) if one['part'] else None
+        if found and not is_before_loaded:
+            continue
         if found:
             # what a kind of today keeps: an item of it, saying this file
             said = {'file': {'name': placed.get('name') or key, 'kind': kind}, 'of': {'kind': kind, 'id': key, 'name': placed.get('name') or key}}
@@ -135,5 +141,5 @@ def pack_import(project, pack: dict) -> dict:
     folder = folder_for(project, [('key', one['key']) for one in need if one['isFound']], f'the {kind_declared(pack["kind"])["label"].lower()} {pack.get("name") or ""}'.strip())
     if folder.startswith('external/'):
         folder = 'real'
-    out = pack_place(project, pack, folder)
+    out = pack_place(project, pack, folder, is_before_loaded=True)
     return {**out, 'needList': need}

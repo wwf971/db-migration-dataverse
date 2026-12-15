@@ -15,7 +15,6 @@
 //! handler      the ten kinds of action as steps of the engine (mig_exec_handler.py)
 //! report       what an execution did, as a report and as a file (mig_report.py)
 //! diagram      diagrams held and imported, their sources (diagram.py)
-//! order        the migration order of tables (mig_table_order.py)
 //! graph        the resources as a graph: what every tool on databases stands on, and the migration's (graph.py)
 //! api_*        the apis: canvas, scope, suggest, plan, exec, diagram; graph (with what the migration gives the
 //!              core: its paths renamed, the message actions of a database, an option-set canvas adopted)
@@ -35,9 +34,9 @@ pub mod compile;
 pub mod diagram;
 pub mod exec;
 pub mod graph;
+pub mod kind_database;
 pub mod handler;
 pub mod map;
-pub mod order;
 pub mod plan;
 pub mod plan_map;
 pub mod reading;
@@ -49,6 +48,8 @@ use dmt_core::api::Registry;
 
 /// the apis of the tool, added to the registry of the backend
 pub fn api_register(registry: &mut Registry) {
+    // the database as a kind of resource of the framework (kind_database.rs)
+    kind_database::kind_register();
     api_canvas::api_register(registry);
     api_diagram::api_register(registry);
     api_exec::api_register(registry);

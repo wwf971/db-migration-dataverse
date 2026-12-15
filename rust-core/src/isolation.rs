@@ -104,8 +104,6 @@ pub fn references_of(kind: &str, data: &Value) -> Result<Vec<Ref>> {
         },
         // a scope is held by a database or a plan and lies in its folder; imported, it says where from
         "scope" => key_list(&[get("from").and_then(|from| from.get("holder"))]),
-        // a migration order names the canvas it was computed from and the holder of its scope
-        "table-order" => key_list(&[get("from").and_then(|from| from.get("item")), get("scope").and_then(|scope| scope.get("holder"))]),
         _ => return Err(invalid(format!("the kind {kind} declares nothing of what it names (REFERENCE_BY_KIND of dmt/core/isolation.py): every kind of the workspace object says it, so example data stays isolated"))),
     };
     Ok(if data.is_object() { out } else { Vec::new() })

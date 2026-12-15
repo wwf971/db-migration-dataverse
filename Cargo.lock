@@ -1030,6 +1030,7 @@ dependencies = [
  "reqwest",
  "serde_json",
  "sha1",
+ "type-system",
  "unicode-normalization",
  "windows-sys 0.61.2",
  "zip",
@@ -4795,6 +4796,15 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "type-system"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "serde_json",
+ "serde_yaml",
+]
 
 [[package]]
 name = "typed-path"

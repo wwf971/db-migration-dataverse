@@ -66,6 +66,7 @@ impl Serve {
     /// no window any more: the python backend ended, the registration and the leases gone
     pub fn stop(&self) {
         self.python_backend.lock().unwrap_or_else(|poison| poison.into_inner()).stop();
+        dmt_core::kind_host::host_stop_all();
         self.instance.stop();
     }
 }
@@ -81,7 +82,22 @@ pub fn serve_start(registry: Arc<Registry>, option: ServeOption) -> Result<Serve
     let instance_id = instance_id_new();
     let mut env_list = resource_env_list(&backend_dir);
     env_list.extend(option.env_list.iter().cloned());
-    let python_backend = python_backend_start(&PythonStart { data_dir: data_dir.clone(), backend_dir, project_root: option.project_root.clone(), instance_id: instance_id.clone(), env_list, status: option.status.clone() })?;
+    let python_backend = python_backend_start(&PythonStart {
+        data_dir: data_dir.clone(),
+        backend_dir: backend_dir.clone(),
+        project_root: option.project_root.clone(),
+        instance_id: instance_id.clone(),
+        env_list: env_list.clone(),
+        status: option.status.clone(),
+    })?;
+    // the hosts of the plugins (dmt_core::kind_host): the same python, in the same environment as the backend
+    let mut host_env_list = vec![
+        ("DMT_DATA_DIR".to_string(), data_dir.to_string_lossy().into_owned()),
+        ("DMT_INSTANCE_ID".to_string(), instance_id.clone()),
+        ("DMT_INSTANCE_PID".to_string(), std::process::id().to_string()),
+    ];
+    host_env_list.extend(env_list);
+    dmt_core::kind_host::host_start_set(dmt_core::kind_host::HostStart { command: python_backend.python.command.clone(), arg_list: python_backend.python.args.clone(), backend_dir, env_list: host_env_list });
     let host = if option.host.is_empty() { "127.0.0.1".to_string() } else { option.host.clone() };
     let listener = TcpListener::bind((host.as_str(), option.port)).map_err(|error| format!("{host}:{} cannot be listened on: {error}", option.port))?;
     let port = listener.local_addr().map_err(|error| error.to_string())?.port();

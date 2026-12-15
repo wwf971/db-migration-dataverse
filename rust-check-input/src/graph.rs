@@ -115,8 +115,19 @@ pub fn input_graph(store: &InputStore, core: &mut Store) -> Result<Value> {
     let (base_node, base_edge) = dmt_migration::graph::base_graph(core, ROOT_PATH)?;
     node_list.extend(base_node.into_iter().filter(|one| one["kind"] != "api"));
     edge_list.extend(base_edge.into_iter().filter(|one| !text_at(one, "target").starts_with("/api/")));
-    let (plugin_node, plugin_edge) = crate::plugin::plugin_graph(core)?;
+    let (mut plugin_node, plugin_edge) = crate::plugin::plugin_graph(core)?;
+    // and the plugins of the framework (dmt_core::kind), the workspace's: under the same node Plugins
+    let kind_node = dmt_core::kind::kind_graph(&core.project, ROOT_PATH, false);
+    let count_of = |path: &str, list: &[Value]| list.iter().filter(|one| text_at(one, "parent") == path).count();
+    for index in 0..plugin_node.len() {
+        if text_at(&plugin_node[index], "kind") == dmt_core::kind::KIND_LIST {
+            let path = text_at(&plugin_node[index], "path").to_string();
+            let count = count_of(&path, &plugin_node) + count_of(&path, &kind_node);
+            plugin_node[index]["text"] = json!(format!("{count} plugin{}", if count == 1 { "" } else { "s" }));
+        }
+    }
     node_list.extend(plugin_node);
+    node_list.extend(kind_node);
     edge_list.extend(plugin_edge);
     let mut seen: Vec<(String, String, String)> = Vec::new();
     edge_list.retain(|one| {

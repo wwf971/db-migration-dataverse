@@ -84,12 +84,12 @@ const BASE: FileKind = FileKind {
 pub const FILE_KIND: [FileKind; 9] = [
     FileKind { kind: "connection", label: "Connection", path_prefix: Some("/connection/"), secret_key_list: &crate::resource::SECRET_KEY_LIST, ..BASE },
     FileKind { kind: "pool", label: "Connection pool", path_prefix: Some("/pool/"), ..BASE },
-    // a database with its active reading: the heads of its name lists and canvases, its scopes and migration orders
+    // a database with its active reading: the heads of its name lists and canvases, and its scopes
     FileKind {
         kind: "database",
         label: "Database",
         path_prefix: Some("/database/"),
-        part_list: &[".table-list", ".choice-list", ".canvas.*", ".scope.*", ".table-order.*"],
+        part_list: &[".table-list", ".choice-list", ".canvas.*", ".scope.*"],
         container: "zip",
         ..BASE
     },

@@ -1,7 +1,8 @@
 //! A resource given another name (`dmt/core/resource_rename.py`, doc/dmt_impl_project.md#renaming): one way for
 //! every kind, by its path. A name is for people: the id of a resource and its path never change, so nothing
 //! naming it has to follow. The kinds of the core are renamed here (a connection, a database, a pool, a scope of
-//! any holder); those of a tool by the tool (hook.rs, rename_add), a thing of a plugin by the tool holding it.
+//! any holder, an item of a plugin of the framework: kind.rs); those of a tool by the tool (hook.rs, rename_add), a
+//! thing of a plugin of the mechanism by the tool holding it.
 
 use serde_json::{Map, Value, json};
 
@@ -34,6 +35,11 @@ fn api_resource_rename(ctx: &ApiContext, param: &Value) -> Result<Value> {
     }
     let part: Vec<String> = path.split('/').filter(|one| !one.is_empty()).map(str::to_string).collect();
     let said = format!("/{}", part.join("/"));
+    // an item of a plugin of the framework: the name of its record (kind.rs)
+    if crate::kind::kind_path_parse(&said).is_some() {
+        crate::kind::kind_rename(&project_of(ctx.project_root.as_deref())?, &said, &name)?;
+        return Ok(json!({ "path": said, "name": name }));
+    }
     // a thing of a plugin, or an instance of one: the plugin's to rename, through the tool holding it
     if part.len() > 2 && PLUGIN_ROOT_LIST.iter().any(|root| said == *root || said.starts_with(&format!("{root}/"))) {
         for rename in crate::hook::rename_list() {

@@ -1,4 +1,4 @@
-<!-- The type system (types/: python/ built, rust/ to come, case/ the cases both run): what a type is and how it is declared (one file a version), what an item of it must hold (a schema, checks given by code), how data says its type, the types a type is made of and how one type is given where another is asked for, a type narrowed by a condition, versions and what each version still reads, the check of a value (problems, never an exception), the set of types of a program, the same functions in each language held together by shared cases, what it is not. General: it knows nothing of the program using it. -->
+<!-- The type system (types/: python/ and rust/ built, case/ the cases both run): what a type is and how it is declared (one file a version), what an item of it must hold (a schema, checks given by code), how data says its type, the types a type is made of and how one type is given where another is asked for, a type narrowed by a condition, versions and what each version still reads, the check of a value (problems, never an exception), the set of types of a program, the same functions in each language held together by shared cases, what it is not. General: it knows nothing of the program using it. -->
 
 # The type system
 
@@ -222,11 +222,11 @@ Nothing is global: a program makes its set, and gives it to what needs it.
 types/
   README.md          this document
   python/            the package type_system (python 3.8, no dependency but a YAML reader), its tests
-  rust/              the crate type-system (to come)
+  rust/              the crate type-system (serde_json values, YAML read by serde_yaml, a pattern by fancy-regex), its tests
   case/              cases both run: declarations, a value, a question, the answer expected (case/README.md)
 ```
 
-**The two implementations are held together by the cases**, not by reading each other: each case is a file (declarations, a value, a question, the answer), and the tests of each language run every one. A question a case does not hold is added as a case before it is answered in code.
+**The two implementations are held together by the cases**, not by reading each other (run: `cd types/python && python3 -m unittest discover -s tests -t .`; `cargo test -p type-system`): each case is a file (declarations, a value, a question, the answer), and the tests of each language run every one. A question a case does not hold is added as a case before it is answered in code.
 
 | function | answers |
 | --- | --- |
@@ -249,9 +249,11 @@ types/
 
 | part | python (`python/type_system/`) | Rust (`rust/`) |
 | --- | --- | --- |
-| declarations read, the schema, the type set | built | not yet |
-| check of a value, checks given by code | built (a folder is declared and not checked file by file yet) | not yet |
-| made of, reach, parts | built | not yet |
-| narrowed types | built | not yet |
-| versions, upgrades, given where asked | built | not yet |
-| the cases (`case/`, [case/README.md](case/README.md)) | run: `cd types/python && python3 -m unittest discover -s tests -t .` | not yet |
+| declarations read, the schema, the type set | built | built |
+| check of a value, checks given by code | built (a folder is declared and not checked file by file yet) | built (the same) |
+| made of, reach, parts | built | built |
+| narrowed types | built | built |
+| versions, upgrades, given where asked | built | built |
+| the cases (`case/`, [case/README.md](case/README.md)) | run: `cd types/python && python3 -m unittest discover -s tests -t .` | run: `cargo test -p type-system` (`rust/tests/case.rs`) |
+
+Where the two can part, beyond the cases: a YAML file is read as YAML 1.1 by python (PyYAML: `yes` is true) and as YAML 1.2 by Rust (serde_yaml: `yes` is a text), so a declaration says `true` and `false`; a `pattern` is read by python's `re` and by fancy-regex, which agree on the patterns declarations use; a number in a message is said as python says it for the numbers a schema holds (3, 2.5, 2.0), not for every float.

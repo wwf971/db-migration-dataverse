@@ -768,6 +768,8 @@ pub fn pack_import(store: &mut InputStore, pack: &PackRead, on_conflict: &str, p
     if taken.is_empty() && carried.is_empty() {
         return Err(invalid("nothing of the pack was chosen"));
     }
+    // what a plugin keeps now, carried by a resource written before (python loads it), before anything is written
+    dmt_core::pack_entry::before_part_pass(&carried)?;
     // a name given here is the name the others taken in name it by
     for index in 0..taken.len() {
         let said = name_by.iter().find(|(key, _)| *key == input_id(&taken[index])).map(|(_, value)| value.clone());

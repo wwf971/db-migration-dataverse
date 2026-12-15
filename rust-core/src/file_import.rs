@@ -98,6 +98,11 @@ pub fn pack_place(store: &mut Store, pack: &Pack, folder: &str, key: Option<&str
     let draft = draft_of(&kind);
     for one in placed.item_list() {
         let part = one.get("part").map(text_of).unwrap_or_default();
+        // what a plugin keeps now, carried by a file written before it was made: loaded by the plugin on an import
+        // (passed on before anything is written: pack_entry::before_part_pass), left out of a file opened as External
+        if !part.is_empty() && crate::kind::before_of(&kind, &part).is_some() {
+            continue;
+        }
         let mut data = one.get("data").cloned().unwrap_or(Value::Null);
         if !draft.is_empty() && part == draft && data.is_object() {
             // a draft is made on the version read: here the head the main item has now

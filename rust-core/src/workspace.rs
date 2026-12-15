@@ -172,6 +172,14 @@ fn write_said() {
     WRITE_COUNT.fetch_add(1, Ordering::SeqCst);
 }
 
+/// a write of the workspace about to be made by another process for this one (the host of a plugin: python's
+/// write_guard of kind_store.py): the lease of this window asked, as every write here asks it, and the write counted
+pub fn write_guard() -> Result<()> {
+    drop(react_doc_core::lock::write_begin().map_err(core_error)?);
+    write_said();
+    Ok(())
+}
+
 /// the text an item of data is written as: YAML as python dumps it, or JSON as python dumps it
 pub fn text_of(data: &Value, lang: &str) -> String {
     if lang == "json" { dmt_base::json_text::json_text(data, Some(1), false) + "\n" } else { dmt_base::yaml_dump::yaml_dump(data) }

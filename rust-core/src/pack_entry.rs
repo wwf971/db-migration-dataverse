@@ -331,6 +331,20 @@ pub fn resource_entry_state(store: &Store, entry: &Carried, tools: Option<&[Stri
 /// resource here is never replaced by a pack, which is said. A scope is copied into the holder named, else into
 /// what held it
 #[allow(clippy::too_many_arguments)]
+/// a pack written before a plugin was made carries parts the plugin keeps now (the migration orders the file of a
+/// database carried: dmt_core::kind before_of): loading them is the plugin's, so the import is passed on to python
+/// before anything of it is written
+pub fn before_part_pass(entry_list: &[Carried]) -> Result<()> {
+    for one in entry_list {
+        if let Some(pack) = &one.pack {
+            if !crate::kind::before_part_list(&pack.kind(), &pack.item_list()).is_empty() {
+                return Err(crate::api::pass_on(format!("{} carries what a plugin keeps now: the plugin loads it", one.name())));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn resource_entry_import(
     store: &mut Store,
     entry_list: &[Carried],
@@ -342,6 +356,7 @@ pub fn resource_entry_import(
     holder: &str,
     file_name: &str,
 ) -> Result<(Vec<Value>, Vec<(String, String)>)> {
+    before_part_pass(entry_list)?;
     let carried: Vec<String> = entry_list.iter().map(Carried::id).collect();
     let mut key_after: Vec<(String, String)> = Vec::new();
     let mut out: Vec<Value> = Vec::new();

@@ -8,7 +8,7 @@
 //! medium_plan_decide     what a person decided in the migration plan beyond what the names told
 //! medium_after_migration what both sides went through after the migration, before it is checked
 //! medium_check_create    the check of every migrated table, run
-//! medium_scope_create    a scope of the lease business with its groups, the migration order of the tables
+//! medium_scope_create    a scope of the lease business with its groups
 //! build                  an instance
 //! ```
 
@@ -988,8 +988,9 @@ const SCOPE_GROUP_LIST: [(&str, &str, &[&str]); 2] = [
     ("Leases", "A lease and what follows it: its lines, invoices, payments, documents", &["new_unit", "new_lease", "new_leaseline", "new_invoice", "new_payment", "new_document"]),
 ];
 
-/// A table scope of the source database with two groups, the option sets its tables use derived from it, and the
-/// migration order of every table read and of the scope
+/// A table scope of the source database with two groups and the option sets its tables use derived from it. (A
+/// migration order is planned by a person, in Migration order planning: what a plugin keeps is the workspace's, and no
+/// part of an example instance)
 fn medium_scope_create(b: &mut ExampleBuild, database_id: &str) -> Result<()> {
     use dmt_core::scope::{scope_create, scope_derive, scope_group_create};
     let name_of = |logical: &str| table_list().iter().find(|one| one.logical == logical).map(|one| one.name).unwrap_or("");
@@ -1008,23 +1009,9 @@ fn medium_scope_create(b: &mut ExampleBuild, database_id: &str) -> Result<()> {
         scope_group_create(&mut b.store()?, database_id, &sid, name, description, Some(&Value::Array(item_list)))?;
     }
     let derived = scope_derive(&mut b.store()?, database_id, &sid, Some(&json!("both")), "", &b.name("lease business: option sets"), "", None)?;
-    let mut store = b.store()?;
-    let orders = dmt_migration::order::TableOrderStore::open(&store, database_id)?;
-    let whole = orders.run(&mut store, "", "", None, &b.name("order of every table"))?;
-    let mut store = b.store()?;
-    orders.run(&mut store, "", "", Some(&json!({ "scope": sid })), &b.name("order of the lease business"))?;
     b.out.insert("scope".into(), json!(sid));
-    b.out.insert("tableOrder".into(), whole["id"].clone());
-    let count = &whole["result"]["count"];
     let table_count: usize = SCOPE_GROUP_LIST.iter().map(|one| one.2.len()).sum::<usize>() - 1;
-    let said = format!(
-        "{sid}: {table_count} tables of concern in {} groups, {} option sets derived; the migration order of {} tables: {} levels, {} cycle",
-        SCOPE_GROUP_LIST.len(),
-        text_of(&derived["itemCount"]),
-        text_of(&count["table"]),
-        text_of(&count["level"]),
-        text_of(&count["cycle"])
-    );
+    let said = format!("{sid}: {table_count} tables of concern in {} groups, {} option sets derived", SCOPE_GROUP_LIST.len(), text_of(&derived["itemCount"]));
     b.step("scope", &said);
     Ok(())
 }
