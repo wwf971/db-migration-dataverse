@@ -70,10 +70,10 @@ def api_tree(ctx, toolList: Optional[List[str]] = None) -> dict:
     return main_tree(ctx.project, toolList)
 
 
-@api('pack/export', 'resources written as one pack (a zip): exactly those of entryList ([{ type: resource, kind, id, name? }]), in that order, each under the name given; isLocked: the pack locked (the hash of every file kept in it, never changed again). To a path, or into the export folder for a browser to download (pack/download)')
+@api('pack/export', 'resources written as one pack (a zip): exactly those of entryList ([{ type: resource, kind, id, name? }]), in that order, each under the name given; isLocked: the pack locked (the hash of every file kept in it, never changed again); includeSecret (true unless said): the secrets of the connections go with them. To a path, or into the export folder for a browser to download (pack/download)')
 def api_export(ctx, entryList: List[dict], name: str = '', description: str = '', isLocked: bool = False, path: Optional[str] = None, fileName: Optional[str] = None,
-               toolList: Optional[List[str]] = None) -> dict:
-    built = main_pack_build(ctx.project, entryList, name, description, bool(isLocked), toolList)
+               toolList: Optional[List[str]] = None, includeSecret: bool = True) -> dict:
+    built = main_pack_build(ctx.project, entryList, name, description, bool(isLocked), toolList, bool(includeSecret))
     said = {'manifest': built['manifest'], 'missingList': built['missingList'], 'entryCount': len(built['entryList']), 'integrity': pack_integrity(built['data'])}
     if path:
         return {**said, **_write_beside(ctx.project, _target_of(path), built['data'])}

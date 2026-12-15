@@ -1,0 +1,20 @@
+# An ER diagram (../README.md): what the scenes of a database's tables are drawn from.
+format: types.type/1
+id: dmt.diagram-data
+version: 1
+label: ER diagram
+description: the tables of a scan result, their lookups and their option sets, as the items the scenes of a diagram are drawn from
+schema:
+  type: object
+  required: [kind, name, time, database, db, canvas, itemList]
+  properties:
+    kind: { enum: [database-er] }
+    name: { type: string }
+    time: { type: string, description: when it was drawn }
+    database: { type: object, required: [name], properties: { id: { type: string }, name: { type: string } } }
+    db: { type: string, description: the word its items are keyed by }
+    canvas: { type: object, required: [name], description: "the scan result it draws: its name, its scan, when it was read" }
+    itemList: { type: array, items: { type: object, required: [key, kind, data] }, description: "a table or an option set, as the scenes draw it" }
+    choiceAsideList: { type: array, items: { type: object, required: [key, kind, data] }, description: "the global option sets no column drawn uses: scenes of their own" }
+    source: { type: object, description: "what it was drawn from, said and never followed: { scan, optionSets?, scope? }" }
+file: { extension: .er-diagram.json }

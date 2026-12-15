@@ -68,9 +68,10 @@ FILE_KIND: Dict[str, dict] = {
                    'secretKeyList': list(SECRET_KEY_LIST), 'isExternal': True},
     'pool': {'label': 'Connection pool', 'pathPrefix': '/pool/', 'toolList': TOOL_BASE_LIST, 'partList': [], 'container': 'yaml', 'lang': 'yaml', 'isExternal': True},
     # a database with its active reading: the heads of its name lists and canvases (every table as read
-    # last), its scopes and the migration orders computed for it
+    # last) and its scopes. (The migration orders a file of before carries, .table-order.*, are a plugin's
+    # now: loaded as its items, dmt/kind/kind_before.py)
     'database': {'label': 'Database', 'pathPrefix': '/database/', 'toolList': TOOL_BASE_LIST,
-                 'partList': ['.table-list', '.choice-list', '.canvas.*', '.scope.*', '.table-order.*'], 'container': 'zip', 'lang': 'yaml', 'isExternal': True},
+                 'partList': ['.table-list', '.choice-list', '.canvas.*', '.scope.*'], 'container': 'zip', 'lang': 'yaml', 'isExternal': True},
     # a migration plan as a person works on it (its changes not saved folded in): its tables, its table
     # maps, its option set mappings in it; with its own scopes. What it compiles to is never written:
     # it is computed when the plan is read

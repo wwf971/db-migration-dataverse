@@ -183,6 +183,176 @@ pub(crate) fn error_of_answer(answer: &Answer, what: &str) -> DriverError {
     DriverError { code, is_transient: TRANSIENT_STATUS_LIST.contains(&answer.status), ..DriverError::new(format!("{what}: {message}"), answer.status) }
 }
 
+/// The proxy a request to `url` goes through, as the system says it, given to an http client being made.
+/// The http client reads the proxy of the system by itself, and misses three things the system applies:
+///
+/// - **what is reached directly**: a database on this machine (Windows never sends a loopback address to
+///   a proxy, while the client would: the simulated databases of the demonstration, a mock Web API of a
+///   test), a host `NO_PROXY` / `no_proxy` names, and on Windows a host `ProxyOverride` names (an internal
+///   host a proxy of a company answers 503 for);
+/// - **a `ProxyServer` of Windows written by protocol** (`http=127.0.0.1:8888;https=127.0.0.1:8888`), which
+///   the client does not read: a request to the internet (the sign-in of Entra) then goes out directly, and
+///   times out behind the proxy.
+pub(crate) fn apply_system_proxy(builder: reqwest::blocking::ClientBuilder, url: &str) -> reqwest::blocking::ClientBuilder {
+    if should_bypass_proxy(url) {
+        return builder.no_proxy();
+    }
+    #[cfg(windows)]
+    {
+        if let Some(server) = windows_proxy::server() {
+            let (http, https) = proxy_server_parse(&server);
+            let mut builder = builder;
+            if let Some(proxy) = http.and_then(|address| reqwest::Proxy::http(address).ok()) {
+                builder = builder.proxy(proxy);
+            }
+            if let Some(proxy) = https.and_then(|address| reqwest::Proxy::https(address).ok()) {
+                builder = builder.proxy(proxy);
+            }
+            return builder;
+        }
+    }
+    builder
+}
+
+/// whether a url is reached without any proxy: its host is this machine, or the environment
+/// (`NO_PROXY`, `no_proxy`: patterns between commas) or Windows (`ProxyOverride`: between semicolons) says so
+fn should_bypass_proxy(url: &str) -> bool {
+    let Some(host) = reqwest::Url::parse(url).ok().and_then(|url| url.host_str().map(|host| host.trim_matches(['[', ']']).to_ascii_lowercase())) else {
+        return false;
+    };
+    if host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()) {
+        return true;
+    }
+    for name in ["NO_PROXY", "no_proxy"] {
+        if std::env::var(name).is_ok_and(|said| said.split(',').any(|pattern| proxy_pattern_matches(pattern, &host))) {
+            return true;
+        }
+    }
+    #[cfg(windows)]
+    {
+        if windows_proxy::override_text().is_some_and(|said| said.split(';').any(|pattern| proxy_pattern_matches(pattern, &host))) {
+            return true;
+        }
+    }
+    false
+}
+
+/// whether a pattern of a list of hosts reached directly names a host (lowercase): `*` any host, `<local>`
+/// a name without a dot, `*.suffix` and `.suffix` the suffix and what is under it, `prefix*` what starts
+/// so, else the host itself; a port after the pattern is passed over
+fn proxy_pattern_matches(pattern: &str, host: &str) -> bool {
+    let pattern = pattern.trim().to_ascii_lowercase();
+    if pattern.is_empty() {
+        return false;
+    }
+    if pattern == "*" {
+        return true;
+    }
+    if pattern == "<local>" {
+        return !host.contains('.');
+    }
+    // a port: what follows the last colon, when it is digits (an IPv6 address has colons of its own)
+    let pattern = match pattern.rsplit_once(':') {
+        Some((before, port)) if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) && !before.contains(':') => before.to_string(),
+        _ => pattern,
+    };
+    if let Some(suffix) = pattern.strip_prefix("*.").or_else(|| pattern.strip_prefix('.')) {
+        return host == suffix || host.ends_with(&format!(".{suffix}"));
+    }
+    if let Some(prefix) = pattern.strip_suffix('*') {
+        return host.starts_with(prefix);
+    }
+    host == pattern
+}
+
+/// the proxies a `ProxyServer` of Windows names, for http and for https: one address for both
+/// (`127.0.0.1:8888`), or one a protocol (`http=127.0.0.1:8888;https=127.0.0.1:8889`); an address
+/// without a scheme is an http proxy
+#[cfg_attr(not(windows), allow(dead_code))]
+fn proxy_server_parse(said: &str) -> (Option<String>, Option<String>) {
+    let address_of = |address: &str| {
+        let address = address.trim();
+        if address.is_empty() {
+            None
+        } else if address.contains("://") {
+            Some(address.to_string())
+        } else {
+            Some(format!("http://{address}"))
+        }
+    };
+    let said = said.trim();
+    if !said.contains('=') {
+        let address = address_of(said);
+        return (address.clone(), address);
+    }
+    let (mut http, mut https) = (None, None);
+    for part in said.split(';') {
+        if let Some((protocol, address)) = part.split_once('=') {
+            match protocol.trim().to_ascii_lowercase().as_str() {
+                "http" => http = address_of(address),
+                "https" => https = address_of(address),
+                _ => {}
+            }
+        }
+    }
+    (http, https)
+}
+
+/// the proxy of the system as Windows keeps it for a person
+/// (`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`)
+#[cfg(windows)]
+mod windows_proxy {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW};
+
+    const KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// a text of the key (REG_SZ; a REG_EXPAND_SZ is answered expanded, as a REG_SZ)
+    fn text(name: &str) -> Option<String> {
+        let (key, name) = (wide(KEY), wide(name));
+        let mut size: u32 = 0;
+        // SAFETY: the two names are texts ending with a zero that live through the call; no buffer is given, the size asked alone
+        let status = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), &mut size) };
+        if status != 0 || size == 0 {
+            return None;
+        }
+        let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
+        let mut size = (buffer.len() * 2) as u32;
+        // SAFETY: the buffer holds `size` bytes, as the call is told
+        let status = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buffer.as_mut_ptr().cast(), &mut size) };
+        if status != 0 {
+            return None;
+        }
+        let length = buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len());
+        Some(String::from_utf16_lossy(&buffer[..length])).filter(|said| !said.trim().is_empty())
+    }
+
+    fn number(name: &str) -> Option<u32> {
+        let (key, name) = (wide(KEY), wide(name));
+        let mut value: u32 = 0;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        // SAFETY: the value is four bytes, as the call is told
+        let status = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut value as *mut u32).cast(), &mut size) };
+        (status == 0).then_some(value)
+    }
+
+    /// `ProxyServer`, while `ProxyEnable` is 1
+    pub fn server() -> Option<String> {
+        if number("ProxyEnable") != Some(1) {
+            return None;
+        }
+        text("ProxyServer")
+    }
+
+    /// `ProxyOverride`: the hosts reached directly, between semicolons
+    pub fn override_text() -> Option<String> {
+        text("ProxyOverride")
+    }
+}
+
 impl Driver {
     /// a way to the database of a connection, for one worker. stop: asked before every request
     pub fn new(connection: Arc<Connection>, stop: Stop) -> Result<Driver, DriverError> {
@@ -195,15 +365,9 @@ impl Driver {
             return Ok(Driver { connection, way: Way::Local(store), stop, recorder: None, entity_set_by: Default::default() });
         }
         let timeout = config.option_f64("timeoutSec", 60.0).clamp(1.0, 3600.0);
-        // a database on this machine is never asked through a proxy of the system: Windows itself
-        // never sends a loopback address to one, while the http client would (the simulated databases
-        // of the demonstration, a mock Web API of a test)
-        let is_loopback = reqwest::Url::parse(&config.url)
-            .ok()
-            .and_then(|url| url.host_str().map(|host| host.trim_matches(['[', ']']).to_string()))
-            .is_some_and(|host| host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()));
-        let builder = if is_loopback { reqwest::blocking::Client::builder().no_proxy() } else { reqwest::blocking::Client::builder() };
-        let client = builder
+        // the proxy of the system as the system itself applies it (apply_system_proxy): none for a database
+        // on this machine or one the system says is reached directly, else the one it names
+        let client = apply_system_proxy(reqwest::blocking::Client::builder(), &config.url)
             .timeout(Duration::from_secs_f64(timeout))
             .connect_timeout(Duration::from_secs_f64(timeout.min(30.0)))
             // one connection kept: an ntlm sign-in is of the connection, and the next request goes on it
@@ -650,6 +814,41 @@ pub fn lookup_name_key(logical: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proxy_override_matching() {
+        assert!(proxy_pattern_matches("*", "db.example.com"));
+        assert!(proxy_pattern_matches("<local>", "crmserver"));
+        assert!(!proxy_pattern_matches("<local>", "crm.example.com"));
+        assert!(proxy_pattern_matches("*.example.com", "crm.example.com"));
+        assert!(proxy_pattern_matches("*.example.com", "example.com"));
+        assert!(proxy_pattern_matches(".example.com", "a.b.example.com"));
+        assert!(!proxy_pattern_matches("*.example.com", "badexample.com"));
+        assert!(proxy_pattern_matches("10.0.*", "10.0.3.7"));
+        assert!(!proxy_pattern_matches("10.0.*", "10.1.3.7"));
+        assert!(proxy_pattern_matches(" CRM.Example.com:8443 ", "crm.example.com"));
+        assert!(proxy_pattern_matches("crm.example.com", "crm.example.com"));
+        assert!(!proxy_pattern_matches("crm.example.com", "other.example.com"));
+        assert!(!proxy_pattern_matches("", "crm.example.com"));
+        assert!(!proxy_pattern_matches("   ", "crm.example.com"));
+        // a database on this machine is never asked through a proxy, whatever is said
+        assert!(should_bypass_proxy("http://localhost:8080/org"));
+        assert!(should_bypass_proxy("http://127.0.0.1:5555/"));
+        assert!(should_bypass_proxy("http://[::1]:5555/"));
+        assert!(!should_bypass_proxy("not a url"));
+    }
+
+    #[test]
+    fn windows_proxy_server_parsing() {
+        let both = Some("http://127.0.0.1:8888".to_string());
+        assert_eq!(proxy_server_parse("127.0.0.1:8888"), (both.clone(), both.clone()));
+        assert_eq!(proxy_server_parse(" http=127.0.0.1:8888;https=127.0.0.1:8889 "), (both.clone(), Some("http://127.0.0.1:8889".to_string())));
+        assert_eq!(proxy_server_parse("https=proxy.example.com:3128"), (None, Some("http://proxy.example.com:3128".to_string())));
+        assert_eq!(proxy_server_parse("HTTP=http://proxy:80;ftp=ftp-proxy:21;socks=socks:1080"), (Some("http://proxy:80".to_string()), None));
+        assert_eq!(proxy_server_parse("https://secure-proxy:443"), (Some("https://secure-proxy:443".to_string()), Some("https://secure-proxy:443".to_string())));
+        assert_eq!(proxy_server_parse(""), (None, None));
+        assert_eq!(proxy_server_parse("http=;https="), (None, None));
+    }
 
     #[test]
     fn a_url_part_is_escaped() {

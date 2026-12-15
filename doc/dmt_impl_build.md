@@ -125,6 +125,8 @@ build/win/
     frontend/              the built renderer, app-target.json       │
     backend/dmt/           the python package                        │
     backend/dmt_example/   its example data (example-data/)          │
+    backend/type_system/   the type system (types/python/)           │
+    plugins/               the plugins, a folder each (plugins/)     │
     react-doc-package/     the types of the doc page                 │
     yaml-runner/           react-doc's yaml utilities, one file     ─┘
 ```
@@ -174,6 +176,8 @@ rust-app/build/win/
                                    folder build of Electron derives them); it finds its target by its name
   resources/backend/dmt/           the python backend it passes to
   resources/backend/dmt_example/   its example data (example-data/ of the repository)
+  resources/backend/type_system/   the type system (types/python/ of the repository)
+  resources/plugins/               the plugins, a folder each (plugins/ of the repository)
   resources/react-doc-package/     what python reads beside itself, as in the Electron app's resources/
   resources/viewer/, yaml-runner/
 ```

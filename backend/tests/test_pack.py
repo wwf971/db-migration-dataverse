@@ -378,3 +378,59 @@ class TestResourceFileBefore(PackCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestConnectionSecret(PackCase):
+    """a pack of the main mode carries the secrets of its connections when exported with them
+    (doc/dmt_impl_pack.md#the-secrets-of-a-connection)"""
+
+    def connection_make(self) -> str:
+        ConnectionStore(self.project).create({'id': 'c2', 'name': 'Legacy as jane', 'method': 'webapi', 'url': 'https://legacy.example.invalid', 'auth': {'kind': 'ntlm', 'user': 'CORP\\jane'}})
+        ConnectionStore(self.project).secret_set('c2', {'password': 'pw-1', 'token': 't-1'})
+        return 'c2'
+
+    def export_connection(self, key: str, name: str, **arg) -> str:
+        path = os.path.join(self.out, name)
+        return self.call('pack/export', entryList=[{'type': 'resource', 'kind': 'connection', 'id': key}], path=path, **arg)['path']
+
+    def test_exported_with_them_and_restored(self):
+        from dmt.core.project import Project
+        from dmt.core.resource import ConnectionStore
+        key = self.connection_make()
+        path = self.export_connection(key, 'with.zip')
+        entry = entry_read(path, 'connection')[0]
+        self.assertEqual(entry['secret'], {'password': 'pw-1', 'token': 't-1'})
+        # never among its items, and no part of what the pack holds
+        self.assertNotIn('pw-1', str(entry['itemList']))
+        from dmt.file.file_pack import pack_hash
+        bare = entry_read(self.export_connection(key, 'without.zip', includeSecret=False), 'connection')[0]
+        self.assertNotIn('secret', bare)
+        self.assertEqual(pack_hash(entry), pack_hash(bare))
+        # taken into a clean workspace: the secrets are those of the connection there
+        other = self.other()
+        made = self.call('pack/import', other, path=path)['importedList'][0]
+        self.assertEqual(made['state'], 'added')
+        store = ConnectionStore(Project(other))
+        self.assertEqual(store.secret_read(made['id']), {'password': 'pw-1', 'token': 't-1'})
+        self.assertEqual(os.stat(store.secret_file(made['id'])).st_mode & 0o777, 0o600)
+        self.assertEqual(store.secret_get(made['id'], 'password'), 'pw-1')
+        # exported without them: the connection is there, and has none
+        third = self.other()
+        made = self.call('pack/import', third, path=os.path.join(self.out, 'without.zip'))['importedList'][0]
+        self.assertEqual(ConnectionStore(Project(third)).secret_read(made['id']), {})
+
+    def test_the_same_connection_here_gets_what_it_lacks(self):
+        from dmt.core.project import Project
+        from dmt.core.resource import ConnectionStore
+        key = self.connection_make()
+        path = self.export_connection(key, 'with.zip')
+        store = ConnectionStore(Project(self.root))
+        store.secret_set(key, {'password': 'changed-here', 'token': None})
+        made = self.call('pack/import', path=path)['importedList'][0]
+        self.assertEqual(made['state'], 'same')
+        # the one it has is never replaced; the one it lacks is filled in
+        self.assertEqual(ConnectionStore(Project(self.root)).secret_read(key), {'password': 'changed-here', 'token': 't-1'})
+        # what is no secret is never taken in as one
+        from dmt.file.file_import import secret_carried
+        self.assertEqual(secret_carried({'secret': {'password': 'x', 'other': 'y', 'token': ''}}), {'password': 'x'})
+        self.assertEqual(secret_carried({'secret': 'text'}), {})

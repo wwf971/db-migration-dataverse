@@ -1,0 +1,15 @@
+# The database (doc/dmt_core_database.md), as a kind of resource (doc/dmt_core_resource.md#a-kind): what was read of
+# it, as items others take by type. Its scans are declared here as actions once they are run through the framework.
+format: dmt.kind/1
+id: database
+label: Database
+what: a database instance, and what was read of it
+holdList:
+  - { type: dmt.table-scan/1, label: Table scan result }
+  - { type: dmt.canvas/1, label: Canvas }
+  - { type: dmt.table-name-list/1, label: Table name list }
+  - { type: dmt.option-set-scan/1, label: Option set scan result }
+  - { type: dmt.table-scope/1, label: Table scope }
+  - { type: dmt.option-set-scope/1, label: Option set scope }
+slotList:
+  - { name: connectionList, kind: connection, isMany: true, what: the connections it is reached through - the first by default }

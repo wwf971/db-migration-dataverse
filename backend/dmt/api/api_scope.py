@@ -1,5 +1,4 @@
-"""The apis of the scopes (doc/dmt_core_scope.md), of the suggestions (doc/dmt_impl_suggest.md) and
-of the migration order of tables (doc/dmt_core_database.md#the-migration-order-of-tables).
+"""The apis of the scopes (doc/dmt_core_scope.md) and of the suggestions (doc/dmt_impl_suggest.md).
 
 A scope is named by its holder (the id of the database or of the plan (of a check, of a migration) it is kept under) and its
 id. A suggestion is given the tables it works on as **a set of tables**:
@@ -18,7 +17,6 @@ from dmt.api.registry import api
 from dmt.core.error import invalid, not_found
 from dmt.scope import scope_store
 from dmt.schema.snapshot_format import SchemaIndex
-from dmt.schema.mig_table_order import TableOrderStore
 from dmt.suggest import MATCH_SCORE_MIN, PAIR_SCORE_MIN, SUGGEST_LIST, column_match, column_rank, table_pair, table_rank
 
 
@@ -222,33 +220,3 @@ def api_suggest_column_rank(ctx, source: dict, sourceTable: str, column: str, ta
     if not found:
         raise not_found(f'{sourceTable} has no column {column}')
     return {'column': column, 'candidateList': column_rank(found, _table_of(target_set, targetTable, 'target'), limit=limit, taken=takenList)}
-
-
-# ---------- the migration order of tables
-
-@api('database/order/list', 'the migration orders computed for a database, the latest first: each with what it was computed from and its counts')
-def api_database_order_list(ctx, id: str):
-    from dmt.schema.database_object import DatabaseObject
-    store = TableOrderStore(ctx.project, id)
-    # what an order may be computed from: the active reading, or a canvas holding tables (a scan result)
-    canvas_list = [{'id': one['id'], 'name': one['name'], 'origin': one.get('origin'), 'action': one.get('action'), 'time': one.get('time'), 'tableCount': one.get('tableCount')}
-                   for one in DatabaseObject(ctx.project, id).canvas_summary_list() if one.get('tableCount')]
-    return {'orderList': store.list(), 'canvasList': canvas_list}
-
-
-@api('database/order/run', 'a migration order of tables computed and kept: from a scan result (canvas, at its head or a version) or the active reading, of every table or of those of a table scope ({ holder?, scope, groupList? })')
-def api_database_order_run(ctx, id: str, canvas: str = '', version: str = '', scope: Optional[dict] = None, name: str = ''):
-    one = TableOrderStore(ctx.project, id).run(canvas, version, scope, name)
-    return {'order': TableOrderStore.summary_of({**one, 'count': one['result']['count'], 'isOrdered': one['result']['isOrdered']})}
-
-
-@api('database/order/get', 'one migration order: what it was computed from, its tables in order, its groups (cycles with the lookups deferred), its levels, the lookups between its tables')
-def api_database_order_get(ctx, id: str, order: str):
-    store = TableOrderStore(ctx.project, id)
-    return {'order': store.get(order), 'database': {'id': store.id, 'name': store.known.database.get('name') or store.id, 'isExample': store.known.is_example}}
-
-
-@api('database/order/remove', 'a migration order removed')
-def api_database_order_remove(ctx, id: str, order: str):
-    TableOrderStore(ctx.project, id).remove(order)
-    return {'removed': order}

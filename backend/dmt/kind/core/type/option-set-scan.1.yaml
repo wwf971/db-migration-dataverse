@@ -1,0 +1,7 @@
+format: types.type/1
+id: dmt.option-set-scan
+version: 1
+label: Option set scan result
+description: the option sets one scan of a database read, with their options, and where each is used when the scan read that
+narrows: dmt.name-list/1
+where: [{ at: /kind, equals: choice-list }]

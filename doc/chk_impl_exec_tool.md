@@ -93,7 +93,7 @@ the other tools                       2 a connection of each side, its secret ty
 
 ## Connections
 
-**A connection is a connection file of the other tools** ([dmt_impl_file.md](dmt_impl_file.md): `dmt.resource/1`, kind `connection`, what *Export…* writes on the page of a connection; or one a pack carries), **which never holds a secret.** What a connection needs beside its file is typed where it is chosen and kept in memory until the window closes:
+**A connection is a connection file of the other tools** ([dmt_impl_file.md](dmt_impl_file.md): `dmt.resource/1`, kind `connection`, what *Export…* writes on the page of a connection; or one a pack carries). **The tool takes no secret from a file**: the items of a connection never hold one, and the secrets a pack exported with them carries beside its items ([The secrets of a connection](dmt_impl_pack.md#the-secrets-of-a-connection)) are not read here. What a connection needs beside its file is typed where it is chosen and kept in memory until the window closes:
 
 | `auth.kind` ([Authentication](dmt_impl_connection.md#authentication)) | asked here |
 | --- | --- |
@@ -107,7 +107,7 @@ the other tools                       2 a connection of each side, its secret ty
 - **A side takes one connection, or several**: each is an account, and the workers of a run are spread over them ([Workers](#workers)).
 - **A connection of the method `local`** (the local database of the rehearsals) **is refused, saying so**: this tool reaches a database through the Web API alone. A file holding a secret in clear is refused, as everywhere. A connection naming no url of a database (an environment not chosen yet) is refused: the file must say the url.
 - *Test* asks who the connection is (WhoAmI) and shows the user id and the version of the database; *Start* asks every connection again before anything is written.
-- The transport: a request is asked again while it fails for a reason that passes (the network, 429 waiting `Retry-After`, 5xx backing off), at most `retryMax` times (the option of the connection, 4); the proxy and the certificates are the system's (Windows: its certificate stores). A database on this machine (a loopback address) is never asked through a proxy of the system, as Windows itself never sends one to a proxy.
+- The transport: a request is asked again while it fails for a reason that passes (the network, 429 waiting `Retry-After`, 5xx backing off), at most `retryMax` times (the option of the connection, 4); the proxy and the certificates are the system's (Windows: its certificate stores). **The proxy is applied as the system applies it** (`apply_system_proxy` of rust-common `driver/src/webapi.rs`, for the requests to a database and for the sign-in of Entra alike: [dmt_impl_connection.md](dmt_impl_connection.md#the-proxy-of-the-system)): a database on this machine (a loopback address) is never asked through a proxy, as Windows itself never sends one to a proxy, nor is a host the system says is reached directly.
 
 ## A run
 

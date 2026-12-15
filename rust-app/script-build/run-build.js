@@ -16,6 +16,8 @@
 //   resources/backend/dmt               the python backend, which the Rust one passes what it does not
 //                                       answer yet (doc/dmt_impl_rust.md#passing-on)
 //   resources/backend/dmt_example       its example data (example-data/python/dmt_example, example-data/data)
+//   resources/backend/type_system       the type system (types/python/type_system)
+//   resources/plugins/                  the plugins, a folder each (plugins/)
 //   resources/react-doc-package/        what python reads beside itself, as in the Electron app's
 //   resources/viewer/                   resources/ (DMT_VIEWER_DIR, DMT_YAML_RUNNER: the YAML runner runs
 //   resources/yaml-runner/              when a Node runtime is on the machine)
@@ -87,6 +89,10 @@ function resourcePlace(outputDir) {
   // the example data, apart from the backend in the repository (example/): its python package beside dmt, its tables in it
   folderCopy(path.join(REPOSITORY_DIR, 'example-data', 'python', 'dmt_example'), path.join(stage, 'backend', 'dmt_example'));
   folderCopy(path.join(REPOSITORY_DIR, 'example-data', 'data'), path.join(stage, 'backend', 'dmt_example', 'data'));
+  // the type system, general, apart from the backend in the repository (types/): its python package beside dmt; the
+  // plugins, each a folder of its own (plugins/): beside the backend, where it looks for them
+  folderCopy(path.join(REPOSITORY_DIR, 'types', 'python', 'type_system'), path.join(stage, 'backend', 'type_system'));
+  folderCopy(path.join(REPOSITORY_DIR, 'plugins'), path.join(stage, 'plugins'));
   folderCopy(path.join(REPOSITORY_DIR, 'react-doc-package'), path.join(stage, 'react-doc-package'));
   folderCopy(path.join(APP_DIR, 'frontend', 'dist', 'viewer'), path.join(stage, 'viewer'));
   fs.mkdirSync(path.join(stage, 'yaml-runner'), { recursive: true });

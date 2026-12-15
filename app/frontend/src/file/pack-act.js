@@ -30,9 +30,11 @@ export function packExportOpen(list = [], name = '') {
   store.dialogOpen('pack-export', { chosenList, name });
 }
 
-// entryList: exactly what goes into the pack, in its order, each under the name given for it ([{ id, name? }]: ids of entries)
-export const packExport = ({ entryList, name, description, fileName, isLocked }) => store.run('pack-export', async () => {
-  const param = { entryList: entryList.map((one) => ({ ...entryRefOf(one.id), ...(one.name ? { name: one.name } : {}) })), name, description, isLocked, toolList: toolListOf() };
+// entryList: exactly what goes into the pack, in its order, each under the name given for it ([{ id, name? }]: ids of entries).
+// includeSecret: the secrets of the connections in it (password, client secret, tokens) go with them, so they work where
+// the pack is imported (doc/dmt_impl_pack.md#the-secrets-of-a-connection)
+export const packExport = ({ entryList, name, description, fileName, isLocked, includeSecret = true }) => store.run('pack-export', async () => {
+  const param = { entryList: entryList.map((one) => ({ ...entryRefOf(one.id), ...(one.name ? { name: one.name } : {}) })), name, description, isLocked, includeSecret, toolList: toolListOf() };
   if (isApp()) {
     const picked = (await window.dmtApp.fileSavePick({ title: t('Export a pack'), defaultPath: fileName, filterList: PACK_FILTER() })).data?.path;
     if (!picked) return null;

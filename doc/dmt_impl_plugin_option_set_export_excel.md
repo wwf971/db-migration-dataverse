@@ -2,24 +2,23 @@
 
 # The Option-Set Excel Export: Design
 
-**The export turns one saved scan of a database's option sets into one `.xlsx` file**, a list a person reads, filters and hands on: each option set on a row, with its display name, logical name, type (global or local), its values with their labels, and the table columns using it. It is a built-in plugin: one module in the backend (`backend/dmt/plugins/option_set_excel.py`) and one in the app (`app/frontend/src/plugins/option-set-excel.jsx`), each registered by its layer's plugin index. The core of the tool knows nothing of Excel; it only renders what the plugin contributes.
+> **Since 2026-12-15 this is the special export `workbook` of the plugin *Option set listing*** (`plugins/option-set-listing/`, [dmt_core_resource.md](dmt_core_resource.md#a-file-a-special-export)): it is written of an option set scan result found by type (the one a database holds, at its head or a version, or one loaded from a file), through the one api (`export/run`). **What changed with it**: the export never scans (*Scan again first* is gone: the option sets are scanned on the page of the database, then exported); the file is never kept (written where the person says, a record of it with the plugin); there is no `option-set-excel/*` api, no request `database.option-sets.export`, no file in `{project}/export/`, and the versions saved by tools before the scan had parameters (the kind `option-set-list`) are no longer read. The workbook itself, its rows and columns and what a scan result holds are as this document says; where it says *a saved scan version*, read *an option set scan result (a version of it)*.
+
+**The export turns one saved scan of a database's option sets into one `.xlsx` file**, a list a person reads, filters and hands on: each option set on a row, with its display name, logical name, type (global or local), its values with their labels, and the table columns using it. It is a special export of the plugin *Option set listing*: its code in the plugin's folder (`plugins/option-set-listing/python/`), its form in the app (`app/frontend/src/plugins/option-set-listing/`). The core of the tool knows nothing of Excel; it only draws what the plugin adds to a menu place.
 
 ```text
-the page of a database
-  Option sets ⤓                     the download menu beside the heading (PluginActionMenu)
-     └ Export as Excel              an action of the plugin, in the slot database / option-sets
+the page of a database               Download option sets ▸ Export as Excel (a menu place of its option sets)
+the page of the plugin               Export as Excel…
+     └ the form                      an option set scan result (a version of it, with what it was scanned with), the
+          │                            language, the rows, the columns in order, an option set scope, the file name
+          │ export/run { resource: option-set-listing, export: workbook, item: the scan result, input: { scope? },
+          │              param: { language, columns, kinds, excludeBoolean, groupList? }, to? }
+          ▼
+  export_workbook                    the scan result handed over → workbook; nothing is read from a database
           │
+          ├─ to: the file the person chose (the app)        └─ base64, downloaded (a browser)
           ▼
-  the export panel                  which scan and version, language, rows, columns, file name
-          │ store.messageSend('database.option-sets.export', '/database/{id}', param)
-          ▼
-  export_run                        (scan first, if asked) → read one version → workbook → file
-          │
-          ▼
-  {project}/export/option-set-excel/{exportId}.xlsx  (+ {exportId}.json: its file name)
-          │
-          ▼
-  the reply in Activity             counts, source version, Download Excel (again, any time)
+  a record of the export             {workspace}/plugin/option-set-listing/export/{id}.yaml
 ```
 
 ## Principles
@@ -88,35 +87,31 @@ The file is written whole by rename, after a flush to the disk, so a file of the
 
 | | |
 | --- | --- |
-| `option-set-excel/input { id }` | `versionList` (every saved version, the newest first: `itemKey`, `versionId`, `time`, `note`, `isHead`, `scope`, `columns`), `canScan`, `columnList` |
-| `option-set-excel/export { id, itemKey?, version?, language?, columns?, kinds?, refresh?, fileName?, excludeBoolean?, choiceScope? }` | the export itself: `exportId`, `fileName`, `optionSetCount`, `rowCount`, `scan` (the parameters of the version read), `database`, `itemKey`, `version`, `timeRead`, `language`. Every parameter is checked before anything connects |
-| `option-set-excel/download { exportId }` | `fileName`, `mimeType`, `base64` of a file exported before; an id is lowercase letters and digits only. An export from before file names could be chosen has no `.json` beside it and is named `option-sets-{exportId}.xlsx` |
-| action `database.option-sets.export` | the same parameters, sent to `/database/{id}`; its reply is the component `option-set-excel` with the result of the export, never the bytes of the file ([dmt_impl_message.md](dmt_impl_message.md)) |
+| `item/find { type: dmt.option-set-scan/1 }` | the scan results there are: of every database of the workspace and those loaded; each with its versions (`versionList: [{ version, time, isHead, scan: { scope, columns } }]`) and what its head was scanned with (`summary.scan`) |
+| `export/run { resource: { kind: option-set-listing, id: option-set-listing }, export: workbook, item: {the scan result, version?}, input: { scope? }, param: { language?, columns?, kinds?, excludeBoolean?, groupList?, fileName? }, to? }` | the workbook written: `fileName`, `mediaType`, `size`, `summary` (`optionSetCount`, `rowCount`, `scan`, `timeRead`, `choiceScope?`), `record`. What the scan result does not hold is refused (local sets of a global scan, *Used in* of a scan without table columns) |
+| `export/record/list { resource }` | what was written before |
 
-The exports of a workspace stay in `{project}/export/option-set-excel/` until removed by hand, so a reply in Activity downloads its file again after the app is opened again.
+Declared in `plugins/option-set-listing/plugin.yaml`; the one api: [dmt_core_resource.md](dmt_core_resource.md#one-api).
 
 ## Files
 
 | file | what it holds |
 | --- | --- |
-| `backend/dmt/plugins/__init__.py` | the plugins of the backend, loaded by the registry after the apis |
-| `backend/dmt/plugins/option_set_excel.py` | the reading of the earlier complete scans (`register_list_kind`), the versions with their parameters (`version_list_of`), the parameters and their checks, `is_boolean_choice`, the workbook (`workbook_bytes`), `export_run`, the apis, the action |
-| `backend/dmt/util/excel.py`, `backend/dmt/util/export_file.py`, `app/frontend/src/plugins/export-file.jsx` | what every export shares: the heading row, the cells, how wide a text is and where it wraps; the file name and its rules, the file written and downloaded; the fields of the panel ([dmt_impl_export_file.md](dmt_impl_export_file.md)) |
+| `plugins/option-set-listing/python/option_set_workbook.py` | the columns and their checks (`parameters_checked`), `is_boolean_choice`, the workbook (`workbook_bytes`) |
+| `plugins/option-set-listing/python/option_set_listing.py` | the special export: what a scan result holds held against what is asked, the scope, the file name |
+| `backend/dmt/util/excel.py`, `backend/dmt/util/export_file.py`, `app/frontend/src/plugins/export-file.jsx` | what every export shares: the heading row, the cells, how wide a text is and where it wraps; the rules of a file name; the fields of the form ([dmt_impl_export_file.md](dmt_impl_export_file.md)) |
 | `backend/dmt/schema/database_object.py` | the option-set scan and its parameters (`choice_scan_param`, `choice_scan_tag`, `paramChoiceList` of the action), and the scans' exact versions |
-| `backend/dmt/driver/webapi.py` | `choice_all_list`: the complete scan from Dataverse, with `isBoolean` and `usageList` |
-| `backend/dmt/driver/base.py` | `choice_all_list` of the other drivers, `usageList` from the schema |
-| `app/frontend/src/plugins/index.jsx` | the plugins of the app: their actions (`PluginActionMenu`), dialogs and reply components |
-| `app/frontend/src/plugins/option-set-excel.jsx` | the panel (`ExcelDialog`), the reply (`ExcelResult`) |
-| `@wwf971/react-comp-misc/mui/ReorderTable.jsx`, `@wwf971/react-comp-misc/mui/index.jsx` (`ActionMenu`, `Section.titleAction`) | the pieces the panel and the menu are made of |
-| `react-doc-package/db-migration-tool/type.yaml` | the kind `option-set-list` of the database type, kept for the versions saved by earlier tools |
-| `backend/tests/test_option_set_excel.py`, `app/frontend/tests/database.test.mjs` | its tests |
-
-openpyxl (`backend/requirements.txt`) writes the workbook; no Excel is needed on the machine, and the app checks for it when it looks for a python ([dmt_impl_ui.md](dmt_impl_ui.md#the-start)).
+| `backend/dmt/kind/core_database.py` | the scan result as an item of the database, its versions with what each was scanned with |
+| `backend/dmt/driver/webapi.py`, `backend/dmt/driver/base.py` | `choice_all_list`: the complete scan, with `isBoolean` and `usageList` |
+| `app/frontend/src/plugins/option-set-listing/` | the form (`OptionDialogs.jsx`), the page of the plugin, its acts |
+| `app/frontend/src/kind/ItemSelectField.jsx`, `kind/kind-act.js` | a scan result chosen among what is found; a special export written |
+| `@wwf971/react-comp-misc/mui/ReorderTable.jsx`, `@wwf971/react-comp-misc/mui/index.jsx` (`ActionMenu`, `Section.titleAction`) | the pieces the form and the menu are made of |
+| `backend/tests/test_plugin_option_set_listing.py`, `tests/test_option_set_scan.py`, `app/frontend/tests/database.test.mjs` | its tests; those of the scans |
 
 ## Changing it
 
-- A new parameter is checked in `export_run` before the scan, so a wrong one never costs a connection; give it a default that keeps what the api did before, and let the panel choose its own default.
+- A new parameter is declared in `paramSchema` of the special export (`plugin.yaml`) and checked there before anything is written; give it a default that keeps what the export did before, and let the form choose its own default.
 - A new column is a line of `COLUMNS` (its heading and width), its value in `workbook_bytes`, and its Japanese heading in `LABELS_JA`; a column holding a list, one item a line, is in `LIST_COLUMNS` too. How a heading or a cell looks, how a width is measured, is the Excel utilities' (`dmt/util/excel.py`), shared by every workbook: changed there, not here.
 - What the export needs from a scan is a parameter of the option-set scan, said in the tag of each version; a version without a tag must still export, by a rule said here. The default scan stays one request, and the reads of tables into canvases stay as they are.
-- Another export is another action in the slot `database` / `option-sets` of a plugin, with its own dialog and reply component; it appears in the menu by itself.
-- Every text of the panel through `t()`, with its Japanese in `i18n-ja.js` in the same change. Run `tests.test_option_set_excel` and the frontend tests; open the panel against a project of example data (never a real database) and drag a column with the panel short enough to scroll.
+- Another export is another special export of a plugin, with an entry in the menu place `database` / `option-sets` (`actions` of its panel) and its own form; it appears in the menu by itself.
+- Every text of the panel through `t()`, with its Japanese in `i18n-ja.js` in the same change. Run `tests.test_plugin_option_set_listing` and the frontend tests; open the panel against a project of example data (never a real database) and drag a column with the panel short enough to scroll.

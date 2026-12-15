@@ -65,6 +65,14 @@ Sign-in, environment discovery and Dataverse requests share `dmt/driver/http.py`
 
 **A secret never lies in the file of a connection.** `connection/secret/set` writes it to `secret/{id}.yaml` (mode 600, out of git); or the connection names where to read it, `password: env:LEGACY_PASSWORD`, `clientSecret: file:~/keys/cloud`. An answer never carries a secret, only `secretState { password: stored | env:… | file:… }`. A connection file holding a secret in clear is refused.
 
+<a id="the-proxy-of-the-system"></a>**The proxy of the system, in the Rust driver** (rust-common `driver/src/webapi.rs`: `apply_system_proxy`, used by the client of a database and by the client of the sign-in, `auth.rs`). Python's Requests follows the environment and the settings of Windows by itself. The http client of Rust reads the proxy of the system too, and misses what the system applies beside it, so the driver says it:
+
+| | |
+| --- | --- |
+| reached directly | a host of this machine (`localhost`, a loopback address); a host `NO_PROXY` / `no_proxy` names (patterns between commas); on Windows, a host `ProxyOverride` names (`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`, patterns between semicolons): an internal database a proxy of a company answers 503 for |
+| a pattern | `*` any host; `<local>` a name without a dot; `*.suffix` and `.suffix` the suffix and what is under it; `prefix*` what starts so; else the host itself; a port after it is passed over; case does not count |
+| the proxy named by Windows | while `ProxyEnable` is 1, `ProxyServer`: one address for http and https (`127.0.0.1:8888`), **or one a protocol** (`http=127.0.0.1:8888;https=127.0.0.1:8888`), which the http client does not read by itself: the sign-in of Entra then went out directly and timed out behind the proxy. An address without a scheme is an http proxy |
+
 ### Signing in with a Microsoft account
 
 `entra-user` is for a person rather than an app. Two ways, both asking Entra ID for a token as a public client (`clientId`; by default the app Microsoft publishes for developing against Dataverse, `51f81489-…`; an organization that does not allow it registers its own, with the permission Dynamics CRM `user_impersonation`):

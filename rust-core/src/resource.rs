@@ -614,7 +614,8 @@ impl Store {
         self.project.path(&["secret", &format!("{id}.yaml")])
     }
 
-    fn secret_read(&self, id: &str) -> Result<Map<String, Value>> {
+    /// the secrets kept for a connection (secret/{id}.yaml), those there are
+    pub fn secret_read(&self, id: &str) -> Result<Map<String, Value>> {
         let data = yaml_read(&self.secret_file(id))?.and_then(|data| data.as_object().cloned()).unwrap_or_default();
         Ok(data.into_iter().filter(|(key, value)| SECRET_KEY_LIST.contains(&key.as_str()) && !value.is_null()).map(|(key, value)| (key, json!(dmt_base::value::text_of(&value)))).collect())
     }

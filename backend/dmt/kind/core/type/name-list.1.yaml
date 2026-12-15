@@ -1,0 +1,17 @@
+# A list of names read of a database (doc/dmt_core_database.md#readings): of its tables, or of its option sets.
+format: types.type/1
+id: dmt.name-list
+version: 1
+label: Name list
+description: what a scan listed of a database - its tables by name, or its option sets with their options
+schema:
+  type: object
+  required: [kind, itemList]
+  properties:
+    kind: { enum: [table-list, choice-list] }
+    time: { type: [string, "null"] }
+    source: { type: [object, "null"] }
+    itemList: { type: array, items: { type: object } }
+    change: { type: [object, "null"], description: "what was added and removed since the list before" }
+    scan: { type: object, description: "an option set scan - what it read: { scope: global | all, columns }" }
+file: { extension: .name-list.json }

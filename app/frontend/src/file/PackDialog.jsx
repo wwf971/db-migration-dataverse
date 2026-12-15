@@ -58,6 +58,8 @@ export const PackExport = observer(function PackExport({ pack = MAIN_PACK, chose
   const [chosenList, setChosenList] = useState([]);
   const [isNamedTaken, setIsNamedTaken] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
+  // the secrets of the connections go with them unless the box is cleared (the main mode's packs alone carry them)
+  const [includeSecret, setIncludeSecret] = useState(true);
   const [name, setName] = useState(nameGiven);
   const [description, setDescription] = useState('');
   const itemById = useMemo(() => new Map((itemList ?? []).map((item) => [item.id, item])), [itemList]);
@@ -83,7 +85,7 @@ export const PackExport = observer(function PackExport({ pack = MAIN_PACK, chose
   return (
     <FormDialog title={t('Export a pack')} width="lg" actionLabel={chosenList.length ? t('Export {count}', { count: chosenList.length }) : t('Export')} actionIcon={<ExportIcon />}
       busyKey={pack.exportKey} isDisabled={Boolean(why)} actionWhy={why} onClose={onClose}
-      onAction={() => pack.exportPack({ entryList: chosenList.map((one) => ({ id: one.id, ...(one.name ? { name: one.name } : {}) })), name: name.trim(), description, fileName, isLocked })}
+      onAction={() => pack.exportPack({ entryList: chosenList.map((one) => ({ id: one.id, ...(one.name ? { name: one.name } : {}) })), name: name.trim(), description, fileName, isLocked, includeSecret })}
       lead={t(pack.exportLead)}>
       <Stack direction="row" spacing={1.5}>
         <TextField label={t('Name of the pack')} value={name} onChange={(event) => setName(event.target.value)} placeholder={t(pack.namePlaceholder)} slotProps={{ inputLabel: { shrink: true } }}
@@ -101,6 +103,11 @@ export const PackExport = observer(function PackExport({ pack = MAIN_PACK, chose
         <FormControlLabel control={<Checkbox size="small" checked={isLocked} onChange={(event) => setIsLocked(event.target.checked)} />}
           label={<Typography sx={{ fontSize: 13.5 }} title={t('The hash of every file is kept in the pack, and every tool reading it checks them: a locked pack is never changed again, and never unlocked; only an unlocked copy of it can be made.')}>
             {t('Lock the pack: it is never changed again, only copied unlocked')}</Typography>} />
+        {pack.id === 'main' && (
+          <FormControlLabel control={<Checkbox size="small" checked={includeSecret} onChange={(event) => setIncludeSecret(event.target.checked)} />}
+            label={<Typography sx={{ fontSize: 13.5 }} title={t('The passwords, client secrets and tokens of the connections in the pack are written into it, so the connections work where it is imported. Whoever holds the file reads them: clear the box for a pack handed to others.')}>
+              {t('Include connection secrets')}</Typography>} />
+        )}
       </Box>
       <Stack spacing={0.75} sx={NOTE_SX}>
         {missingList.length > 0 && (

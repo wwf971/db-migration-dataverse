@@ -101,7 +101,7 @@ test('option-set downloads use an icon menu beside the section heading', async (
   const { Section } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui');
   const { PluginActionMenu } = await server.ssrLoadModule('/src/plugins/index.jsx');
   const menu = createElement(PluginActionMenu, {
-    resource: 'database', slot: 'option-sets', context: { database: 'db' },
+    resource: 'database', place: 'option-sets', context: { database: 'db' },
     label: 'Download option sets', icon: createElement('svg', { 'aria-hidden': true }),
   });
   const html = renderToStaticMarkup(createElement(Section, { title: 'Option sets', titleAction: menu, children: 'Section body' }));
@@ -127,7 +127,8 @@ const VIEW = {
   ],
   scopeList: [{ id: 's1', name: 'Members', type: 'table', itemCount: 3, path: '/database/db/scope/s1', groupList: [{ id: 'g1', name: 'Core', itemCount: 1 }] },
     { id: 's2', name: 'Their sets', type: 'choice', itemCount: 2, path: '/database/db/scope/s2', derive: { scope: 's1' }, groupList: [] }],
-  orderList: [{ id: 'o1', name: 'Migration order 1', from: { kind: 'canvas', canvas: 'all' }, scope: { scope: 's1', text: 'Members' }, count: { table: 3, cycle: 0 } }],
+  // the orders planned from what the database holds, as the page gives them to the board (plugins/mig-order-planning/order-act.js)
+  orderList: [{ id: 'o1', name: 'Migration order 1', path: '/plugin/mig-order-planning/order/o1', canvasList: ['all'], scopeId: 's1', scope: { text: 'Members' }, count: { table: 3, cycle: 0 } }],
   useList: [{ path: '/mig-plan/m1', kind: 'mig-plan', label: 'plan', text: 'source' }],
 };
 

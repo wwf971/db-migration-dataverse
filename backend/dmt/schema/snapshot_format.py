@@ -138,3 +138,34 @@ class SchemaIndex:
 
     def table_list(self) -> List[dict]:
         return list(self.table_by_logical.values())
+
+
+def schema_joined(doc_list: List[dict]) -> dict:
+    """What several scan results read, joined into one schema (pure: the documents given, nothing read): a table as
+    it was read last, whichever read it; an option set likewise; every N:N relationship. The rule of the active
+    reading of a database (doc/dmt_core_database.md#the-active-reading), for whatever is handed scan results.
+
+        doc_list    scan results as they are kept: [{ schema, time, tableTime? }]
+        answers     { schema, tableTime: { logical: time }, time }   time: the latest a table was read, or None
+    """
+    table_by: Dict[str, dict] = {}
+    time_by: Dict[str, str] = {}
+    choice_by: Dict[str, tuple] = {}
+    many_by: Dict[str, dict] = {}
+    for doc in doc_list or []:
+        schema = (doc or {}).get('schema') or {}
+        table_time = doc.get('tableTime') or {}
+        for table in schema.get('tableList') or []:
+            read = table_time.get(table['logical']) or doc.get('time') or ''
+            if table['logical'] not in table_by or read > time_by[table['logical']]:
+                table_by[table['logical']] = table
+                time_by[table['logical']] = read
+        for choice in schema.get('choiceList') or []:
+            if choice['name'] not in choice_by or (doc.get('time') or '') > choice_by[choice['name']][0]:
+                choice_by[choice['name']] = (doc.get('time') or '', choice)
+        for rel in schema.get('relationshipManyToManyList') or []:
+            many_by[rel['schema']] = rel
+    schema = {'format': SCHEMA_FORMAT, 'tableList': sorted(table_by.values(), key=lambda one: one['logical']),
+              'choiceList': sorted((choice for _, choice in choice_by.values()), key=lambda one: one['name']),
+              'relationshipManyToManyList': sorted(many_by.values(), key=lambda one: one['schema'])}
+    return {'schema': schema, 'tableTime': time_by, 'time': max(time_by.values()) if time_by else None}

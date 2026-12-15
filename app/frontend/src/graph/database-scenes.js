@@ -34,6 +34,9 @@ import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 export const DATABASE_SCENE_ROOT = '/database';
 export const SCANS = '/database/scans';
 export const ORDERS = '/database/orders';
+// how the board draws the migration orders planned from what the database holds (the plugin Migration order
+// planning keeps them: plugins/mig-order-planning; the page gives the board their rows)
+const ORDER_LOOK = { many: 'Migration orders', icon: 'waypoints', tone: 'violet' };
 export const scanPathOf = (canvas) => `${SCANS}/${canvas}`;
 export const orderPathOf = (order) => `${ORDERS}/${order}`;
 export const CHOICE_SCAN = 'scan-choice-list';
@@ -122,7 +125,7 @@ function blockListBuild(view, { word }) {
         ...(one.groupList ?? []).map((group) => ({ id: `scope:${one.id}:${group.id}`, level: 1, link: `go:${one.path}`, data: { title: group.name, text: word('{count} items', { count: group.itemCount ?? 0 }), icon: 'layers', tone: 'slate' } })),
       ]),
       ghostList: [{ id: 'ghost:scope-table', title: word('New table scope'), link: 'do:scope-new:table' }, { id: 'ghost:scope-choice', title: word('New option set scope'), link: 'do:scope-new:choice' }] },
-    order: { id: 'order', tone: 'violet', rowMax: Infinity, head: headOf(word(KIND['table-order'].many), word('{count} computed', { count: view.orderList?.length ?? 0 }), KIND['table-order'].icon, KIND['table-order'].tone, ORDERS),
+    order: { id: 'order', tone: ORDER_LOOK.tone, rowMax: Infinity, head: headOf(word(ORDER_LOOK.many), word('{count} planned', { count: view.orderList?.length ?? 0 }), ORDER_LOOK.icon, ORDER_LOOK.tone, ORDERS),
       rowList: (view.orderList ?? []).map((one) => ({ id: `order:${one.id}`, link: orderPathOf(one.id),
         data: { title: one.name, icon: 'waypoints', tone: 'violet', statusTone: one.isOrdered === false ? 'amber' : undefined,
           text: [word('{count} tables', { count: one.count?.table ?? 0 }), one.count?.cycle ? word('{count} cycles', { count: one.count.cycle }) : '', one.scope?.text ?? ''].filter(Boolean).join(' · ') } })),
@@ -145,8 +148,8 @@ export function databaseLineList(view) {
   const lineList = [];
   const add = (source, target) => lineList.push({ id: `made:${source}>${target}`, source, target, style: BOARD_LINE });
   for (const order of view.orderList ?? []) {
-    if (order.from?.kind === 'canvas' && order.from.canvas) add(`scan:${order.from.canvas}`, `order:${order.id}`);
-    if (order.scope?.scope) add(`scope:${order.scope.scope}`, `order:${order.id}`);
+    for (const canvas of order.canvasList ?? []) add(`scan:${canvas}`, `order:${order.id}`);
+    if (order.scopeId) add(`scope:${order.scopeId}`, `order:${order.id}`);
   }
   return lineList;
 }
@@ -181,7 +184,7 @@ function commandListGet(view, { word, act }, path, target) {
     if (!order) return [];
     return [
       { id: 'order-excel', label: word('Export as Excel…'), description: word('Its tables level by level, a row per lookup, its cycles'), icon: FileSpreadsheet, start: doing(`order-excel:${order.id}`) },
-      { id: 'page', label: word('Open as a page'), description: word('The migration order on a page of its own'), icon: LayoutList, start: () => { act.go(`/database/${view.database.id}/order/${order.id}`); } },
+      { id: 'page', label: word('Open as a page'), description: word('The migration order on a page of its own'), icon: LayoutList, start: () => { act.go(order.path); } },
     ];
   };
   const scanMatch = String(path ?? '').match(/^\/database\/scans\/([^/@]+)/);
@@ -227,7 +230,7 @@ export function databaseProviderBuild(view, { word = wordPlain, act, signature, 
       ] };
     }
     if (path === SCANS) scene = { path, label: word('Scan results'), description: word('What the scans of tables and of option sets read'), diagram: blockBoardBuild({ blockList: [block.table, block.choice], isLineShown: false }) };
-    if (path === ORDERS) scene = { path, label: word(KIND['table-order'].many), diagram: blockBoardBuild({ blockList: [block.order], isLineShown: false }) };
+    if (path === ORDERS) scene = { path, label: word(ORDER_LOOK.many), diagram: blockBoardBuild({ blockList: [block.order], isLineShown: false }) };
     sceneByPath.set(path, scene);
     return scene;
   };
@@ -237,7 +240,7 @@ export function databaseProviderBuild(view, { word = wordPlain, act, signature, 
     title: name,
     labelGet: (path) => sceneOf(path)?.label ?? path,
     childListGet: (path) => (path === DATABASE_SCENE_ROOT
-      ? [{ path: SCANS, label: word('Scan results'), description: word('What the scans read') }, { path: ORDERS, label: word(KIND['table-order'].many) }] : []),
+      ? [{ path: SCANS, label: word('Scan results'), description: word('What the scans read') }, { path: ORDERS, label: word(ORDER_LOOK.many) }] : []),
     sceneGet: (path) => sceneOf(path),
     // a link the provider answers: a page of the app (go:), an action (do:), a table of an order (table:)
     linkOpen: (link) => {

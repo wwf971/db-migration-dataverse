@@ -668,22 +668,17 @@ SCOPE_GROUP_LIST = [
 
 def medium_scope_create(project: Project, database_id: str, b) -> None:
     """A table scope of the source database with two groups (a table may be in both: the unit a lease is
-    of), the option sets its tables use derived from it, and the migration order of every table read
-    and of the scope: what a real database of thousands of tables is narrowed with"""
-    from dmt.schema.mig_table_order import TableOrderStore
+    of) and the option sets its tables use derived from it: what a real database of thousands of tables is
+    narrowed with. (A migration order is planned by a person, in Migration order planning: what a plugin
+    keeps is the workspace's, and no part of an example instance)"""
     from dmt.scope.scope_store import scope_create, scope_derive, scope_group_create
     name_by = {one['logical']: one['name'] for one in TABLE_LIST}
     scope = scope_create(project, database_id, 'table', b.name('lease business'), description='The places and the leases: what a check or a migration of the lease business is about')
     for name, description, logical_list in SCOPE_GROUP_LIST:
         scope_group_create(project, database_id, scope['id'], name, description, [{'logical': logical, 'name': name_by[logical]} for logical in logical_list])
     derived = scope_derive(project, database_id, scope['id'], 'both', name=b.name('lease business: option sets'))
-    orders = TableOrderStore(project, database_id)
-    whole = orders.run(name=b.name('order of every table'))
-    orders.run(scope={'scope': scope['id']}, name=b.name('order of the lease business'))
-    b.out.update({'scope': scope['id'], 'tableOrder': whole['id']})
-    count = whole['result']['count']
-    b.step('scope', f'{scope["id"]}: {sum(len(one[2]) for one in SCOPE_GROUP_LIST) - 1} tables of concern in {len(SCOPE_GROUP_LIST)} groups, {derived["itemCount"]} option sets derived; '
-                    f'the migration order of {count["table"]} tables: {count["level"]} levels, {count["cycle"]} cycle')
+    b.out.update({'scope': scope['id']})
+    b.step('scope', f'{scope["id"]}: {sum(len(one[2]) for one in SCOPE_GROUP_LIST) - 1} tables of concern in {len(SCOPE_GROUP_LIST)} groups, {derived["itemCount"]} option sets derived')
 
 
 def build(b) -> None:

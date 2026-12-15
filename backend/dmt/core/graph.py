@@ -12,6 +12,7 @@ system of the ui and of the command line is this one.
     /mig-exec, /mig-exec/{id}           the migration executions (a report under each: /mig-exec/{id}/report)
     /mig-report, /mig-report/{key}      the migration execution reports read from files
     /diagram, /diagram/{id}             the diagrams
+    /plugin, /plugin/{plugin}/…         the plugins of the workspace, each with what it holds (dmt/kind/kind_graph.py)
 
     node   { path, parent, kind, label, text, status?, isCollection?, isExample?, exampleInstance?, isExternal?, externalId? }
     edge   { source, target, label }: source uses target (a database its API system and its connections,
@@ -31,12 +32,11 @@ from dmt.mig.mig_plan import plan_list
 from dmt.mig.mig_report import report_node_list as mig_report_node_list
 from dmt.run.instance import EARLIER_VERSION_TEXT
 from dmt.schema.database_object import KIND_TABLE_LIST, DatabaseObject
-from dmt.schema.mig_table_order import TableOrderStore
 
 COLLECTION_LIST = [('api', 'API systems'), ('connection', 'Connections'), ('pool', 'Connection pools'), ('database', 'Databases'),
                    ('mig-plan', 'Migration plans'), ('mig-exec', 'Migration executions'), ('mig-report', 'Migration execution reports'), ('diagram', 'Diagrams')]
-# what a resource holds one level down: /database/{id}/canvas/{id}, /database/{id}/scope/{id}, /database/{id}/order/{id}
-HELD_KIND_LIST = ['canvas', 'scope', 'table-order']
+# what a resource holds one level down: /database/{id}/canvas/{id}, /database/{id}/scope/{id}
+HELD_KIND_LIST = ['canvas', 'scope']
 # what a held diagram is, in words (the format of its data: dmt_core_diagram.md)
 FORMAT_TEXT = {'card-diagram': 'a diagram', 'card-diagram-switch': 'scenes', 'card-diagram-animation': 'an animation', 'migration-scenes': 'migration scenes'}
 EXEC_STATUS = {('before', ''): 'created', ('ongoing', ''): 'running', ('ongoing', 'waiting'): 'waiting', ('exited', 'finished'): 'completed',
@@ -116,13 +116,9 @@ def base_graph(project, root: str = '/') -> tuple:
             text = ' · '.join(part for part in ('scan' if canvas.get('origin') == 'action' else '', count_text) if part)
             node(f'/database/{one["id"]}/canvas/{canvas["id"]}', 'canvas', canvas.get('name') or canvas['id'], text, **example_mark(one),
                  origin=canvas.get('origin'))
-        # its scopes (sets of tables, sets of option sets) and the migration orders computed for it
+        # its scopes (sets of tables, sets of option sets)
         for scope in scope_node_list(project, one['id']):
             node(scope['path'], 'scope', scope['label'], scope['text'], **example_mark(one), scopeType=scope['scopeType'])
-        for order in TableOrderStore(project, one['id']).list():
-            count = order.get('count') or {}
-            text = ' · '.join(part for part in (_count(count.get('table') or 0, 'table'), _count(count.get('cycle') or 0, 'cycle') if count.get('cycle') else '') if part)
-            node(order['path'], 'table-order', order.get('name') or order['id'], text, **example_mark(one), status='warning' if count.get('cycle') else '')
     return node_list, edge_list
 
 
@@ -184,5 +180,10 @@ def project_graph(project) -> dict:
         node(f'/diagram/{one["id"]}', 'diagram', one.get('name') or one['id'], text, **example_mark(one))
         for path in one.get('attachList') or []:
             edge_list.append({'source': f'/diagram/{one["id"]}', 'target': path, 'label': 'explains'})
+    # the plugins of the workspace: each a node, with what it holds under it
+    from dmt.kind.kind_graph import kind_graph
+    plugin_node_list, plugin_edge_list = kind_graph(project)
+    node_list.extend(plugin_node_list)
+    edge_list.extend(plugin_edge_list)
     path_set = {one['path'] for one in node_list}
     return {'nodeList': node_list, 'edgeList': [edge for edge in edge_list if edge['source'] in path_set and edge['target'] in path_set]}

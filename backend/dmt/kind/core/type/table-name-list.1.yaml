@@ -1,0 +1,7 @@
+format: types.type/1
+id: dmt.table-name-list
+version: 1
+label: Table name list
+description: the names of every table of a database, no columns
+narrows: dmt.name-list/1
+where: [{ at: /kind, equals: table-list }]

@@ -80,8 +80,15 @@ def input_graph(project) -> dict:
     # the plugins of the tool (doc/dmt_core_plugin.md): each a node, with what it holds under it
     from dmt.plugins.plugin_graph import plugin_graph
     plugin_node_list, plugin_edge_list = plugin_graph(project, HOST_ID)
-    node_list.extend(plugin_node_list)
-    edge_list.extend(plugin_edge_list)
+    # and the plugins of the framework (doc/dmt_core_resource.md), the workspace's: under the same node Plugins
+    from dmt.kind.kind_graph import KIND_LIST as KIND_PLUGIN_LIST, kind_graph
+    kind_node_list, kind_edge_list = kind_graph(project, ROOT_PATH, has_list=False)
+    for node in plugin_node_list:
+        if node['kind'] == KIND_PLUGIN_LIST:
+            count = sum(1 for one in plugin_node_list + kind_node_list if one['parent'] == node['path'])
+            node['text'] = f'{count} plugin{"" if count == 1 else "s"}'
+    node_list.extend(plugin_node_list + kind_node_list)
+    edge_list.extend(plugin_edge_list + kind_edge_list)
     seen = set()
     edge_list = [edge for edge in edge_list if (edge['source'], edge['target'], edge['label']) not in seen and not seen.add((edge['source'], edge['target'], edge['label']))]
     return {'nodeList': node_list, 'edgeList': edge_list}

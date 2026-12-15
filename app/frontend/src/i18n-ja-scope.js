@@ -27,7 +27,7 @@ export const JA_SCOPE = {
   '{count} of {total} shown: narrowed by the scope chosen in the bar of the diagram above.': '{total} 件中 {count} 件を表示：上の図のバーで選んだスコープで絞り込んでいます。',
   'No table of the order is in the scope chosen.': '選んだスコープに含まれる、この順序のテーブルはありません。',
   '{count} of {total} shown: narrowed by the scopes chosen beside Actions above.': '{total} 件中 {count} 件を表示：上の「アクション」の横で選んだスコープで絞り込んでいます。',
-  // the exports narrowed by a scope (plugins/er-diagram-html.jsx, plugins/option-set-excel.jsx)
+  // the exports narrowed by a scope (plugins/er-diagram-visualization, plugins/option-set-listing)
   'Narrowed to the scope {name}: {count} of {total} tables': 'スコープ {name} で絞り込み：{total} テーブル中 {count}',
   'Tables drawn': '描画するテーブル',
   'Every table of the canvas': 'キャンバスのすべてのテーブル',
@@ -317,7 +317,7 @@ export const JA_SCOPE = {
   'A lane per level, top to bottom: a line from each table to each table it looks up in an earlier level; a cycle a group, its lookups under its tables':
     'レベルごとに 1 レーンを上から下に並べ、各テーブルから前のレベルのルックアップ先へ線を引きます。循環は 1 つのグループにまとめ、その中のルックアップはテーブルの下に描きます',
   'A lane per level, top to bottom; the lines between levels are too many to be read, and left out': 'レベルごとに 1 レーンを上から下に並べます。レベル間の線は多すぎて読めないため省きます',
-  // the Excel of an order (plugins/mig-table-order-excel.jsx)
+  // the Excel of an order (plugins/mig-order-planning/OrderDialogs.jsx)
   'Export: migration order as Excel': 'エクスポート：移行順序を Excel に',
   'Download the migration order': '移行順序をダウンロード',
   'Export as Excel…': 'Excel にエクスポート…',

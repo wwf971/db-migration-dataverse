@@ -1,0 +1,5 @@
+format: types.type/1
+id: test.note
+version: 1
+label: Note
+schema: { type: object, required: [lineList], properties: { lineList: { type: array, items: { type: string } }, isLong: { type: boolean } } }

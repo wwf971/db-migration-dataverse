@@ -1,0 +1,108 @@
+format: types.case/1
+name: versions, what each reads of the ones before, upgrades
+giveList: [case.unit-default]
+typeList:
+  - format: types.type/1
+    id: shop.order
+    version: 1
+    label: Order
+    schema: { type: object, required: [lineList], properties: { lineList: { type: array, items: { type: object, required: [quantity] } } } }
+  - format: types.type/1
+    id: shop.order
+    version: 2
+    label: Order
+    schema: { type: object, required: [lineList], properties: { lineList: { type: array, items: { type: object, required: [quantity, unit] } } } }
+    reads: [{ version: 1, by: upgrade, note: "a line had no unit: taken as piece" }]
+  - format: types.type/1
+    id: shop.order
+    version: 3
+    label: Order
+    schema: { type: object, required: [lineList], properties: { lineList: { type: array }, note: { type: string } } }
+    reads: [{ version: 2, by: same }]
+    readBy: [2]
+  - format: types.type/1
+    id: shop.order
+    version: 4
+    label: Order
+    schema: { type: object, required: [lines], properties: { lines: { type: array } } }
+    reads: [{ version: 3, by: upgrade }]
+  - format: types.type/1
+    id: shop.receipt
+    version: 2
+    label: Receipt
+    schema: { type: object }
+    reads: [{ version: 1, by: same }]
+askList:
+  - ask: given_where_asked
+    given: shop.order/1
+    asked: shop.order/2
+    answer: { how: upgrade, isAsItIs: false, chain: [{ from: 1, to: 2, by: upgrade }] }
+  - ask: given_where_asked
+    given: shop.order/1
+    asked: shop.order/3
+    answer: { how: upgrade, isAsItIs: false, chain: [{ from: 1, to: 2, by: upgrade }, { from: 2, to: 3, by: same }] }
+  - ask: given_where_asked
+    given: shop.order/2
+    asked: shop.order/3
+    answer: { how: upgrade, isAsItIs: true }
+  - ask: given_where_asked
+    given: shop.order/3
+    asked: shop.order/2
+    answer: { how: as-older }
+  - ask: given_where_asked
+    given: shop.order/4
+    asked: shop.order/3
+    answer: { how: "no" }
+  - ask: given_where_asked
+    given: shop.order/2
+    asked: shop.order/1
+    answer: { how: "no" }
+  - ask: upgrade
+    value: { format: shop.order/1, lineList: [{ quantity: 1 }, { quantity: 2, unit: box }] }
+    to: shop.order/3
+    answer:
+      problems: []
+      value: { format: shop.order/3, lineList: [{ quantity: 1, unit: piece }, { quantity: 2, unit: box }] }
+  - ask: upgrade
+    value: { format: shop.order/3, lineList: [] }
+    to: shop.order/4
+    answer:
+      problems: [{ code: upgrade-not-given }]
+      value: { format: shop.order/3, lineList: [] }
+  - ask: upgrade
+    value: { format: shop.order/4, lines: [] }
+    to: shop.order/2
+    answer:
+      problems: [{ code: version-unread }]
+  # a value of an older version is checked as that version declares it
+  - ask: check
+    value: { format: shop.order/1, lineList: [{ quantity: 1 }] }
+    type: shop.order/2
+    answer: []
+  - ask: check
+    value: { format: shop.order/1, lineList: [{}] }
+    type: shop.order/2
+    answer:
+      - { at: /lineList/0, code: schema, type: shop.order/1 }
+  - ask: check
+    value: { format: shop.order/3, lineList: [], note: n }
+    type: shop.order/2
+    answer: []
+  - ask: check
+    value: { format: shop.order/4, lines: [] }
+    type: shop.order/3
+    answer:
+      - { at: "", code: version-newer }
+  - ask: check
+    value: { format: shop.order/9, lines: [] }
+    type: shop.order/3
+    answer:
+      - { at: "", code: version-newer }
+  - ask: check
+    value: { format: shop.order/2, lineList: [] }
+    type: shop.order/1
+    answer:
+      - { at: "", code: version-newer }
+  - ask: problems
+    answer:
+      - { type: shop.receipt/2, code: type-unknown }

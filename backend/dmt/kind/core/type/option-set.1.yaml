@@ -1,0 +1,16 @@
+# An option set as it was read: its options, each a value and a label.
+format: types.type/1
+id: dmt.option-set
+version: 1
+label: Option set
+description: one option set as it was read - its name, whether it is global, its options
+schema:
+  type: object
+  required: [name, optionList]
+  properties:
+    name: { type: string, minLength: 1 }
+    displayName: { type: [string, "null"] }
+    isGlobal: { type: boolean }
+    isBoolean: { type: boolean }
+    optionList: { type: array, items: { type: object, required: [value], properties: { value: { type: [integer, string, boolean, "null"] }, label: { type: [string, "null"] } } } }
+    usageList: { type: array, items: { type: object, required: [table, column] }, description: "the columns using it, when the scan read them" }

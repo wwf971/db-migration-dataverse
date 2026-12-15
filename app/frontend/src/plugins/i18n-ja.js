@@ -1,7 +1,12 @@
 // The Japanese of the plugins (doc/dmt_core_plugin.md#in-the-app), keyed by the English text: the words of
-// the mechanism here, those of each plugin in its own folder (plugins/{plugin}/i18n-ja.js).
+// the mechanism here, those of each plugin in its own folder (plugins/{plugin}/i18n-ja.js), those of what
+// every kind of resource shows the same way in kind/i18n-ja.js.
 import { JA_PLUGIN_QUERY, JA_PLUGIN_QUERY_PATTERN_LIST } from './query/i18n-ja.js';
 import { JA_PLUGIN_TABLE_COMPARE, JA_PLUGIN_TABLE_COMPARE_PATTERN_LIST } from './table-compare/i18n-ja.js';
+import { JA_PLUGIN_MIG_ORDER, JA_PLUGIN_MIG_ORDER_PATTERN_LIST } from './mig-order-planning/i18n-ja.js';
+import { JA_PLUGIN_ER_DIAGRAM } from './er-diagram-visualization/i18n-ja.js';
+import { JA_PLUGIN_OPTION_SET } from './option-set-listing/i18n-ja.js';
+import { JA_KIND } from '../kind/i18n-ja.js';
 
 const JA_PLUGIN_HOST = {
   Plugins: 'プラグイン',
@@ -16,10 +21,11 @@ const JA_PLUGIN_HOST = {
   '{name} (not here any more)': '{name}（存在しません）',
 };
 
-export const JA_PLUGIN = { ...JA_PLUGIN_HOST, ...JA_PLUGIN_QUERY, ...JA_PLUGIN_TABLE_COMPARE };
+export const JA_PLUGIN = { ...JA_PLUGIN_HOST, ...JA_KIND, ...JA_PLUGIN_QUERY, ...JA_PLUGIN_TABLE_COMPARE, ...JA_PLUGIN_MIG_ORDER, ...JA_PLUGIN_ER_DIAGRAM, ...JA_PLUGIN_OPTION_SET };
 // texts of the backend holding a number: [pattern, the Japanese of what it found]
 export const JA_PLUGIN_PATTERN_LIST = [
   [/^(\d+) plugins?$/, 'プラグイン $1 個'],
   ...JA_PLUGIN_QUERY_PATTERN_LIST,
   ...JA_PLUGIN_TABLE_COMPARE_PATTERN_LIST,
+  ...JA_PLUGIN_MIG_ORDER_PATTERN_LIST,
 ];

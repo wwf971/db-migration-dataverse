@@ -60,7 +60,7 @@ EXAMPLE_TYPE_LIST = [
     {'id': 'medium', 'label': 'Medium', 'letter': 'M', 'module': 'dmt_example.migration_medium',
      'what': 'Thirty-six tables and several thousand rows of a facility and lease business: hierarchies, a cycle between two tables, '
              'chains of lookups, four N:N relationships, tables renamed, option sets mapped, masters found by code, tables left behind. '
-             'A migration plan in two versions, an execution of it, a migration check plan run; a scope of the lease business with its groups, the migration order of the tables.'},
+             'A migration plan in two versions, an execution of it, a migration check plan run; a scope of the lease business with its groups.'},
 ]
 EXAMPLE_TYPE_BY_ID = {one['id']: one for one in EXAMPLE_TYPE_LIST}
 

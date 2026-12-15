@@ -75,6 +75,18 @@ pub fn need_resolve(store: &Store, pack: &Pack) -> Vec<Value> {
 
 /// The items of a pack written into a data folder under key (key_for when not given), the main item first:
 /// { key, kind, name, path, folder, keyBefore }. Every write passes the rule of the data folders
+/// the secrets a pack of a connection carries (`secret`), those that are secrets and hold something
+pub fn secret_carried(pack: &Value) -> Option<Value> {
+    let kept: serde_json::Map<String, Value> = pack
+        .get("secret")
+        .and_then(Value::as_object)?
+        .iter()
+        .filter(|(key, value)| crate::resource::SECRET_KEY_LIST.contains(&key.as_str()) && !value.is_null() && value.as_str() != Some(""))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    (!kept.is_empty()).then(|| Value::Object(kept))
+}
+
 pub fn pack_place(store: &mut Store, pack: &Pack, folder: &str, key: Option<&str>) -> Result<Value> {
     let kind = pack.kind();
     kind_declared(&kind)?;
@@ -101,6 +113,12 @@ pub fn pack_place(store: &mut Store, pack: &Pack, folder: &str, key: Option<&str
     if kind == "database" {
         if let Some(rebuild) = crate::hook::rebuild_of() {
             rebuild(store, &key)?;
+        }
+    }
+    if kind == "connection" {
+        // the secrets a pack exported with them carries: kept where the secrets of this connection are
+        if let Some(secret) = secret_carried(&placed.value) {
+            store.connection_secret_set(&key, &secret)?;
         }
     }
     if !placed.file_list().is_empty() {

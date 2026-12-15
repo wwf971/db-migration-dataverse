@@ -4,12 +4,14 @@
 // (DatabaseOverview.jsx), or its details, which say what it is (its API system, its connections, the
 // migration plans it is the source or the target of: a role of the plan, not of the database) and
 // what was read from it: the names of its tables and its option sets as tags under a search, and its
-// scans and canvases as a table; then its scopes (scope/ScopeSection.jsx) and the migration orders
-// computed for it (MigTableOrder.jsx). Nothing is read from the database by opening the page: reading is
+// scans and canvases as a table; then its scopes (scope/ScopeSection.jsx) and what the plugins of the
+// workspace add to it (plugins/index.jsx: the migration orders planned from what it holds, entries of
+// its menus). Nothing is read from the database by opening the page: reading is
 // an action, and everything read says when it was.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CardColumns } from '@wwf971/react-comp-misc/mui/CardColumns.jsx';
-import { PluginActionMenu } from '../plugins/index.jsx';
+import { PluginActionMenu, PluginSectionList } from '../plugins/index.jsx';
+import { KindLists } from '../kind/KindParts.jsx';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
@@ -48,7 +50,6 @@ import { MessageSection } from './Message.jsx';
 import { NameTagSearch } from '@wwf971/react-comp-misc/mui/NameTag.jsx';
 import { SteadyText } from '@wwf971/react-comp-misc/mui/SteadyText.jsx';
 import { ScopeSection } from '../scope/ScopeSection.jsx';
-import { TableOrderSection } from './MigTableOrder.jsx';
 
 const Never = () => <Typography component="span" variant="inherit" color="text.secondary">{t('never')}</Typography>;
 
@@ -292,7 +293,7 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
           empty={t('No table listed yet.')} emptySearch={listButton('scan-table-list', 'Read the table names again')}
           trailing={listButton('scan-table-list', tableData?.time ? 'Read the names again' : 'Read the table names')} />
       </Section>
-      <Section title={t('Option sets')} titleAction={<PluginActionMenu resource="database" slot="option-sets" context={{ database: id }}
+      <Section title={t('Option sets')} titleAction={<PluginActionMenu resource="database" place="option-sets" context={{ database: id }}
         label="Download option sets" icon={<FileDownloadOutlined fontSize="small" />} disabled={isScanning} />}
         lead={t('Saved option sets, tagged global or local. The button reads the global ones; its menu reads local ones too, or the table columns using each set.')}>
         <NameTagSearch itemList={choiceItemList} placeholder={t('Find an option set')} rowCount={2} onChoose={(item) => store.dialogOpen('choice-detail', { database: id, name: item.id })}
@@ -301,14 +302,17 @@ export const DatabaseDetail = observer(function DatabaseDetail({ id }) {
           empty={t('No option set of this type.')} emptySearch={listButton('scan-choice-list', 'Read the option sets again')}
           trailing={listButton('scan-choice-list', 'Read global option sets')} />
       </Section>
-      <Section title={t('Scans and canvases')} titleAction={<PluginActionMenu resource="database" slot="canvas" context={{ database: id }} label="Download the ER diagram" icon={<FileDownloadOutlined fontSize="small" />} disabled={isScanning} />}
+      <Section title={t('Scans and canvases')} titleAction={<PluginActionMenu resource="database" place="canvas" context={{ database: id }} label="Download the ER diagram" icon={<FileDownloadOutlined fontSize="small" />} disabled={isScanning} />}
         lead={t('A scan reads from the database and keeps what it read: a list of names, or a canvas of tables, read-only. Run again, it makes a new version and says what changed. A canvas made by hand holds the tables put on it.')}
         action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('canvas-create', { database: id })}>{t('New canvas')}</ActionButton>}>
         <ProductTable id={id} detail={detail} actionList={actionList} progress={progress} onScan={scan} />
       </Section>
       <ScopeSection holder={id} />
-      <TableOrderSection id={id} />
+      {/* what the plugins of the workspace add to the page of a database: the migration orders planned from what it holds */}
+      <PluginSectionList resource="database" context={{ database: id }} />
       <DiagramAttachedSection path={path} />
+      {/* what every resource shows the same way: what it holds, what was done */}
+      <KindLists resource={{ kind: 'database', id }} />
       <MessageSection target={path} />
     </Page>
   );

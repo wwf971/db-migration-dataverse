@@ -1,12 +1,10 @@
-"""Scopes, their groups, what is of concern through them, the suggestions and the migration order of
-tables (doc/dmt_core_scope.md, doc/dmt_impl_suggest.md, doc/dmt_core_database.md#the-migration-order-of-tables),
-on the example: the items of a scope held against what was read, a scope kept under a database and
-under a check plan, imported and derived, its groups named alone and together, the tables and option
-sets of concern of a check plan, tables and columns matched by their names, and the order tables are
-migrated in with its cycles."""
+"""Scopes, their groups, what is of concern through them and the suggestions (doc/dmt_core_scope.md,
+doc/dmt_impl_suggest.md), on the example: the items of a scope held against what was read, a scope kept
+under a database and under a check plan, imported and derived, its groups named alone and together, the
+tables and option sets of concern of a check plan, tables and columns matched by their names. (The order
+tables are migrated in is a plugin's: tests/test_plugin_mig_order.py)"""
 from __future__ import annotations
 
-import re
 import unittest
 
 from tests.fixture import ExampleProject
@@ -16,7 +14,6 @@ from dmt.check.check_plan import plan_freeze
 from dmt.check.check_rule import REASON_EXCLUDED, rule_list_propose
 from dmt.core.graph import project_graph
 from dmt_example.migration_small import example_schema_read
-from dmt.schema.mig_table_order import table_order_compute
 from dmt.scope.scope_group import scope_ref_text, scope_ref_text_parse
 from dmt.scope.scope_match import item_list_check, scope_match
 from dmt.suggest import EXCLUDE_DEFAULT, column_match, column_rank, name_core, name_score, table_pair, table_rank
@@ -358,174 +355,6 @@ class SuggestCase(unittest.TestCase):
         self.assertNotIn('note', rule_by['new_number'])
 
 
-class TableOrderCase(ApiCase):
-    def test_tables_are_ordered_by_their_lookups(self):
-        schema = {'tableList': [table('new_c', 'C', [lookup('new_b', 'new_b')]), table('new_b', 'B', [lookup('new_a', 'new_a'), lookup('new_owner', 'systemuser')]),
-                                table('new_a', 'A', [lookup('new_parent', 'new_a'), lookup('createdby', 'new_c'), lookup('modifiedby', 'systemuser')]),
-                                table('new_alone', '')], 'relationshipManyToManyList': []}
-        found = table_order_compute(schema)
-        self.assertEqual([(one['logical'], one['level']) for one in found['tableList']], [('new_a', 0), ('new_alone', 0), ('new_b', 1), ('new_c', 2)])
-        self.assertTrue(found['isOrdered'])
-        # a table looking itself up orders nothing between tables: its own lookup is deferred
-        self.assertEqual((found['count']['self'], found['groupList'][0]['deferList']), (1, [{'table': 'new_a', 'column': 'new_parent', 'columnName': '', 'target': 'new_a', 'isRequired': False}]))
-        # a table looked up that is not among those ordered is taken to be there; a lookup the platform writes
-        # itself (who made a row, who changed it) orders nothing, so it closes no cycle and names nothing outside
-        self.assertEqual(found['externalList'], [{'logical': 'systemuser', 'byList': ['new_b'], 'columnList': [{'table': 'new_b', 'logical': 'new_owner', 'name': '', 'isRequired': False}]}])
-        self.assertEqual(found['count']['cycle'], 0)
-        self.assertEqual([(one['level'], one['tableCount']) for one in found['levelList']], [(0, 2), (1, 1), (2, 1)])
-        # only the tables asked for: a lookup to one left out orders nothing
-        narrowed = table_order_compute(schema, ['new_c', 'new_b'])
-        self.assertEqual(([one['logical'] for one in narrowed['tableList']], [one['logical'] for one in narrowed['externalList']]), (['new_b', 'new_c'], ['new_a', 'systemuser']))
-
-    def test_a_cycle_is_a_group_written_with_some_lookups_deferred(self):
-        schema = {'tableList': [table('new_order', '', [lookup('new_customer', 'new_customer', True), lookup('new_lastline', 'new_line')]), table('new_line', '', [lookup('new_order', 'new_order', True)]),
-                                table('new_customer', '', [lookup('new_lastorder', 'new_order')]), table('new_after', '', [lookup('new_line', 'new_line')]), table('new_before', '')],
-                  'relationshipManyToManyList': []}
-        found = table_order_compute(schema)
-        group = next(one for one in found['groupList'] if one['isCycle'])
-        self.assertFalse(found['isOrdered'])
-        self.assertEqual(sorted(group['tableList']), ['new_customer', 'new_line', 'new_order'])
-        # the lookups that may be empty are deferred rather than those that must be filled
-        self.assertEqual(sorted((one['table'], one['column']) for one in group['deferList']), [('new_customer', 'new_lastorder'), ('new_order', 'new_lastline')])
-        self.assertTrue(all(not one['isRequired'] for one in group['deferList']))
-        self.assertEqual(group['tableList'], ['new_customer', 'new_order', 'new_line'])
-        # what waits for the cycle stands one level after it; what waits for nothing stands with it
-        level_of = {one['logical']: one['level'] for one in found['tableList']}
-        self.assertEqual((level_of['new_before'], level_of['new_order'], level_of['new_after']), (0, 0, 1))
-        self.assertEqual((found['count']['cycle'], found['count']['cycleTable'], found['count']['deferred']), (1, 3, 2))
-        deferred = {(one['source'], one['target']) for one in found['edgeList'] if one['isDeferred']}
-        self.assertEqual(deferred, {('new_customer', 'new_order'), ('new_order', 'new_line')})
-
-    def test_the_table_of_a_many_to_many_relationship_comes_after_the_two_it_joins_and_many_tables_are_no_trouble(self):
-        schema = {'tableList': [table('new_a_b', '', isIntersect=True), table('new_a', ''), table('new_b', '')],
-                  'relationshipManyToManyList': [{'schema': 'new_a_b', 'intersect': 'new_a_b', 'table1': 'new_a', 'column1': 'new_aid', 'table2': 'new_b', 'column2': 'new_bid'}]}
-        self.assertEqual([(one['logical'], one['level']) for one in table_order_compute(schema)['tableList']], [('new_a', 0), ('new_b', 0), ('new_a_b', 1)])
-        # a chain of thousands of tables: no recursion to run out of
-        chain = {'tableList': [table(f'new_t{index}', '', [lookup('new_up', f'new_t{index - 1}')] if index else []) for index in range(3000)], 'relationshipManyToManyList': []}
-        found = table_order_compute(chain)
-        self.assertEqual((found['count']['level'], found['tableList'][-1]['logical']), (3000, 'new_t2999'))
-
-    def test_an_order_is_an_action_of_a_database_kept_under_it(self):
-        scope = self.call('scope/create', holder='legacy', type='table', name='Members', itemList=['new_memberbasic', 'new_area', 'new_unit', 'new_gone'])['scope']
-        group = self.call('scope/group/create', holder='legacy', id=scope['id'], name='Core', itemList=['new_area', 'new_memberbasic'])['scope']['groupList'][0]
-        whole = self.call('database/order/run', id='legacy')['order']
-        self.assertEqual((whole['name'], whole['from']['kind'], whole['scope'], whole['count']['table'], whole['count']['level']), ('Migration order 1', 'active', None, 7, 3))
-        full = self.call('database/order/get', id='legacy', order=whole['id'])['order']
-        self.assertEqual([(one['logical'], one['level']) for one in full['result']['tableList']],
-                         [('new_area', 0), ('new_propertymaster', 0), ('systemuser', 0), ('new_memberbasic', 1), ('new_property', 1), ('new_systemuser_new_area', 1), ('new_unit', 2)])
-        # who made and changed a row is written by the platform: those lookups order nothing, so the users look nothing up
-        self.assertEqual((full['result']['count']['self'], full['result']['count']['cycle']), (0, 0))
-        # of a scan result (a canvas), of the tables of a scope, of a group of it: a warning for what is not found
-        canvas = self.call('database/order/list', id='legacy')['canvasList'][0]
-        scoped = self.call('database/order/run', id='legacy', canvas=canvas['id'], scope={'scope': scope['id']})['order']
-        self.assertEqual((scoped['from']['kind'], scoped['scope']['name'], scoped['scope']['missingList'], scoped['count']['table']), ('canvas', 'Members', ['new_gone'], 3))
-        # a table looked up that the scope leaves out is taken to be there already
-        external = self.call('database/order/get', id='legacy', order=scoped['id'])['order']['result']['externalList']
-        self.assertEqual([one['logical'] for one in external], ['new_property', 'new_propertymaster'])
-        grouped = self.call('database/order/run', id='legacy', scope={'scope': scope['id'], 'groupList': [group['id']]})['order']
-        self.assertEqual((grouped['scope']['text'], grouped['count']['table']), ('Members:Core', 2))
-        # sent as a message, its reply says what it found and where it is
-        reply = self.call('message/send', kind='database.order', target='/database/legacy', param={'scope': {'scope': scope['id']}})['reply']
-        self.assertEqual((reply['status'], reply['title']), ('ok', '3 tables in 1 level'))
-        self.assertEqual(reply['content'][0]['itemList'][1], {'label': 'Scope', 'value': 'Members'})
-        self.assertTrue(any(one.get('name') == 'resource-link' for one in reply['content']))
-        # in the graph under its database, renamed by its path, removed
-        self.call('resource/rename', path=f'/database/legacy/order/{whole["id"]}', name='Everything')
-        node_list = [one for one in project_graph(self.project)['nodeList'] if one['kind'] == 'table-order']
-        self.assertEqual(len(node_list), 4)
-        self.assertEqual(next(one for one in node_list if one['path'].endswith(whole['id']))['label'], 'Everything')
-        self.call('database/order/remove', id='legacy', order=whole['id'])
-        self.assertEqual(len(self.call('database/order/list', id='legacy')['orderList']), 3)
-        self.assertIn('nothing is of concern', self.refused('database/order/run', id='legacy', scope={'scope': self.call('scope/create', holder='legacy', type='table')['scope']['id']}))
-
-    def test_an_order_is_written_as_excel_a_block_per_table_a_row_per_lookup(self):
-        from openpyxl import load_workbook
-        import base64
-        import io
-        scope = self.call('scope/create', holder='legacy', type='table', name='Members', itemList=['new_memberbasic', 'new_area', 'new_unit'])['scope']
-        scoped = self.call('database/order/run', id='legacy', scope={'scope': scope['id']})['order']
-        # a table left out is looked up from outside: by which tables, and by which columns
-        external = {one['logical']: one for one in self.call('database/order/get', id='legacy', order=scoped['id'])['order']['result']['externalList']}
-        self.assertTrue(external and all(one['columnList'] and {column['table'] for column in one['columnList']} == set(one['byList']) for one in external.values()))
-        order = self.call('database/order/run', id='legacy')['order']
-        full = self.call('database/order/get', id='legacy', order=order['id'])['order']
-        reply = self.call('message/send', kind='database.order.export', target='/database/legacy', param={'order': order['id'], 'language': 'ja', 'fileName': 'order'})['reply']
-        result = next(one for one in reply['content'] if one.get('name') == 'mig-table-order-excel')['data']
-        self.assertEqual((result['fileName'], result['tableCount']), ('order.xlsx', 7))
-        file = self.call('mig-table-order-excel/download', exportId=result['exportId'])
-        book = load_workbook(io.BytesIO(base64.b64decode(file['base64'])))
-        self.assertEqual(book.sheetnames, ['概要', '可視化', '移行順序', '循環', '順序外の参照先'])
-        sheet = book['移行順序']
-        rows = [[cell.value for cell in row] for row in sheet.iter_rows(min_row=2)]
-        # every table in order, both its names; a row per lookup, the table's cells merged down its block
-        self.assertEqual([row[4] for row in rows if row[4]], [one['logical'] for one in full['result']['tableList']])
-        unit = next(index for index, row in enumerate(rows) if row[4] == 'new_unit')
-        self.assertTrue(any(row[8] == 'new_property' and row[9] == '前のレベル：レベル 2' and row[10] == '行と一緒に' for row in rows[unit:]))
-        # each table's own cells are merged down the rows of its lookups
-        start_list = [index for index, row in enumerate(rows) if row[4]] + [len(rows)]
-        block_list = [(start + 2, end + 1) for start, end in zip(start_list, start_list[1:]) if end - start > 1]
-        self.assertTrue(block_list)
-        merged = {str(one) for one in sheet.merged_cells.ranges}
-        self.assertTrue(all(f'A{first}:A{last}' in merged and f'E{first}:E{last}' in merged for first, last in block_list))
-        # in Japanese, in a font made for it
-        self.assertEqual((sheet['A2'].font.name, book['概要']['A1'].font.name), ('Yu Gothic UI', 'Yu Gothic UI'))
-
-    def test_the_views_of_an_order_are_drawn_on_a_sheet_and_its_lookups_are_a_matrix(self):
-        from openpyxl import load_workbook
-        import base64
-        import io
-        import zipfile
-        from dmt.plugins.mig_table_order_excel import CROSS_CENTER_FILL, CROSS_FILL, workbook_bytes
-        order = self.call('database/order/run', id='legacy')['order']
-        full = self.call('database/order/get', id='legacy', order=order['id'])['order']
-        picture = {'width': 300, 'height': 90, 'itemList': [{'type': 'box', 'shape': 'roundRect', 'x': 0, 'y': 0, 'width': 120, 'height': 40, 'fill': 'FFFFFF', 'line': '3B82F6',
-                                                              'paragraphList': [[{'text': 'Area', 'size': 12, 'isBold': True}]]},
-                                                             {'type': 'line', 'pointList': [[60, 40], [60, 80], [200, 80]], 'isArrow': True}]}
-        reply = self.call('message/send', kind='database.order.export', target='/database/legacy',
-                          param={'order': order['id'], 'language': 'en', 'pictureList': [{'id': 'lane', 'picture': picture}, {'id': 'level', 'picture': picture}]})['reply']
-        result = next(one for one in reply['content'] if one.get('name') == 'mig-table-order-excel')['data']
-        data = base64.b64decode(self.call('mig-table-order-excel/download', exportId=result['exportId'])['base64'])
-        book = load_workbook(io.BytesIO(data))
-        self.assertEqual(book.sheetnames, ['Summary', 'Visualization', 'Order', 'Cycles', 'Looked up from outside'])
-        # each view a group of shapes of Excel, in the order of the views, under its caption
-        drawing = zipfile.ZipFile(io.BytesIO(data)).read('xl/drawings/drawing1.xml').decode('utf-8')
-        self.assertEqual(re.findall(r'<xdr:nvGrpSpPr><xdr:cNvPr id="\d+" name="([^"]+)"', drawing), ['Levels', 'Swimlanes'])
-        self.assertIn('<a:t>Area</a:t>', drawing)
-        self.assertIn('<a:tailEnd type="triangle"', drawing)
-        sheet = book['Visualization']
-        # the matrix at the top, the views under it
-        caption = [sheet.cell(row, 1).value for row in range(1, sheet.max_row + 1)]
-        self.assertEqual(caption[2], 'Matrix of the lookups')
-        self.assertLess(caption.index('Levels'), caption.index('Swimlanes'))
-        # the log keeps which views were sent, not their pictures
-        request = next(one for one in self.call('message/list')['messageList'] if one.get('role') == 'request' and one['kind'] == 'database.order.export')
-        self.assertEqual(request['param']['pictureList'], ['lane', 'level'])
-        # the matrix: a row and a column per table in order, a dot where the row looks the column up, its columns in a comment
-        table_list = full['result']['tableList']
-        head = next(row for row in range(1, sheet.max_row + 1) if sheet.cell(row, 4).value == table_list[0]['logical']) - 1
-        place = {one['logical']: index for index, one in enumerate(table_list)}
-        cell = sheet.cell(head + 1 + place['new_unit'], 5 + place['new_property'])
-        self.assertEqual(cell.value, '●')
-        name_of = {one['logical']: one.get('name') or one['logical'] for one in table_list}
-        self.assertTrue(cell.comment.text.startswith(f'{name_of["new_unit"]} → {name_of["new_property"]}\n'))
-        self.assertIsNone(sheet.cell(head + 1 + place['new_property'], 5 + place['new_unit']).value)
-        # the levels divided by thick lines
-        first_of_level_2 = next(index for index, one in enumerate(table_list) if one['level'] == 1)
-        self.assertEqual(sheet.cell(head + 1 + first_of_level_2, 1).border.top.style, 'thick')
-        self.assertEqual(sheet.cell(head + 1, 5 + first_of_level_2).border.left.style, 'thick')
-        # a cycle is a cross: its rows and its columns bright, lighter where they cross
-        cycle = {'result': {'tableList': [{'logical': 'a', 'name': 'A', 'level': 0, 'order': 1, 'group': 'a'}, {'logical': 'b', 'name': 'B', 'level': 1, 'order': 2, 'group': 'g'},
-                                          {'logical': 'c', 'name': 'C', 'level': 1, 'order': 3, 'group': 'g'}],
-                            'groupList': [{'id': 'a', 'level': 0, 'tableList': ['a']}, {'id': 'g', 'level': 1, 'isCycle': True, 'tableList': ['b', 'c'], 'deferList': []}],
-                            'edgeList': [{'source': 'b', 'target': 'c', 'columnList': [], 'isInGroup': True}, {'source': 'c', 'target': 'b', 'columnList': [], 'isInGroup': True, 'isDeferred': True},
-                                         {'source': 'b', 'target': 'a', 'columnList': []}], 'levelList': [], 'externalList': [], 'count': {}}}
-        matrix = load_workbook(io.BytesIO(workbook_bytes(cycle, 'db')[0]))['Visualization']
-        top = next(row for row in range(1, matrix.max_row + 1) if matrix.cell(row, 4).value == 'a')
-        fill = lambda row, column: matrix.cell(top + row, 5 + column).fill.fgColor.rgb[-6:]  # noqa: E731
-        self.assertEqual((fill(1, 1), fill(2, 2), fill(1, 0), fill(0, 1)), (CROSS_CENTER_FILL, CROSS_CENTER_FILL, CROSS_FILL, CROSS_FILL))
-        self.assertEqual(matrix.cell(top + 2, 6).font.color.rgb[-6:], 'DC2626')
-
-
 class ScanResultScopedCase(ApiCase):
     def test_a_scan_result_is_read_at_a_version_and_narrowed_by_scopes_of_its_database(self):
         canvas = next(one for one in self.call('canvas/list', database='legacy')['canvasList'] if one.get('action') == 'scan-all')
@@ -579,35 +408,3 @@ class ViewNarrowedCase(ApiCase):
         both = self.call('scope/select', ref={'holder': 'legacy', 'scope': scope['id'], 'groupList': [core['id'], more['id']]})
         self.assertEqual((sorted(both['logicalList']), both['text']), (['new_area', 'new_memberbasic'], 'Members:{Core,More}'))
         self.assertIn('holder', self.refused('scope/select', ref={'scope': scope['id']}))
-
-    def test_the_er_diagram_exported_is_narrowed_by_a_table_scope(self):
-        from dmt.plugins.er_diagram_html import export_run
-        whole = export_run(self.project, 'legacy')
-        scope = self.call('scope/create', holder='legacy', type='table', name='Members', itemList=['new_memberbasic', 'new_area'])['scope']
-        narrowed = export_run(self.project, 'legacy', tableScope={'scope': scope['id']})
-        self.assertEqual(narrowed['tableCount'], 2)
-        self.assertLess(narrowed['tableCount'], whole['tableCount'])
-        self.assertEqual(narrowed['choiceAsideCount'], 0)
-        self.assertEqual((narrowed['source']['tableScope']['text'], narrowed['source']['tableScope']['tableCount']), ('Members', 2))
-        empty = self.call('scope/create', holder='legacy', type='table', itemList=['new_gone'])['scope']
-        with self.assertRaises(Exception) as caught:
-            export_run(self.project, 'legacy', tableScope={'scope': empty['id']})
-        self.assertIn('nothing of the canvas is in the scope', str(caught.exception))
-
-    def test_the_option_sets_exported_are_narrowed_by_an_option_set_scope(self):
-        from dmt.plugins.option_set_excel import export_run, snapshot_read
-        from dmt.schema.database_object import DatabaseObject
-        known = DatabaseObject(self.project, 'legacy')
-        snapshot, _ = snapshot_read(known)
-        name_list = [one['name'] for one in snapshot['itemList']][:2]
-        self.assertEqual(len(name_list), 2)
-        scope = self.call('scope/create', holder='legacy', type='choice', name='Two sets', itemList=name_list)['scope']
-        whole = export_run(self.project, 'legacy')
-        narrowed = export_run(self.project, 'legacy', choice_scope={'scope': scope['id']})
-        self.assertEqual(narrowed['optionSetCount'], 2)
-        self.assertLess(narrowed['optionSetCount'], whole['optionSetCount'])
-        self.assertEqual((narrowed['choiceScope']['text'], narrowed['choiceScope']['count']), ('Two sets', 2))
-
-
-if __name__ == '__main__':
-    unittest.main()

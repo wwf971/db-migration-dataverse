@@ -142,14 +142,18 @@ def run_file_list(folder: str) -> List[dict]:
 
 
 def pack_envelope(kind: str, name: str, key: str, item_list: List[dict], folder: str = 'real', need_list: Optional[List[dict]] = None,
-                  file_list: Optional[List[dict]] = None, held_by: Optional[dict] = None) -> dict:
-    """a pack of items made here: what it is, when and from what it was written"""
+                  file_list: Optional[List[dict]] = None, held_by: Optional[dict] = None, secret: Optional[dict] = None) -> dict:
+    """a pack of items made here: what it is, when and from what it was written. secret: the secrets of a
+    connection carried beside its items (doc/dmt_impl_pack.md#the-secrets-of-a-connection): no item, and no part
+    of what the pack holds (pack_hash)"""
     from dmt import __version__ as version
     out = {'format': PACK_FORMAT, 'kind': kind, 'name': name or key, 'key': key, 'toolList': list(kind_declared(kind)['toolList']),
            'written': {'time': time_now(), 'by': 'db-migration-tool', 'version': version, 'folder': folder or 'real'},
            **({'heldBy': held_by} if held_by else {}), 'needList': list(need_list or []), 'itemList': item_list}
     if file_list:
         out['fileList'] = file_list
+    if secret:
+        out['secret'] = secret
     return out
 
 
@@ -162,7 +166,7 @@ def held_by_of(project, kind: str, key: str) -> Optional[dict]:
     return {'kind': record.get('kind') or '', 'key': holder_key, 'name': record.get('name') or (project.workspace.data(holder_key) or {}).get('name') or holder_key}
 
 
-def pack_build(project, key: str, is_temp: bool = False) -> dict:
+def pack_build(project, key: str, is_temp: bool = False, include_secret: bool = False) -> dict:
     """the pack of a resource of the workspace, its items at their heads. What is saved (is_temp False):
     its main item as a person works on it, a draft's document folded in (a check plan's changes not
     saved). The temp file of a file opened as External (is_temp True): the main item at its head and
@@ -193,7 +197,12 @@ def pack_build(project, key: str, is_temp: bool = False) -> dict:
                           'pathList': list(one.get('pathList') or []), 'data': secret_cut(one.get('kind') or '', data)})
     folder = record.get('partition') or 'real'
     file_list = run_file_list(project.run_dir(folder, key)) if declared.get('isRunFile') else None
-    return pack_envelope(kind, record.get('name') or (main or {}).get('name') or key, key, item_list, folder, _need_list(project, key, item_list), file_list, held_by_of(project, kind, key))
+    secret = None
+    if include_secret and kind == 'connection':
+        # a pack a person exports with the secrets of its connections: what secret/{id}.yaml holds of this one
+        from dmt.core.resource import ConnectionStore
+        secret = ConnectionStore(project).secret_read(key)
+    return pack_envelope(kind, record.get('name') or (main or {}).get('name') or key, key, item_list, folder, _need_list(project, key, item_list), file_list, held_by_of(project, kind, key), secret)
 
 
 def pack_hash(pack: dict) -> str:

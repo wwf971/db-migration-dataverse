@@ -105,6 +105,23 @@ The answer: `{ isLocked, isIntact, packHash (of the files as they are), packHash
 - **An unlocked copy** (`pack/unlocked-copy`): the same entries, byte for byte, `pack.yaml` without `lock` and with `copiedFrom { packHash, name, lockTime }`, no `lock.yaml`. Copied from a broken pack, it says so too (`copiedFrom.isIntact: false`).
 - An unlocked pack is locked by writing it locked: *Lock the pack* when it is exported, *Lock…* of a pack opened as External (asked first, saying it is for good; what is not saved is saved first).
 
+## The secrets of a connection
+
+**A pack of the main mode carries the secrets of its connections when it is exported with them** (the box *Include connection secrets* of *Export…*, ticked at first; `pack/export { includeSecret }`, true unless said), so a connection taken into another workspace works there: without them it is there and fails its test (*the connection has no password*).
+
+```yaml
+# resource/connection/{key}.yaml (dmt.resource/1)
+kind: connection
+itemList: [ … ]              # its items: never a secret among them (dmt_impl_file.md#what-a-file-holds)
+secret:                      # what secret/{id}.yaml holds of it: password, clientSecret, token, refreshToken, those there are
+  password: …
+```
+
+- **They are no item, and no part of what the pack holds**: the hash of a resource file (`pack_hash`) is the same with or without them, so a connection is *the same* as one here whatever its secrets.
+- **Taken in** (`pack/import`): a connection added, or taken in beside one here, gets them as its secrets (`secret/{id}.yaml`, mode 600, never in git). A connection that is here already, the same, gets **the secrets it lacks**; one it has is never replaced.
+- **Whoever holds the file reads them.** A pack handed to others is exported with the box cleared; a pack of Migration check input never carries them, nor does a pack saved where it lies (a file opened as External) or its temp file.
+- Where a secret is read on a machine (`auth.password: env:NAME`, `file:/path`) is cut as before: it names that machine.
+
 ## The panels
 
 **Every *Export…* and every *Import…*, in every tool, opens one of two panels of two panes** (`TreePick` of the kit, in `file/PackDialog.jsx`), as Migration check input opened them first ([chk_impl_input_ui.md](chk_impl_input_ui.md#packs-and-excel)):
@@ -124,7 +141,7 @@ The answer: `{ isLocked, isIntact, packHash (of the files as they are), packHash
 | api | |
 | --- | --- |
 | `pack/tree { toolList? }` | what the main mode holds, as the tree a pack is prepared from: a folder a kind, each resource with what it names (`needList`) |
-| `pack/export { entryList, name, description, isLocked, path? \| fileName? }` | a pack of the main mode's resources, exactly those, in that order, each under the name given; to a path, or into the export folder for a browser (`pack/download`) |
+| `pack/export { entryList, name, description, isLocked, includeSecret?, path? \| fileName? }` | a pack of the main mode's resources, exactly those, in that order, each under the name given; `includeSecret` (true unless said): [the secrets of its connections](#the-secrets-of-a-connection) go with them; to a path, or into the export folder for a browser (`pack/download`) |
 | `pack/inspect { path? \| content+name, toolList? }` | what a pack holds, each entry said against the workspace, and `integrity`; nothing written. A file of an earlier version is said as a pack of one |
 | `pack/import { path? \| content+name, pickList, nameBy, holder?, toolList? }` | what is picked taken in |
 | `pack/lock { path }` | an unlocked pack locked where it lies (never one open as External with changes not saved) |

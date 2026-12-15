@@ -17,3 +17,7 @@ serde_json.workspace = true
 regex.workspace = true
 # the paging cookie of the Web API, encoded twice (fetchxml.rs)
 percent-encoding.workspace = true
+
+# the proxy of the system as Windows keeps it (webapi.rs: ProxyServer, ProxyOverride of the registry)
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

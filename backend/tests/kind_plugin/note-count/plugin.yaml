@@ -1,0 +1,33 @@
+# A plugin of the tests (tests/test_kind.py): it counts the lines of a note.
+format: dmt.kind/1
+id: note-count
+label: Note counting
+what: the lines of a note counted
+version: 1
+isPlugin: true
+typeDir: type
+holdList:
+  - { type: test.count/1, label: Count, isLoadable: true }
+  - { type: test.note/1, label: Note, isLoadable: true, isLoadedOnly: true }
+actionList:
+  - id: count
+    label: Count the lines
+    inputList:
+      - { name: note, type: test.note/1, label: a note }
+      - { name: moreList, type: test.note/1, label: more notes, isOptional: true, isMany: true }
+    paramSchema: { type: object, properties: { factor: { type: integer, minimum: 1 }, isBroken: { type: boolean } }, additionalProperties: false }
+    outputList:
+      - { name: count, type: test.count/1, label: the count }
+  - id: peek
+    label: Look at a note
+    isRecorded: false
+    inputList:
+      - { name: note, type: test.note-long/1, label: a long note }
+exportList:
+  - id: text
+    label: Text
+    of: test.count/1
+    gives: { extension: .txt, mediaType: text/plain }
+    paramSchema: { type: object, properties: { word: { type: string } } }
+implement:
+  python: { path: python, module: note_count }

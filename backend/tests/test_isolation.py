@@ -120,11 +120,9 @@ class IsolationCase(unittest.TestCase):
         # a migration plan of the databases of an instance lies in it too
         self.assertEqual(self.call('mig-plan/create', source=s1['database']['source'], target=s1['database']['target'], tableList=['new_area'])['partition'], 'example/small-1')
         self.assertEqual(plan['partition'], 'example/small-1')
-        # a scope of an example database, of an example plan, and a migration order of the database: of the instance
+        # a scope of an example database, of an example plan: of the instance
         for holder in (s1['database']['source'], plan['id']):
             self.assertEqual(self.call('scope/create', holder=holder, type='table', itemList=['new_area'])['scope']['partition'], 'example/small-1')
-        order = self.call('database/order/run', id=s1['database']['source'])['order']
-        self.assertEqual(self.project.workspace.folder_of(f'{s1["database"]["source"]}.table-order.{order["id"]}'), 'example/small-1')
         # a connection reading the files of an instance is made in it
         connection = self.call('connection/create', name='peek', method='local', url='./example/small-1/local-db/source')
         self.assertEqual(connection['partition'], 'example/small-1')

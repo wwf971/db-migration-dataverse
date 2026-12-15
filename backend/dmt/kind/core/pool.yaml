@@ -1,0 +1,10 @@
+# A connection pool (doc/dmt_core_connection.md), as a kind of resource (doc/dmt_core_resource.md#a-kind): several
+# connections to one database, worked through side by side. It holds no item; what was done on it (it was tested) is
+# what Activity keeps of it.
+format: dmt.kind/1
+id: pool
+label: Connection pool
+what: several connections to one database, worked through side by side
+slotList:
+  - { name: database, kind: database, what: the database its connections reach }
+  - { name: connectionList, kind: connection, isMany: true, what: the connections it works through }

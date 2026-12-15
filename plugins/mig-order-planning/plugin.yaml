@@ -1,0 +1,45 @@
+# Migration order planning (README.md): the order the tables of a database can be migrated in, told from their lookups.
+format: dmt.kind/1
+id: mig-order-planning
+label: Migration order planning
+what: the order the tables of a database can be migrated in, told from their lookups - levels, cycles, the lookups deferred
+version: 1
+icon: list-ordered
+isPlugin: true
+typeDir: type
+holdList:
+  - { type: dmt.table-order/1, label: Migration order, node: order, isLoadable: true }
+  - { type: dmt.table-scan/1, label: Table scan result, isLoadable: true, isLoadedOnly: true }
+actionList:
+  - id: plan
+    label: Plan the order
+    what: the tables of scan results put in the order they can be migrated in - all of them, or those of a table scope; a table several scan results read is taken as it was read last
+    inputList:
+      - { name: scan, type: dmt.table-scan/1, label: table scan results, isMany: true }
+      - { name: scope, type: dmt.table-scope/1, label: a table scope, isOptional: true }
+    paramSchema:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, description: the name of the order }
+        groupList: { type: array, items: { type: string }, description: "the groups of the scope alone, by id" }
+    outputList:
+      - { name: order, type: dmt.table-order/1, label: the migration order }
+exportList:
+  - id: workbook
+    label: Excel workbook
+    what: the order level by level, a row per lookup, its cycles, the tables looked up from outside, and its views drawn
+    of: dmt.table-order/1
+    gives: { extension: .xlsx, mediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet }
+    paramSchema:
+      type: object
+      additionalProperties: false
+      properties:
+        language: { enum: [en, ja] }
+        fileName: { type: string }
+        pictureList: { type: array, items: { type: object }, description: "the views of the order as the app drew them: [{ id: level | lookup | lane, picture }]" }
+# the migration orders a file of a database carried before they were this plugin's: loaded here as orders
+beforeList:
+  - { of: database, part: ".table-order.*", type: dmt.table-order/1 }
+implement:
+  python: { path: python, module: mig_order_planning }

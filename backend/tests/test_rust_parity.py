@@ -17,7 +17,7 @@ import unittest
 import urllib.request
 
 from tests.backend_http import BACKEND_DIR, in_process, skip_unless_built
-from tests.fixture import ExampleProject
+from tests.fixture import ExampleProject, zip_files
 
 from dmt.api.registry import ApiContext, api_call
 
@@ -26,16 +26,79 @@ TIME_KEY = re.compile(r'^time[A-Z]|^time$')
 MADE_KEY = {'id', 'thread', 'replyTo'}
 
 
+# ---------- where python is ahead (doc/dmt_impl_rust.md#what-python-is-ahead-by)
+# The migration orders, the ER diagram and the option set workbook are plugins of the framework now
+# (doc/dmt_core_resource.md, plugins/): python has no database/order/*, er-diagram-html/*, option-set-excel/* any
+# more, none of their requests of Activity, no order under a database (in its graphs, in the file of a database, in
+# what the example makes), and its graphs hold the plugins of the workspace. The Rust backend still has what was
+# there before and follows; until it does, what differs for that alone is put aside here, on both sides, and
+# nowhere else.
+# Each line goes with what it puts aside: none is left once the Rust backend has followed.
+# the requests of Activity that became actions and special exports of plugins
+AHEAD_ACTION_LIST = ['database.er.export', 'database.option-sets.export', 'database.order', 'database.order.export']
+INPUT_PLUGIN_LIST_PATH = '/check-input/plugin'
+EXAMPLE_ORDER_WORDS = ', the migration order of the tables'
+ORDER_STEP_TEXT = re.compile(r'; the migration order of \d+ tables: \d+ levels, \d+ cycles?')
+
+
+def ahead_put_aside(said):
+    """an answer without what python is ahead by: the same function for both sides (the files of a workspace:
+    workspace_files)"""
+    if isinstance(said, dict) and 'code' in said:
+        # what the medium example says it holds: no migration order of its tables any more
+        said = json.loads(json.dumps(said).replace(EXAMPLE_ORDER_WORDS, ''))
+    data = said.get('data') if isinstance(said, dict) else None
+    if isinstance(said, dict) and said.get('code') and isinstance(said.get('message'), str):
+        # a refusal listing the actions there are
+        message = said['message']
+        for one in AHEAD_ACTION_LIST:
+            message = message.replace(f"'{one}', ", '')
+        said = {**said, 'message': message}
+    if not isinstance(data, dict) or 'code' not in said:
+        return said
+    if isinstance(data.get('nodeList'), list) and isinstance(data.get('edgeList'), list):
+        from dmt.kind.kind_graph import plugin_kind_list
+        plugin_set = {kind['id'] for kind in plugin_kind_list()}
+        node_list = []
+        for node in data['nodeList']:
+            kind = str(node.get('kind') or '') if isinstance(node, dict) else ''
+            # the plugins of the framework (python alone), the orders under a database (Rust alone)
+            if kind == 'table-order' or (kind.startswith('plugin.') and kind.split('.')[1] in plugin_set):
+                continue
+            if kind == 'plugin-list':
+                # Plugins: python's in every tool working on databases, and counting the framework's too
+                if node.get('path') != INPUT_PLUGIN_LIST_PATH:
+                    continue
+                node = {**node, 'text': '<count>'}
+            node_list.append(node)
+        return {**said, 'data': {**data, 'nodeList': node_list}}
+    if 'instance' in data and 'folder' in data:
+        # an example made: the one of the Rust backend still plans the migration order of its source
+        return {**said, 'data': {key: [ORDER_STEP_TEXT.sub('', each) if isinstance(each, str) else each for each in one] if isinstance(one, list) else one
+                                 for key, one in data.items() if key != 'tableOrder'}}
+    if isinstance(data.get('kindList'), list) and any(isinstance(one, dict) and 'partList' in one for one in data['kindList']):
+        return {**said, 'data': {**data, 'kindList': [{**one, 'partList': [part for part in one.get('partList') or [] if part != '.table-order.*']} if isinstance(one, dict) else one
+                                                       for one in data['kindList']]}}
+    if isinstance(data.get('actionList'), list):
+        return {**said, 'data': {**data, 'actionList': [one for one in data['actionList'] if not (isinstance(one, dict) and one.get('kind') in AHEAD_ACTION_LIST)]}}
+    return said
+
+
 def normalized(value):
-    """an answer without what differs by when it was made: times, the ids of versions"""
+    """an answer without what differs by when it was made (times, the ids of versions), and without what python is
+    ahead by"""
+    return ahead_put_aside(_normalized(value))
+
+
+def _normalized(value):
     if isinstance(value, dict):
         # the version a plan reads: { id, number, isHead, ... }, its id made by each side
         if 'number' in value and 'isHead' in value and value.get('id'):
             value = {**value, 'id': '<version>'}
         return {key: ('<time>' if TIME_KEY.match(key) and value[key] else '<version>' if key in ('versionId', 'base') and value[key]
-                      else '<made>' if key in MADE_KEY and isinstance(value[key], str) and value.get('role') else normalized(one)) for key, one in value.items()}
+                      else '<made>' if key in MADE_KEY and isinstance(value[key], str) and value.get('role') else _normalized(one)) for key, one in value.items()}
     if isinstance(value, list):
-        return [normalized(one) for one in value]
+        return [_normalized(one) for one in value]
     # an object each side made itself (the config object of a workspace that had none)
     if isinstance(value, str) and value.startswith('frontend:'):
         return '<object>'
@@ -50,8 +113,11 @@ def workspace_files(root: str) -> dict:
     workspace = project.workspace
     out = {}
     for record in workspace.records():
+        if record.get('kind') == 'table-order':
+            # the orders the example of the Rust backend still makes under a database (ahead_put_aside)
+            continue
         out[record['key']] = {'kind': record.get('kind'), 'folder': record.get('partition'), 'name': record.get('name'), 'pathList': record.get('pathList'),
-                              'data': normalized(workspace.data(record['key'])), 'noteList': [one['note'] for one in workspace.version_list(record['key'])]}
+                              'data': _normalized(workspace.data(record['key'])), 'noteList': [one['note'] for one in workspace.version_list(record['key'])]}
     secret_dir = project.path('secret')
     for name in sorted(os.listdir(secret_dir)) if os.path.isdir(secret_dir) else []:
         with open(os.path.join(secret_dir, name), encoding='utf-8') as f:
@@ -1745,8 +1811,8 @@ class TestScope(TestCanvasReading):
 
 
 class TestSuggestAndOrder(TestCanvasReading):
-    """suggestions of tables and columns over what was read of two databases, narrowed by scopes or not, and
-    migration orders of tables computed, read and removed, by each: every answer the same and the same files"""
+    """suggestions of tables and columns over what was read of two databases, narrowed by scopes or not, by each:
+    every answer the same and the same files"""
 
     def test_readings_and_canvases(self):
         pass
@@ -1779,22 +1845,8 @@ class TestSuggestAndOrder(TestCanvasReading):
         narrowed = {'database': 'cloud', 'tableScope': {'scope': scope['id']}, 'choiceScope': {'from': 'tables', 'kind': 'global'}}
         both('suggest/table/pair', {'source': legacy, 'target': narrowed})
         both('suggest/table/match', {'source': legacy, 'table': 'new_memberbasic', 'target': {'database': 'cloud', 'tableScope': {'scope': 'nothing'}}})
-        # migration orders of tables
-        for database in ('cloud', 'legacy'):
-            both('database/order/list', {'id': database})
-        canvas = self.python('canvas/list', {'database': 'cloud'})['data']['canvasList'][0]['id']
-        first = both('database/order/run', {'id': 'cloud'})['data']['order']
-        both('database/order/run', {'id': 'cloud', 'canvas': canvas, 'name': 'Of the scan'})
-        both('database/order/run', {'id': 'cloud', 'scope': {'scope': scope['id']}})
-        both('database/order/run', {'id': 'legacy'})
-        both('database/order/run', {'id': 'cloud', 'canvas': 'nothing'})
-        both('database/order/run', {'id': 'cloud', 'scope': {'scope': 'nothing'}})
-        both('database/order/get', {'id': 'cloud', 'order': first['id']})
-        both('database/order/get', {'id': 'cloud', 'order': 'nothing'})
-        both('database/order/list', {'id': 'cloud'})
-        both('database/order/remove', {'id': 'cloud', 'order': first['id']})
-        both('database/order/remove', {'id': 'cloud', 'order': first['id']})
-        both('database/order/list', {'id': 'cloud'})
+        # (the migration orders of tables are a plugin's in python: no story of database/order/* is told any more,
+        # doc/dmt_impl_rust.md#what-python-is-ahead-by)
         self.files_same()
 
 
@@ -2357,10 +2409,9 @@ class TestGraphAndRename(TestCanvasReading):
         for record in workspace.records():
             by_kind.setdefault(record.get('kind'), []).append(record['key'])
         example_database = [key for key in by_kind['database'] if key not in ('legacy', 'cloud')]
-        # what the example did not make: a scope, a migration order of each database
+        # what the example did not make: a scope
         scope = both('scope/create', {'holder': 'cloud', 'type': 'table', 'name': 'Members', 'itemList': ['new_member', 'new_area']})['data']['scope']
         both('scope/create', {'holder': self.one, 'type': 'table', 'name': 'Of the plan', 'itemList': ['new_member']})
-        order = both('database/order/run', {'id': 'cloud', 'name': 'All of cloud'})['data']['order']
         self.graphs()
         both('api/system/list', {})
         both('message/action/list', {})
@@ -2372,7 +2423,7 @@ class TestGraphAndRename(TestCanvasReading):
         mig_plan = by_kind['mig-plan'][0]
         canvas = next(one for one in by_kind.get('canvas', []) if one.startswith('cloud.'))
         for path in ('/connection/legacy-local', '/database/cloud', f'/pool/{by_kind["pool"][0]}', f'/database/cloud/canvas/{canvas.split(".", 2)[2]}',
-                     f'/database/cloud/scope/{scope["id"]}', f'/database/cloud/order/{order["id"]}', f'/mig-plan/{mig_plan}', f'/mig-exec/{by_kind["mig-exec"][0]}',
+                     f'/database/cloud/scope/{scope["id"]}', f'/mig-plan/{mig_plan}', f'/mig-exec/{by_kind["mig-exec"][0]}',
                      f'/diagram/{by_kind["diagram"][0]}', f'/check/plan/{self.one}', f'/check/exec/{by_kind["check-exec"][0]}', f'/check/plan/{self.three}/table/nothing',
                      '/api/local', '/nothing/at/all', '/check-input/plugin/query/x', f'/mig-plan/{mig_plan}/table/nothing', '/database/nobody'):
             both('resource/rename', {'path': path, 'name': f' Renamed {path.count("/")} '})
@@ -2382,7 +2433,7 @@ class TestGraphAndRename(TestCanvasReading):
         for kind, target, param in (('connection.test', '/connection/legacy-local', {}), ('connection.test', '/database/cloud', {}), ('nothing', '/connection/legacy-local', {}),
                                     ('pool.test', f'/pool/{by_kind["pool"][0]}', {}), ('database.scan', f'/database/{example_database[0]}', {'action': 'scan-table-list'}),
                                     ('database.scan', '/database/cloud', {'action': 'scan-choice-list', 'param': {'scope': 'all', 'columns': True}}),
-                                    ('database.scan', '/database/cloud', {'action': 'nothing'}), ('database.order', '/database/legacy', {'name': 'Of legacy'}),
+                                    ('database.scan', '/database/cloud', {'action': 'nothing'}),
                                     ('connection.test', '/connection/nobody', {})):
             both('message/send', {'kind': kind, 'target': target, 'param': param})
         both('connection/test', {'id': 'cloud-local'})
@@ -2405,6 +2456,9 @@ class TestPack(TestGraphAndRename):
         from dmt.scope.scope_store import scope_create
         # made before the copy: a pack of one side read by the other names the same scope
         self.scope_id = scope_create(self.example.project, 'cloud', 'table', 'Members', ['new_member', 'new_area'])['id']
+        # a connection with a secret: a pack exported with the secrets of its connections carries it, by each
+        from dmt.core.resource import ConnectionStore
+        ConnectionStore(self.example.project).secret_set('legacy-local', {'password': 'pw-parity'})
 
     def test_graphs_renames_and_messages(self):
         pass
@@ -2445,6 +2499,12 @@ class TestPack(TestGraphAndRename):
                       {'type': 'resource', 'kind': 'check-plan', 'id': self.one}, f'resource:scope:{scope_key}', {'type': 'resource', 'kind': 'diagram', 'id': by_kind['diagram'][0]}]
         whole = self.write_both('pack/export', {'entryList': entry_list, 'name': 'Whole', 'description': 'every kind'}, 'whole.zip')
         self.write_both('pack/export', {'entryList': entry_list[:2], 'isLocked': True}, 'locked.yaml')
+        # the secrets of a connection go with it unless said: carried by both, and by neither when told not to
+        for side in ('python', 'rust'):
+            self.assertIn(b'pw-parity', b''.join(zip_files(whole[side]).values()), side)
+        bare = self.write_both('pack/export', {'entryList': entry_list[:1], 'includeSecret': False}, 'no-secret.zip')
+        for side in ('python', 'rust'):
+            self.assertNotIn(b'pw-parity', b''.join(zip_files(bare[side]).values()), side)
         self.write_both('pack/export', {'entryList': entry_list[2:4]})
         self.write_both('pack/export', {'entryList': [entry_list[5]], 'fileName': 'scope.zip'})
         scope_file = self.write_both('pack/export', {'entryList': [entry_list[5]]}, 'scope.zip')

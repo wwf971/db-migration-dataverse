@@ -162,7 +162,8 @@ def _pick_id(one: Any) -> str:
     raise invalid('an entry picked is { type, kind, id }, or its id as a text')
 
 
-def main_pack_build(project, entry_list: List[dict], name: str = '', description: str = '', is_locked: bool = False, tool_list: Optional[List[str]] = None) -> dict:
+def main_pack_build(project, entry_list: List[dict], name: str = '', description: str = '', is_locked: bool = False, tool_list: Optional[List[str]] = None,
+                    include_secret: bool = True) -> dict:
     """A pack of exactly the resources listed, in their order, each under the name given for the pack ([{ type?,
     kind, id, name? }]): { data, manifest, entryList, missingList }. missingList: what they name that the pack
     lacks (isHere: the workspace has it), said; the pack is written all the same"""
@@ -174,7 +175,7 @@ def main_pack_build(project, entry_list: List[dict], name: str = '', description
         if (kind, key) in seen:
             continue
         seen.add((kind, key))
-        built = resource_file_build(project, kind, key, str((one.get('name') if isinstance(one, dict) else '') or '').strip(), tools, is_read_only_taken=True)
+        built = resource_file_build(project, kind, key, str((one.get('name') if isinstance(one, dict) else '') or '').strip(), tools, is_read_only_taken=True, include_secret=include_secret)
         file_list.append({'file': built['file'], 'data': built['data']})
         listed.append({'type': TYPE_RESOURCE, 'kind': kind, 'id': key, 'name': built['name'], 'file': built['file']})
     if not listed:

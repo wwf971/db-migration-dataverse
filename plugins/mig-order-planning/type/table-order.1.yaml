@@ -1,0 +1,27 @@
+# A migration order (../README.md): the tables of a scan result in the order they can be migrated in.
+format: types.type/1
+id: dmt.table-order
+version: 1
+label: Migration order
+description: tables in the order they can be migrated in - levels, cycles, the lookups deferred to a second pass, the tables looked up from outside
+schema:
+  type: object
+  required: [name, time, result]
+  properties:
+    name: { type: string }
+    time: { type: string, description: when it was planned }
+    source: { type: object, description: "what it was planned from, said and never followed: { name, timeRead, scanList: [{ name, timeRead, heldBy, item, version?, fileOf? (of one loaded from a file: who held it when the file was written) }], heldBy? (of one holder) }" }
+    scope: { type: [object, "null"], description: "the table scope it was narrowed by: { name, text, groupList, groupNameList, itemCount, matchCount, missingCount, missingList, heldBy, item }" }
+    warningList: { type: array, items: { type: string } }
+    result:
+      type: object
+      required: [tableList, groupList, levelList, edgeList, count]
+      properties:
+        tableList: { type: array, items: { type: object, required: [logical, order, level] } }
+        groupList: { type: array, items: { type: object, required: [id, level, tableList] } }
+        levelList: { type: array, items: { type: object, required: [level, tableCount] } }
+        edgeList: { type: array, items: { type: object, required: [source, target] } }
+        externalList: { type: array, items: { type: object, required: [logical] } }
+        count: { type: object }
+        isOrdered: { type: boolean }
+file: { extension: .table-order.json }

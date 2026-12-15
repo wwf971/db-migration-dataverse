@@ -1,0 +1,15 @@
+# A plugin of the tests (tests/test_kind.py): it holds books, each made of notes; it has no code for its one action.
+format: dmt.kind/1
+id: note-book
+label: Note books
+what: books of notes
+isPlugin: true
+typeDir: type
+holdList:
+  - { type: test.book/1, label: Book, isLoadable: true }
+actionList:
+  - id: bind
+    label: Bind
+    outputList: [{ name: book, type: test.book/1 }]
+implement:
+  python: { path: python, module: note_book }

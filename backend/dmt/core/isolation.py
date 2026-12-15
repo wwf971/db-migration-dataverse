@@ -124,8 +124,6 @@ REFERENCE_BY_KIND: Dict[str, Callable[[Any], List[Ref]]] = {
     'check-report-exec': _none,
     # a scope is held by a database or a plan and lies in its folder; imported, it says where from
     'scope': lambda data: _key(_of(data, 'from', 'holder')),
-    # a migration order of tables is of its database: it says the reading and the scope it was computed from
-    'table-order': lambda data: _key(_of(data, 'from', 'item'), _of(data, 'scope', 'holder')),
     # a versioned plan of Migration check input (dmt/check_input/input_version.py): what it names are the
     # resources of the input tool, files of their own and no item, by id with the name they had
     'input-versioned-plan': _none,

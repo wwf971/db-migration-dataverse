@@ -13,7 +13,7 @@ the workspace folder (dmt_impl_project.md)
                             partitions example and real (dmt_core.md#where-it-is-kept)
                               database, connection, pool          (dmt_core_database.md, dmt_core_connection.md)
                               readings: table-list, choice-list, canvas, a version per reading
-                              scope (of a database, of a plan), table-order              (dmt_core_scope.md, dmt_core_database.md)
+                              scope (of a database, of a plan)                           (dmt_core_scope.md)
                               mig-plan: one document in versions: its tables,            (dmt_core_plan.md, dmt_core_mig_plan.md)
                                 table maps, option set mappings, steps by hand; its changes not saved beside it
                               mig-exec + the plan it froze + its report                  (dmt_core_mig_exec.md)
@@ -57,6 +57,7 @@ the workspace folder (dmt_impl_project.md)
 | build | the executables the app is built into (build targets), how they are packaged, the build command, a build delivered to a test machine | [dmt_impl_build.md](dmt_impl_build.md) |
 | Rust | the Rust programs of the repository in one Cargo workspace: what they share (`rust-common/`), the Migration check execution tool, and **the Rust version of the app** (a Rust backend and a window of Tauri over the same pages) written beside python and Electron and replacing them tool by tool | [dmt_impl_rust.md](dmt_impl_rust.md) |
 | example | a workspace of example data, to see everything work with no Dataverse at hand | [dmt_impl_example.md](dmt_impl_example.md) |
+| resources and plugins (**being built**: what is, its table *Status*) | every resource of a kind declared once: the items it holds and their types, its actions with what each takes and gives, its slots, how an item leaves it (a file, a special export); a plugin a kind in a folder of its own (`plugins/{id}/`), in python, Rust or both, run by either main program; the type system under it, general, in `types/` | [dmt_core_resource.md](dmt_core_resource.md), `types/README.md` |
 | plugins | **small tools of their own a tool holds** (the plugin mechanism: a plugin a template, an instance a folder of data of its own, what it asks of its host named and tolerated when gone): [dmt_core_plugin.md](dmt_core_plugin.md), with [dmt_impl_plugin_query.md](dmt_impl_plugin_query.md) (a database asked directly) and [dmt_impl_plugin_table_compare.md](dmt_impl_plugin_table_compare.md) (two tables compared row by row). And the earlier, lighter thing called so: built-in features registered through the layers' own registries (scans, apis, actions, panels, replies), so the core does not know them | [dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md) (the option-set Excel export), [dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md) (the ER diagram as one HTML file), [dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md) (a migration order as Excel); what they share, the file and the Excel workbook: [dmt_impl_export_file.md](dmt_impl_export_file.md) |
 
 How a desktop app built on react-doc is laid out in general (frontend objects as the semantic store, partitions, config objects, run data beside them): react-doc `main/doc_page_impl_desktop.md`; this tool is its first instance.
@@ -73,9 +74,15 @@ What is left for later is in one place, [dmt_impl_TODO.md](dmt_impl_TODO.md).
 
 ```text
 db-migration/
+  types/                the type system, general (types/README.md): python/ (the package type_system), case/ (the cases every
+                        language runs); rust/ to come
+  plugins/              the plugins, a folder each (doc/dmt_core_resource.md#a-plugin): plugin.yaml, type/, python/, README.md
   backend/              python 3.8+, pyyaml, requests (dmt_impl_cli.md#running-it)
     script-cli/dmt      the command line, run from the source
     dmt/
+      kind/             resources and plugins, the framework (dmt_core_resource.md): a kind declared (kind_declare.py), the
+                        files of an instance (kind_store.py), a resource as the framework asks it (kind_resource.py),
+                        references and what is found by type (kind_find.py), the kinds of the core (core/, core_database.py)
       core/             the project, the workspace object, the resources (databases, connections, secrets,
                         pools), their graph, renaming, the layout before adopted, the config object and
                         its stack (app_config.py, app_config_declare.yaml), the data folder, errors
@@ -83,7 +90,7 @@ db-migration/
       local/            the local database (sqlite) and the mock Web API over it
       schema/           the neutral form of a schema and its comparisons, a frontend object read from disk
                         and written to it, the readings of a database (name lists, scans, canvases), a
-                        table as an item the views draw, the migration order of tables (mig_table_order.py)
+                        table as an item the views draw
       scope/            scopes: their items held against a reading (scope_match.py), their groups and how a
                         scope is named (scope_group.py), the scopes of a holder (scope_store.py), a reading
                         narrowed to what is of concern (scope_set.py)

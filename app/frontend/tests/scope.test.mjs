@@ -36,10 +36,10 @@ test('a path of a scope names its holder: a database, or a check plan', () => {
   assert.deepEqual(scope.scopePathRead('/check/plan/p1/scope/s2'), { holder: 'p1', id: 's2', holderPath: '/check/plan/p1' });
   assert.equal(scope.scopePathRead('/database/db1/canvas/c1'), null);
   assert.equal(scope.scopePathOf('/check/plan/p1', 's2'), '/check/plan/p1/scope/s2');
-  // both are renamed by their path, as the canvases and the orders of a database are
-  for (const path of ['/database/db1/scope/s1', '/database/db1/order/o1', '/check/plan/p1/scope/s2', '/database/db1/canvas/c1', '/check/plan/p1']) assert.equal(resource.pathIsRenamable(path), true, path);
-  for (const path of ['/database/db1/scope', '/check/plan/p1/scope', '/check/exec/e1/report', '/api/webapi']) assert.equal(resource.pathIsRenamable(path), false, path);
-  assert.ok(resource.KIND.scope && resource.KIND['table-order']);
+  // both are renamed by their path, as the canvases of a database are (a migration order is a plugin's: kind.test.mjs)
+  for (const path of ['/database/db1/scope/s1', '/check/plan/p1/scope/s2', '/database/db1/canvas/c1', '/check/plan/p1']) assert.equal(resource.pathIsRenamable(path), true, path);
+  for (const path of ['/database/db1/scope', '/database/db1/order/o1', '/check/plan/p1/scope', '/check/exec/e1/report', '/api/webapi']) assert.equal(resource.pathIsRenamable(path), false, path);
+  assert.ok(resource.KIND.scope);
 });
 
 test('a scope is named with its groups as a text, and chosen by a field', () => {
@@ -347,7 +347,7 @@ test('every word of the scopes, the suggestions and the migration order has its 
   const wordList = [
     ...Object.values(scope.SCOPE_TYPE_LABEL), ...Object.values(scope.SCOPE_COUNT_TEXT), ...Object.values(scope.SCOPE_THING_LABEL), ...Object.values(scope.SCOPE_STATE_LABEL),
     ...Object.values(scope.CHOICE_KIND_LABEL), ...Object.values(scope.SCOPE_FILTER_LIST).flat().map((one) => one.label),
-    resource.KIND.scope.one, resource.KIND.scope.many, resource.KIND.scope.what, resource.KIND['table-order'].one, resource.KIND['table-order'].many, resource.KIND['table-order'].what,
+    resource.KIND.scope.one, resource.KIND.scope.many, resource.KIND.scope.what, 'Migration order', 'Migration orders',
     // what the backend words: why a pair is likely, what uses a scope, the setting of the columns left out
     'the same logical name', 'the same logical name but for its prefix', 'the same display name', 'display names alike', 'logical names alike', 'lookups to the same table',
     'derived from it', 'Columns left out when columns are matched', 'Plan the migration order of the tables', 'Computed from', 'Lookups deferred', 'Tables looking themselves up',

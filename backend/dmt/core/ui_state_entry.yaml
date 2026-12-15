@@ -165,7 +165,7 @@ entryList:
 
   - key: table.width.{id}
     type: number-map
-    idList: [plugin-query, plugin-query-result, plugin-table-compare, plugin-table-compare-result, plugin-table-compare-rule, check-exec, check-input-action, check-input-choice-map, check-input-column, check-input-database, check-input-item, check-input-pair, check-input-plan, check-input-plan-action, check-input-rule, check-input-scope, check-input-version, check-plan, check-plan-action, connection, database, database-scan, execution, plan, plan-version, scope, scope-item, sql-group, sql-group-query, sql-playground, sql-query, table-order, table-order-table, version-compare-change, version-compare-item]
+    idList: [kind-item, kind-item-loaded, kind-execution, kind-export-record, plugin-query, plugin-query-result, plugin-table-compare, plugin-table-compare-result, plugin-table-compare-rule, check-exec, check-input-action, check-input-choice-map, check-input-column, check-input-database, check-input-item, check-input-pair, check-input-plan, check-input-plan-action, check-input-rule, check-input-scope, check-input-version, check-plan, check-plan-action, connection, database, database-scan, execution, plan, plan-version, scope, scope-item, sql-group, sql-group-query, sql-playground, sql-query, table-order, table-order-table, version-compare-change, version-compare-item]
     default: null
     description: the widths a reader gave the columns of a table, by column; a table of the app keeps them by its tableId
 

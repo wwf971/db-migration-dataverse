@@ -1,0 +1,43 @@
+# ER diagram visualization (README.md): the tables of a scan result, their lookups and their option sets drawn as scenes.
+format: dmt.kind/1
+id: er-diagram-visualization
+label: ER diagram visualization
+what: the tables a scan read, their lookups and the option sets they use, drawn as scenes a person walks through
+version: 1
+icon: workflow
+isPlugin: true
+typeDir: type
+holdList:
+  - { type: dmt.diagram-data/1, label: ER diagram, isLoadable: true }
+  - { type: dmt.table-scan/1, label: Table scan result, isLoadable: true, isLoadedOnly: true }
+  - { type: dmt.option-set-scan/1, label: Option set scan result, isLoadable: true, isLoadedOnly: true }
+actionList:
+  - id: draw
+    label: Draw the ER diagram
+    what: the tables of a scan result as cards, their lookups between them, each option set a scene of its own
+    inputList:
+      - { name: scan, type: dmt.table-scan/1, label: a table scan result }
+      - { name: optionSets, type: dmt.option-set-scan/1, label: an option set scan result, isOptional: true }
+      - { name: scope, type: dmt.table-scope/1, label: a table scope, isOptional: true }
+    paramSchema:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, description: the name of the diagram }
+        groupList: { type: array, items: { type: string }, description: "the groups of the scope alone, by id" }
+    outputList:
+      - { name: diagram, type: dmt.diagram-data/1, label: the ER diagram }
+exportList:
+  - id: page
+    label: HTML page
+    what: the diagram as one file a person opens anywhere - no app, no network
+    of: dmt.diagram-data/1
+    gives: { extension: .html, mediaType: text/html }
+    paramSchema:
+      type: object
+      additionalProperties: false
+      properties:
+        language: { enum: [en, ja] }
+        fileName: { type: string }
+implement:
+  python: { path: python, module: er_diagram_visualization }

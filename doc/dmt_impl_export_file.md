@@ -15,14 +15,16 @@ app/frontend/src/graph/diagram-picture.js  a diagram the app draws, as a picture
 
 | export | backend | app | what it writes with |
 | --- | --- | --- | --- |
-| option sets as Excel ([dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md)) | `plugins/option_set_excel.py` | `plugins/option-set-excel.jsx` | `head_write`, `cell_write`, `lines_wrap`, `width_unwrapped`; the export file |
-| a migration order as Excel ([dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md)) | `plugins/mig_table_order_excel.py` | `plugins/mig-table-order-excel.jsx` | `SheetWriter`, `cell_write`, `word_of`; its views as pictures (`drawing_add`); the export file |
-| the ER diagram as HTML ([dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md)) | `plugins/er_diagram_html.py` | `plugins/er-diagram-html.jsx` | the export file (`.html`) |
+| option sets as Excel ([dmt_impl_plugin_option_set_export_excel.md](dmt_impl_plugin_option_set_export_excel.md)): a special export of the plugin *Option set listing* | `plugins/option-set-listing/python/option_set_workbook.py` | `src/plugins/option-set-listing/` | `head_write`, `cell_write`, `lines_wrap`, `width_unwrapped`; the rules of a file name (the file is never kept) |
+| a migration order as Excel ([dmt_impl_plugin_mig_table_order_excel.md](dmt_impl_plugin_mig_table_order_excel.md)): a special export of the plugin *Migration order planning* | `plugins/mig-order-planning/python/mig_order_workbook.py` | `src/plugins/mig-order-planning/` | `SheetWriter`, `cell_write`, `word_of`; its views as pictures (`drawing_add`); the rules of a file name (the file is never kept) |
+| the ER diagram as HTML ([dmt_impl_plugin_er_diagram_html.md](dmt_impl_plugin_er_diagram_html.md)): a special export of the plugin *ER diagram visualization* | `plugins/er-diagram-visualization/python/er_diagram_build.py` | `src/plugins/er-diagram-visualization/` | the rules of a file name (`.html`; the file is never kept) |
 | a resource of Migration check input as Excel ([chk_impl_input.md](chk_impl_input.md#a-resource-as-excel)) | `check_input/input_excel.py` | `view/CheckInputPack.jsx` | `workbook_new`, the font by language, every cell a text; **laid out as the sheets of the design document** ([A sheet as a document](#a-sheet-as-a-document): a title, `■` sections, filled headings, edged cells, merged spans, the tables of values beside), not as a list to filter; the export file |
 
 | a result of the plugin Query, of the plugin Table comparison ([dmt_impl_plugin_query.md](dmt_impl_plugin_query.md#a-result-as-excel), [dmt_impl_plugin_table_compare.md](dmt_impl_plugin_table_compare.md)) | `plugins/query/query_excel.py`, `plugins/table_compare/` | `plugins/query/`, `plugins/table-compare/` | `workbook_new`; **a sheet as a document** (`sheet_spec`, `sheet_write`, `rows_sheet_write` of `excel_sheet.py`); the export file |
 
 ## The export file
+
+> **A special export of a plugin of the framework is never kept** ([dmt_core_resource.md](dmt_core_resource.md#a-file-a-special-export): the option sets and a migration order as Excel, the ER diagram as HTML, since 2026-12-15): it is written where the person says, or answered as base64 and downloaded, and a record of it stays with the plugin. What follows is how the other exports keep theirs (a pack downloaded in a browser, the workbooks of Query, Table comparison and the input tool, a report), until they are special exports too.
 
 **One export, one file of the export folder of the workspace, kept until removed by hand**, beside a sidecar saying the name a person gave it (and whatever else the export says of itself), so the reply of Activity downloads it again after the app is opened again:
 
@@ -99,12 +101,12 @@ The tones of the framework are colors there (`PICTURE_TONE`): a light fill, its 
 
 ## Adding an export
 
-- A plugin of its own ([dmt_impl_api.md](dmt_impl_api.md#plugins)): its apis `{plugin}/export` and `{plugin}/download`, a message action sent to the resource it is of, its panel and its reply registered in the app.
-- Its file through `export_write` / `export_read` into a folder of its own under `export/`; its name checked by `file_name_check` and, in its panel, by `fileNameProblem` (`ExportFileNameField`).
+- A special export of a plugin of the framework ([dmt_core_resource.md](dmt_core_resource.md#a-file-a-special-export)): an entry of `exportList` in its `plugin.yaml` (what it is an export of, what it gives, its parameters), a method `export_{id}` of its code answering the bytes, and its form in the app (`kind/kind-act.js` `exportRun`: written where the system's dialog says, or downloaded).
+- Its name checked by `file_name_check` and, in its form, by `fileNameProblem` (`ExportFileNameField`); nothing of it is kept but its record.
 - An Excel workbook through `dmt/util/excel.py`: made by `workbook_new(description, language)` (its font follows), its words in a `LABELS_JA` of its own read by `word_of`, its rows by `SheetWriter` (or `head_write` and `cell_write` where a sheet is laid out by hand). A style every workbook should take is changed there, not in one export.
-- A diagram the app draws into a sheet: the app makes its picture (`diagramPictureOf`) and sends it with the request; the export checks it (`picture_check`) and draws it (`drawing_add`). A request holding pictures says what its log keeps of them (`param_logged` of its message action: their ids, not their items).
-- Its panel through `ExcelLanguageField` and `exportFileDownload`; every text through `t()`, with its Japanese.
+- A diagram the app draws into a sheet: the app makes its picture (`diagramPictureOf`) and sends it with the request; the export checks it (`picture_check`) and draws it (`drawing_add`). An export given pictures says what its record keeps of them (`paramUnloggedList` of what it answers: none of them).
+- Its form through `ExcelLanguageField`; every text through `t()`, with its Japanese.
 
 ## Tests
 
-`backend/tests/test_option_set_excel.py` (a workbook read back: headings, rows, widths, row heights, a text never a formula; file names), `backend/tests/test_scope.py` (`TableOrderCase`: the workbook of an order, its font in Japanese, its views as groups of shapes, its matrix), `backend/tests/test_er_diagram_html.py` (the export file and its sidecar); `app/frontend/tests/database.test.mjs` (the rules of a name, the first name of a file), `app/frontend/tests/scope.test.mjs` (the views of an order as pictures). A workbook with pictures is opened in Excel once by hand (or through its COM automation on Windows) after the writer changes.
+`backend/tests/test_plugin_option_set_listing.py` (a workbook read back: headings, rows, widths, row heights, a text never a formula; file names), `backend/tests/test_plugin_mig_order.py` (the workbook of an order, its font in Japanese, its views as groups of shapes, its matrix), `backend/tests/test_plugin_er_diagram.py` (the page, the viewer in it); `app/frontend/tests/database.test.mjs`, `tests/kind.test.mjs` (the menus of the page of a database, the acts over the one api).

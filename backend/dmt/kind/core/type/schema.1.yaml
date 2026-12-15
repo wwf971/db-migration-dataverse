@@ -1,0 +1,15 @@
+# Table definitions (the neutral form: dmt/schema/snapshot_format.py): what a reading of a database holds.
+format: types.type/1
+id: dmt.schema
+version: 1
+label: Table definitions
+description: tables with their columns, keys and N:N relationships, and option sets, as read of a database
+schema:
+  type: object
+  required: [tableList]
+  properties:
+    tableList: { type: array, items: { $type: dmt.table/1 } }
+    choiceList: { type: array, items: { $type: dmt.option-set/1 } }
+    relationshipManyToManyList:
+      type: array
+      items: { type: object, required: [intersect, table1, table2], properties: { schema: { type: string }, intersect: { type: string }, table1: { type: string }, table2: { type: string } } }

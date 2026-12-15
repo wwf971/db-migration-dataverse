@@ -1,6 +1,6 @@
 """A table and an option set as read, in the shape of the items the views of react-doc's package
 cloud-dev-vis draw (schema-table, schema-choice): what a canvas is drawn from, and an ER diagram
-(dmt/plugins/er_diagram_html.py). Nothing here writes: the shape alone."""
+(plugins/er-diagram-visualization/python/er_diagram_build.py). Nothing here writes: the shape alone."""
 from __future__ import annotations
 
 from typing import Dict

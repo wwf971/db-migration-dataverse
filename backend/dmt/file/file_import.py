@@ -10,6 +10,11 @@ on its page, never an error of the import.
 **The files it carries** (a check report holding the execution as it was: every row's outcome) are
 written into the run folder of its key in its data folder (run/{folder}/{key}/), as they were.
 
+**A part a kind of today keeps is loaded as an item of that kind** (doc/dmt_core_resource.md#what-was-there-before):
+a file of a database written before the migration orders were a plugin's carries them as parts; each is loaded
+into the plugin, saying the file, and never written under the database (dmt/kind/kind_before.py). One that does not
+read is said (beforeList of the answer), never an error of the import.
+
 **The data folder of an import** is that of what it names (dmt/core/isolation.py folder_for): your data
 when it names nothing here, or names your data; an example instance when it names only resources of
 that instance (a file exported from an example, imported into the same workspace, joins it again).
@@ -55,6 +60,16 @@ def need_resolve(project, pack: dict) -> List[dict]:
     return out
 
 
+def secret_carried(pack: dict) -> dict:
+    """the secrets a pack of a connection carries (doc/dmt_impl_pack.md#the-secrets-of-a-connection): those that
+    are secrets and hold something; {} for none"""
+    from dmt.core.resource import SECRET_KEY_LIST
+    said = pack.get('secret')
+    if not isinstance(said, dict):
+        return {}
+    return {key: value for key, value in said.items() if key in SECRET_KEY_LIST and value not in (None, '')}
+
+
 def pack_place(project, pack: dict, folder: str, key: Optional[str] = None) -> dict:
     """the items of a pack written into a data folder under key (key_for when not given), the main item
     first: { key, kind, name, path, folder }. Every write passes the rule of the data folders"""
@@ -66,8 +81,17 @@ def pack_place(project, pack: dict, folder: str, key: Optional[str] = None) -> d
         raise conflict(f'the workspace has {key} already: a file is written under a key of its own')
     placed = pack_rekey(pack, key)
     draft = draft_of(kind)
+    from dmt.kind.kind_before import before_load, before_of
+    before_list = []
     for one in placed['itemList']:
         data = one.get('data')
+        found = before_of(kind, one['part']) if one['part'] else None
+        if found:
+            # what a kind of today keeps: an item of it, saying this file
+            said = {'file': {'name': placed.get('name') or key, 'kind': kind}, 'of': {'kind': kind, 'id': key, 'name': placed.get('name') or key}}
+            out = before_load(project, found, one, said)
+            before_list.append({'part': one['part'], 'kind': found['kind'], **({'item': out['item']['id'], 'name': out['item'].get('name') or ''} if out.get('item') else {'problem': out['problem']['message']})})
+            continue
         if draft and one['part'] == draft and isinstance(data, dict):
             # a draft is made on the version read: here the head the main item has now
             data = {**data, 'base': workspace.version_head(key)}
@@ -76,10 +100,17 @@ def pack_place(project, pack: dict, folder: str, key: Optional[str] = None) -> d
     if kind == 'database':
         from dmt.schema.database_object import DatabaseObject
         DatabaseObject(project, key).summary_rebuild()
+    if kind == 'connection':
+        # the secrets a pack exported with them carries: kept where the secrets of this connection are
+        secret = secret_carried(placed)
+        if secret:
+            from dmt.core.resource import ConnectionStore
+            ConnectionStore(project).secret_set(key, secret)
     if placed.get('fileList'):
         # the run folder it carries, where the run folder of a resource of that key in that folder lies
         pack_file_place(placed, project.run_dir(folder, key))
-    return {'key': key, 'kind': kind, 'name': placed.get('name') or key, 'path': path_of(kind, key), 'folder': folder, 'keyBefore': placed.get('keyBefore')}
+    return {'key': key, 'kind': kind, 'name': placed.get('name') or key, 'path': path_of(kind, key), 'folder': folder, 'keyBefore': placed.get('keyBefore'),
+            **({'beforeList': before_list} if before_list else {})}
 
 
 def pack_rank_dropped(pack: dict) -> dict:

@@ -1,0 +1,30 @@
+# Option set listing (README.md): the option sets a scan read, listed for people.
+format: dmt.kind/1
+id: option-set-listing
+label: Option set listing
+what: the option sets a scan read of a database, listed for a person to read, filter and hand on
+version: 1
+icon: list-checks
+isPlugin: true
+holdList:
+  - { type: dmt.option-set-scan/1, label: Option set scan result, isLoadable: true, isLoadedOnly: true }
+exportList:
+  - id: workbook
+    label: Excel workbook
+    what: each option set a row - its display name, its logical name, global or local, its values with their labels, the columns using it
+    of: dmt.option-set-scan/1
+    gives: { extension: .xlsx, mediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet }
+    inputList:
+      - { name: scope, type: dmt.option-set-scope/1, label: an option set scope, isOptional: true }
+    paramSchema:
+      type: object
+      additionalProperties: false
+      properties:
+        language: { enum: [en, ja] }
+        columns: { type: array, items: { enum: [displayName, name, type, values, usageTable, usageColumn] }, description: "the columns of the sheet, in order; without it: displayName, name, type, values" }
+        kinds: { type: array, items: { enum: [global, local] }, description: the rows }
+        excludeBoolean: { type: boolean, description: leave out the Yes/No sets }
+        groupList: { type: array, items: { type: string }, description: "the groups of the scope alone, by id" }
+        fileName: { type: string }
+implement:
+  python: { path: python, module: option_set_listing }

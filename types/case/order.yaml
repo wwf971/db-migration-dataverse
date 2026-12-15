@@ -1,0 +1,128 @@
+format: types.case/1
+name: a type of data, its schema, its parts, a check given by code
+giveList: [case.total-is-sum]
+typeList:
+  - format: types.type/1
+    id: shop.address
+    version: 1
+    label: Address
+    schema:
+      type: object
+      required: [city]
+      properties: { city: { type: string, minLength: 1 }, zip: { type: string, pattern: "^[0-9]{3}-[0-9]{4}$" } }
+  - format: types.type/1
+    id: shop.product
+    version: 1
+    label: Product
+    schema: { type: object, required: [code], properties: { code: { type: string } }, additionalProperties: false }
+  - format: types.type/1
+    id: shop.order-line
+    version: 1
+    label: Order line
+    schema:
+      type: object
+      required: [quantity, amount]
+      properties:
+        quantity: { type: integer, minimum: 1 }
+        amount: { type: number }
+        product: { $type: shop.product/1 }
+  - format: types.type/1
+    id: shop.order
+    version: 1
+    label: Order
+    schema:
+      type: object
+      required: [id, lineList]
+      properties:
+        id: { type: string, pattern: "^[a-z0-9]{4}$" }
+        state: { enum: [open, paid, sent] }
+        total: { type: number }
+        address: { $type: shop.address/1 }
+        lineList: { type: array, minItems: 1, items: { $type: shop.order-line/1 } }
+        noteByKey: { type: object, additionalProperties: { type: string } }
+    checkList: [case.total-is-sum, shop.order.never-given]
+askList:
+  - ask: type_of
+    value: { format: shop.order/1, id: ab12 }
+    answer: shop.order/1
+  - ask: type_of
+    value: { id: ab12 }
+    answer: null
+  - ask: check
+    value: { format: shop.order/1, id: ab12, state: paid, total: 30, address: { city: Kyoto, zip: 600-8216 }, lineList: [{ quantity: 1, amount: 10 }, { quantity: 2, amount: 20, product: { code: p1 } }] }
+    answer:
+      - { at: "", code: check-not-given, type: shop.order/1 }
+  - ask: check
+    value: { id: ab12, lineList: [{ quantity: 1, amount: 10 }] }
+    type: shop.order/1
+    answer:
+      - { at: "", code: format-missing }
+  - ask: check
+    value: { format: shop.address/1, city: Kyoto }
+    type: shop.order/1
+    answer:
+      - { at: "", code: format-other }
+  - ask: check
+    value: { format: shop.order/1, id: AB12, state: lost, address: { zip: "6008216" }, lineList: [{ quantity: 0, amount: 10 }, { quantity: 2, amount: x, product: { code: p1, color: red } }], noteByKey: { a: 1 } }
+    answer:
+      - { at: /id, code: schema, type: shop.order/1 }
+      - { at: /state, code: schema, type: shop.order/1 }
+      - { at: /address, code: schema, type: shop.address/1 }
+      - { at: /address/zip, code: schema, type: shop.address/1 }
+      - { at: /lineList/0/quantity, code: schema, type: shop.order-line/1 }
+      - { at: /lineList/1/amount, code: schema, type: shop.order-line/1 }
+      - { at: /lineList/1/product/color, code: schema, type: shop.product/1 }
+      - { at: /noteByKey/a, code: schema, type: shop.order/1 }
+      - { at: "", code: check-not-given, type: shop.order/1 }
+  - ask: check
+    value: { format: shop.order/1, id: ab12, total: 99, lineList: [{ quantity: 1, amount: 10 }] }
+    answer:
+      - { at: /total, code: check, type: shop.order/1 }
+      - { at: "", code: check-not-given }
+  - ask: check
+    value: { format: shop.order/1, id: ab12, lineList: [] }
+    answer:
+      - { at: /lineList, code: schema }
+      - { at: "", code: check-not-given }
+  - ask: check
+    value: { format: shop.unknown/1 }
+    answer:
+      - { at: "", code: type-unknown }
+  - ask: made_of
+    type: shop.order/1
+    answer:
+      - { at: /address, type: shop.address/1, isMany: false }
+      - { at: "/lineList/*", type: shop.order-line/1, isMany: true }
+  - ask: reach
+    given: shop.order/1
+    asked: shop.product/1
+    answer:
+      - { at: "/lineList/*/product", isMany: true }
+  - ask: reach
+    given: shop.address/1
+    asked: shop.product/1
+    answer: []
+  - ask: given_where_asked
+    given: shop.order/1
+    asked: shop.order/1
+    answer: { how: same }
+  - ask: given_where_asked
+    given: shop.order/1
+    asked: shop.address/1
+    answer: { how: part, isMany: false, partList: [{ at: /address, type: shop.address/1, how: same }] }
+  - ask: given_where_asked
+    given: shop.order/1
+    asked: shop.product/1
+    answer: { how: part, isMany: true, partList: [{ at: "/lineList/*/product", isMany: true }] }
+  - ask: given_where_asked
+    given: shop.address/1
+    asked: shop.order/1
+    answer: { how: "no" }
+  - ask: part_list
+    value: { format: shop.order/1, id: ab12, lineList: [{ quantity: 1, amount: 10 }, { quantity: 2, amount: 20, product: { code: p1 } }, { quantity: 1, amount: 5, product: { code: p2 } }] }
+    asked: shop.product/1
+    answer:
+      - { at: /lineList/1/product, type: shop.product/1, value: { code: p1 } }
+      - { at: /lineList/2/product, type: shop.product/1, value: { code: p2 } }
+  - ask: problems
+    answer: []

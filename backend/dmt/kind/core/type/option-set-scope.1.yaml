@@ -1,0 +1,7 @@
+format: types.type/1
+id: dmt.option-set-scope
+version: 1
+label: Option set scope
+description: a scope of option sets
+narrows: dmt.scope/1
+where: [{ at: /type, equals: choice }]

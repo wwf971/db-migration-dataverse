@@ -25,7 +25,8 @@ import {
   DATABASE_SCENE_ROOT, databaseProviderBuild, orderPathOf, readingChosenRead, readingChosenWrite, scanPathOf, scanTypeOf, scopeRefTextOf,
 } from '../graph/database-scenes.js';
 import { tableOrderNarrow, tableOrderProviderBuild } from '../graph/mig-table-order-scenes.js';
-import { OrderScopeChip } from './MigTableOrder.jsx';
+import { OrderScopeChip } from '../plugins/mig-order-planning/OrderPage.jsx';
+import { orderGet, orderListGet, orderPathOf as orderPagePathOf, orderPlan, scanCanvasOf, scopeIdOf } from '../plugins/mig-order-planning/order-act.js';
 import { scopeNew } from '../scope/scope-act.js';
 import { store } from '../store.js';
 import { uiState } from '../ui-state.js';
@@ -103,8 +104,12 @@ export const DatabaseOverview = observer(function DatabaseOverview({ id, detail,
   const providerCache = useRef(new Map());
   useEffect(() => {
     let isLive = true;
-    Promise.all([store.call('scope/list', { holder: id }).catch(() => ({ scopeList: [] })), store.call('database/order/list', { id }).catch(() => ({ orderList: [] }))])
-      .then(([scope, order]) => { if (isLive) setExtra({ scopeList: scope.scopeList ?? [], orderList: order.orderList ?? [] }); });
+    // the migration orders planned from what this database holds (the plugin Migration order planning keeps them):
+    // each with its page, and the scan results and the scope of this database it was planned from
+    const orderListRead = orderListGet(id).then((list) => list.map((row) => ({ ...row, path: orderPagePathOf(row.id), canvasList: row.scanList.map((scan) => scanCanvasOf(scan, id)).filter(Boolean),
+      scopeId: scopeIdOf(row.scope, id) }))).catch(() => []);
+    Promise.all([store.call('scope/list', { holder: id }).catch(() => ({ scopeList: [] })), orderListRead])
+      .then(([scope, orderList]) => { if (isLive) setExtra({ scopeList: scope.scopeList ?? [], orderList }); });
     return () => { isLive = false; };
   }, [id, store.refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setReadingByPath({}); providerCache.current.clear(); }, [id]);
@@ -146,7 +151,7 @@ export const DatabaseOverview = observer(function DatabaseOverview({ id, detail,
     setLoadingKey(wanted.key);
     const done = (entry) => { if (!isLive) return; setReadingByPath((before) => ({ ...before, [wanted.path]: { key: wanted.key, ...entry } })); setLoadingKey(''); };
     if (wanted.kind === 'order') {
-      store.call('database/order/get', { id, order: wanted.id }).then((out) => done({ order: out.order })).catch((error) => done({ message: error.message }));
+      orderGet(wanted.id).then((out) => done({ order: out.order })).catch((error) => done({ message: error.message }));
     } else {
       const { chosen, canvas } = wanted;
       const scope = chosen.scope ? { [scanTypeOf(canvas) === 'choice' ? 'choiceScope' : 'tableScope']: chosen.scope } : {};
@@ -206,20 +211,20 @@ export const DatabaseOverview = observer(function DatabaseOverview({ id, detail,
       if (kind === 'bind') store.dialogOpen('database-bind', { id });
       if (kind === 'pool-new') store.dialogOpen('pool-create', { database: id });
       if (kind === 'canvas-new') store.dialogOpen('canvas-create', { database: id });
-      if (kind === 'order-new') store.dialogOpen('table-order-run', { database: id });
+      if (kind === 'order-new') store.dialogOpen('order-plan', { database: id });
       if (kind === 'scope-new') scopeNew(id, arg);
       if (kind === 'versions') store.dialogOpen('item-version', { database: id, itemKey: `canvas.${arg}`, name: t(canvasOf(arg)?.name ?? arg) });
       if (kind === 'detail') onMode('detail');
       // an action of the overview shown in the details: its row of the scans marked there, not run
       if (kind === 'action-show') { store.rowShow(`database-scan:${id}`, arg); onMode('detail'); }
-      if (kind === 'order-excel') store.dialogOpen('mig-table-order-excel', { database: id, order: arg, name: extra.orderList.find((one) => one.id === arg)?.name ?? '' });
+      if (kind === 'order-excel') store.dialogOpen('order-workbook', { id: arg, name: extra.orderList.find((one) => one.id === arg)?.name ?? '' });
       if (kind === 'order-of') {
+        // of the scan result shown, as it is shown: the version and the scope chosen in its bar
         const chosen = readingChosenRead(uiState.get(CHOSEN), id, arg);
-        store.run(`order:${id}`, async () => {
-          const reply = await store.messageSend('database.order', path, { canvas: arg, ...(chosen.version ? { version: chosen.version } : {}), ...(chosen.scope ? { scope: chosen.scope } : {}) }, 'Plan the migration order of the tables');
-          if (reply?.status === 'error') throw new Error(reply.content?.[0]?.text ?? t('The order could not be planned.'));
+        store.run('order-plan', async () => {
+          const made = await orderPlan({ scanList: [{ resource: { kind: 'database', id }, item: `canvas.${arg}`, ...(chosen.version ? { version: chosen.version } : {}) }],
+            scope: chosen.scope ? { ...chosen.scope, holder: chosen.scope.holder ?? id } : null });
           await store.refresh();
-          const made = String(reply?.content?.find((one) => one.name === 'resource-link')?.data?.path ?? '').split('/').pop();
           if (made) setPendingPath(orderPathOf(made));
         });
       }

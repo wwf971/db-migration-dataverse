@@ -1,0 +1,5 @@
+format: types.type/1
+id: test.book
+version: 1
+label: Book
+schema: { type: object, properties: { cover: { $type: test.note/1 }, noteList: { type: array, items: { $type: test.note/1 } } } }

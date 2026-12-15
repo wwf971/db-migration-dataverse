@@ -1,0 +1,94 @@
+format: types.case/1
+name: a type narrowed by a condition its data says
+typeList:
+  - format: types.type/1
+    id: shop.order
+    version: 1
+    label: Order
+    schema: { type: object, properties: { state: { enum: [open, paid, sent] }, total: { type: number } } }
+  - format: types.type/1
+    id: shop.order-paid
+    version: 1
+    label: Paid order
+    narrows: shop.order/1
+    where: [{ at: /state, in: [paid, sent] }]
+  - format: types.type/1
+    id: shop.order-sent
+    version: 1
+    label: Sent order
+    narrows: shop.order-paid/1
+    where: [{ at: /state, equals: sent }, { at: /total, exists: true }]
+  - format: types.type/1
+    id: shop.basket
+    version: 1
+    label: Basket
+    schema: { type: object, properties: { orderList: { type: array, items: { $type: shop.order/1 } }, last: { $type: shop.order-paid/1 } } }
+askList:
+  - ask: is_of
+    value: { format: shop.order/1, state: paid }
+    type: shop.order-paid/1
+    answer: true
+  - ask: is_of
+    value: { format: shop.order/1, state: open }
+    type: shop.order-paid/1
+    answer: false
+  - ask: is_of
+    value: { format: shop.order/1, state: sent }
+    type: shop.order-sent/1
+    answer: false
+  - ask: is_of
+    value: { format: shop.order/1, state: sent, total: 3 }
+    type: shop.order-sent/1
+    answer: true
+  - ask: is_of
+    value: { format: shop.order/1, state: open }
+    type: shop.order/1
+    answer: true
+  - ask: check
+    value: { format: shop.order/1, state: open }
+    type: shop.order-paid/1
+    answer:
+      - { at: /state, code: where, type: shop.order-paid/1 }
+  - ask: check
+    value: { format: shop.order/1, state: paid }
+    type: shop.order-paid/1
+    answer: []
+  - ask: check
+    value: { format: shop.basket/1, last: { state: open } }
+    answer:
+      - { at: /last/state, code: where, type: shop.order-paid/1 }
+  - ask: given_where_asked
+    given: shop.order-paid/1
+    asked: shop.order/1
+    answer: { how: same }
+  - ask: given_where_asked
+    given: shop.order/1
+    asked: shop.order-paid/1
+    answer: { how: narrowed, through: same }
+  - ask: given_where_asked
+    given: shop.order-sent/1
+    asked: shop.order-paid/1
+    answer: { how: same }
+  - ask: given_where_asked
+    given: shop.order-paid/1
+    asked: shop.order-sent/1
+    answer: { how: narrowed }
+  - ask: made_of
+    type: shop.order-paid/1
+    answer: []
+  - ask: given_where_asked
+    given: shop.basket/1
+    asked: shop.order-paid/1
+    answer:
+      how: part
+      isMany: true
+      partList:
+        - { at: "/orderList/*", type: shop.order/1, how: narrowed, isMany: true }
+        - { at: /last, type: shop.order-paid/1, how: same, isMany: false }
+  - ask: part_list
+    value: { format: shop.basket/1, orderList: [{ state: open }, { state: paid }, { state: sent }], last: { state: paid } }
+    asked: shop.order-paid/1
+    answer:
+      - { at: /orderList/1, type: shop.order/1 }
+      - { at: /orderList/2, type: shop.order/1 }
+      - { at: /last, type: shop.order-paid/1 }

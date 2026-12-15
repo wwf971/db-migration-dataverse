@@ -42,7 +42,7 @@ const JA_BASE = {
   'Export: option sets as Excel': 'エクスポート：選択肢セットをExcelへ',
   'Export as Excel': 'Excelとしてエクスポート',
   'Download option sets': '選択肢セットをダウンロード',
-  // the ER diagram as one HTML file (plugins/er-diagram-html.jsx)
+  // the ER diagram as one HTML file (plugins/er-diagram-visualization/ErDialogs.jsx)
   'Export: ER diagram as HTML': 'エクスポート：ER 図を HTML へ',
   'Export the ER diagram as HTML': 'ER 図を HTML としてエクスポート',
   'Download the ER diagram': 'ER 図をダウンロード',
@@ -235,7 +235,7 @@ const JA_BASE = {
   'Organization id': '組織 ID',
   'Business unit id': '部署 ID',
   // ---------- connections
-  'How a database is reached and as whom. A connection is a resource of its own, bound to a database; its secrets are never in its file: they lie in secret/ (out of git), or it names env:NAME / file:/path.': 'データベースへの到達方法と、誰として接続するか。接続は独立したリソースで、データベースに割り当てて使います。シークレットは接続のファイルには書かれず、secret/（git 管理外）に置くか、env:NAME / file:/path で参照します。',
+  'How a database is reached and as whom. A connection is a resource of its own, bound to a database; its secrets are kept apart from it: they lie in secret/ (out of git), or it names env:NAME / file:/path. A pack carries them only when it is exported with them.': 'データベースへの到達方法と、誰として接続するか。接続は独立したリソースで、データベースに割り当てて使います。シークレットは接続とは別に保管し、secret/（git 管理外）に置くか、env:NAME / file:/path で参照します。パックには、シークレットを含めてエクスポートした場合だけ入ります。',
   'No connection yet.': '接続はまだありません。',
   'Reaches {names}.': '{names} に接続します。',
   'Reaches no database yet.': 'まだどのデータベースにも割り当てられていません。',

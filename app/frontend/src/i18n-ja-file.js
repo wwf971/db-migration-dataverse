@@ -128,6 +128,8 @@ export const JA_FILE = {
   '{added} added, {copied} taken in beside, {same} left as they are': '{added} 件を追加、{copied} 件を別に取り込み、{same} 件はそのまま',
   'The hash of every file is kept in the pack, and every tool reading it checks them: a locked pack is never changed again, and never unlocked; only an unlocked copy of it can be made.': 'パック内のすべてのファイルのハッシュをパックに記録し、読み込むツールが毎回照合します。ロックしたパックは二度と変更されず、ロックを外すこともできません。作れるのはロックのないコピーだけです。',
   'Lock the pack: it is never changed again, only copied unlocked': 'パックをロックする（以後変更されず、ロックのないコピーだけを作れます）',
+  'Include connection secrets': '接続のシークレットを含める',
+  'The passwords, client secrets and tokens of the connections in the pack are written into it, so the connections work where it is imported. Whoever holds the file reads them: clear the box for a pack handed to others.': 'パックに含まれる接続のパスワード、クライアントシークレット、トークンをパックに書き込みます。インポート先でそのまま接続できます。ファイルを持つ人は誰でも読めるため、他の人に渡すパックではチェックを外してください。',
   'An unlocked copy of the locked pack {name} (hash {hash}).': 'ロックされたパック {name}（ハッシュ {hash}）のロックのないコピーです。',
   'A resource file of a version before packs: read as a pack of one.': 'パック導入前のバージョンのリソースファイルです。1件だけのパックとして読み込みます。',
   'A resource here is never replaced by a pack: {names} is taken in beside the one here, under an id of its own.': 'ここにあるリソースはパックで置き換えません：{names} は別の ID で並べて取り込みます。',

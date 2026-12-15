@@ -1,0 +1,34 @@
+# A table as it was read, in the words of Dataverse without the shape of any of its apis (doc/dmt_core_database.md#readings).
+format: types.type/1
+id: dmt.table
+version: 1
+label: Table definition
+description: one table as it was read - its names, its columns, its keys
+schema:
+  type: object
+  required: [logical, columnList]
+  properties:
+    logical: { type: string, minLength: 1, description: its logical name }
+    name: { type: [string, "null"], description: its display name }
+    entitySet: { type: [string, "null"] }
+    primaryId: { type: [string, "null"] }
+    primaryName: { type: [string, "null"] }
+    isIntersect: { type: boolean }
+    isCustom: { type: boolean }
+    columnList:
+      type: array
+      items:
+        type: object
+        required: [logical, type]
+        properties:
+          logical: { type: string, minLength: 1 }
+          name: { type: [string, "null"] }
+          type: { type: string }
+          isRequired: { type: boolean }
+          maxLength: { type: [integer, "null"] }
+          isValidForCreate: { type: boolean }
+          isValidForUpdate: { type: boolean }
+          isValidForRead: { type: boolean }
+          targetList: { type: array, items: { type: string }, description: the tables a lookup refers to }
+          choice: { type: [string, "null"], description: "the option set it uses, by name" }
+    keyList: { type: array, items: { type: object, required: [columnList], properties: { logical: { type: string }, columnList: { type: array, items: { type: string } } } } }

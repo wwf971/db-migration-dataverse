@@ -100,5 +100,10 @@ def check_graph(project: Project) -> dict:
                               'status': 'completed' if one.get('isClean') else 'warning', **example_mark(one)})
     # the reports read from files: each says which execution it is of, and relates to nothing (no edge)
     node_list.extend(report_node_list(project))
+    # the plugins of the workspace, under the root of this tool (dmt/kind/kind_graph.py)
+    from dmt.kind.kind_graph import kind_graph
+    plugin_node_list, plugin_edge_list = kind_graph(project, ROOT_PATH)
+    node_list.extend(plugin_node_list)
+    edge_list.extend(plugin_edge_list)
     # an edge to a resource of another tool (a migration plan) is kept: whoever holds both graphs draws it
     return {'nodeList': node_list, 'edgeList': edge_list}

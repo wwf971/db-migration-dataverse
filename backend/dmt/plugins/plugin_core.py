@@ -14,10 +14,6 @@ A plugin depends on nothing of its host but what it asks for by type (plugin_res
 named by id with the name it had, and tolerated when it is not found any more. So one plugin is loaded
 by any tool, and one tool by any number of them.
 
-The exports registered beside this module (option_set_excel.py, er_diagram_html.py,
-mig_table_order_excel.py) are the earlier, lighter thing called a plugin: an action added to a menu of
-a page (a slot), keeping nothing. They are not instances and have no folder.
-
     plugin_register(declare)             a plugin made known (by its own package, when the apis load)
     host_declare(host, root, pluginList) a tool saying it holds plugins
     plugin_of(id), host_of(id)           found, or refused

@@ -5,10 +5,11 @@
                                 plugin_instance.py (its folders), plugin_resource.py (what it asks of its
                                 host), plugin_result.py (what it did, kept), plugin_graph.py, plugin_api.py.
                                 Each lives in a folder of its own: query/, table_compare/
-    a slot action               the earlier, lighter thing: an action added to a menu of a page, keeping
-                                nothing (option_set_excel.py, er_diagram_html.py, mig_table_order_excel.py)
+    a plugin of the framework   a kind of resource in a folder of its own beside the backend, plugins/{id}/
+                                (doc/dmt_core_resource.md, dmt/kind/): Migration order planning, ER diagram
+                                visualization, Option set listing. The plugins of the mechanism move onto it
 
-Both register their apis, message actions and scans when the api registry loads (register).
+The plugins of the mechanism register their apis when the api registry loads (register).
 """
 
 _is_loaded = False
@@ -25,8 +26,5 @@ def plugin_load() -> None:
 
 
 def register() -> None:
-    from dmt.plugins import option_set_excel  # noqa: F401
-    from dmt.plugins import er_diagram_html  # noqa: F401
-    from dmt.plugins import mig_table_order_excel  # noqa: F401
     from dmt.plugins import plugin_api  # noqa: F401
     plugin_load()

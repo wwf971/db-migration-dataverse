@@ -39,6 +39,24 @@
       ]
     },
     {
+      "from": "../types/python/type_system",
+      "to": "backend/type_system",
+      "filter": [
+        "**/*",
+        "!**/__pycache__/**",
+        "!**/*.pyc"
+      ]
+    },
+    {
+      "from": "../plugins",
+      "to": "plugins",
+      "filter": [
+        "**/*",
+        "!**/__pycache__/**",
+        "!**/*.pyc"
+      ]
+    },
+    {
       "from": "../react-doc-package",
       "to": "react-doc-package",
       "filter": [

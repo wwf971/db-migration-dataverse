@@ -1,0 +1,6 @@
+format: types.type/1
+id: test.note-long
+version: 1
+label: Long note
+narrows: test.note/1
+where: [{ at: /isLong, equals: true }]

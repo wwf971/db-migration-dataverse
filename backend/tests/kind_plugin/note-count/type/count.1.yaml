@@ -1,0 +1,5 @@
+format: types.type/1
+id: test.count
+version: 1
+label: Count
+schema: { type: object, required: [count], properties: { count: { type: integer, minimum: 0 } } }

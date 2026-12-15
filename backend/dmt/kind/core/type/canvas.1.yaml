@@ -1,0 +1,24 @@
+# A canvas of a database (doc/dmt_core_database.md#canvases): tables read, when, from where, and how they are drawn.
+format: types.type/1
+id: dmt.canvas
+version: 1
+label: Canvas
+description: tables of a database as read, with the option sets they use, and how they are drawn - made by a scan, or by a person
+schema:
+  type: object
+  required: [id, name, origin, schema]
+  properties:
+    id: { type: string }
+    name: { type: string }
+    description: { type: string }
+    origin: { enum: [action, user], description: "made by a scan (action), or by a person (user)" }
+    action: { type: [string, "null"], description: the scan that made it }
+    time: { type: [string, "null"], description: when it was read last }
+    timeCreated: { type: [string, "null"] }
+    source: { type: [object, "null"], description: "where it was read from - the connection, its method, its url, the version of the database" }
+    schema: { $type: dmt.schema/1 }
+    tableTime: { type: object, additionalProperties: { type: string }, description: when each table was read }
+    diagram: { type: [object, "null"] }
+    isSystemColumnShown: { type: boolean }
+    changeList: { type: array }
+file: { extension: .canvas.json }

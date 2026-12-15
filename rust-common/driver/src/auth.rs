@@ -84,7 +84,9 @@ pub struct Connection {
 }
 
 fn http_client() -> Result<reqwest::blocking::Client, DriverError> {
-    reqwest::blocking::Client::builder()
+    // the sign-in of Entra is asked through the proxy of the system as the system says it (webapi.rs:
+    // a ProxyServer of Windows written by protocol is not read by the http client itself)
+    super::webapi::apply_system_proxy(reqwest::blocking::Client::builder(), ENTRA_AUTHORITY_DEFAULT)
         .timeout(Duration::from_secs(TOKEN_TIMEOUT_SEC))
         .build()
         .map_err(|error| DriverError::new(format!("the http client could not be made: {error}"), 0))

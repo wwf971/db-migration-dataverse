@@ -326,13 +326,15 @@ class SecretCase(Base):
     def tearDownClass(cls):
         shutil.rmtree(cls.root, ignore_errors=True)
 
-    def test_a_connection_pack_never_holds_a_secret(self):
+    def test_a_connection_pack_holds_a_secret_only_when_exported_with_them(self):
+        """the items of a connection never hold a secret, nor where one is read on this machine; a pack exported with
+        the secrets of its connections carries them beside its items (doc/dmt_impl_pack.md#the-secrets-of-a-connection)"""
         store = ConnectionStore(self.project)
         store.create({'id': 'c-basic', 'name': 'Basic', 'method': 'webapi', 'url': 'https://org.example.com', 'auth': {'kind': 'basic', 'user': 'someone', 'password': 'env:DMT_TEST_PW'}})
         store.secret_set('c-basic', {'token': 'very-secret-token'})
         for is_locked in (False, True):
             path = os.path.join(self.root, f'connection-{is_locked}.zip')
-            self.pack_write(path, ('connection', 'c-basic'), isLocked=is_locked)
+            self.pack_write(path, ('connection', 'c-basic'), isLocked=is_locked, includeSecret=False)
             # every file of the zip, as it is unpacked
             for name, data in zip_files(path).items():
                 self.assertNotIn(b'very-secret-token', data, name)
@@ -340,6 +342,14 @@ class SecretCase(Base):
             pack, _container, _name = entry_read(path)
             self.assertNotIn('very-secret-token', repr(pack))
             self.assertEqual(pack['itemList'][0]['data']['auth'].get('user'), 'someone')
+            # with them (as a pack is exported unless said): beside the items, never among them
+            path = os.path.join(self.root, f'connection-secret-{is_locked}.zip')
+            self.pack_write(path, ('connection', 'c-basic'), isLocked=is_locked)
+            pack, _container, _name = entry_read(path)
+            self.assertEqual(pack['secret'], {'token': 'very-secret-token'})
+            self.assertNotIn('very-secret-token', repr(pack['itemList']))
+            for name, data in zip_files(path).items():
+                self.assertNotIn(b'DMT_TEST_PW', data, f'{name}: where a secret is read on this machine stays here too')
 
 
 class ExternalCase(Base):

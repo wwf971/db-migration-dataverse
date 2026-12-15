@@ -1,0 +1,16 @@
+# A scope (doc/dmt_core_scope.md): a set of tables, or of option sets, by name, with groups.
+format: types.type/1
+id: dmt.scope
+version: 1
+label: Scope
+description: a set of tables or of option sets, saying what is of concern
+schema:
+  type: object
+  required: [type, itemList]
+  properties:
+    type: { enum: [table, choice] }
+    name: { type: string }
+    description: { type: string }
+    itemList: { type: array, items: { type: object } }
+    groupList: { type: array, items: { type: object, required: [id] } }
+file: { extension: .scope.yaml }

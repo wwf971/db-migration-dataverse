@@ -11,9 +11,8 @@ export const KIND = {
   pool: { icon: 'layers', tone: 'amber', one: 'Connection pool', many: 'Connection pools', what: 'Several connections to one database, worked through side by side.' },
   database: { icon: 'database', tone: 'blue', one: 'Database', many: 'Databases', what: 'What is migrated from and to.' },
   canvas: { icon: 'network', tone: 'teal', one: 'Canvas', what: 'Tables of a database as they were read, looked at together.' },
-  // what a database or a plan holds beside its readings (doc/dmt_core_scope.md, dmt_core_database.md#the-migration-order-of-tables)
+  // what a database or a plan holds beside its readings (doc/dmt_core_scope.md)
   scope: { icon: 'filter', tone: 'blue', one: 'Scope', many: 'Scopes', what: 'A set of tables, or a set of option sets: what is of concern, named by logical name, display name, or both.' },
-  'table-order': { icon: 'waypoints', tone: 'violet', one: 'Migration order', many: 'Migration orders', what: 'The order the tables of a database can be migrated in, told from their lookups.' },
   // the migration (doc/dmt_core.md): a plan between two databases (one document in versions: its own tables,
   // its table maps, how it runs), its executions (each freezing it), their reports (written as files, read again)
   'mig-plan': { icon: 'book', tone: 'violet', one: 'Migration plan', many: 'Migration plans', what: 'What should happen between a source and a target database, and how: tables of its own, a table map each, the actions it compiles to. One document kept in versions.' },
@@ -69,7 +68,7 @@ export const pathSegmentList = (path) => pathNormalize(path).split('/').filter(B
 
 // the kinds a person names: an API system is built in, the plan of an execution frozen
 // what a database holds under a path of its own: /database/{id}/{held}/{id}
-export const DATABASE_HELD_LIST = ['canvas', 'scope', 'order'];
+export const DATABASE_HELD_LIST = ['canvas', 'scope'];
 // who else says whether a path can be renamed: a function answering true or false for a path of its own,
 // undefined for any other (the plugins: plugins/plugin-host.jsx)
 const renamableHookList = [];

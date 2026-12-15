@@ -21,9 +21,9 @@
 
 | kind | the parts with it | container | tools taking it |
 | --- | --- | --- | --- |
-| `connection` | — (no secret ever: they lie in `secret/{id}.yaml` and are no items; where one is read on this machine, `auth.password: env:…`, is cut too) | yaml | Migration, Migration check |
+| `connection` | — (no secret among its items, ever: they lie in `secret/{id}.yaml` and are no items; where one is read on this machine, `auth.password: env:…`, is cut too). **A pack exported with *Include connection secrets* carries them beside its items** (`secret`), and they are kept as the secrets of the connection where it is imported ([The secrets of a connection](dmt_impl_pack.md#the-secrets-of-a-connection)) | yaml | Migration, Migration check |
 | `pool` | — | yaml | Migration, Migration check |
-| `database` | **its active reading**: the heads of its name lists (`.table-list`, `.choice-list`) and canvases (`.canvas.*`: every table as read last), its scopes (`.scope.*`), its migration orders (`.table-order.*`) | zip | Migration, Migration check |
+| `database` | **its active reading**: the heads of its name lists (`.table-list`, `.choice-list`) and canvases (`.canvas.*`: every table as read last), its scopes (`.scope.*`). (A migration order is a plugin's since 2026-12-15: the part `.table-order.*` a file written before carries is loaded as an order of *Migration order planning*, saying the file, and is not written back: [What was there before](dmt_core_resource.md#what-was-there-before)) | zip | Migration, Migration check |
 | `mig-plan` | its scopes (`.scope.*`); **as a person works on it**: what its draft holds (`.draft`, not saved yet) folded into it. Its tables, table maps and option set mappings are in its document; what it compiles to is never written (computed when it is read) | yaml | Migration |
 | `check-plan` | its scopes (`.scope.*`); **as a person works on it**: what its draft holds (`.draft`, not saved yet) folded into it. Its tables and actions are in its document | yaml | Migration check |
 | `diagram` | — | yaml | Migration |

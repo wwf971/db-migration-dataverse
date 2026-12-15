@@ -18,7 +18,7 @@ pool ────── connections to ─────▶ database          mig-
 | --- | --- | --- |
 | connection | `connection`, key `{id}` | `{ name, method, url, apiVersion, auth: { kind, … }, option, rank }`; `rank`: its place among the connections, as a person puts them in order (`connection/move`, dragged in the folder *Accounts* of the side panel or in the list of the page *Connections*): the order of every list of them ([The order of a list](dmt_core.md#the-order-of-a-list)) |
 | pool | `pool`, key `{id}` | `{ name, description, database, connectionList, workerPerConnection }` |
-| secret | none: `secret/{connection}.yaml` | the password, client secret, token, refresh token of a connection (mode 600, never in git, never in an answer) |
+| secret | none: `secret/{connection}.yaml` | the password, client secret, token, refresh token of a connection (mode 600, never in git, never in an answer; in a file only when a pack is exported with them: [dmt_impl_pack.md](dmt_impl_pack.md#the-secrets-of-a-connection)) |
 
 - **A database speaks one API system for good**, chosen when it is made; its connections are of that method. A rehearsal and the production run are the same database reached otherwise.
 - **A connection is one account.** Several ways of signing in (`ntlm`, `entra-user` by a sign-in page or a password, `oauth-client-credentials`, `basic`, `bearer`, `none`), each asking only what it needs.

@@ -1,0 +1,71 @@
+format: types.case/1
+name: declarations taken and refused
+typeList:
+  - format: types.type/1
+    id: note.text
+    version: 1
+    label: Note
+    form: text
+    lang: [markdown]
+  - format: types.type/1
+    id: note.folder
+    version: 1
+    label: Notes
+    form: folder
+    fileList: [{ path: "note/*.md", type: note.text/1 }, { path: cover.yaml, type: note.cover/1 }]
+askList:
+  - ask: declare
+    declaration: { format: types.type/1, id: note.text, version: 1, label: Note, form: text }
+    refused: declared already
+  - ask: declare
+    declaration: { format: types.type/1, id: Note.Text, version: 1 }
+    refused: lowercase
+  - ask: declare
+    declaration: { format: types.type/1, id: note.other, version: 0, schema: {} }
+    refused: whole number
+  - ask: declare
+    declaration: { format: other/1, id: note.other, version: 1 }
+    refused: no declaration
+  - ask: declare
+    declaration: { format: types.type/1, id: note.other, version: 1 }
+    refused: schema
+  - ask: declare
+    declaration: { format: types.type/1, id: note.other, version: 1, schema: { type: object, patternProperties: {} } }
+    refused: patternProperties
+  - ask: declare
+    declaration: { format: types.type/1, id: note.other, version: 1, schema: { type: object, properties: { a: { $type: note.text/1, type: string } } } }
+    refused: says nothing else
+  - ask: declare
+    declaration: { format: types.type/1, id: note.other, version: 1, schema: { type: thing } }
+    refused: type is one of
+  - ask: declare
+    declaration: { format: types.type/1, id: note.other, version: 2, schema: {}, reads: [{ version: 2, by: same }] }
+    refused: before this one
+  - ask: declare
+    declaration: { format: types.type/1, id: note.other, version: 1, schema: {}, color: red }
+    refused: color
+  - ask: declare
+    declaration: { format: types.type/1, id: note.narrow, version: 1, narrows: note.text/1 }
+    refused: where
+  - ask: declare
+    declaration: { format: types.type/1, id: note.narrow, version: 1, narrows: note.text/1, where: [{ at: /a, equals: 1 }], schema: {} }
+    refused: follows the type it narrows
+  - ask: declare
+    declaration: { format: types.type/1, id: note.taken, version: 1, label: Taken, schema: { type: object } }
+  - ask: check
+    value: words
+    type: note.text/1
+    answer: []
+  - ask: check
+    value: 3
+    type: note.text/1
+    answer:
+      - { at: "", code: schema }
+  - ask: made_of
+    type: note.folder/1
+    answer:
+      - { at: "/note/*.md", type: note.text/1, isMany: true }
+      - { at: /cover.yaml, type: note.cover/1, isMany: false }
+  - ask: problems
+    answer:
+      - { type: note.folder/1, code: type-unknown }

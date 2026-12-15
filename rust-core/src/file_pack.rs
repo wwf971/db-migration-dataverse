@@ -284,6 +284,13 @@ pub fn held_by_of(store: &Store, kind: &str, key: &str) -> Result<Option<Value>>
 /// as a person works on it, a draft's document folded in. The temp file of a file opened as External (is_temp
 /// true): the main item at its head and the draft as it is, so the changes stay changes
 pub fn pack_build(store: &Store, key: &str, is_temp: bool) -> Result<Pack> {
+    pack_build_with_secret(store, key, is_temp, false)
+}
+
+/// pack_build, and with include_secret the secrets of a connection carried beside its items (`secret`: what
+/// secret/{id}.yaml holds), for a pack a person exports with them. They are no item: what a pack holds
+/// (pack_hash) is the same with or without them
+pub fn pack_build_with_secret(store: &Store, key: &str, is_temp: bool, include_secret: bool) -> Result<Pack> {
     let workspace = &store.workspace;
     let Some(record) = workspace.record(key) else { return Err(not_found(format!("the workspace has no resource {key}"))) };
     let kind = record.kind.clone();
@@ -334,6 +341,12 @@ pub fn pack_build(store: &Store, key: &str, is_temp: bool) -> Result<Pack> {
     out.insert("itemList".into(), Value::Array(item_list));
     if !file_list.is_empty() {
         out.insert("fileList".into(), Value::Array(file_list));
+    }
+    if include_secret && kind == "connection" {
+        let secret = store.secret_read(key)?;
+        if !secret.is_empty() {
+            out.insert("secret".into(), Value::Object(secret));
+        }
     }
     Ok(Pack::of(Value::Object(out)))
 }

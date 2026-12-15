@@ -2,6 +2,8 @@
 
 # Plugins
 
+> **This is the mechanism as it is built.** The design that replaces it (a plugin as a kind of resource in `plugins/{id}/`, in python, Rust or both, its instance the workspace's, its actions and items declared) is [dmt_core_resource.md](dmt_core_resource.md), being built ([its Status](dmt_core_resource.md#status)): *Query* and *Table comparison* are still plugins of this mechanism, and this document goes when they are moved.
+
 **A plugin is a small tool of its own that a tool holds.** It is written once, as a template; a tool that takes it in gets an **instance** of it, which keeps everything it keeps in **a folder of its own** and works apart from everything else. What it needs from outside (a database to ask) it does not own: it names it, and goes on when it is gone. So the same plugin is loaded by any tool, and a tool by any number of them, with nothing to wire but a line saying so.
 
 ```text
@@ -38,7 +40,7 @@ plugin (a template)                  instance (a copy)                       hos
 | the apis of the mechanism | `plugin_api.py` |
 | the app: the route, the panels by plugin, the list of the plugins | `app/frontend/src/plugins/plugin-host.jsx`, `plugin-act.js` |
 
-**Two things are called a plugin in this repository.** This document is about the plugin of the mechanism. The exports registered beside it (`option_set_excel.py`, `er_diagram_html.py`, `mig_table_order_excel.py`) are the earlier, lighter thing: an action added to a menu of a page (a slot), keeping nothing, with no instance and no folder ([dmt_impl_api.md](dmt_impl_api.md#plugins)).
+**Two things are called a plugin in this repository.** This document is about the plugin of the mechanism (Query, Table comparison). The other is the plugin of the framework that replaces it ([dmt_core_resource.md](dmt_core_resource.md): a kind of resource in `plugins/{id}/`, one instance a workspace, asked through the one api): Migration order planning, ER diagram visualization and Option set listing are such plugins since 2026-12-15 (they were actions added to a menu of a page, with apis of their own), and the plugins of the mechanism move onto it next.
 
 ## Principles
 

@@ -49,6 +49,8 @@ Each resource is a kind of data item of the type `db-migration.workspace` (`reac
 
 **Beside the resources, a tool may hold plugins**: small tools of their own (a database asked directly, two tables compared), each instance keeping what it keeps in a folder of its own of the workspace (`plugin/{tool}/{instance}/`), no item of the workspace object and no resource of the model; what a plugin needs of the tool (a database) it names and tolerates when it is gone. Their model is a document of its own: [dmt_core_plugin.md](dmt_core_plugin.md).
 
+**Where the model is going** (being built: what is, [its Status](dmt_core_resource.md#status)): everything above said as resources of kinds declared once, each with its actions (what each takes and gives), the items it holds and their types, and how an item leaves it (a file, loaded again; a special export for people, one way); a plugin a kind in a folder of its own, in python, Rust or both, one instance a workspace. [dmt_core_resource.md](dmt_core_resource.md), on the type system of `types/README.md`.
+
 ## Where it is kept
 
 **Every resource is data items of a frontend object** (react-doc `main/doc_page_impl_obj_frontend.md`), in the doc page of the workspace (`{workspace}/doc`), written by the tool itself in the files of react-doc's asset layer, so react-doc reads them as any object and no react-doc has to run ([dmt_impl_project.md](dmt_impl_project.md#the-workspace-object)):

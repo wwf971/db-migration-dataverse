@@ -1,0 +1,6 @@
+# A connection (doc/dmt_core_connection.md), as a kind of resource (doc/dmt_core_resource.md#a-kind): how a database is
+# reached, and as whom. It holds no item; what was done on it (it was tested) is what Activity keeps of it.
+format: dmt.kind/1
+id: connection
+label: Connection
+what: how a database is reached, and as whom

@@ -5,7 +5,8 @@
 //   /check-input/plugin/{instance}    the panel of one; what stands after it in the path is the panel's own
 //
 // Which plugins a tool holds, and their instances, is the backend's to say (the graph of the tool has a
-// node each: dmt/plugins/plugin_graph.py), so the path bar and the side panel draw them as any resource.
+// node each: dmt/plugins/plugin_graph.py; the plugins of the workspace, shown by every tool working on
+// databases: dmt/kind/kind_graph.py), so the path bar and the side panel draw them as any resource.
 // What is here is what the app has for each plugin: its panel, by the id of the plugin (PLUGIN_PANEL).
 // A plugin is a folder of its own, plugins/{plugin}/, exporting:
 //
@@ -13,7 +14,9 @@
 //     kindBy,                             the kinds of its nodes: plugin.{id}, plugin.{id}.{what} (resource.js KIND)
 //     View({ ctx, partList }),            its panel; ctx: plugin-act.js pluginCtxOf, partList: the path after the instance
 //     dialogs,                            the forms it opens (view/Dialog.jsx), by name
-//     isRenamable(partList) }             whether what stands at a path of its own is renamed by the pencil
+//     isRenamable(partList),              whether what stands at a path of its own is renamed by the pencil
+//     actions, sectionList }              what it adds to the page of another resource: entries of a menu place,
+//                                         sections (plugins/index.jsx)
 //
 // A tool holding one instance of each plugin (Migration check input) names no instance to a person: the
 // instance is the plugin. The mechanism knows instances all the same: ctx carries the one shown.
@@ -29,8 +32,11 @@ import { t } from '../i18n.js';
 import { pluginCtxOf, pluginRouteOf } from './plugin-act.js';
 import { queryPlugin } from './query/index.jsx';
 import { tableComparePlugin } from './table-compare/index.jsx';
+import { migOrderPlanningPlugin } from './mig-order-planning/index.jsx';
+import { erDiagramVisualizationPlugin } from './er-diagram-visualization/index.jsx';
+import { optionSetListingPlugin } from './option-set-listing/index.jsx';
 
-export const PLUGIN_PANEL = Object.fromEntries([queryPlugin, tableComparePlugin].map((plugin) => [plugin.id, plugin]));
+export const PLUGIN_PANEL = Object.fromEntries([queryPlugin, tableComparePlugin, migOrderPlanningPlugin, erDiagramVisualizationPlugin, optionSetListingPlugin].map((plugin) => [plugin.id, plugin]));
 export const pluginPanelDialogs = Object.assign({}, ...Object.values(PLUGIN_PANEL).map((plugin) => plugin.dialogs ?? {}));
 
 for (const plugin of Object.values(PLUGIN_PANEL)) kindRegister(plugin.kindBy ?? {});
@@ -87,7 +93,9 @@ export const PluginView = observer(function PluginView() {
   if (!route.instance) return <PluginListPage route={route} />;
   const node = instanceNodeOf(route);
   const panel = panelOf(route);
-  if (!node) return <Page kind="plugin" title={t('Plugins')}><Section><Empty>{t('No plugin here: it may have been removed.')}</Empty></Section></Page>;
+  // a plugin of the workspace (doc/dmt_core_resource.md#a-plugin) is there whether a graph names it or not: its
+  // instance is the plugin, and it has a panel here
+  if (!node && !panel) return <Page kind="plugin" title={t('Plugins')}><Section><Empty>{t('No plugin here: it may have been removed.')}</Empty></Section></Page>;
   if (!panel) return <Page kind="plugin" title={t(node.label)}><Section><Empty>{t('This build of the app has no panel for this plugin.')}</Empty></Section></Page>;
   // a panel is drawn anew for another instance: nothing of one instance stays shown for another
   return <panel.View key={`${route.host}/${route.instance}`} ctx={pluginCtxOf(route.host, route.instance)} partList={route.partList} />;

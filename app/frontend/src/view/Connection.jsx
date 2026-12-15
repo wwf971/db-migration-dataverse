@@ -21,6 +21,7 @@ import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
 import { ResourceExportButton, ResourceImportButton } from '../file/FileAction.jsx';
 import { t } from '../i18n.js';
 import { MessageSection } from './Message.jsx';
+import { KindLists } from '../kind/KindParts.jsx';
 import { store } from '../store.js';
 
 const authLabelOf = (kind) => store.methodInfo?.authList?.find((one) => one.id === (kind || 'none'))?.label ?? kind;
@@ -28,7 +29,7 @@ const authLabelOf = (kind) => store.methodInfo?.authList?.find((one) => one.id =
 export const ConnectionList = observer(function ConnectionList() {
   return (
     <Page kind="connection" title={t('Connections')}
-      lead={t('How a database is reached and as whom. A connection is a resource of its own, bound to a database; its secrets are never in its file: they lie in secret/ (out of git), or it names env:NAME / file:/path.')}
+      lead={t('How a database is reached and as whom. A connection is a resource of its own, bound to a database; its secrets are kept apart from it: they lie in secret/ (out of git), or it names env:NAME / file:/path. A pack carries them only when it is exported with them.')}
       action={<>
         <ActionButton icon={<AddOutlined />} variant="contained" onClick={() => store.dialogOpen('connection-create')}>{t('New connection')}</ActionButton>
         <ResourceImportButton />
@@ -111,6 +112,7 @@ export const ConnectionDetail = observer(function ConnectionDetail({ id }) {
           </Stack>
         </PartCard>
       </CardColumns>
+      <KindLists resource={{ kind: 'connection', id }} />
       <MessageSection target={`/connection/${id}`} />
     </Page>
   );

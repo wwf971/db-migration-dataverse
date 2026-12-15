@@ -180,12 +180,17 @@ pub struct ResourceFile {
 }
 
 pub fn resource_file_build(store: &Store, kind: &str, key: &str, name: &str, tools: Option<&[String]>, is_read_only_taken: bool) -> Result<ResourceFile> {
+    resource_file_build_with_secret(store, kind, key, name, tools, is_read_only_taken, false)
+}
+
+/// resource_file_build, and with include_secret the secrets of a connection in its file (file_pack.rs)
+pub fn resource_file_build_with_secret(store: &Store, kind: &str, key: &str, name: &str, tools: Option<&[String]>, is_read_only_taken: bool, include_secret: bool) -> Result<ResourceFile> {
     resource_kind_check(kind, tools, is_read_only_taken)?;
     let declared = kind_declared(kind)?;
     if store.workspace.record(key).is_none_or(|record| record.kind != kind) {
         return Err(not_found(format!("no {} {key} here", declared.label.to_lowercase())));
     }
-    let pack = pack_named(&pack_build(store, key, false)?, name.trim());
+    let pack = pack_named(&crate::file_pack::pack_build_with_secret(store, key, false, include_secret)?, name.trim());
     let container = resource_file_container(kind);
     let (data, _kept) = pack_bytes_over(&pack, container, None)?;
     let name = Some(pack.name()).filter(|one| !one.is_empty()).unwrap_or_else(|| key.to_string());
@@ -381,6 +386,16 @@ pub fn resource_entry_import(
         }
         let path_here = format!("{}{key}", declared.and_then(|one| one.path_prefix).unwrap_or(""));
         if state["state"] == "same" {
+            if kind == "connection" {
+                // the same connection is here already: the secrets the pack carries and it lacks are filled in
+                if let Some(secret) = crate::file_import::secret_carried(&pack.value) {
+                    let here = store.secret_read(&key)?;
+                    let missing: serde_json::Map<String, Value> = secret.as_object().into_iter().flatten().filter(|(name, _)| !here.contains_key(*name)).map(|(name, value)| (name.clone(), value.clone())).collect();
+                    if !missing.is_empty() {
+                        store.connection_secret_set(&key, &Value::Object(missing))?;
+                    }
+                }
+            }
             out.push(said("same", &[("path", json!(path_here))]));
             continue;
         }

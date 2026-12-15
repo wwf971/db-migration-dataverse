@@ -14,8 +14,13 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
         raise invalid('a name is not empty')
     part = [one for one in str(path or '').split('/') if one]
     kind = part[0] if part else ''
+    from dmt.kind.kind_graph import kind_path_parse
     from dmt.plugins.plugin_core import host_of_path
-    if host_of_path(path) and len(part) > 2:
+    if kind_path_parse(path):
+        # an item of a plugin of the framework: its record's name (dmt/kind/kind_graph.py)
+        from dmt.kind.kind_graph import kind_rename
+        kind_rename(project, path, name)
+    elif host_of_path(path) and len(part) > 2:
         # a thing of a plugin, or an instance of one: the plugin's to rename (dmt/plugins/plugin_graph.py)
         from dmt.plugins.plugin_graph import plugin_rename
         plugin_rename(project, path, name)
@@ -32,9 +37,6 @@ def resource_rename(project: Project, path: str, name: str) -> dict:
     elif len(part) == 4 and kind == 'database' and part[2] == 'scope':
         from dmt.scope.scope_store import scope_update
         scope_update(project, part[1], part[3], {'name': name})
-    elif len(part) == 4 and kind == 'database' and part[2] == 'order':
-        from dmt.schema.mig_table_order import TableOrderStore
-        TableOrderStore(project, part[1]).rename(part[3], name)
     elif len(part) == 5 and kind == 'check' and part[1] == 'plan' and part[3] == 'scope':
         from dmt.scope.scope_store import scope_update
         scope_update(project, part[2], part[4], {'name': name})

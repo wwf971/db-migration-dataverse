@@ -1,0 +1,7 @@
+format: types.type/1
+id: dmt.table-scope
+version: 1
+label: Table scope
+description: a scope of tables
+narrows: dmt.scope/1
+where: [{ at: /type, equals: table }]

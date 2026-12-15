@@ -2,20 +2,23 @@
 
 # The ER Diagram as HTML: Design
 
-**The export turns one saved version of a canvas made by a scan into one HTML file** a person opens anywhere, with no app, no backend and no network: the ER diagram of the tables the scan read, each table and each option set a card, a click on one going into its scene, the lookups between tables scenes too, the path bar above. It is the same set of scenes the app draws of that canvas (`CanvasLook`, cloud-dev-vis `migrationDbProviderBuild`), written into a page with what it was made of. It is a built-in plugin: `backend/dmt/plugins/er_diagram_html.py` and `app/frontend/src/plugins/er-diagram-html.jsx`, beside the option-set Excel export.
+> **Since 2026-12-15 this is the plugin *ER diagram visualization*** (`plugins/er-diagram-visualization/`, [dmt_core_resource.md](dmt_core_resource.md)): **a diagram is drawn by its action `draw`** from a table scan result (found by type: one a database holds, at its head or a version, or one loaded from a file), with an option set scan result or none and a table scope, **and held by the plugin**; **the HTML page is its special export `page`**, written of a diagram it holds. The form of the app does both at once. **The page is never kept**: it is written where the person says, and a record of it stays with the plugin. There is no `er-diagram-html/*` api, no request `database.er.export` and no file in `{project}/export/` any more. What is drawn, the page and the viewer are as this document says; where it says *a canvas made by a scan*, read *a table scan result*.
+
+**The export turns one saved version of a canvas made by a scan into one HTML file** a person opens anywhere, with no app, no backend and no network: the ER diagram of the tables the scan read, each table and each option set a card, a click on one going into its scene, the lookups between tables scenes too, the path bar above. It is the same set of scenes the app draws of that canvas (`CanvasLook`, cloud-dev-vis `migrationDbProviderBuild`), written into a page with what it was made of. It is the plugin *ER diagram visualization*: `plugins/er-diagram-visualization/` (its code in `python/`) and `app/frontend/src/plugins/er-diagram-visualization/` (its form and its page).
 
 ```text
-the page of a database (its details)
-  Scans and canvases ⤓                  the download menu beside the heading (PluginActionMenu, slot database / canvas)
-     └ Export the ER diagram as HTML     the panel: canvas, its version, option sets, file name
-          │ store.messageSend('database.er.export', '/database/{id}', param)
+the page of a database               Download the ER diagram ▸ Export the ER diagram as HTML (a menu place of its scans)
+the page of the plugin               Export the ER diagram as HTML…
+     └ the form                      a table scan result (a version of it), an option set scan result or none, a table
+          │                            scope, the file name (a browser); Load from a file… beside each
+          │ action/run { resource: er-diagram-visualization, action: draw, input: { scan, optionSets?, scope? } }
           ▼
-  export_run                            one version of the canvas + at most one of the option-set list →
-                                        the items the views draw → the viewer + the items, one file
+  action_draw                        the scan result handed over → the items of the diagram → a diagram held
+          │                            (dmt.diagram-data/1), its execution naming what it took
+          │ export/run { resource: er-diagram-visualization, export: page, item: the diagram, param: { language }, to? }
           ▼
-  {project}/export/er-diagram/{exportId}.html   (+ {exportId}.json: its file name and its source)
-          ▼
-  the reply in Activity                 counts, the source (object, item, version, read time), Download HTML
+  export_page                        the diagram + the viewer bundle → one HTML file: written where the person
+                                     says, or downloaded; a record of it kept, never the file
 ```
 
 ## Principles
@@ -79,15 +82,15 @@ A change of the diagrams of cloud-dev-vis reaches exported files only after the 
 
 | | |
 | --- | --- |
-| `er-diagram-html/input { id }` | `database`, `canvasList` (the canvases made by a scan, those holding tables first, the newest first: `id`, `name`, `action`, `time`, `tableCount`, `versionList`), `choiceVersionList` (as the Excel export lists them), `canvasDefault`, `choiceDefault` |
-| `er-diagram-html/export { id, canvas?, canvasVersion?, isChoiceList?, choiceItemKey?, choiceVersion?, fileName?, language?, tableScope? }` | `exportId`, `fileName`, `tableCount`, `choiceCount`, `choiceAsideCount`, `source` |
-| `er-diagram-html/download { exportId }` | `fileName`, `mimeType`, `base64`, `source` of a file exported before |
-| action `database.er.export` | the same parameters, sent to `/database/{id}`; its reply is the component `er-diagram-html` with the result, never the file ([dmt_impl_message.md](dmt_impl_message.md)) |
+| `item/find { type: dmt.table-scan/1 }`, `{ type: dmt.option-set-scan/1 }` | what a diagram can be drawn from: the scan results of every database of the workspace and those loaded, each with its versions (`versionList`; of the option sets, with what each was scanned with) |
+| `action/run { resource: { kind: er-diagram-visualization, id: er-diagram-visualization }, action: draw, input: { scan, optionSets?, scope? }, param: { name?, groupList? } }` | the diagram drawn and held: its execution, naming what it took (a reference may name a `version`) and the diagram it gave; `summary`: `tableCount`, `choiceCount`, `choiceAsideCount` |
+| `export/run { resource, export: page, item: {the diagram}, param: { language?, fileName? }, to? }` | the page written: `fileName`, `mediaType`, `size`, `summary`, `record`; with `to`, written there; without it, answered as `base64` |
+| `item/load { resource, file }` | a scan result, or a diagram, loaded from a file: held by the plugin, removed whenever asked |
 
-The exports stay in `{project}/export/er-diagram/` until removed by hand, so a reply in Activity downloads its file again any time.
+Declared in `plugins/er-diagram-visualization/plugin.yaml`; the one api: [dmt_core_resource.md](dmt_core_resource.md#one-api). Its code: `python/er_diagram_visualization.py` (the action, the export), `python/er_diagram_build.py` (`items_build`, `html_build`, `viewer_read`); in the app: `app/frontend/src/plugins/er-diagram-visualization/` (the form, the page of the plugin).
 
 ## Changing it
 
 - What is drawn is decided by the items: change `items_build`, not the viewer, so the app and the file draw the same; keep `canvas_view` and `items_build` making items alike.
 - A word of the page is in `WORD` of `ViewerPage.jsx`, in both languages.
-- Run `tests.test_er_diagram_html` (the viewer is a stub there, `DMT_VIEWER_DIR`); then build the viewer, export from a project of example data, and open the file from `file://` with Playwright: a table and an option set clicked into, the menu of the path bar, light and dark, no error in the console.
+- Run `tests.test_plugin_er_diagram` (the viewer is a stub in `TestErDiagramPage`, `DMT_VIEWER_DIR`); then build the viewer, export from a project of example data, and open the file from `file://` with Playwright: a table and an option set clicked into, the menu of the path bar, light and dark, no error in the console.

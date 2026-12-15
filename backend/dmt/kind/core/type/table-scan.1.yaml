@@ -1,0 +1,11 @@
+# A table scan result: a canvas a scan of tables made - what the database was when it was read, with every table the scan read.
+# A canvas a person drew is no scan result, and neither is the canvas of a scan of option sets (it holds no table).
+format: types.type/1
+id: dmt.table-scan
+version: 1
+label: Table scan result
+description: the tables one scan of a database read
+narrows: dmt.canvas/1
+where:
+  - { at: /origin, equals: action }
+  - { at: /action, in: [scan-all, scan-custom, scan-system, scan-intersect, scan-plan] }

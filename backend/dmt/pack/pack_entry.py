@@ -158,9 +158,10 @@ def _pack_named(pack: dict, name: str) -> dict:
     return out
 
 
-def resource_file_build(project, kind: str, key: str, name: str = '', tool: Tool = None, is_read_only_taken: bool = False) -> dict:
+def resource_file_build(project, kind: str, key: str, name: str = '', tool: Tool = None, is_read_only_taken: bool = False, include_secret: bool = False) -> dict:
     """a base resource of the workspace as its resource file (dmt/file/file_pack.py: the very file its
-    Export writes), under the name given: { kind, key, name, file, data (bytes) }"""
+    Export writes), under the name given: { kind, key, name, file, data (bytes) }. include_secret: the secrets
+    of a connection in its file"""
     from dmt.core.error import not_found
     from dmt.file.file_kind import FILE_KIND
     from dmt.file.file_pack import pack_build, pack_bytes_build
@@ -168,7 +169,7 @@ def resource_file_build(project, kind: str, key: str, name: str = '', tool: Tool
     record = project.workspace.record(key)
     if not record or (record.get('kind') or '') != kind:
         raise not_found(f'no {FILE_KIND[kind]["label"].lower()} {key} here')
-    pack = _pack_named(pack_build(project, key), str(name or '').strip())
+    pack = _pack_named(pack_build(project, key, include_secret=include_secret), str(name or '').strip())
     container = FILE_KIND[kind]['container']
     data, _kept = pack_bytes_build(pack, container)
     return {'kind': kind, 'key': key, 'name': pack.get('name') or key, 'file': resource_file_name(kind, key, container), 'data': data}
@@ -271,6 +272,14 @@ def resource_entry_import(project, entry_list: List[dict], tool: Tool = None, on
             out.append({**said, 'id': made['key'], 'name': made['name'], 'state': 'added', 'path': made['path']})
             continue
         if state['state'] == 'same':
+            if kind == 'connection':
+                # the same connection is here already: the secrets the pack carries and it lacks are filled in
+                from dmt.core.resource import ConnectionStore
+                from dmt.file.file_import import secret_carried
+                here = ConnectionStore(project).secret_read(key)
+                missing = {name: value for name, value in secret_carried(pack).items() if name not in here}
+                if missing:
+                    ConnectionStore(project).secret_set(key, missing)
             out.append({**said, 'state': 'same', 'path': f'{declared["pathPrefix"]}{key}'})
             continue
         if state['state'] == 'differs':

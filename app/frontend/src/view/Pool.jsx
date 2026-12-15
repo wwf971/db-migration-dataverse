@@ -21,6 +21,7 @@ import { POOL_STATE_LIST, poolBlockMap } from '../blockmap/block-data.js';
 import { ActionButton, Empty, Page, ResourceIcon, Section, StatusChip } from '@wwf971/react-comp-misc/mui';
 import { ResourceExportButton, ResourceImportButton } from '../file/FileAction.jsx';
 import { t } from '../i18n.js';
+import { KindLists } from '../kind/KindParts.jsx';
 import { store } from '../store.js';
 import { MessageSection } from './Message.jsx';
 
@@ -118,6 +119,7 @@ export const PoolDetail = observer(function PoolDetail({ id }) {
           <BlockMap stateList={POOL_STATE_LIST} sectionList={poolBlockMap(detail, detail.connectionDetailList, testRowListOf(path))} onBlockClick={(block) => store.go(`/connection/${block.id}`)} />
         </CardContent></Card>
       </Section>
+      <KindLists resource={{ kind: 'pool', id }} />
       <MessageSection target={path} />
     </Page>
   );

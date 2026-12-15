@@ -25,7 +25,6 @@ import { environmentRead } from '../environment.js';
 import { KIND } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { pluginDialogs } from '../plugins/index.jsx';
 import { pluginPanelDialogs } from '../plugins/plugin-host.jsx';
 import { act } from './dialog-act.js';
 import { AppConfigDialog } from './AppConfigDialog.jsx';
@@ -36,7 +35,7 @@ import { migReportDialogs } from './MigReport.jsx';
 import { checkDialogs } from './Check.jsx';
 import { checkInputDialogs } from './CheckInput.jsx';
 import { scopeDialogs } from '../scope/ScopeDialog.jsx';
-import { tableOrderDialogs } from './MigTableOrder.jsx';
+import { kindDialogs } from '../kind/KindParts.jsx';
 import { fileDialogs } from '../file/FileDialog.jsx';
 import { packDialogs } from '../file/PackDialog.jsx';
 import { TutorialDialog } from './Tutorial.jsx';
@@ -647,7 +646,6 @@ function ChoiceDetail({ database, name, onClose }) {
 // ---------- plans and executions
 
 const DIALOG_BY_ID = {
-  ...pluginDialogs,
   ...pluginPanelDialogs,
   ...fileDialogs,
   ...packDialogs,
@@ -659,7 +657,7 @@ const DIALOG_BY_ID = {
   'canvas-create': CanvasCreate, 'canvas-remove': CanvasRemove, 'canvas-change': CanvasChange, 'item-version': ItemDetail, 'table-detail': TableDetail, 'choice-detail': ChoiceDetail,
   'pool-create': PoolCreate, 'pool-edit': PoolEdit, 'pool-account-add': PoolAccountAdd,
   'app-config': AppConfigDialog, tutorial: TutorialDialog,
-  ...migPlanDialogs, ...migExecDialogs, ...migReportDialogs, ...diagramDialogs, ...checkDialogs, ...checkInputDialogs, ...scopeDialogs, ...tableOrderDialogs,
+  ...migPlanDialogs, ...migExecDialogs, ...migReportDialogs, ...diagramDialogs, ...checkDialogs, ...checkInputDialogs, ...scopeDialogs, ...kindDialogs,
 };
 
 export const DialogHost = observer(function DialogHost() {

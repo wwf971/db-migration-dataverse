@@ -15,7 +15,8 @@ scopes it is given, never kept.
                                                      scope_group.py)
                 { from: tables, kind }               option sets only: derived from the tables of concern
 
-reading_scoped answers a reading of the same shape holding what is of concern alone, with what the
+schema_scoped answers table definitions narrowed to what a table scope given as data keeps of them (a plugin
+handed a scope: doc/dmt_core_resource.md). reading_scoped answers a reading of the same shape holding what is of concern alone, with what the
 scopes did (concern), and the problems met: a scope that is gone or matches nothing is an error (nothing
 can go on with it), an item that finds nothing a warning (the rest goes on).
 """
@@ -74,6 +75,69 @@ def _scope_read(project, ref: dict, scope_type: str):
     return {**found, 'itemList': scope_item_list_of(found, ref.get('groupList')), 'holderName': store.holder['name'], 'holderKind': store.holder['kind'],
             'path': f'{store.holder["path"]}/scope/{found["id"]}', 'groupNameList': group_name_list,
             'text': scope_ref_text(found.get('name') or found['id'], group_name_list)}, ''
+
+
+def schema_scoped(schema: dict, scope: dict, group_id_list: Optional[List[str]] = None) -> dict:
+    """Table definitions narrowed to what a table scope keeps of them, the scope given as its data (whoever holds
+    it: nothing is read here): { schema, said, problemList }.
+
+        said          { name, text, groupNameList, itemCount, matchCount, missingCount, missingList }: what the scope
+                      did, as a result made from it says it
+        problemList   [{ level: error | warning, message }]: an error leaves the schema empty (nothing is taken to
+                      be of concern by mistake), a warning lets the rest go on
+
+    The option sets kept are those the columns of the tables kept use."""
+    name_by = {one['id']: one.get('name') or one['id'] for one in group_list_of(scope)}
+    group_id_list = [one for one in group_id_list or [] if one and one != 'all']
+    gone = [one for one in group_id_list if one not in name_by]
+    scope_name = scope.get('name') or scope.get('id') or 'the scope'
+    empty = {**schema, 'tableList': [], 'choiceList': [], 'relationshipManyToManyList': []}
+    if scope.get('type') != 'table':
+        return {'schema': empty, 'said': None, 'problemList': [{'level': 'error', 'message': f'{scope_name} is no scope of tables'}]}
+    if gone:
+        return {'schema': empty, 'said': None, 'problemList': [{'level': 'error', 'message': f'the scope {scope_name} has no group {", ".join(gone)} (any more)'}]}
+    group_name_list = [name_by[one] for one in group_id_list]
+    text = scope_ref_text(scope_name, group_name_list)
+    item_list = scope_item_list_of(scope, group_id_list)
+    table_all = list(schema.get('tableList') or [])
+    found = scope_match(item_list, [entry_of('table', table) for table in table_all])
+    said = {'name': scope_name, 'text': text, 'groupList': group_id_list, 'groupNameList': group_name_list, 'itemCount': len(item_list), 'matchCount': len(found['logicalList']),
+            'missingCount': found['missingCount'], 'missingList': [(one.get('logical') or one.get('name') or '') for one in found['missingList'][:50]]}
+    if found['isEmpty']:
+        why = f'none of the tables of the scope {text} was read: nothing is of concern' if item_list else f'the scope {text} is empty: nothing is of concern'
+        return {'schema': empty, 'said': said, 'problemList': [{'level': 'error', 'message': why}]}
+    wanted = set(found['logicalList'])
+    table_list = [table for table in table_all if table['logical'] in wanted]
+    used = {column.get('choice') for table in table_list for column in table.get('columnList') or [] if column.get('choice')}
+    narrowed = {**schema, 'tableList': sorted(table_list, key=lambda one: one['logical']),
+                'choiceList': sorted((choice for choice in schema.get('choiceList') or [] if choice['name'] in used), key=lambda one: one['name']),
+                'relationshipManyToManyList': [rel for rel in schema.get('relationshipManyToManyList') or [] if rel.get('intersect') in wanted or {rel.get('table1'), rel.get('table2')} <= wanted]}
+    return {'schema': narrowed, 'said': said, 'problemList': [{'level': 'warning', 'message': f'the scope {text}: {one}'} for one in found['warningList']]}
+
+
+def choice_list_scoped(choice_list: List[dict], scope: dict, group_id_list: Optional[List[str]] = None) -> dict:
+    """Option sets narrowed to what an option set scope keeps of them, the scope given as its data:
+    { choiceList, said, problemList }, as schema_scoped answers for tables"""
+    name_by = {one['id']: one.get('name') or one['id'] for one in group_list_of(scope)}
+    group_id_list = [one for one in group_id_list or [] if one and one != 'all']
+    gone = [one for one in group_id_list if one not in name_by]
+    scope_name = scope.get('name') or scope.get('id') or 'the scope'
+    if scope.get('type') != 'choice':
+        return {'choiceList': [], 'said': None, 'problemList': [{'level': 'error', 'message': f'{scope_name} is no scope of option sets'}]}
+    if gone:
+        return {'choiceList': [], 'said': None, 'problemList': [{'level': 'error', 'message': f'the scope {scope_name} has no group {", ".join(gone)} (any more)'}]}
+    group_name_list = [name_by[one] for one in group_id_list]
+    text = scope_ref_text(scope_name, group_name_list)
+    item_list = scope_item_list_of(scope, group_id_list)
+    found = scope_match(item_list, [entry_of('choice', choice) for choice in choice_list])
+    said = {'name': scope_name, 'text': text, 'groupList': group_id_list, 'groupNameList': group_name_list, 'itemCount': len(item_list), 'matchCount': len(found['logicalList']),
+            'missingCount': found['missingCount'], 'count': len(found['logicalList']), 'total': len(choice_list)}
+    if found['isEmpty']:
+        why = f'none of the option sets of the scope {text} is among those read: nothing is of concern' if item_list else f'the scope {text} is empty: nothing is of concern'
+        return {'choiceList': [], 'said': said, 'problemList': [{'level': 'error', 'message': why}]}
+    wanted = set(found['logicalList'])
+    return {'choiceList': [choice for choice in choice_list if choice['name'] in wanted], 'said': said,
+            'problemList': [{'level': 'warning', 'message': f'the scope {text}: {one}'} for one in found['warningList']]}
 
 
 def reading_scoped(project, reading: dict, table_ref: Optional[dict] = None, choice_ref: Optional[dict] = None) -> dict:
