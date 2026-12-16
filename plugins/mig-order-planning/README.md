@@ -1,11 +1,11 @@
-<!-- The plugin Migration order planning: what it takes (a table scan result held by a database or loaded from a file, a table scope), the migration order it gives and holds, the Excel workbook it writes of one (a special export), where its code is. The framework it is a plugin of: ../../doc/dmt_core_resource.md. What an order is and how it is computed: ../../doc/dmt_core_database.md#the-migration-order-of-tables. Its workbook: ../../doc/dmt_impl_plugin_mig_table_order_excel.md -->
+<!-- The plugin Migration order planning: what it takes (a table scan result held by a database or another plugin, or loaded here from a file or copied here, a table scope), the migration order it gives and holds, the Excel workbook it writes of one (a special export), where its code is. The framework it is a plugin of: ../../doc/dmt_core_resource.md. What an order is and how it is computed: ../../doc/dmt_core_database.md#the-migration-order-of-tables. Its workbook: ../../doc/dmt_impl_plugin_mig_table_order_excel.md -->
 
 # Migration order planning
 
 **In which order the tables of a database can be migrated is told from what was read of them**: a row holding a lookup can only be written once the row it refers to exists, so a table comes after every table its columns look up ([The migration order of tables](../../doc/dmt_core_database.md#the-migration-order-of-tables)). This plugin plans that order from a table scan result, and keeps what it planned.
 
 ```text
-table scan results ─── held by a database of the workspace (at their head, or a version), or loaded here from a file
+table scan results ─── held by a database or another plugin of the workspace (at their head, or a version: used where they are), or loaded here from a file or copied here
 a table scope (optional) ── of a database: the tables of concern, the whole of it or some of its groups
         │  Plan the order
         ▼
@@ -20,7 +20,7 @@ a migration order ── held here: levels, cycles, the lookups deferred, the ta
 | declared | `plugin.yaml` (`dmt.kind/1`: [A kind](../../doc/dmt_core_resource.md#a-kind)) |
 | its type | `type/table-order.1.yaml`: `dmt.table-order/1` |
 | its code | `python/mig_order_planning.py` (the plugin: its action, its export, what its records say, an order of before brought to now), `python/mig_order_compute.py` (the order itself: `table_order_compute`, a function of table definitions), `python/mig_order_workbook.py` (the workbook: [dmt_impl_plugin_mig_table_order_excel.md](../../doc/dmt_impl_plugin_mig_table_order_excel.md)) |
-| its data | `{workspace}/plugin/mig-order-planning/`: its orders, the scan results loaded, its executions, the records of its exports |
+| its data | `{workspace}/plugin/mig-order-planning/`: its orders, the scan results loaded or copied, its executions, the records of its exports |
 | in the app | `app/frontend/src/plugins/mig-order-planning/`: its page (every order, what was done, the exports written), the page of an order, its forms, its section on the page of a database; the drawing of an order: `app/frontend/src/graph/mig-table-order-scenes.js` |
 
 | action | takes | gives |

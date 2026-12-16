@@ -1,5 +1,5 @@
 """The one api every kind of resource answers (doc/dmt_core_resource.md#one-api): the kinds, the resources, their
-items (listed, read, found by type, loaded from a file, written as one, removed), their actions and executions,
+items (listed, read, found by type, loaded from a file or copied from another resource, written as a file, removed), their actions and executions,
 their special exports. What only a kind has stays in the apis of its own."""
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import Any, Optional
 from dmt.api.registry import api
 from dmt.core.error import invalid, not_found
 from dmt.kind.kind_declare import kind_set
-from dmt.kind.kind_find import item_find, origin_state, ref_state
+from dmt.kind.kind_find import copy_type_of, input_resolve, item_find, origin_state, ref_state
 from dmt.kind.kind_resource import item_ref_of, resource_class_of, resource_list, resource_open
 from dmt.kind.kind_store import execution_state_of
 from dmt.util.fileio import bytes_write_atomic, yaml_parse
@@ -132,6 +132,15 @@ def api_item_load(ctx, resource: dict, file: Optional[str] = None, text: Optiona
         # the narrowest that holds: a type narrowed from another says more of the item
         type = next((one for one in candidate if kinds.types.get(one).get('narrows') and not kinds.types.check(value, one)), candidate[0])
     record = opened.item_load(type, value, item_name or os.path.splitext(said['name'])[0], said)
+    return {'resource': opened.ref, 'item': _item_said(ctx.project, opened, record)}
+
+
+@api('item/copy', 'an item another resource holds copied into a resource (localized): held there, saying what it was copied from, and kept when that is removed; a resource keeps a copy of what it loads from a file. item: its reference (a part, a version); type: what it is held as, when it serves for more than one; name: else its own')
+def api_item_copy(ctx, resource: dict, item: dict, type: Optional[str] = None, name: Optional[str] = None):
+    opened = resource_open(ctx.project, resource)
+    type = type or copy_type_of(ctx.project, opened.kind, item)
+    taken = input_resolve(ctx.project, item, type)
+    record = opened.item_copy(type, taken['data'], name or str(taken['record'].get('name') or ''), taken['ref'])
     return {'resource': opened.ref, 'item': _item_said(ctx.project, opened, record)}
 
 

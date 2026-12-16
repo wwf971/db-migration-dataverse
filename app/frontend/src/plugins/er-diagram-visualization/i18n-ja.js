@@ -9,19 +9,10 @@ export const JA_PLUGIN_ER_DIAGRAM = {
   'Export as HTML…': 'HTML としてエクスポート…',
   'Export the ER diagram as HTML…': 'ER 図を HTML としてエクスポート…',
   'Table scan result': 'テーブルのスキャン結果',
-  'The tables a scan read, their lookups and the option sets they use, drawn as scenes a person walks through. A diagram is drawn from a table scan result, one a database of the workspace holds or one loaded from a file, and kept here; its page is one HTML file that opens anywhere. Nothing is read from a database.':
-    'スキャンで読み取ったテーブル、そのルックアップ、使用する選択肢セットを、たどって読めるシーンとして描きます。図は、ワークスペースのデータベースが保持するテーブルのスキャン結果、またはファイルから読み込んだスキャン結果から描画し、ここに保持します。そのページは、どこでも開ける 1 つの HTML ファイルです。データベースからは何も読み取りません。',
   'The tables a scan read, their lookups and the option sets they use, drawn as scenes a person walks through. Drawn from a table scan result, kept here, written as one HTML page.':
     'スキャンで読み取ったテーブル、そのルックアップ、使用する選択肢セットを、たどって読めるシーンとして描きます。テーブルのスキャン結果から描画し、ここに保持して、1 つの HTML ページとして書き出せます。',
   'The tables a scan read, their lookups and their option sets, drawn as scenes.': 'スキャンで読み取ったテーブル、そのルックアップ、選択肢セットをシーンとして描きます。',
   'No ER diagram drawn yet.': 'ER 図はまだ描画されていません。',
-  'Each diagram drawn, with what it was drawn from under What was done. Its page is written again from its menu; saved as a file, a diagram is loaded in another workspace.':
-    '描画した各図です。何から描画したかは「実行したこと」に示されます。メニューからページを再び書き出せます。ファイルとして保存した図は、別のワークスペースで読み込めます。',
-  'Table scan results loaded from files': 'ファイルから読み込んだテーブルのスキャン結果',
-  'A table scan result saved as a file elsewhere and loaded here, to draw from as from one a database holds. Removed whenever you like: a diagram drawn from it stays.':
-    '別の場所でファイルとして保存し、ここに読み込んだテーブルのスキャン結果です。データベースが保持するスキャン結果と同じように、描画のもとにできます。いつでも削除でき、それから描画した図は残ります。',
-  'Option set scan results loaded from files': 'ファイルから読み込んだ選択肢セットのスキャン結果',
-  'The option sets a scan read, saved as a file elsewhere and loaded here: what a diagram takes its option sets from.': 'スキャンで読み取った選択肢セットを別の場所でファイルとして保存し、ここに読み込んだものです。図の選択肢セットのもとになります。',
   'Each run of Draw the ER diagram, with the scan results and the scope it took and the diagram it gave. What it took is named, never copied: one removed since is said gone.':
     '「ER 図を描画」の各実行と、その入力（スキャン結果とスコープ）および出力（図）です。入力はコピーせず名前で参照するため、その後削除されたものは「存在しません」と表示されます。',
   'The HTML pages written of diagrams: when, of which diagram, under which name. A page is for people and is never kept here: it is where you put it.':
@@ -39,4 +30,13 @@ export const JA_PLUGIN_ER_DIAGRAM = {
   'The ER diagram was drawn and its page written.': 'ER 図を描画し、ページを書き出しました。',
   'The ER diagram was drawn and is kept: its page is written from the page of the plugin.': 'ER 図を描画して保持しました。ページはプラグインのページから書き出せます。',
   'The page of the ER diagram was written.': 'ER 図のページを書き出しました。',
+  'The tables a scan read, their lookups and the option sets they use, drawn as scenes a person walks through. A diagram is drawn from a table scan result, one a database of the workspace holds, one loaded from a file or one copied here, and kept here; its page is one HTML file that opens anywhere. Nothing is read from a database.':
+    'スキャンで読み取ったテーブル、そのルックアップ、使用する選択肢セットを、たどって読めるシーンとして描きます。図は、ワークスペースのデータベースが保持するテーブルのスキャン結果、ファイルから読み込んだもの、またはここにコピーしたものから描画し、ここに保持します。そのページは、どこでも開ける 1 つの HTML ファイルです。データベースからは何も読み取りません。',
+  'Each diagram drawn here, with what it was drawn from under What was done, and those other resources hold. A page is written of any from its menu; saved as a file, a diagram is loaded in another workspace.':
+    'ここで描画した各図（何から描画したかは「実行したこと」に示されます）と、ほかのリソースが保持する図です。どの図も、メニューからページを書き出せます。ファイルとして保存した図は、別のワークスペースで読み込めます。',
+  'What a diagram is drawn from: those the databases of the workspace hold, used where they are, and those loaded here from a file or copied here, which stay when the original is removed. A diagram is drawn from one from its menu.':
+    '図の描画のもとです。ワークスペースのデータベースが保持するものはその場所のまま使い、ファイルから読み込んだものやここにコピーしたものは、元が削除されても残ります。メニューから、それをもとに図を描画できます。',
+  'The option sets a scan read: what a diagram takes its option sets from. Those the databases hold are used where they are; one loaded from a file or copied here stays when the original is removed.':
+    'スキャンで読み取った選択肢セットで、図の選択肢セットのもとになります。データベースが保持するものはその場所のまま使い、ファイルから読み込んだものやここにコピーしたものは、元が削除されても残ります。',
+  'Draw the ER diagram…': 'ER 図を描画…',
 };

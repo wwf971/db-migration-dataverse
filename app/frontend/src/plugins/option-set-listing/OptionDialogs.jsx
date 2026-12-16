@@ -32,10 +32,11 @@ function fileNameDefault(word) {
   return fileNameOf(`option-sets-${word}-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`, 'option-sets');
 }
 
-// database: the database whose page the form was opened from (its scan result is chosen at first)
-const OptionWorkbook = observer(function OptionWorkbook({ database = '', onClose }) {
+// database: the database whose page the form was opened from (its scan result is chosen at first); scan: what is
+// chosen at first instead (a row of the page of the plugin it was opened from)
+const OptionWorkbook = observer(function OptionWorkbook({ database = '', scan: scanFirst = null, onClose }) {
   const [foundList, setFoundList] = useState(null);
-  const [scanRef, setScanRef] = useState(null);
+  const [scanRef, setScanRef] = useState(scanFirst);
   const [error, setError] = useState('');
   const [locale, setLocale] = useState(language.code);
   const [order, setOrder] = useState(COLUMN_LIST.map((one) => one.id));

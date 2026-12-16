@@ -22,7 +22,7 @@ export async function erDraw({ scan, optionSets, scope, name }) {
   return execution.outputList?.[0]?.ref ?? null;
 }
 
-// the page of a diagram written: where the system's dialog says (the app), or downloaded (a browser); null when
-// nothing was chosen. fileName: with its extension
-export const erPageWrite = (item, { fileName, language, title, filterName }) => exportRun(pluginRef, 'page', { resource: pluginRef, item, type: TYPE_DIAGRAM },
+// the page of a diagram written (diagram: its reference, whoever holds it): where the system's dialog says (the
+// app), or downloaded (a browser); null when nothing was chosen. fileName: with its extension
+export const erPageWrite = (diagram, { fileName, language, title, filterName }) => exportRun(pluginRef, 'page', diagram,
   { param: { language }, fileName, extension: '.html', filterName, title });

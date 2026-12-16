@@ -12,6 +12,7 @@
 //! resource_open(store, ref)      one of them
 //! item_ref_of(resource, record, part, version)   an item named
 //! item_load(store, resource, type, data, name, file)   an item loaded from a file: checked here, then held
+//! item_copy(store, resource, type, data, name, from)   an item another resource holds, copied in: the same
 //! action_run(store, resource, action, param, input)    an action run: what it takes resolved here, then handed over
 //! export_run(store, resource, export, item, param, input)   a special export written, the same way
 //! activity_execution_list(…)     what was done on a resource of the core: the requests of Activity sent to it
@@ -110,20 +111,47 @@ fn kind_of(resource: &dyn Resource) -> Result<(std::sync::Arc<crate::kind_declar
 
 /// an item loaded from a file into a resource: checked against its type here, then held saying the file
 pub fn item_load(store: &Store, resource: &dyn Resource, type_ref: &str, data: &Value, name: &str, file: &Value) -> Result<Value> {
+    item_taken_in(store, resource, type_ref, data, name, json!({ "by": "file", "file": file }), "the file")
+}
+
+/// an item another resource holds, copied in (localized): held saying what it was copied from, and kept when that is
+/// removed. A kind keeps a copy of what it loads from a file
+pub fn item_copy(store: &Store, resource: &dyn Resource, type_ref: &str, data: &Value, name: &str, from: &Value) -> Result<Value> {
+    let kinds = crate::kind_declare::kind_set()?;
+    let mut data = data.clone();
+    if let Some(base) = kinds.types.base_of(type_ref).filter(|base| text_at(base, "form") == "data") {
+        if data.is_object() && kinds.types.type_of(&data).is_none() {
+            // a part taken out of a larger item says nothing of its type (the type holding it does): an item of its own says it
+            let mut said = Map::new();
+            said.insert("format".into(), base["ref"].clone());
+            said.extend(data.as_object().cloned().unwrap_or_default());
+            data = Value::Object(said);
+        }
+    }
+    let what = if name.is_empty() { "it" } else { name };
+    item_taken_in(store, resource, type_ref, &data, name, json!({ "by": "copy", "from": from }), what)
+}
+
+fn item_taken_in(store: &Store, resource: &dyn Resource, type_ref: &str, data: &Value, name: &str, origin: Value, what: &str) -> Result<Value> {
     let (kinds, kind) = kind_of(resource)?;
     let label = text_at(&kind, "label");
     let hold = kinds.hold_of(&kind, type_ref).filter(|hold| truthy(hold.get("isLoadable")));
     let Some(hold) = hold else {
         let loadable: Vec<&str> = kind["holdList"].as_array().into_iter().flatten().filter(|each| truthy(each.get("isLoadable"))).map(|each| text_at(each, "type")).collect();
-        return Err(invalid(format!("{label} loads no {type_ref}: it loads {}", if loadable.is_empty() { "nothing".to_string() } else { loadable.join(", ") })));
+        let loadable = if loadable.is_empty() { "nothing".to_string() } else { loadable.join(", ") };
+        return Err(invalid(if text_at(&origin, "by") == "file" {
+            format!("{label} loads no {type_ref}: it loads {loadable}")
+        } else {
+            format!("{label} keeps no copy of {type_ref}: it keeps copies of {loadable}")
+        }));
     };
     let problem_list = kinds.types.check(data, Some(type_ref));
     if let Some(first) = problem_list.first() {
         let at = Some(text_at(first, "at")).filter(|at| !at.is_empty()).unwrap_or("it");
         let more = if problem_list.len() > 1 { format!(" (and {} more)", problem_list.len() - 1) } else { String::new() };
-        return Err(invalid(format!("the file holds no {}: {at}: {}{more}", text_at(hold, "label").to_lowercase(), text_at(first, "message"))));
+        return Err(invalid(format!("{what} holds no {}: {at}: {}{more}", text_at(hold, "label").to_lowercase(), text_at(first, "message"))));
     }
-    resource.item_hold(store, type_ref, data, name, &json!({ "by": "file", "file": file }))
+    resource.item_hold(store, type_ref, data, name, &origin)
 }
 
 /// what was handed over to an action or a special export, by the names it declares: [(name, { ref, record, data } or

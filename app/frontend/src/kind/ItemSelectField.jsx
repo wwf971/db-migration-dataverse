@@ -22,7 +22,7 @@ import { ActionButton, SelectField, timeShort } from '@wwf971/react-comp-misc/mu
 import { KIND } from '../resource.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { itemFind, itemLoadPick, kindListGet, kindOf, refIsOf, refKeyOf } from './kind-act.js';
+import { choiceListOf, itemFind, itemLoadPick, kindListGet, kindOf, refIsOf, refKeyOf } from './kind-act.js';
 import { originTextOf } from './KindParts.jsx';
 
 const holderTextOf = (found) => {
@@ -30,13 +30,6 @@ const holderTextOf = (found) => {
   if (kindOf(resource.kind)?.isPlugin) return originTextOf(found) || t(resource.name);
   return `${t(KIND[resource.kind]?.one ?? resource.kind)} ${resource.name}`;
 };
-
-// the choices of what was found: an item kept in versions gives one a version, its head first and named by no version
-function choiceListOf(foundList) {
-  return foundList.flatMap((found) => (found.versionList?.length
-    ? found.versionList.map((version) => ({ found, version, ref: version.isHead ? found.ref : { ...Object.fromEntries(Object.entries(found.ref).filter(([key]) => key !== 'hash')), version: version.version } }))
-    : [{ found, version: null, ref: found.ref }]));
-}
 
 export function itemChoiceOf(foundList, ref) {
   if (!ref) return null;

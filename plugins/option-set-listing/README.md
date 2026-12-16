@@ -1,11 +1,11 @@
-<!-- The plugin Option set listing: the Excel workbook it writes of an option set scan result (a special export of an item a database holds, or of one loaded here from a file), narrowed by an option set scope; it makes no item of its own. The framework it is a plugin of: ../../doc/dmt_core_resource.md. The workbook and its rules: ../../doc/dmt_impl_plugin_option_set_export_excel.md -->
+<!-- The plugin Option set listing: the Excel workbook it writes of an option set scan result (a special export of an item a database or another plugin holds, or of one loaded here from a file or copied here), narrowed by an option set scope; it makes no item of its own. The framework it is a plugin of: ../../doc/dmt_core_resource.md. The workbook and its rules: ../../doc/dmt_impl_plugin_option_set_export_excel.md -->
 
 # Option set listing
 
 **The option sets a scan read of a database, listed for a person to read, filter and hand on**: each option set a row, with its display name, its logical name, whether it is global or local, its values with their labels, and the table columns using it ([The workbook](../../doc/dmt_impl_plugin_option_set_export_excel.md)).
 
 ```text
-an option set scan result ── held by a database of the workspace, or loaded here from a file
+an option set scan result ── held by a database or another plugin of the workspace (used where it is), or loaded here from a file or copied here
 an option set scope (optional) ── the option sets listed
         │
         └── as an Excel workbook: a special export of the scan result, for people, never loaded again
@@ -17,7 +17,7 @@ an option set scope (optional) ── the option sets listed
 | --- | --- |
 | declared | `plugin.yaml` (`dmt.kind/1`) |
 | its code | `python/option_set_listing.py` (the plugin: its export), `python/option_set_workbook.py` (the workbook: [dmt_impl_plugin_option_set_export_excel.md](../../doc/dmt_impl_plugin_option_set_export_excel.md)) |
-| its data | `{workspace}/plugin/option-set-listing/`: the scan results loaded, the records of its exports |
+| its data | `{workspace}/plugin/option-set-listing/`: the scan results loaded or copied, the records of its exports |
 | in the app | `app/frontend/src/plugins/option-set-listing/`: its page, its form, its entry in the menu beside the option sets of a database |
 
 | special export | of | told | writes |

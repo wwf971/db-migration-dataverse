@@ -6,11 +6,14 @@
 //   refKeyOf(ref), refIsOf(ref, kind, id)  a reference of an item as a key; whether a resource holds it
 //   refPathOf(ref)                         the page of what a reference names, where the app has one; else ''
 //   kindListGet(), kindOf(id), typeLabelOf(type)   the kinds as declared (kind/list), read once (kindListPut: given)
+//   takenTypeListOf(kind)                  the types a kind takes in: loaded from a file, or copied from another resource
 //   itemFind(type), itemList(resource, type?), itemGet, itemRead, executionList, executionGet, exportRecordList
+//   choiceListOf(foundList)                [{ found, version, ref }] of what was found: each version a choice
 //   actionRun(resource, action, { input, param })      its execution; one that failed is an error, in its own words
 //   exportRun(resource, export, item, { … })           written where the system's dialog says (the app), or
 //                                                       downloaded (a browser); null when nothing was chosen
 //   itemLoadPick(resource)                 an item loaded from a file a person chooses; null when none was
+//   itemCopy(resource, ref, { name?, type? })   an item another resource holds, copied in (localized): the copy
 //   itemFileSave(resource, item)           an item written as a file, to be loaded again
 import { isApp } from '../api.js';
 import { pathNormalize } from '../resource.js';
@@ -65,6 +68,14 @@ export function refPathOf(ref) {
 }
 
 // ---------- read
+
+// the choices of what was found by type: an item kept in versions gives one a version, its head first and named by
+// no version
+export function choiceListOf(foundList) {
+  return foundList.flatMap((found) => (found.versionList?.length
+    ? found.versionList.map((version) => ({ found, version, ref: version.isHead ? found.ref : { ...Object.fromEntries(Object.entries(found.ref).filter(([key]) => key !== 'hash')), version: version.version } }))
+    : [{ found, version: null, ref: found.ref }]));
+}
 
 export const itemFind = async (type) => (await store.call('item/find', { type })).itemList ?? [];
 export const itemList = async (resource, type) => (await store.call('item/list', { resource, ...(type ? { type } : {}) })).itemList ?? [];
@@ -131,6 +142,11 @@ export async function itemLoadPick(resource) {
   if (!file) return null;
   return (await store.call('item/load', { resource, text: await file.text(), name: file.name })).item;
 }
+
+export const itemCopy = async (resource, ref, { name, type } = {}) => (await store.call('item/copy', { resource, item: ref, ...(name ? { name } : {}), ...(type ? { type } : {}) })).item;
+
+// the types a kind takes in (loaded from a file, copied from another resource): its holds saying so
+export const takenTypeListOf = (kindId) => (kindOf(kindId)?.holdList ?? []).filter((hold) => hold.isLoadable).map((hold) => hold.type);
 
 export async function itemFileSave(resource, item, name = '') {
   if (isApp()) {

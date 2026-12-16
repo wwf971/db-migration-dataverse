@@ -2454,6 +2454,25 @@ class TestGraphAndRename(TestCanvasReading):
                 both_with('item/load', {'resource': resource, **param}, lambda answer: {**answer, 'message': re.sub(r'does not read: .*', 'does not read: <why>', answer['message'], flags=re.S)})
         both('item/list', {'resource': planning})
         self.plugin_files_same()
+        # copied from another resource (localized): a scan result a database holds, as it is or named, an order of its
+        # own again; refused where nothing of the kind is kept, or what it names is not there
+        er = {'kind': 'er-diagram-visualization', 'id': 'er-diagram-visualization'}
+        both('item/copy', {'resource': planning, 'item': scan})
+        both('item/copy', {'resource': planning, 'item': scan, 'name': 'Kept here', 'type': 'dmt.table-scan/1'})
+        both('item/copy', {'resource': er, 'item': scan})
+        both('item/copy', {'resource': planning, 'item': order_ref})
+        for found in self.python('item/find', {'type': 'dmt.option-set-scan/1'})['data']['itemList'][:1]:
+            both('item/copy', {'resource': er, 'item': found['ref']})
+            both('item/copy', {'resource': planning, 'item': found['ref']})
+        for resource, item in ((planning, scope_ref), (database, scan), (planning, {**scan, 'item': 'nothing'}), (planning, 'x'), (planning, {**scan, 'part': '/nothing'}),
+                               (planning, {'resource': {'kind': 'database', 'id': 'nobody'}, 'item': 'x'}), ({'kind': 'nothing', 'id': 'x'}, scan)):
+            both('item/copy', {'resource': resource, 'item': item})
+        both('item/copy', {'resource': planning, 'item': scan, 'type': 'dmt.table-scope/1'})
+        both('item/copy', {'resource': planning, 'item': scan, 'type': 'dmt.table-order/1'})
+        for resource in (planning, er):
+            both('item/list', {'resource': resource})
+        both('item/find', {'type': 'dmt.table-scan/1'})
+        self.plugin_files_same()
         # renamed, removed
         both('item/rename', {'resource': planning, 'item': loaded, 'name': ' Loaded again '})
         both('item/rename', {'resource': planning, 'item': 'nothing', 'name': 'x'})

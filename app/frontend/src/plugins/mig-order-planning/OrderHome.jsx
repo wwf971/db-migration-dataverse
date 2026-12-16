@@ -1,38 +1,34 @@
 // The landing page of the plugin Migration order planning ({root of the tool}/plugin/mig-order-planning): the
-// orders it holds (planned from the scan results of any database of the workspace, or of one loaded from a
-// file), the scan results loaded here, and what every resource shows the same way: what was done (its runs, each
-// with what it took and gave) and what it wrote for people (kind/KindParts.jsx).
+// orders it holds (planned from the scan results of any database of the workspace, or of one loaded from a file or
+// copied here), the table scan results it plans from (those it holds and those the databases hold, kind/KindParts.jsx
+// TakenInTable), and what every resource shows the same way: what was done (its runs, each with what it took and
+// gave) and what it wrote for people.
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import FileOpenOutlined from '@mui/icons-material/FileOpenOutlined';
 import RouteOutlined from '@mui/icons-material/RouteOutlined';
 import { ActionButton, DataTable, Page, Section } from '@wwf971/react-comp-misc/mui';
-import { ExecutionTable, ExportRecordTable, ItemTable, useKindHome } from '../../kind/KindParts.jsx';
-import { itemLoadPick } from '../../kind/kind-act.js';
+import { ExecutionTable, ExportRecordTable, TakeInButtons, TakenInTable, useFoundElsewhere, useKindHome } from '../../kind/KindParts.jsx';
 import { store } from '../../store.js';
 import { t } from '../../i18n.js';
 import { ORDER_KIND, TYPE_ORDER, TYPE_SCAN, orderPathOf, orderRowOf, pluginRef } from './order-act.js';
 import { orderColumnList } from './OrderSection.jsx';
 
-const load = () => store.run('order-load', async () => {
-  const item = await itemLoadPick(pluginRef);
-  if (!item) return null;
-  await store.refresh();
-  if (item.type === TYPE_ORDER) store.go(orderPathOf(item.id));
-  return item;
-});
+// an order loaded is opened
+const taken = (item) => { if (item.type === TYPE_ORDER) store.go(orderPathOf(item.id)); };
+const SCAN_MORE = [{ id: 'plan', label: 'Plan the order…', icon: <RouteOutlined fontSize="small" />, start: (row) => store.dialogOpen('order-plan', { scanList: [row.ref] }) }];
+const SCAN_TYPE_LIST = [TYPE_SCAN];
 
 export const OrderHome = observer(function OrderHome({ ctx }) {
   const home = useKindHome(pluginRef);
   const itemList = home?.itemList ?? [];
   const orderList = itemList.filter((one) => one.type === TYPE_ORDER).map(orderRowOf);
-  const scanList = itemList.filter((one) => one.type === TYPE_SCAN);
+  const found = useFoundElsewhere(pluginRef, SCAN_TYPE_LIST);
   return (
     <Page kind={ORDER_KIND.plugin} path={ctx.path} title={t('Migration order planning')} isWide
-      lead={t('In which order tables can be migrated: a table after every table its columns look up. An order is planned from table scan results, those a database of the workspace holds or one loaded from a file, of every table or of those of a table scope, and kept here. Nothing is read from a database.')}
+      lead={t('In which order tables can be migrated: a table after every table its columns look up. An order is planned from table scan results, those a database of the workspace holds or one loaded from a file or copied here, of every table or of those of a table scope, and kept here. Nothing is read from a database.')}
       action={<>
-        <ActionButton icon={<FileOpenOutlined />} busyKey="order-load" onClick={load}>Load from a file…</ActionButton>
+        <TakeInButtons resource={pluginRef} onTaken={taken} />
         <ActionButton icon={<RouteOutlined />} variant="contained" busyKey="order-plan" onClick={() => store.dialogOpen('order-plan', {})}>Plan the order…</ActionButton>
       </>}>
       {home?.error && <Alert severity="error" sx={{ mt: 2 }}>{home.error}</Alert>}
@@ -42,9 +38,10 @@ export const OrderHome = observer(function OrderHome({ ctx }) {
             empty={home ? 'No migration order planned yet.' : 'Reading…'} columnList={orderColumnList({ isHolderShown: true })} />
         </Box>
       </Section>
-      <Section title={t('Scan results loaded from files')} lead={t('A table scan result saved as a file elsewhere and loaded here, to plan from as from one a database holds. Removed whenever you like: an order planned from it stays.')}>
-        <Box sx={{ maxHeight: 240, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
-          <ItemTable resource={pluginRef} itemList={scanList} tableId="kind-item-loaded" isTypeShown={false} empty={home ? 'No scan result loaded.' : 'Reading…'} />
+      <Section title={t('Table scan results')} lead={t('What an order is planned from: those the databases of the workspace hold, used where they are, and those loaded here from a file or copied here, which stay when the original is removed. An order is planned from one from its menu.')}>
+        <Box sx={{ maxHeight: 320, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
+          <TakenInTable resource={pluginRef} heldList={home ? itemList.filter((one) => one.type === TYPE_SCAN) : null} foundList={found ? found[TYPE_SCAN] : null} moreList={SCAN_MORE}
+            empty="No table scan result in the workspace yet." />
         </Box>
       </Section>
       <Section title={t('What was done')} lead={t('Each run of Plan the order, with the scan results and the scope it took and the order it gave. What it took is named, never copied: one removed since is said gone.')}>

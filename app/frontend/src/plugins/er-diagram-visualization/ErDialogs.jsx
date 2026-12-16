@@ -28,15 +28,16 @@ function fileNameDefault(word) {
   return fileNameOf(`er-${word}-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`, 'er-diagram');
 }
 
-// database: the database whose page the form was opened from (what it holds is chosen at first)
-const ErDraw = observer(function ErDraw({ database = '', onClose }) {
-  const [scan, setScan] = useState(null);
-  const [optionSets, setOptionSets] = useState(null);
+// database: the database whose page the form was opened from (what it holds is chosen at first); scan, optionSets:
+// what is chosen at first instead (a row of the page of the plugin it was drawn from)
+const ErDraw = observer(function ErDraw({ database = '', scan: scanFirst = null, optionSets: optionSetsFirst = null, onClose }) {
+  const [scan, setScan] = useState(scanFirst);
+  const [optionSets, setOptionSets] = useState(optionSetsFirst);
   const [tableScope, setTableScope] = useState(null);
   const [holder, setHolder] = useState(null);
   const [fileName, setFileName] = useState(() => fileNameDefault(database || 'diagram'));
   const [error, setError] = useState('');
-  const first = database ? { kind: 'database', id: database } : undefined;
+  const first = database && !scanFirst ? { kind: 'database', id: database } : undefined;
   // the table scopes offered: those of the database holding the scan result chosen
   const holderId = scan?.resource.kind === 'database' ? scan.resource.id : '';
   useEffect(() => {
@@ -59,7 +60,7 @@ const ErDraw = observer(function ErDraw({ database = '', onClose }) {
     try {
       const diagram = await erDraw({ scan, optionSets, scope: tableScope });
       await store.refresh();
-      const out = diagram ? await erPageWrite(diagram.item, { fileName: withExtension(fileName), language: language.code, title: t(TITLE), filterName: t('HTML page') }) : null;
+      const out = diagram ? await erPageWrite(diagram, { fileName: withExtension(fileName), language: language.code, title: t(TITLE), filterName: t('HTML page') }) : null;
       await store.refresh();
       // the diagram is kept by the plugin whether its page was written or not
       store.noticeSet('success', out ? 'The ER diagram was drawn and its page written.' : 'The ER diagram was drawn and is kept: its page is written from the page of the plugin.');
@@ -88,8 +89,9 @@ const ErDraw = observer(function ErDraw({ database = '', onClose }) {
   );
 });
 
-// the page of a diagram the plugin keeps, written again
-const ErPage = observer(function ErPage({ id, name, onClose }) {
+// the page of a diagram written again: one the plugin keeps, or one another resource holds (diagram: its reference)
+const ErPage = observer(function ErPage({ diagram, name, onClose }) {
+  const id = diagram?.item ?? '';
   const [fileName, setFileName] = useState(() => fileNameOf(name, 'er-diagram'));
   const [error, setError] = useState('');
   const busyKey = `er-page:${id}`;
@@ -97,7 +99,7 @@ const ErPage = observer(function ErPage({ id, name, onClose }) {
   const submit = () => store.run(busyKey, async () => {
     setError('');
     try {
-      const out = await erPageWrite(id, { fileName: withExtension(fileName), language: language.code, title: t(TITLE), filterName: t('HTML page') });
+      const out = await erPageWrite(diagram, { fileName: withExtension(fileName), language: language.code, title: t(TITLE), filterName: t('HTML page') });
       if (!out) return;
       await store.refresh();
       store.noticeSet('success', 'The page of the ER diagram was written.');

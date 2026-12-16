@@ -104,7 +104,7 @@ implement:
 | `id`, `label`, `what`, `version` | its id (lowercase words joined by hyphens; `mig` and `check` as everywhere in the tool), how a person names it, a sentence saying what it is for, the version of what its resources keep |
 | `isPlugin` | a plugin: its resources are instances, one a workspace ([A plugin](#a-plugin)) |
 | `typeDir` | the folder of the types it declares |
-| `holdList` | the types of item it holds (`label`, `labelMany`). `isLoadable`: one is loaded from a file. `isLoadedOnly`: it holds one only when it was loaded (it provides none itself). `isVersioned`: an item of it is a document a person works on and saves, kept in versions (a plan). `node`: its word in paths: an item of it has a page of its own and is a node of the graph of a tool, at `{the plugin}/{node}/{item}` ([In the app](#in-the-app)) |
+| `holdList` | the types of item it holds (`label`, `labelMany`). `isLoadable`: it takes one in: loaded from a file, or copied from another resource ([Taking in](#taking-in-from-a-file-or-from-another-resource)). `isLoadedOnly`: it holds one only when it was loaded (it provides none itself). `isVersioned`: an item of it is a document a person works on and saves, kept in versions (a plan). `node`: its word in paths: an item of it has a page of its own and is a node of the graph of a tool, at `{the plugin}/{node}/{item}` ([In the app](#in-the-app)) |
 | `slotList` | `[{ name, kind, isMany?, isOptional?, what }]`: the resources it is bound to |
 | `actionList` | its actions ([An action](#an-action)) |
 | `exportList` | its special exports ([A file, a special export](#a-file-a-special-export)) |
@@ -242,6 +242,19 @@ summary: { table: 36, level: 5, cycle: 1 }
 
 **The file of one item** (`format: dmt.item-file/1`: `{ written, item: { id, type, name, time, origin }, heldBy, data }`, written by `item/file`) is loaded by `item/load` into any resource whose kind loads its type (`isLoadable`); so is its data alone, when it says its format. The item loaded has an id of its own and says the file (`origin.by: file`, with its name, its hash, when), whatever the file said of where it came from before.
 
+<a id="taking-in-from-a-file-or-from-another-resource"></a>
+
+**What a kind takes in comes from a file or from another resource, and is used where it is or copied** (the user, 2026-12-16: an item another resource or plugin holds that an action can take is taken in as one from a file is; both used where it is and copied, built once for every kind by its declaration). A hold saying `isLoadable` declares it, for a plugin and for a kind of the core alike:
+
+| | how | held here | when the original goes |
+| --- | --- | --- | --- |
+| **used where it is** | an action or a special export takes it by reference, found by type ([Slots, and what is found by type](#slots-and-what-is-found-by-type)) | no: its execution names it | the execution says it is gone |
+| **loaded from a file** | `item/load` | yes, saying the file (`origin.by: file`) | there is none to go |
+| **copied from another resource** (localized) | `item/copy { resource, item: reference, type?, name? }` | yes, saying what it was copied from (`origin.by: copy`, `from`: the reference, its part and version) | it stays, and says its origin is gone |
+
+- A copy is checked against its type as a file is, and taken as the type the kind takes in that the original serves for (`copy_type_of` of `kind_find.py`: the narrowest that holds; a part when the reference names one); a part taken out says its format, as an item of its own does.
+- **The page of a kind taking something in lists, for each such type, what it holds and what other resources hold**, the latter used where they are (`TakenInTable` of `app/frontend/src/kind/KindParts.jsx`): each row with who holds it, how it came to be and when; a row held elsewhere keeps a copy here from its menu, and every row runs from its menu what the kind does with it (*Draw the ER diagram…*, *Plan the order…*, *Export as Excel…*). *Load from a file…* and *Copy from the workspace…* stand at the head of the page (`TakeInButtons`; the form copies several at once). The page of a resource of the core gains the same lists when its kind declares a type it takes in (none does yet).
+
 **A file is an entry of a pack** ([dmt_impl_pack.md](dmt_impl_pack.md)): whatever leaves a workspace is a pack, of one item or many, and may be locked. What this adds: **any item of a type is an entry** (a scan result alone, a migration order), not only the resources of [dmt_impl_file.md](dmt_impl_file.md#what-a-file-holds); and what is loaded says its file (`origin.by: file`) and is removed whenever asked.
 
 **A special export is declared by the kind that writes it, for a type:**
@@ -269,7 +282,7 @@ summary: { table: 36, level: 5, cycle: 1 }
 | `item/list { resource, type? }`, `item/get { resource, item }` | the items a resource holds, each with its record; one, with its origin held against what is there |
 | `item/read { resource, item, part? }` | its data, or a part of it |
 | `item/find { type }` | [what is found by type](#slots-and-what-is-found-by-type), each with its versions when it is kept in versions |
-| `item/load { resource, file \| text }`, `item/file { resource, item, to? }`, `item/remove { resource, item }`, `item/rename` | loaded from a file; written as one; removed; named |
+| `item/load { resource, file \| text }`, `item/copy { resource, item, type?, name? }`, `item/file { resource, item, to? }`, `item/remove { resource, item }`, `item/rename` | loaded from a file; copied from another resource; written as a file; removed; named |
 | `action/list { resource }`, `action/run { resource, action, param, input: { name: reference } }` | its actions; one run: the execution |
 | `execution/list { resource }`, `execution/get`, `execution/cancel`, `execution/remove` | its executions, each with its references held against what is there |
 | `export/list { type? }`, `export/run { resource, export, item, param, input?, to? }`, `export/record/list { resource }` | the special exports there are for a type; one written (into the file `to`, else answered as base64); what was written before |
@@ -357,7 +370,7 @@ main program (python, or Rust)
 - **A plugin has a page in every tool working on databases**, under *Plugins* of the side panel (`{root of the tool}/plugin/{plugin}`: the graph of each tool holds the plugins of the workspace, `backend/dmt/kind/kind_graph.py`), and an item of a held type that says its word in paths a page of its own (`…/{node}/{item}`: a migration order), renamed by its path as every resource (`resource/rename`).
 - **A page of the core offers what plugins do with the thing it shows, and names none of them**: a plugin says which places it stands in (`actions`, `sectionList` of its panel: `app/frontend/src/plugins/index.jsx`). On the page of a database: *Export the ER diagram as HTML* beside its scans and *Export as Excel* beside its option sets (entries of a **menu place**), and the section *Migration order* (the orders planned from what the database holds). The place of a menu where entries are added was called a *slot* in the app's code; it is a menu place now, and a slot is a bound resource alone.
 - **An input is chosen among what is found by type**, in the form of the action: the items of the databases of the workspace and those loaded, each with who holds it and when it was made, those of the page the form was opened from chosen at first; *Load from a file…* stands with the list (`src/kind/ItemPickField.jsx`: several ticked; `ItemSelectField.jsx`: one, each version of it a choice).
-- **The page of a plugin shows what every resource shows the same way** (`src/kind/KindParts.jsx`): what it holds (each item saying how it came to be: made by a run, loaded from a file), what was done (each execution with what it took and gave, held against what is there: a link, or said gone or changed), and the exports written.
+- **The page of a plugin shows what every resource shows the same way** (`src/kind/KindParts.jsx`): what it holds (each item saying how it came to be: made by a run, loaded from a file, copied), of each type it takes in also what other resources hold ([Taking in](#taking-in-from-a-file-or-from-another-resource)), what was done (each execution with what it took and gave, held against what is there: a link, or said gone or changed), and the exports written.
 - **An item says where it came from on its page**, and an execution what it took, each as found, changed or gone ([Leading a person](dmt_core_principle.md#leading-a-person)).
 - The pages of a plugin are a folder of its own in the app, `app/frontend/src/plugins/{plugin}/` (its panel, its forms, its acts, its Japanese), built as every page.
 - **The page of a resource of the core keeps the design made for it, and gains the two general lists** (the user, 2026-12-15): under what the page shows of its own, *What it holds* (its items, each with what it is and how it came to be; one with a page of its own opens it) and *What was done* (its executions, each with what it took and gave), the same on every kind (`KindLists`; built for a database, a connection, a pool). Under the page, what it reads is the new representation alone (not yet: the pages still read the apis of their kinds).
@@ -421,6 +434,7 @@ main program (python, or Rust)
 | references held against what is there; found by type, with the versions of what is kept in versions; an input handed over (a part, an older version of the type, a narrowed type, a version named) | built | `kind_find.py` |
 | the one api | built, but `slot/list`, `slot/bind`, `execution/cancel` | `backend/dmt/api/api_kind.py` |
 | the file of one item, loaded again (what is loaded says who held it when the file was written) | built | `item/file`, `item/load` |
+| an item another resource holds, copied in (localized), or used where it is; the pages listing both for each type a kind takes in | built (python and Rust; the pages of the three plugins; the page of a core kind when one takes anything in) | `item/copy`, `kind_find.py` `copy_type_of`, `KindParts.jsx` `TakenInTable`, `TakeInButtons` |
 | a part a file of before carries, loaded as an item of the kind that keeps it now | built (the migration orders of the file of a database) | `kind_before.py`, `dmt/file/file_import.py` |
 | the plugins of the workspace in the graph of every tool working on databases; an item renamed by its path | built | `kind_graph.py`, `dmt/core/resource_rename.py` |
 | an item as an entry of a pack | not yet | |

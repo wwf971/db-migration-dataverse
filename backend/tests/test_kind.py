@@ -47,14 +47,14 @@ class KindCase(unittest.TestCase):
                 os.environ[name] = value
         kind_set_reset()
 
-    def call(self, name, **param):
-        answer = api_call(name, {'project': self.project.root, **param})
-        self.assertEqual(answer['code'], 0, f'{name}: {answer["message"]}')
+    def call(self, api_name, **param):
+        answer = api_call(api_name, {'project': self.project.root, **param})
+        self.assertEqual(answer['code'], 0, f'{api_name}: {answer["message"]}')
         return answer['data']
 
-    def refused(self, name, **param):
-        answer = api_call(name, {'project': self.project.root, **param})
-        self.assertNotEqual(answer['code'], 0, f'{name} was not refused')
+    def refused(self, api_name, **param):
+        answer = api_call(api_name, {'project': self.project.root, **param})
+        self.assertNotEqual(answer['code'], 0, f'{api_name} was not refused')
         return answer['message']
 
     def note_file(self, name, line_list, **extra):
@@ -216,6 +216,38 @@ class TestPlugin(KindCase):
         ItemFolder(self.project.path('plugin', 'note-book', 'item'), kind_set().types).put('test.book/1', {'format': 'test.book/1', 'noteList': []}, 'book', {'by': 'person'}, item_id=held['id'])
         self.assertEqual(ref_state(self.project, found[0]['ref'])['state'], 'changed')
         self.assertEqual(ref_state(self.project, {**found[0]['ref'], 'resource': {'kind': 'nothing', 'id': 'x'}})['state'], 'unreached')
+
+    def test_item_copied_from_another_resource(self):
+        book = os.path.join(self.dir, 'book.json')
+        with open(book, 'w', encoding='utf-8') as file:
+            json.dump({'format': 'test.book/1', 'noteList': [{'lineList': ['a', 'b']}, {'lineList': ['c'], 'isLong': True}]}, file)
+        held = self.call('item/load', resource=BOOK, file=book)['item']
+        # a part of an item of another plugin copied in: held as what it serves for, saying what it was copied from
+        copied = self.call('item/copy', resource=COUNT, item={**held['ref'], 'part': '/noteList/1'})['item']
+        self.assertEqual((copied['type'], copied['name'], copied['origin']['by']), ('test.note/1', 'book', 'copy'))
+        self.assertEqual(copied['origin']['from']['part'], '/noteList/1')
+        self.assertEqual(copied['origin']['from']['resource']['kind'], 'note-book')
+        self.assertTrue(copied['isOriginThere'])
+        # a part says nothing of its type: an item of its own says it
+        self.assertEqual(self.call('item/read', resource=COUNT, item=copied['id'])['data'], {'format': 'test.note/1', 'lineList': ['c'], 'isLong': True})
+        named = self.call('item/copy', resource=COUNT, item={**held['ref'], 'part': '/noteList/0'}, name='First note', type='test.note/1')['item']
+        self.assertEqual(named['name'], 'First note')
+        # what it holds itself, copied again: a duplicate of its own
+        run = self.call('action/run', resource=COUNT, action='count', input={'note': copied['ref']})['execution']
+        again = self.call('item/copy', resource=COUNT, item=run['outputList'][0]['ref'])['item']
+        self.assertEqual((again['type'], again['origin']['from']['item']), ('test.count/1', run['outputList'][0]['ref']['item']))
+        # refused in words: a whole book is no note; a type it keeps no copy of; what is not there; what names nothing
+        self.assertIn('keeps copies of test.count/1, test.note/1', self.refused('item/copy', resource=COUNT, item=held['ref']))
+        self.assertIn('keeps no copy of test.book/1', self.refused('item/copy', resource=COUNT, item=held['ref'], type='test.book/1'))
+        self.assertIn('any more', self.refused('item/copy', resource=COUNT, item={**held['ref'], 'item': 'nothing'}))
+        self.assertIn('names an item', self.refused('item/copy', resource=COUNT, item='x'))
+        self.assertIn('holds nothing at', self.refused('item/copy', resource=COUNT, item={**held['ref'], 'part': '/noteList/5'}))
+        # the original removed: the copy stays, saying what it came from is gone
+        self.call('item/remove', resource=BOOK, item=held['id'])
+        kept = self.call('item/get', resource=COUNT, item=copied['id'])['item']
+        self.assertFalse(kept['isOriginThere'])
+        self.assertIn('not in', kept['why'])
+        self.assertEqual(self.call('item/read', resource=COUNT, item=copied['id'])['data']['lineList'], ['c'])
 
     def test_special_export_never_held(self):
         note = self.call('item/load', resource=COUNT, file=self.note_file('n.json', ['a', 'b']))['item']

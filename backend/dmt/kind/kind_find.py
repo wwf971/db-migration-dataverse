@@ -7,6 +7,7 @@
     input_resolve(project, ref, type) an item handed over where a type is asked for: { ref, data, record }: its
                                       data read, brought to the version asked, the part asked for taken out
     origin_state(project, resource, record)   whether what an item says it came from is still there
+    copy_type_of(project, kind, ref)  the type an item is copied into a kind as: the narrowest it loads that holds
 """
 from __future__ import annotations
 
@@ -108,10 +109,11 @@ def item_find(project, type_ref: str) -> List[dict]:
     return sorted(out, key=lambda one: one['time'], reverse=True)
 
 
-def input_resolve(project, ref: Any, type_ref: str) -> dict:
+def ref_record(project, ref: Any, asked: str):
+    """the resource holding what a reference names, and its record: (resource, record); refused in words when it names
+    nothing, or what it names is not there any more. asked: what it is given for, as the refusal says it"""
     if not isinstance(ref, dict) or not isinstance(ref.get('resource'), dict) or not ref.get('item'):
-        raise invalid(f'what is given for {type_ref} names an item: {{ resource: {{ kind, id }}, item }}')
-    types = kind_set().types
+        raise invalid(f'what is given for {asked} names an item: {{ resource: {{ kind, id }}, item }}')
     try:
         resource = resource_open(project, ref['resource'])
     except DmtError as error:
@@ -119,6 +121,12 @@ def input_resolve(project, ref: Any, type_ref: str) -> dict:
     record = resource.item_find(str(ref['item']))
     if not record:
         raise not_found(f'{ref.get("name") or ref["item"]} is not in {resource.name} any more: choose another')
+    return resource, record
+
+
+def input_resolve(project, ref: Any, type_ref: str) -> dict:
+    types = kind_set().types
+    resource, record = ref_record(project, ref, type_ref)
     answer = types.given_where_asked(record['type'], type_ref)
     if answer['how'] == 'no':
         label = lambda ref: ((types.get(ref) or {}).get('label') or ref).lower()  # noqa: E731
@@ -154,3 +162,25 @@ def _where_holds_all(types, data: Any, type_ref: str) -> bool:
     """the conditions of a narrowed type held on data that says an older version of the type it narrows"""
     from type_system.type_set import _where_holds
     return all(_where_holds(data, test) for test in types._where_list_of(type_ref))
+
+
+def copy_type_of(project, kind: dict, ref: Any) -> str:
+    """the type an item another resource holds is copied into a kind as (item/copy): one the kind loads that it is
+    given where asked (a part of it when the reference names one), the narrowest that holds; refused in words when
+    there is none"""
+    types = kind_set().types
+    _, record = ref_record(project, ref, 'a copy')
+    loadable = [hold['type'] for hold in kind['holdList'] if hold['isLoadable']]
+    refused_how = ('no',) if ref.get('part') else ('no', 'part')
+    candidate = [one for one in loadable if types.given_where_asked(record['type'], one)['how'] not in refused_how]
+    if not candidate:
+        label = ((types.get(record['type']) or {}).get('label') or record['type']).lower()
+        raise invalid(f'{record.get("name") or "it"} is a {label} ({record["type"]}): {kind["label"]} keeps copies of {", ".join(loadable) or "nothing"}')
+
+    def holds(one: str) -> bool:
+        try:
+            return not types.check(input_resolve(project, ref, one)['data'], one)
+        except DmtError:
+            return False
+    # the narrowest that holds: a type narrowed from another says more of the item
+    return next((one for one in candidate if (types.get(one) or {}).get('narrows') and holds(one)), candidate[0])

@@ -7,6 +7,8 @@
 //! origin_state(store, resource, record)   whether what an item says it came from is still there: { isOriginThere, why? }
 //! item_find(store, type)          every item of the workspace that is of the type asked for, or serves for it,
 //!                                 whoever holds it: [{ ref, time, origin, serves, summary?, versionList? }], the newest first
+//! input_resolve(store, ref, type) an item handed over where a type is asked for: { ref, data, record }
+//! copy_type_of(store, kind, ref)  the type an item is copied into a kind as: the narrowest it loads that holds
 //! ```
 
 use serde_json::{Map, Value, json};
@@ -165,12 +167,12 @@ pub fn item_find(store: &Store, type_ref: &str) -> Result<Vec<Value>> {
 
 /// an item handed over where a type is asked for: { ref, data, record }: its data read, brought to the version asked,
 /// the part asked for taken out
-pub fn input_resolve(store: &Store, said: &Value, type_ref: &str) -> Result<Value> {
+/// the resource holding what a reference names, and its record; refused in words when it names nothing, or what it
+/// names is not there any more. asked: what it is given for, as the refusal says it
+pub fn ref_record(store: &Store, said: &Value, asked: &str) -> Result<(Box<dyn Resource>, Value)> {
     if !said.is_object() || !said.get("resource").is_some_and(Value::is_object) || !truthy(said.get("item")) {
-        return Err(invalid(format!("what is given for {type_ref} names an item: {{ resource: {{ kind, id }}, item }}")));
+        return Err(invalid(format!("what is given for {asked} names an item: {{ resource: {{ kind, id }}, item }}")));
     }
-    let kinds = kind_set()?;
-    let types = &kinds.types;
     let resource = match resource_open(store, &said["resource"]) {
         Ok(one) => one,
         Err(error) if error.code == not_found("").code => return Err(not_found(format!("{} is not here any more", resource_name(said)))),
@@ -181,6 +183,45 @@ pub fn input_resolve(store: &Store, said: &Value, type_ref: &str) -> Result<Valu
         let name = Some(text_at(said, "name").to_string()).filter(|name| !name.is_empty()).unwrap_or(item_id);
         return Err(not_found(format!("{name} is not in {} any more: choose another", resource.name())));
     };
+    Ok((resource, record))
+}
+
+/// the type an item another resource holds is copied into a kind as (item/copy): one the kind loads that it is given
+/// where asked (a part of it when the reference names one), the narrowest that holds; refused in words when none
+pub fn copy_type_of(store: &Store, kind: &Value, said: &Value) -> Result<String> {
+    let kinds = kind_set()?;
+    let types = &kinds.types;
+    let (_, record) = ref_record(store, said, "a copy")?;
+    let record_type = text_at(&record, "type");
+    let loadable: Vec<&str> = kind["holdList"].as_array().into_iter().flatten().filter(|hold| truthy(hold.get("isLoadable"))).map(|hold| text_at(hold, "type")).collect();
+    let is_part = truthy(said.get("part"));
+    let candidate: Vec<&str> = loadable
+        .iter()
+        .copied()
+        .filter(|one| {
+            let how = types.given_where_asked(record_type, one)["how"].as_str().unwrap_or("").to_string();
+            how != "no" && (is_part || how != "part")
+        })
+        .collect();
+    if candidate.is_empty() {
+        let label = types.get(record_type).map(|one| text_at(one, "label").to_string()).filter(|label| !label.is_empty()).unwrap_or_else(|| record_type.to_string()).to_lowercase();
+        let shown = Some(text_at(&record, "name")).filter(|name| !name.is_empty()).unwrap_or("it");
+        return Err(invalid(format!(
+            "{shown} is a {label} ({record_type}): {} keeps copies of {}",
+            text_at(kind, "label"),
+            if loadable.is_empty() { "nothing".to_string() } else { loadable.join(", ") }
+        )));
+    }
+    let holds = |one: &str| input_resolve(store, said, one).is_ok_and(|taken| types.check(&taken["data"], Some(one)).is_empty());
+    // the narrowest that holds: a type narrowed from another says more of the item
+    let narrowest = candidate.iter().find(|one| types.get(one).is_some_and(|declared| truthy(declared.get("narrows"))) && holds(one));
+    Ok(narrowest.copied().unwrap_or(candidate[0]).to_string())
+}
+
+pub fn input_resolve(store: &Store, said: &Value, type_ref: &str) -> Result<Value> {
+    let kinds = kind_set()?;
+    let types = &kinds.types;
+    let (resource, record) = ref_record(store, said, type_ref)?;
     let record_type = text_at(&record, "type");
     let shown = Some(text_at(&record, "name")).filter(|name| !name.is_empty()).unwrap_or("it");
     let answer = types.given_where_asked(record_type, type_ref);

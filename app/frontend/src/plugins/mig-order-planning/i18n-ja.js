@@ -7,14 +7,8 @@ export const JA_PLUGIN_MIG_ORDER = {
     'データベースのテーブルを移行できる順序を、ルックアップから求めます（レベル、循環、後回しにするルックアップ）。テーブルのスキャン結果から計画し、ここに保持して、Excel ブックとして書き出せます。',
   'The order tables can be migrated in, told from their lookups.': 'テーブルを移行できる順序を、ルックアップから求めます。',
   'Tables in the order they can be migrated in, told from their lookups.': 'ルックアップから求めた、移行できる順に並べたテーブル。',
-  'In which order tables can be migrated: a table after every table its columns look up. An order is planned from table scan results, those a database of the workspace holds or one loaded from a file, of every table or of those of a table scope, and kept here. Nothing is read from a database.':
-    'テーブルをどの順序で移行できるか：テーブルは、その列が参照するすべてのテーブルの後に来ます。移行順序は、ワークスペースのデータベースが保持するテーブルのスキャン結果、またはファイルから読み込んだスキャン結果から計画します（すべてのテーブル、またはテーブルスコープのテーブル）。計画した順序はここに保持されます。データベースからは何も読み取りません。',
   'Each says what it was planned from. One is written as an Excel workbook, or saved as a file to be loaded in another workspace, from its page.':
     'それぞれ、何から計画したかを示します。各順序のページから、Excel ブックとして書き出すか、別のワークスペースで読み込むためのファイルとして保存できます。',
-  'Scan results loaded from files': 'ファイルから読み込んだスキャン結果',
-  'A table scan result saved as a file elsewhere and loaded here, to plan from as from one a database holds. Removed whenever you like: an order planned from it stays.':
-    '別の場所でファイルとして保存し、ここに読み込んだテーブルのスキャン結果です。データベースが保持するスキャン結果と同じように、計画のもとにできます。いつでも削除でき、それから計画した順序は残ります。',
-  'No scan result loaded.': '読み込んだスキャン結果はありません。',
   'Each run of Plan the order, with the scan results and the scope it took and the order it gave. What it took is named, never copied: one removed since is said gone.':
     '「移行順序を計画」の各実行と、その入力（スキャン結果とスコープ）および出力（移行順序）です。入力はコピーせず名前で参照するため、その後削除されたものは「存在しません」と表示されます。',
   'The Excel workbooks written of orders: when, of which order, under which name. A workbook is for people and is never kept here: it is where you put it.':
@@ -34,6 +28,10 @@ export const JA_PLUGIN_MIG_ORDER = {
   'In which order the tables can be migrated: a table after every table its columns look up. Planned from the scan results of this database, of every table or of those of a table scope; the tables looking each other up are found as cycles, with the lookups to write in a second pass.':
     'テーブルをどの順序で移行できるか：テーブルは、その列が参照するすべてのテーブルの後に来ます。このデータベースのスキャン結果から計画します（すべてのテーブル、またはテーブルスコープのテーブル）。互いに参照し合うテーブルは循環として検出され、2 回目に書き込むルックアップが示されます。',
   'Save as a file, to load again…': 'ファイルとして保存（再読み込み用）…',
+  'In which order tables can be migrated: a table after every table its columns look up. An order is planned from table scan results, those a database of the workspace holds or one loaded from a file or copied here, of every table or of those of a table scope, and kept here. Nothing is read from a database.':
+    'テーブルをどの順序で移行できるか：テーブルは、その列が参照するすべてのテーブルの後に来ます。移行順序は、ワークスペースのデータベースが保持するテーブルのスキャン結果、ファイルから読み込んだもの、またはここにコピーしたものから計画します（すべてのテーブル、またはテーブルスコープのテーブル）。計画した順序はここに保持されます。データベースからは何も読み取りません。',
+  'What an order is planned from: those the databases of the workspace hold, used where they are, and those loaded here from a file or copied here, which stay when the original is removed. An order is planned from one from its menu.':
+    '移行順序の計画のもとです。ワークスペースのデータベースが保持するものはその場所のまま使い、ファイルから読み込んだものやここにコピーしたものは、元が削除されても残ります。メニューから、それをもとに順序を計画できます。',
 };
 // texts of the backend holding a number: [pattern, the Japanese of what it found]
 export const JA_PLUGIN_MIG_ORDER_PATTERN_LIST = [

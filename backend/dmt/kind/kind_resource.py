@@ -4,7 +4,7 @@ what it wrote for people. Each kind keeps its own data its own way (principle 2)
     Resource                      what a kind gives: one resource of it
       ref                         { kind, id, name }: how it is named everywhere
       item_list(type?), item_find(id), item_get(id), item_read(id, version?), item_version_list(id)
-      item_load(type, data, name, file), item_remove(id), item_rename(id, name)
+      item_load(type, data, name, file), item_copy(type, data, name, from), item_remove(id), item_rename(id, name)
       item_digest(type, data)                 what the record of an item says of its data beside its name: { summary?,
                                   text?, status? } (a few figures, a few words, a state: what a list and a graph draw
                                   of it without reading it). A kind's own to give; nothing by default
@@ -119,15 +119,28 @@ class Resource:
 
     def item_load(self, type_ref: str, data: Any, name: str, file: dict) -> dict:
         """an item loaded from a file: held, saying the file; removed whenever asked"""
+        return self._item_taken_in(type_ref, data, name, {'by': 'file', 'file': file}, 'the file')
+
+    def item_copy(self, type_ref: str, data: Any, name: str, from_ref: dict) -> dict:
+        """an item another resource holds, copied in (localized): held, saying what it was copied from, and kept when
+        that is removed; removed whenever asked. A kind keeps a copy of what it loads from a file"""
+        base = self.types.base_of(type_ref)
+        if base and base['form'] == 'data' and isinstance(data, dict) and self.types.type_of(data) is None:
+            # a part taken out of a larger item says nothing of its type (the type holding it does): an item of its own says it
+            data = {'format': base['ref'], **data}
+        return self._item_taken_in(type_ref, data, name, {'by': 'copy', 'from': from_ref}, name or 'it')
+
+    def _item_taken_in(self, type_ref: str, data: Any, name: str, origin: dict, what: str) -> dict:
         hold = self.kinds.hold_of(self.kind, type_ref)
         if not hold or not hold['isLoadable']:
-            loadable = [each['type'] for each in self.kind['holdList'] if each['isLoadable']]
-            raise invalid(f'{self.kind["label"]} loads no {type_ref}: it loads {", ".join(loadable) or "nothing"}')
+            loadable = ", ".join(each['type'] for each in self.kind['holdList'] if each['isLoadable']) or "nothing"
+            raise invalid(f'{self.kind["label"]} loads no {type_ref}: it loads {loadable}' if origin['by'] == 'file'
+                          else f'{self.kind["label"]} keeps no copy of {type_ref}: it keeps copies of {loadable}')
         problem_list = self.types.check(data, type_ref)
         if problem_list:
             first = problem_list[0]
-            raise invalid(f'the file holds no {hold["label"].lower()}: {first["at"] or "it"}: {first["message"]}' + (f' (and {len(problem_list) - 1} more)' if len(problem_list) > 1 else ''))
-        return self.item_hold(type_ref, data, name, {'by': 'file', 'file': file})
+            raise invalid(f'{what} holds no {hold["label"].lower()}: {first["at"] or "it"}: {first["message"]}' + (f' (and {len(problem_list) - 1} more)' if len(problem_list) > 1 else ''))
+        return self.item_hold(type_ref, data, name, origin)
 
     def _input_take(self, declared_list: List[dict], given: Optional[dict], what: str):
         from dmt.kind.kind_find import input_resolve

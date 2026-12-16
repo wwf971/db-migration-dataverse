@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! kind/list, resource/list
-//! item/list, item/get, item/read, item/find, item/load, item/file, item/remove, item/rename
+//! item/list, item/get, item/read, item/find, item/load, item/copy, item/file, item/remove, item/rename
 //! action/list, action/run, execution/list, execution/get, execution/remove
 //! export/list, export/run, export/record/list
 //! ```
@@ -24,7 +24,7 @@ use crate::resource::Store;
 
 pub fn api_register(registry: &mut Registry) {
     crate::kind_resource::core_implement();
-    let list: [ApiEntry; 18] = [
+    let list: [ApiEntry; 19] = [
         ApiEntry {
             name: "kind/list",
             description: "the kinds of resource this program has, each as declared: the items it holds, its actions, its slots, its special exports, whether it has code here",
@@ -85,6 +85,14 @@ pub fn api_register(registry: &mut Registry) {
             param_list: const { &[need("resource"), may("file"), may("text"), may("name"), may("type")] },
             is_open: false,
             call: api_item_load,
+        },
+        ApiEntry {
+            name: "item/copy",
+            description: "an item another resource holds copied into a resource (localized): held there, saying what it was copied from, and kept when that is removed; a resource keeps a copy of what it loads from a file. item: its reference (a part, a version); type: what it is held as, when it serves for more than one; name: else its own",
+            is_project: true,
+            param_list: const { &[need("resource"), need("item"), may("type"), may("name")] },
+            is_open: false,
+            call: api_item_copy,
         },
         ApiEntry {
             name: "item/file",
@@ -410,6 +418,24 @@ fn api_item_load(ctx: &ApiContext, param: &Value) -> Result<Value> {
     }
     let name = if item_name.is_empty() { name_stem(text_at(&said, "name")).to_string() } else { item_name };
     let record = crate::kind_resource::item_load(&store, resource.as_ref(), &type_ref, &value, &name, &said)?;
+    Ok(json!({ "resource": resource.reference(), "item": item_said(&store, resource.as_ref(), &record)? }))
+}
+
+fn api_item_copy(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let (store, resource) = opened(ctx, param)?;
+    let item_ref = param_of(param, "item").cloned().unwrap_or(Value::Null);
+    let kinds = kind_set()?;
+    let kind = kinds.get(&text_of(&resource.reference()["kind"]))?;
+    let mut type_ref = text_param(param, "type")?;
+    if type_ref.is_empty() {
+        type_ref = crate::kind_find::copy_type_of(&store, kind, &item_ref)?;
+    }
+    let taken = crate::kind_find::input_resolve(&store, &item_ref, &type_ref)?;
+    let mut name = text_param(param, "name")?;
+    if name.is_empty() {
+        name = taken["record"].get("name").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default();
+    }
+    let record = crate::kind_resource::item_copy(&store, resource.as_ref(), &type_ref, &taken["data"], &name, &taken["ref"])?;
     Ok(json!({ "resource": resource.reference(), "item": item_said(&store, resource.as_ref(), &record)? }))
 }
 
