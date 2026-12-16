@@ -6,6 +6,11 @@
 //! plan chosen and compiled, the connections with the secrets typed for them, the run going. Nothing
 //! of it is written anywhere but into an output folder a person chose (and no secret ever).
 //!
+//! **A config folder found at launch fixes the setup** (`config_load`, src/config.rs,
+//! doc/chk_impl_exec_tool.md#the-config-folder): the plan and the connections it names are set up
+//! through the apis below, then every api changing them is refused, saying the folder; each run is
+//! written into a new folder of it named by its time. A secret, a sign-in and a test stay a person's.
+//!
 //! ```text
 //! app/info                       format/list (the lists of the input format as this tool reads it)
 //! plan/open { path }             plan/choose { kind, id, version? }      plan/close
@@ -20,19 +25,22 @@
 //! examine/open { path }          examine/rows { order, … }          examine/close
 //! export { from: run | examine, format: xlsx | json, path, language? }
 //! pack/check { path }            a pack held against its lock: { isLocked, packHash, isIntact?, … }
-//! demo/start   demo/leave   demo/state   demo/clean (feature demo: src/demo/)
+//! config/state                   the config folder found at launch, what it fixes, what is wrong with it (null: none)
+//! demo/start   demo/leave   demo/state   demo/clean   demo/config-sample { path } (feature demo: src/demo/)
 //! ```
 
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::compile::{Compiled, Registry, plan_compile, registry_build};
+use crate::config::{ConnectionSaid, Found, Problem};
 use crate::driver::auth::Connection;
 use crate::driver::connection::{ConnectionConfig, SecretMap, connection_file_read, connection_of_resource};
 use crate::engine::{Run, RunOption, RunSetup, WORKER_COUNT_MAX, who_ask};
-use crate::error::{CODE_OK, Error, Result, conflict, external, invalid, not_found};
+use crate::error::{CODE_OK, Error, Result, conflict, external, invalid, not_found, refused};
 use crate::examine::folder_examine;
 use crate::export::export;
 use crate::output::{self, ROWS_NAME, RowsIndex, TOOL_NAME, TOOL_VERSION, folder_state, id_new, rows_index_build, rows_page};
@@ -67,6 +75,29 @@ struct Inner {
     run: Option<Arc<Run>>,
     examined: Option<PathBuf>,
     rows_index: HashMap<PathBuf, RowsIndex>,
+    /// the config folder found at launch: the setup fixed by it (none: the tool as ever)
+    config: Option<Found>,
+}
+
+thread_local! {
+    /// while the demonstration a config folder names sets the setup up (demo/start, by the apis by their
+    /// names, on this thread): the changes the config folder fixes are let through for it alone
+    static SETUP_BY_CONFIG: Cell<bool> = const { Cell::new(false) };
+}
+
+/// the setup let be set up by what a config folder names, for as long as it is held (this thread alone)
+struct SetupByConfig(bool);
+
+impl SetupByConfig {
+    fn open() -> SetupByConfig {
+        SetupByConfig(SETUP_BY_CONFIG.with(|open| open.replace(true)))
+    }
+}
+
+impl Drop for SetupByConfig {
+    fn drop(&mut self) {
+        SETUP_BY_CONFIG.with(|open| open.set(self.0));
+    }
 }
 
 #[derive(Default)]
@@ -82,6 +113,16 @@ fn param_need<'a>(param: &'a Value, key: &str) -> Result<&'a str> {
     Some(param_text(param, key)).filter(|said| !said.is_empty()).ok_or_else(|| invalid(format!("{key} is not said")))
 }
 
+// what a config folder fixes, said when a change of it is refused ({dir}: the folder)
+const PLAN_FIXED: &str = "the check plan is fixed by the config folder {dir}: the tool runs the plan it names, and no other";
+const CONNECTION_FIXED: &str = "the connections are fixed by the config folder {dir}: the tool reaches the databases its files name, and no other";
+const OPTION_FIXED: &str = "how much a connection carries is fixed by the config folder {dir}: as its connection file says";
+const OUTPUT_FIXED: &str = "the output folder is fixed by the config folder {dir}: each run is written into a new folder of it, named by the time it starts";
+#[cfg(feature = "demo")]
+const DEMO_FIXED: &str = "the setup is fixed by the config folder {dir}: the demonstration does not take its place";
+#[cfg(feature = "demo")]
+const DEMO_LEAVE_FIXED: &str = "the setup is fixed by the config folder {dir}: the demonstration it names is not left";
+
 fn side_check(side: &str) -> Result<()> {
     if side == "source" || side == "target" { Ok(()) } else { Err(invalid("a connection is of the source or of the target")) }
 }
@@ -93,6 +134,91 @@ impl Api {
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// **The config folder found at launch** (config.rs `launch_find`; the window and `chkexec serve`
+    /// call this once, before anything else): what it names is set up through the apis by their names
+    /// (plan/open, plan/choose, connection/add: the plan file, the plan and the version of it, the
+    /// connection files of each side), before the setup is fixed; what goes wrong is added to its
+    /// problems, and from then on the setup is fixed by it. Never fails: a folder
+    /// that is wrong is held so, said by `setup/get`, and nothing runs. None: the tool as ever
+    pub fn config_load(&self, found: Option<Found>) {
+        let Some(mut found) = found else { return };
+        if let Some(config) = found.config.clone() {
+            let problem_list = self.config_apply(&config);
+            found.problem_list.extend(problem_list);
+        }
+        self.lock().config = Some(found);
+    }
+
+    fn config_apply(&self, config: &crate::config::Config) -> Vec<Problem> {
+        let plan = &config.plan;
+        let mut out = Vec::new();
+        // everything wrong is said at once: a plan file that cannot be read leaves the connections read still
+        let is_read = match self.dispatch("plan/open", &json!({ "path": plan.path.to_string_lossy() })) {
+            Ok(_) => true,
+            Err(error) => {
+                out.push(Problem::new("plan-unread", "plan.file", &plan.file).with_detail(error.message));
+                false
+            }
+        };
+        // which plan of the file: the one plan.id says, else the only one
+        let key_list = self.lock().plan_file.as_ref().map(|file| file.plan_key_list.clone()).unwrap_or_default();
+        let key = match &plan.id {
+            _ if !is_read => None,
+            Some(id) => key_list.iter().find(|(_, one)| one == id).cloned().or_else(|| {
+                out.push(Problem::new("plan-absent", "plan.id", id));
+                None
+            }),
+            None if key_list.len() == 1 => key_list.first().cloned(),
+            None => {
+                out.push(Problem::new("plan-which", "plan.id", &key_list.iter().map(|(_, id)| id.as_str()).collect::<Vec<_>>().join(", ")));
+                None
+            }
+        };
+        if let Some((kind, id)) = key {
+            let mut param = json!({ "kind": kind, "id": id });
+            if let Some(version) = plan.version {
+                param["version"] = json!(version);
+            }
+            if let Err(error) = self.dispatch("plan/choose", &param) {
+                out.push(Problem::new("plan-unchosen", if plan.version.is_some() { "plan.version" } else { "plan" }, "").with_detail(error.message));
+            }
+        }
+        // the connection files of each side; the demonstration's are set up by the demonstration (demo/start)
+        if let ConnectionSaid::File { source, target } = &config.connection {
+            for (side, list) in [("source", source), ("target", target)] {
+                for (said, path) in list {
+                    if let Err(error) = self.dispatch("connection/add", &json!({ "side": side, "path": path.to_string_lossy() })) {
+                        out.push(Problem::new("connection-unread", &format!("connection.{side}"), said).with_detail(error.message));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// A change of what the config folder fixes, refused in its mode, saying the folder (`what` says
+    /// what is fixed, and how); let through while the demonstration it names sets the setup up
+    fn fixed_refuse(&self, what: &str) -> Result<()> {
+        if SETUP_BY_CONFIG.with(Cell::get) || self.lock().config.is_none() {
+            return Ok(());
+        }
+        Err(self.fixed_error(what))
+    }
+
+    fn fixed_error(&self, what: &str) -> Error {
+        let dir = self.lock().config.as_ref().map(|found| found.dir.to_string_lossy().to_string()).unwrap_or_default();
+        refused(what.replace("{dir}", &dir))
+    }
+
+    /// a config folder that is wrong: nothing runs, and why is said with it
+    fn config_wrong_said(&self) -> String {
+        let inner = self.lock();
+        let Some(found) = &inner.config else { return String::new() };
+        let first = found.problem_list.first().map(Problem::message).unwrap_or_default();
+        let more = found.problem_list.len().saturating_sub(1);
+        format!("the config folder {} is wrong, so nothing is run: {first}{}", found.dir.display(), if more > 0 { format!(" (and {more} more)") } else { String::new() })
     }
 
     /// The window ends (or the process): what the tool put into the temporary folder of the system is
@@ -115,18 +241,26 @@ impl Api {
             "app/info" => Ok(json!({ "name": TOOL_NAME, "version": TOOL_VERSION, "planFormat": crate::format::FORMAT, "outputFormat": output::OUTPUT_FORMAT, "workerCountMax": WORKER_COUNT_MAX })),
             "format/list" => Ok(crate::format::format_list()),
             "setup/get" => Ok(self.setup_view()),
-            "plan/open" => self.plan_open(param),
-            "plan/choose" => self.plan_choose(param),
-            "plan/close" => {
-                self.run_none()?;
-                let mut inner = self.lock();
-                inner.plan_file = None;
-                inner.chosen = None;
-                drop(inner);
-                Ok(self.setup_view())
+            "config/state" => Ok(self.lock().config.as_ref().map(Found::view).unwrap_or(Value::Null)),
+            // what a config folder fixes is refused in its mode (fixed_refuse), saying the folder
+            "plan/open" => {
+                self.fixed_refuse(PLAN_FIXED)?;
+                self.plan_open(param)
             }
-            "connection/add" => self.connection_add(param),
+            "plan/choose" => {
+                self.fixed_refuse(PLAN_FIXED)?;
+                self.plan_choose(param)
+            }
+            "plan/close" => {
+                self.fixed_refuse(PLAN_FIXED)?;
+                self.plan_close()
+            }
+            "connection/add" => {
+                self.fixed_refuse(CONNECTION_FIXED)?;
+                self.connection_add(param)
+            }
             "connection/remove" => {
+                self.fixed_refuse(CONNECTION_FIXED)?;
                 self.run_none()?;
                 let id = param_need(param, "id")?;
                 self.lock().slot_list.retain(|slot| slot.id != id);
@@ -135,6 +269,7 @@ impl Api {
             "connection/secret/set" => self.connection_secret_set(param),
             // how much a run asks of it: workerPerConnection, rowsPerRequest (auto | a number), for as long as the window is open
             "connection/option/set" => {
+                self.fixed_refuse(OPTION_FIXED)?;
                 self.run_none()?;
                 let connection = self.slot_connection(param_need(param, "id")?)?;
                 connection.throughput_set(connection.throughput().with(param)?);
@@ -158,6 +293,21 @@ impl Api {
                 run.action_start(order)?;
                 Ok(run.state())
             }
+            _ => self.dispatch_rest(name, param),
+        }
+    }
+
+    fn plan_close(&self) -> Result<Value> {
+        self.run_none()?;
+        let mut inner = self.lock();
+        inner.plan_file = None;
+        inner.chosen = None;
+        drop(inner);
+        Ok(self.setup_view())
+    }
+
+    fn dispatch_rest(&self, name: &str, param: &Value) -> Result<Value> {
+        match name {
             "run/action/stop" => {
                 let run = self.run_get()?;
                 run.action_stop()?;
@@ -167,6 +317,12 @@ impl Api {
                 let run = self.run_get()?;
                 let order = param.get("order").and_then(Value::as_u64).ok_or_else(|| invalid("order is not said"))? as usize;
                 self.rows(&run.action_dir(order)?, param)
+            }
+            // one row of an action whole: read again now through the connections of the run (rust-common/check row.rs)
+            "run/row" => {
+                let run = self.run_get()?;
+                let order = param.get("order").and_then(Value::as_u64).ok_or_else(|| invalid("order is not said"))? as usize;
+                run.row_whole(order, param_need(param, "row")?)
             }
             "run/close" => {
                 let mut inner = self.lock();
@@ -191,6 +347,12 @@ impl Api {
                 let folder = folder.ok_or_else(|| not_found(format!("the run has no action {order}")))?;
                 self.rows(&out_dir.join(folder), param)
             }
+            // one row of an action of a folder examined whole: a folder reaches no database, so what its run recorded
+            "examine/row" => {
+                let Some(out_dir) = self.lock().examined.clone() else { return Err(conflict("no folder is examined")) };
+                let order = param.get("order").and_then(Value::as_u64).ok_or_else(|| invalid("order is not said"))? as usize;
+                crate::examine::folder_row(&out_dir, order, param_need(param, "row")?)
+            }
             "examine/close" => {
                 self.lock().examined = None;
                 Ok(Value::Null)
@@ -198,9 +360,23 @@ impl Api {
             "export" => self.export(param),
             // a pack held against its lock, nothing else read of it (the command line's pack-check)
             "pack/check" => Ok(crate::pack_lock::pack_file_check(param_need(param, "path")?)?.view()),
-            // the demonstration: apart, and a client of the apis above (src/demo/)
+            // the demonstration: apart, and a client of the apis above (src/demo/). In the mode of a config
+            // folder it may set the setup up only when the folder says its databases are the demonstration's
             #[cfg(feature = "demo")]
-            demo if demo.starts_with("demo/") => crate::demo::call(self, demo, param),
+            demo if demo.starts_with("demo/") => {
+                let config = self.lock().config.as_ref().map(|found| (found.is_demonstration(), found.is_sound()));
+                match (demo, config) {
+                    (_, None) | ("demo/state" | "demo/clean" | "demo/config-sample", _) => crate::demo::call(self, demo, param),
+                    ("demo/start", Some((true, true))) => {
+                        let _open = SetupByConfig::open();
+                        crate::demo::call(self, demo, param)
+                    }
+                    ("demo/start", Some((true, false))) => Err(refused(self.config_wrong_said())),
+                    ("demo/start", _) => Err(self.fixed_error(DEMO_FIXED)),
+                    ("demo/leave", _) => Err(self.fixed_error(DEMO_LEAVE_FIXED)),
+                    _ => crate::demo::call(self, demo, param),
+                }
+            }
             other => Err(not_found(format!("no api {other}"))),
         }
     }
@@ -298,6 +474,8 @@ impl Api {
             "connectionList": connection_list,
             "workerPlan": plan,
             "isRunOpen": inner.run.is_some(),
+            // the config folder found at launch (config.rs Found::view): the setup fixed by it; null: none
+            "config": inner.config.as_ref().map(Found::view),
         })
     }
 
@@ -454,7 +632,15 @@ impl Api {
 
     fn run_start(&self, param: &Value) -> Result<Value> {
         self.run_none()?;
-        let out_dir = PathBuf::from(param_need(param, "outDir")?);
+        // in the mode of a config folder: no output folder is said, each run is a new folder of it named
+        // by the time it starts (made once every connection answered); a folder that is wrong runs nothing
+        let fixed_dir = self.lock().config.as_ref().map(|found| (found.dir.clone(), found.is_sound()));
+        let mut out_dir = match &fixed_dir {
+            Some((_, false)) => return Err(refused(self.config_wrong_said())),
+            Some(_) if !param_text(param, "outDir").is_empty() => return Err(self.fixed_error(OUTPUT_FIXED)),
+            Some((dir, true)) => dir.clone(),
+            None => PathBuf::from(param_need(param, "outDir")?),
+        };
         if !out_dir.is_absolute() {
             return Err(invalid("the output folder is said by its whole path"));
         }
@@ -483,7 +669,7 @@ impl Api {
                 return Err(invalid(format!("the connection {} of the {side} cannot be used yet: {lack}", connection.config.name)));
             }
         }
-        let state = folder_state(&out_dir)?.0;
+        let state = if fixed_dir.is_some() { "new" } else { folder_state(&out_dir)?.0 };
         if state == "taken" {
             return Err(conflict(format!("{} is not empty: a run is written into a folder that is empty, or not there yet", out_dir.display())));
         }
@@ -512,6 +698,9 @@ impl Api {
                 }
             }
         }
+        if fixed_dir.is_some() {
+            out_dir = crate::config::run_folder_new(&out_dir);
+        }
         let of_side = |side: &str| -> Vec<Arc<Connection>> { slot_list.iter().filter(|(_, one, _)| one == side).map(|(_, _, connection)| Arc::clone(connection)).collect() };
         let setup = RunSetup {
             out_dir: &out_dir,
@@ -532,7 +721,8 @@ impl Api {
         Ok(view)
     }
 
-    /// the rows of an action that are not the same, a page of them: { rowList, total, offset, limit }
+    /// the rows of an action that are not the same, a page of them: { rowList, total, offset, limit,
+    /// sideBySide? }
     fn rows(&self, action_dir: &Path, param: &Value) -> Result<Value> {
         let rows_path = action_dir.join(ROWS_NAME);
         if !rows_path.is_file() {
@@ -552,7 +742,14 @@ impl Api {
         let offset = param.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
         let limit = param.get("limit").and_then(Value::as_u64).unwrap_or(50).min(1000) as usize;
         let (row_list, total) = rows_page(&rows_path, &index, &outcome_list, offset, limit)?;
-        Ok(json!({ "rowList": row_list, "total": total, "offset": offset, "limit": limit, "isThere": true }))
+        let mut out = json!({ "rowList": row_list, "total": total, "offset": offset, "limit": limit, "isThere": true });
+        // isSideBySide: the rows that are not the same, side by side, of the action as its result says it
+        if param.get("isSideBySide").and_then(Value::as_bool).unwrap_or(false) {
+            let result = output::yaml_file_read(&action_dir.join(output::RESULT_NAME))?;
+            let shape = dmt_check::sides::shape_of_spec(result.get("action").unwrap_or(&Value::Null));
+            out["sideBySide"] = dmt_check::sides::side_by_side(&shape, out["rowList"].as_array().map(Vec::as_slice).unwrap_or(&[]));
+        }
+        Ok(out)
     }
 
     fn export(&self, param: &Value) -> Result<Value> {

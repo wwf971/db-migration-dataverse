@@ -34,10 +34,36 @@ use dmt_core::ids::{id_new, slug_check, time_now};
 use dmt_core::project::{Project, project_of};
 use dmt_core::resource::Store;
 
+/// Migration check input, in the input workspace
 pub const HOST_ID: &str = "check-input";
-const HOST_ROOT: &str = "/check-input";
 pub const PLUGIN_ROOT: &str = "/check-input/plugin";
 const HOST_PLUGIN_LIST: [&str; 2] = ["query", "table-compare"];
+
+/// a tool holding plugins (python's host_declare): its root, the plugins it offers, one instance of each, and the
+/// workspace it works in (the input workspace, or a workspace of the tools)
+pub struct Host {
+    pub id: &'static str,
+    pub root: &'static str,
+    pub plugin_root: &'static str,
+    pub is_input: bool,
+}
+
+/// the tools holding the plugins: Migration check input (dmt/check_input/input_plugin.py) and the Migration check
+/// (dmt/check/check_plugin.py), each its own instances in its own workspace
+pub const HOST_LIST: [Host; 2] = [
+    Host { id: HOST_ID, root: "/check-input", plugin_root: PLUGIN_ROOT, is_input: true },
+    Host { id: "check", root: "/check", plugin_root: "/check/plugin", is_input: false },
+];
+
+pub fn host_find(host: &str) -> Option<&'static Host> {
+    HOST_LIST.iter().find(|one| one.id == host)
+}
+
+/// the host a path of the app lies in, when it is a path of a plugin: {root}/plugin/...
+pub fn host_of_path(path: &str) -> Option<&'static Host> {
+    let said = format!("/{}", path.split('/').filter(|one| !one.is_empty()).collect::<Vec<_>>().join("/"));
+    HOST_LIST.iter().find(|host| said == host.plugin_root || said.starts_with(&format!("{}/", host.plugin_root)))
+}
 const FOLDER: &str = "plugin";
 const INSTANCE_FILE: &str = "plugin-instance.yaml";
 const INSTANCE_FORMAT: &str = "dmt.plugin-instance/1";
@@ -98,16 +124,22 @@ fn plugin_describe(one: &PluginDeclare) -> Value {
     })
 }
 
-fn host_describe() -> Value {
-    json!({ "id": HOST_ID, "root": HOST_ROOT, "pluginRoot": PLUGIN_ROOT, "isSingle": true, "pluginList": HOST_PLUGIN_LIST })
+fn host_describe(host: &Host) -> Value {
+    json!({ "id": host.id, "root": host.root, "pluginRoot": host.plugin_root, "isSingle": true, "pluginList": HOST_PLUGIN_LIST })
 }
 
 /// the host named, in a workspace it works in: a tool of another workspace is refused
-pub fn host_checked(project: &Project, host: &str) -> Result<()> {
-    if host != HOST_ID {
-        return Err(not_found(format!("{} holds no plugin: the tools that do are {HOST_ID}", if host.is_empty() { "nothing" } else { host })));
+pub fn host_checked(project: &Project, host: &str) -> Result<&'static Host> {
+    let Some(found) = host_find(host) else {
+        let said: Vec<&str> = { let mut list: Vec<&str> = HOST_LIST.iter().map(|one| one.id).collect(); list.sort(); list };
+        return Err(not_found(format!("{} holds no plugin: the tools that do are {}", if host.is_empty() { "nothing" } else { host }, said.join(", "))));
+    };
+    if found.is_input {
+        crate::home::input_project_check(project.clone())?;
+    } else if project.role() == crate::home::INPUT_ROLE {
+        return Err(refused("that folder is the workspace of Migration check input: it is opened by that tool alone, and gives what it holds as a pack"));
     }
-    crate::home::input_project_check(project.clone()).map(|_| ())
+    Ok(found)
 }
 
 // ---------- an instance
@@ -115,6 +147,7 @@ pub fn host_checked(project: &Project, host: &str) -> Result<()> {
 #[derive(Clone)]
 pub struct PluginInstance {
     pub project: Project,
+    pub host: &'static Host,
     pub id: String,
     pub dir: PathBuf,
     pub data: Map<String, Value>,
@@ -130,9 +163,9 @@ fn header_of(text: &str) -> String {
 }
 
 impl PluginInstance {
-    fn new(project: &Project, instance_id: &str, data: Map<String, Value>) -> Result<PluginInstance> {
+    fn new(project: &Project, host: &'static Host, instance_id: &str, data: Map<String, Value>) -> Result<PluginInstance> {
         let id = slug_check(instance_id, "the id of an instance")?;
-        Ok(PluginInstance { project: project.clone(), dir: project.path(&[FOLDER, HOST_ID, &id]), id, data })
+        Ok(PluginInstance { project: project.clone(), host, dir: project.path(&[FOLDER, host.id, &id]), id, data })
     }
 
     pub fn plugin_id(&self) -> String {
@@ -157,7 +190,7 @@ impl PluginInstance {
     }
 
     pub fn app_path(&self) -> String {
-        format!("{PLUGIN_ROOT}/{}", self.id)
+        format!("{}/{}", self.host.plugin_root, self.id)
     }
 
     pub fn path(&self, part: &[&str]) -> PathBuf {
@@ -177,7 +210,7 @@ impl PluginInstance {
         data.insert("plugin".into(), json!(self.plugin_id()));
         data.insert("version".into(), json!(self.plugin().map(|one| one.version).unwrap_or(1)));
         data.insert("name".into(), self.data.get("name").filter(|one| truthy(Some(one))).cloned().unwrap_or(json!("")));
-        data.insert("host".into(), json!(HOST_ID));
+        data.insert("host".into(), json!(self.host.id));
         data.insert("timeCreated".into(), self.data.get("timeCreated").filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!(time_now())));
         self.data = data;
         self.file_write()
@@ -197,7 +230,7 @@ impl PluginInstance {
     pub fn describe(&self) -> Value {
         let plugin = self.plugin();
         let mut out = json!({
-            "id": self.id, "plugin": self.plugin_id(), "name": self.name(), "host": HOST_ID, "path": self.app_path(), "dir": self.dir, "isWritten": self.is_written(),
+            "id": self.id, "plugin": self.plugin_id(), "name": self.name(), "host": self.host.id, "path": self.app_path(), "dir": self.dir, "isWritten": self.is_written(),
             "isKnown": plugin.is_some(), "version": self.data.get("version").filter(|one| truthy(Some(one))).cloned().or_else(|| plugin.map(|one| json!(one.version))).unwrap_or(Value::Null),
             "timeCreated": self.data.get("timeCreated").cloned().unwrap_or(Value::Null),
         });
@@ -210,39 +243,39 @@ impl PluginInstance {
     }
 }
 
-fn instance_read(project: &Project, instance_id: &str) -> Option<PluginInstance> {
-    let path = project.path(&[FOLDER, HOST_ID, instance_id, INSTANCE_FILE]);
+fn instance_read(project: &Project, host: &'static Host, instance_id: &str) -> Option<PluginInstance> {
+    let path = project.path(&[FOLDER, host.id, instance_id, INSTANCE_FILE]);
     if !path.is_file() {
         return None;
     }
     let mut data = yaml_read(&path).ok().flatten().and_then(|one| one.as_object().cloned()).unwrap_or_default();
     data.insert("id".into(), json!(instance_id));
-    PluginInstance::new(project, instance_id, data).ok()
+    PluginInstance::new(project, host, instance_id, data).ok()
 }
 
 /// the instances of the host: one per plugin it offers (written or not yet)
 pub fn instance_list(project: &Project, host: &str) -> Result<Vec<PluginInstance>> {
-    host_checked(project, host)?;
+    let host = host_checked(project, host)?;
     let mut out = Vec::new();
     for plugin in HOST_PLUGIN_LIST.iter().filter(|one| plugin_find(one).is_some()) {
-        match instance_read(project, plugin) {
+        match instance_read(project, host, plugin) {
             Some(found) => out.push(found),
-            None => out.push(PluginInstance::new(project, plugin, [("plugin".to_string(), json!(plugin))].into_iter().collect())?),
+            None => out.push(PluginInstance::new(project, host, plugin, [("plugin".to_string(), json!(plugin))].into_iter().collect())?),
         }
     }
     Ok(out)
 }
 
 pub fn instance_find(project: &Project, host: &str, instance_id: &str) -> Result<Option<PluginInstance>> {
-    host_checked(project, host)?;
+    let host = host_checked(project, host)?;
     if slug_check(instance_id, "an id").is_err() {
         return Ok(None);
     }
-    if let Some(found) = instance_read(project, instance_id) {
+    if let Some(found) = instance_read(project, host, instance_id) {
         return Ok(Some(found));
     }
     if HOST_PLUGIN_LIST.contains(&instance_id) && plugin_find(instance_id).is_some() {
-        return Ok(Some(PluginInstance::new(project, instance_id, [("plugin".to_string(), json!(instance_id))].into_iter().collect())?));
+        return Ok(Some(PluginInstance::new(project, host, instance_id, [("plugin".to_string(), json!(instance_id))].into_iter().collect())?));
     }
     Ok(None)
 }
@@ -850,10 +883,11 @@ fn plugin_held_graph(store: &Store, instance: &PluginInstance) -> Result<(String
     }
 }
 
-pub fn plugin_graph(store: &Store) -> Result<(Vec<Value>, Vec<Value>)> {
-    let found = instance_list(&store.project, HOST_ID)?;
+pub fn plugin_graph(store: &Store, host: &str) -> Result<(Vec<Value>, Vec<Value>)> {
+    let host = host_checked(&store.project, host)?;
+    let found = instance_list(&store.project, host.id)?;
     let count = found.len();
-    let mut node_list = vec![json!({ "path": PLUGIN_ROOT, "parent": HOST_ROOT, "kind": "plugin-list", "label": "Plugins", "text": format!("{count} plugin{}", if count == 1 { "" } else { "s" }), "isCollection": true })];
+    let mut node_list = vec![json!({ "path": host.plugin_root, "parent": host.root, "kind": "plugin-list", "label": "Plugins", "text": format!("{count} plugin{}", if count == 1 { "" } else { "s" }), "isCollection": true })];
     let mut edge_list = Vec::new();
     for instance in &found {
         let plugin = instance.plugin();
@@ -866,7 +900,7 @@ pub fn plugin_graph(store: &Store) -> Result<(Vec<Value>, Vec<Value>)> {
             },
         };
         let mut node = json!({
-            "path": instance.app_path(), "parent": PLUGIN_ROOT, "kind": plugin.map(|one| format!("plugin.{}", one.id)).unwrap_or_else(|| "plugin".into()),
+            "path": instance.app_path(), "parent": host.plugin_root, "kind": plugin.map(|one| format!("plugin.{}", one.id)).unwrap_or_else(|| "plugin".into()),
             "label": instance.name(), "text": text, "plugin": instance.plugin_id(), "instance": instance.id,
         });
         match plugin {
@@ -883,11 +917,12 @@ pub fn plugin_graph(store: &Store) -> Result<(Vec<Value>, Vec<Value>)> {
 /// {root}/plugin/{instance} and below it: a thing of a plugin given another name, by its path
 pub fn plugin_rename(store: &Store, path: &str, name: &str) -> Result<()> {
     let said = format!("/{}", path.split('/').filter(|one| !one.is_empty()).collect::<Vec<_>>().join("/"));
-    let rest: Vec<String> = said.strip_prefix(PLUGIN_ROOT).map(|rest| rest.split('/').filter(|one| !one.is_empty()).map(str::to_string).collect()).unwrap_or_default();
+    let Some(host) = host_of_path(&said) else { return Err(invalid(format!("nothing at {path} can be renamed"))) };
+    let rest: Vec<String> = said.strip_prefix(host.plugin_root).map(|rest| rest.split('/').filter(|one| !one.is_empty()).map(str::to_string).collect()).unwrap_or_default();
     if rest.is_empty() {
         return Err(invalid(format!("nothing at {path} can be renamed")));
     }
-    let instance = instance_get(&store.project, HOST_ID, &rest[0], "")?;
+    let instance = instance_get(&store.project, host.id, &rest[0], "")?;
     if rest.len() == 1 {
         return Err(invalid("a plugin keeps its name"));
     }
@@ -1041,9 +1076,9 @@ pub fn item_remove(instance: &PluginInstance, what: &str, rid: &str) -> Result<V
 }
 
 /// every thing of every instance the host holds
-pub fn host_item_list(project: &Project) -> Result<Vec<Value>> {
+pub fn host_item_list(project: &Project, host: &str) -> Result<Vec<Value>> {
     let mut out = Vec::new();
-    for instance in instance_list(project, HOST_ID)? {
+    for instance in instance_list(project, host)? {
         if instance.plugin().is_none() {
             continue;
         }
@@ -1058,9 +1093,9 @@ pub fn host_item_list(project: &Project) -> Result<Vec<Value>> {
     Ok(out)
 }
 
-/// the instance of a plugin a file of one of its things is taken into
-pub fn instance_of_plugin(project: &Project, plugin_id: &str) -> Result<PluginInstance> {
-    instance_list(project, HOST_ID)?.into_iter().find(|one| one.plugin_id() == plugin_id).ok_or_else(|| not_found(format!("this tool holds no instance of the plugin {plugin_id}")))
+/// the instance of a plugin a file of one of its things is taken into, of the host named
+pub fn instance_of_plugin(project: &Project, host: &str, plugin_id: &str) -> Result<PluginInstance> {
+    instance_list(project, host)?.into_iter().find(|one| one.plugin_id() == plugin_id).ok_or_else(|| not_found(format!("this tool holds no instance of the plugin {plugin_id}")))
 }
 
 /// how a person names the kind of a thing of a plugin
@@ -1150,29 +1185,29 @@ pub fn api_register(registry: &mut Registry) {
 fn api_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let project = project_of_ctx(ctx)?;
     let host = text_param(param, "host")?;
-    host_checked(&project, &host)?;
+    let found = host_checked(&project, &host)?;
     let plugin_list: Vec<Value> = HOST_PLUGIN_LIST.iter().filter_map(|one| plugin_find(one)).map(plugin_describe).collect();
     let instance_list: Vec<Value> = instance_list(&project, &host)?.iter().map(PluginInstance::describe).collect();
-    Ok(json!({ "host": host_describe(), "pluginList": plugin_list, "instanceList": instance_list }))
+    Ok(json!({ "host": host_describe(found), "pluginList": plugin_list, "instanceList": instance_list }))
 }
 
 fn api_instance_create(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let project = project_of_ctx(ctx)?;
-    host_checked(&project, &text_param(param, "host")?)?;
+    let host = host_checked(&project, &text_param(param, "host")?)?;
     let plugin = text_param(param, "plugin")?;
     let found = plugin_find(&plugin).ok_or_else(|| not_found(format!("no plugin {plugin}: this build has query, table-compare")))?;
     if !HOST_PLUGIN_LIST.contains(&found.id) {
-        return Err(invalid(format!("{HOST_ID} does not offer the plugin {}", found.id)));
+        return Err(invalid(format!("{} does not offer the plugin {}", host.id, found.id)));
     }
-    Err(refused(format!("{HOST_ID} holds one instance of each plugin: it is there already")))
+    Err(refused(format!("{} holds one instance of each plugin: it is there already", host.id)))
 }
 
 fn api_instance_rename(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let store = Store::open(project_of_ctx(ctx)?)?;
     let host = text_param(param, "host")?;
-    host_checked(&store.project, &host)?;
+    let found = host_checked(&store.project, &host)?;
     let instance = text_param(param, "instance")?;
-    plugin_rename(&store, &format!("{PLUGIN_ROOT}/{instance}"), &text_param(param, "name")?)?;
+    plugin_rename(&store, &format!("{}/{instance}", found.plugin_root), &text_param(param, "name")?)?;
     Ok(instance_get(&store.project, &host, &instance, "")?.describe())
 }
 
@@ -1206,8 +1241,9 @@ fn api_resource_resolve(ctx: &ApiContext, param: &Value) -> Result<Value> {
 
 fn api_item_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let project = project_of_ctx(ctx)?;
-    host_checked(&project, &text_param(param, "host")?)?;
-    Ok(json!({ "itemList": host_item_list(&project)? }))
+    let host = text_param(param, "host")?;
+    host_checked(&project, &host)?;
+    Ok(json!({ "itemList": host_item_list(&project, &host)? }))
 }
 
 fn api_item_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {

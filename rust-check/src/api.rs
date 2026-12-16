@@ -54,7 +54,7 @@ fn rename(ctx: &ApiContext, part: &[String], name: &str) -> Result<bool> {
 
 pub fn api_register(registry: &mut Registry) {
     dmt_core::hook::rename_add("check", rename);
-    let list: [ApiEntry; 66] = [
+    let list: [ApiEntry; 68] = [
         ApiEntry { name: "check/graph", description: "the resources of the tool Migration check as a graph of the root /check: the databases and what reaches them, the check plans, the check executions with their reports", is_project: true, param_list: &[], is_open: false, call: api_check_graph },
         ApiEntry { name: "etl/op/list", description: "the ETL operators as declared: those of a value (a step of a pipeline) and the conditions of a row filter", is_project: false, param_list: &[], is_open: false, call: api_etl_op_list },
         ApiEntry { name: "etl/step/apply", description: "a pipeline tried on a value: the value after every step, or the step that refused it", is_project: false, param_list: const { &[need("stepList"), may("value"), may("row")] }, is_open: false, call: api_etl_step_apply },
@@ -279,11 +279,19 @@ pub fn api_register(registry: &mut Registry) {
         },
         ApiEntry {
             name: "check/exec/outcome/list",
-            description: "the outcomes of the rows of an action: of an outcome (same, different, missing, ambiguous, failed) or of several (outcomeList), of a batch; with how many rows of each outcome the action or the batch holds (countByOutcome)",
+            description: "the outcomes of the rows of an action: of an outcome (same, different, missing, ambiguous, failed) or of several (outcomeList), of a batch; with how many rows of each outcome the action or the batch holds (countByOutcome); isSideBySide: with the rows that are not the same side by side (sideBySide)",
             is_project: true,
-            param_list: const { &[need("id"), need("action"), may("outcome"), may("batch"), may("limit"), may("offset"), may("outcomeList")] },
+            param_list: const { &[need("id"), need("action"), may("outcome"), may("batch"), may("limit"), may("offset"), may("outcomeList"), may("isSideBySide")] },
             is_open: false,
             call: api_check_exec_outcome_list,
+        },
+        ApiEntry {
+            name: "check/exec/row",
+            description: "one row of an action whole (row: the id of its row of the source): what its run recorded of it (row), and the row of the source and the rows of the target it was held against read again now through what the parameters of the execution are bound to, every column of each table as the plan's tables describe it, each pair of columns judged again as a batch judges it (same, differs, not judged, not compared; how a row is found first); now: how it judges now, isChanged: otherwise than when it was checked. A database that cannot be reached is said (readWhy), never an error",
+            is_project: true,
+            param_list: const { &[need("id"), need("action"), need("row")] },
+            is_open: false,
+            call: api_check_exec_row,
         },
         ApiEntry {
             name: "check/exec/report",
@@ -352,11 +360,19 @@ pub fn api_register(registry: &mut Registry) {
         },
         ApiEntry {
             name: "check/report/outcome/list",
-            description: "the outcomes of the rows of an action of a report, from the run folder its file carries (written with the execution): of an outcome or of several (outcomeList), of a batch; with countByOutcome",
+            description: "the outcomes of the rows of an action of a report, from the run folder its file carries (written with the execution): of an outcome or of several (outcomeList), of a batch; with countByOutcome; isSideBySide: with the rows that are not the same side by side (sideBySide)",
             is_project: true,
-            param_list: const { &[need("key"), need("action"), may("outcome"), may("batch"), may("limit"), may("offset"), may("outcomeList")] },
+            param_list: const { &[need("key"), need("action"), may("outcome"), may("batch"), may("limit"), may("offset"), may("outcomeList"), may("isSideBySide")] },
             is_open: false,
             call: api_check_report_outcome_list,
+        },
+        ApiEntry {
+            name: "check/report/row",
+            description: "one row of an action of a check report read from a file whole (row: the id of its row of the source): a report reaches no database, so what its run recorded of the row (row: from the run folder its file carries, else the first rows of each outcome its receipt carries), its pairs of columns as recorded, the columns of each table of the plan as frozen when the file holds it, and why the rest cannot be read (readWhy)",
+            is_project: true,
+            param_list: const { &[need("key"), need("action"), need("row")] },
+            is_open: false,
+            call: api_check_report_row,
         },
         ApiEntry {
             name: "check/report/remove",
@@ -445,7 +461,12 @@ fn api_check_exec_outcome_list(ctx: &ApiContext, param: &Value) -> Result<Value>
     };
     let limit = whole_number(param, "limit")?.unwrap_or(500).max(0) as usize;
     let offset = whole_number(param, "offset")?.unwrap_or(0).max(0) as usize;
-    one.outcome_list(&text_param(param, "action")?, &wanted, whole_number(param, "batch")?, limit, offset)
+    one.outcome_list(&text_param(param, "action")?, &wanted, whole_number(param, "batch")?, limit, offset, truth_of(param, "isSideBySide"))
+}
+
+fn api_check_exec_row(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let one = exec_open(ctx, param)?;
+    crate::row::exec_row(&one, &text_param(param, "action")?, &text_param(param, "row")?)
 }
 
 fn api_check_exec_report(ctx: &ApiContext, param: &Value) -> Result<Value> {
@@ -516,7 +537,11 @@ fn api_check_report_outcome_list(ctx: &ApiContext, param: &Value) -> Result<Valu
     };
     let limit = whole_number(param, "limit")?.unwrap_or(500).max(0) as usize;
     let offset = whole_number(param, "offset")?.unwrap_or(0).max(0) as usize;
-    crate::report::report_outcome_list(&store_of(ctx)?, &text_param(param, "key")?, &text_param(param, "action")?, &wanted, whole_number(param, "batch")?, limit, offset)
+    crate::report::report_outcome_list(&store_of(ctx)?, &text_param(param, "key")?, &text_param(param, "action")?, &wanted, whole_number(param, "batch")?, limit, offset, truth_of(param, "isSideBySide"))
+}
+
+fn api_check_report_row(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    crate::row::report_row(&store_of(ctx)?, &text_param(param, "key")?, &text_param(param, "action")?, &text_param(param, "row")?)
 }
 
 fn api_check_report_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {

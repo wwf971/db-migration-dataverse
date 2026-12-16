@@ -62,17 +62,20 @@ const RunHead = observer(function RunHead() {
 
 // ---------- the bar of the actions
 
+// the width of the segment of an action in the bar of the run
+const SEGMENT_WIDTH = 168;
+
 const PULSE = { '@keyframes chk-pulse': { '0%, 100%': { opacity: 1 }, '50%': { opacity: 0.45 } } };
 
 const ActionStrip = observer(function ActionStrip() {
   const view = store.view;
   const count = view.actionList.length;
   const shown = store.shownAction;
-  // a number in each segment while they are wide enough to hold one
-  const isNumbered = count <= 40;
+  // each segment of one width, its number at its left and the name of its action after it (the user, 2026-12-16:
+  // never stretched over the whole width); more than a line holds wrap onto the next
   return (
     <Box sx={{ flex: 'none', px: 2, pb: 1, ...PULSE }}>
-      <Box role="tablist" aria-label={t('The actions of the run')} sx={{ display: 'flex', gap: count > 80 ? '1px' : count > 40 ? '2px' : '3px', height: 26, alignItems: 'stretch' }}>
+      <Box role="tablist" aria-label={t('The actions of the run')} sx={{ display: 'flex', flexWrap: 'wrap', gap: '3px', maxHeight: 26 * 3 + 6, overflowY: 'auto' }}>
         {view.actionList.map((action) => {
           const tone = actionTone(action);
           const isShown = shown?.order === action.order;
@@ -81,12 +84,13 @@ const ActionStrip = observer(function ActionStrip() {
             <Tooltip key={action.order} disableInteractive enterDelay={150}
               title={<Box><Box sx={{ fontWeight: 600 }}>{action.order} · {action.name}</Box><Box>{t(KIND_LABEL[action.kind])} · {t(STATE_LABEL[action.state])}{action.state === 'done' ? ` · ${t(action.isClean ? 'clean' : 'with differences')}` : ''}</Box></Box>}>
               <ButtonBase role="tab" aria-selected={isShown} aria-label={`${action.order} ${action.name}: ${t(STATE_LABEL[action.state])}`} onClick={() => { store.shownOrder = action.order; }}
-                sx={{ flex: '1 1 0', minWidth: 2, borderRadius: count > 80 ? '2px' : '4px', bgcolor: TONE_COLOR[tone], color: isFilled ? '#fff' : 'text.secondary', fontSize: 11.5, fontWeight: 600,
+                sx={{ flex: 'none', width: SEGMENT_WIDTH, height: 26, px: 0.75, gap: 0.75, justifyContent: 'flex-start', borderRadius: '4px', bgcolor: TONE_COLOR[tone], color: isFilled ? '#fff' : 'text.secondary', fontSize: 11.5,
                   ...(tone === 'running' ? { animation: 'chk-pulse 1.2s ease-in-out infinite' } : {}),
                   // the action shown: a frame exactly on its segment
                   outline: isShown ? '2px solid' : 'none', outlineColor: 'text.primary', outlineOffset: 1,
                   '&:hover': { filter: 'brightness(0.92)' } }}>
-                {isNumbered ? action.order : ''}
+                <Box component="span" sx={{ flex: 'none', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{action.order}</Box>
+                <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{action.name}</Box>
               </ButtonBase>
             </Tooltip>
           );

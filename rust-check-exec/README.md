@@ -8,6 +8,8 @@ A person sets three things and starts:
 2. **the database connections**: a connection file of each side, as the other tools export it (`dmt.resource/1`; it holds no secret, the secret is typed and kept nowhere);
 3. **the output folder**: empty, or not there yet.
 
+**Beside a config folder** (`config/` in the folder of the exe: `config.yaml` naming a plan file and the connection file of each side), it starts with all three fixed: filled in, not editable, and each *Start* written into a new folder of `config/` named by its time ([The config folder](../doc/chk_impl_exec_tool.md#the-config-folder)). `chkexec config-sample DIR` writes one that runs anywhere (its databases the demonstration's), with an example of real connections to copy from.
+
 Then one press an action (件数比較, データ比較), the bar at the top showing where the run stands; what is done stays to be looked at. Without a plan file at hand, *Try the demonstration* sets up an example plan and two databases simulated inside the tool: only the output folder is chosen ([`doc/chk_impl_exec_tool_demo.md`](../doc/chk_impl_exec_tool_demo.md)). *Examine an output folder…* (in the menu ⋯ of the head) reads a folder written earlier, says whether its results came from its plan, and exports it as one file (xlsx, json).
 
 Its design: [`doc/chk_impl_exec_tool.md`](../doc/chk_impl_exec_tool.md); the output folder: [`doc/chk_impl_exec_tool_output.md`](../doc/chk_impl_exec_tool_output.md).
@@ -45,13 +47,15 @@ cargo build -p chkexec --bin chkexec
 ../target/debug/chkexec run --plan pack.zip --source legacy.yaml --target cloud.yaml --out out/ --export out/export/result.xlsx
 ../target/debug/chkexec examine out/
 ../target/debug/chkexec pack-check pack.zip       # a pack held against its lock, as JSON (ends 1: locked and changed since)
+../target/debug/chkexec config-sample out/config  # a sample config folder (the demonstration's databases)
+cargo run -p chkexec --features dev-server --bin chkexec -- serve --port 45410 --config out/config   # the page fixed by it
 ```
 
 ## Building it
 
 ```sh
 cd app
-node script-build/run-build.js win     # build/win/MigrationCheckExec.exe: one file, cross-built on macOS
+node script-build/run-build.js win     # build/win/MigrationCheckExec.exe: one file, cross-built on macOS; and build/config-sample/config/
 node script-build/run-build.js mac     # build/mac/MigrationCheckExec.app
 ```
 

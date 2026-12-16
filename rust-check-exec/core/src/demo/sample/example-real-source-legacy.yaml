@@ -1,0 +1,33 @@
+# A connection file (dmt.resource/1, kind connection), as Export… on the page of a connection writes
+# one in the other tools of db-migration-tool. It never holds a password: the window asks for it, and
+# keeps it in memory alone.
+# 接続ファイル（dmt.resource/1、kind: connection）。db-migration-tool の他のツールで、接続のページの
+# 「エクスポート…」が書き出す形式です。パスワードは含みません（ウィンドウで入力し、メモリーにだけ保持します）。
+format: dmt.resource/1
+kind: connection
+name: 移行元（オンプレミス）
+key: source-legacy
+itemList:
+- part: ''
+  kind: connection
+  name: 移行元（オンプレミス）
+  lang: yaml
+  data:
+    name: 移行元（オンプレミス）
+    # the Dataverse Web API: the one way this tool reaches a database
+    # Dataverse Web API：このツールがデータベースに接続する唯一の方法
+    method: webapi
+    # the url of the organization / 組織の URL
+    url: https://crm.example.local/org
+    # how it signs in: ntlm (on-premises Active Directory); its password is typed in the window
+    # 認証方式：ntlm（オンプレミスの Active Directory）。パスワードはウィンドウで入力します
+    auth:
+      kind: ntlm
+      domain: CORP
+      user: migration-check
+    option:
+      # the batches going at once as this account (1 to 64); auto: what its database recommends
+      # このアカウントで同時に実行するバッチ数（1〜64）。auto：データベースの推奨値
+      workerPerConnection: auto
+      # the seconds a request may take / 1 回の要求の待ち時間（秒）
+      timeoutSec: 60

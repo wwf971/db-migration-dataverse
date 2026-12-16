@@ -118,17 +118,17 @@ def _plan_action_refs(plan: dict) -> List[dict]:
 def carried_import(project, pack: dict, carried_list: Optional[List[str]], note_list: List[str]) -> List[dict]:
     """the base resources of a pack picked (their ids as entries) taken into the workspace of the tools,
     each a copy as Import of its file makes one (dmt/check_input/input_entry.py): what the import of the
-    rest of the pack then finds here. A thing of a plugin is said and left: this tool holds no plugin"""
+    rest of the pack then finds here. A thing of a plugin (a query, a comparison) is taken into the plugin of
+    the Migration check keeping it (dmt/check/check_plugin.py), what it names of the base resources taken
+    in under another key following them"""
     from dmt.check_input.input_entry import TYPE_RESOURCE, resource_entry_import
+    from dmt.pack.pack_entry import plugin_entry_import
     if not carried_list:
         return []
     wanted = [str(one) for one in carried_list]
     found = [one for one in pack.get('carriedList') or [] if one['id'] in wanted]
-    for one in found:
-        if one['type'] != TYPE_RESOURCE:
-            note_list.append(f'{one["name"]} is a thing of a plugin of the input tool: the Migration check holds no plugin, so it is left')
-    out, _key_after = resource_entry_import(project, [one for one in found if one['type'] == TYPE_RESOURCE], TOOL_ID, 'copy', None, note_list)
-    return out
+    out, key_after = resource_entry_import(project, [one for one in found if one['type'] == TYPE_RESOURCE], TOOL_ID, 'copy', None, note_list)
+    return out + plugin_entry_import(project, [one for one in found if one['type'] != TYPE_RESOURCE], TOOL_ID, 'copy', None, key_after, note_list)
 
 
 # ---------- the format, as the tool keeps it

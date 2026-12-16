@@ -1,0 +1,27 @@
+# A connection file (dmt.resource/1, kind connection), as Export… on the page of a connection writes
+# one in the other tools of db-migration-tool. It never holds a secret: the window asks for it, and
+# keeps it in memory alone.
+# 接続ファイル（dmt.resource/1、kind: connection）。db-migration-tool の他のツールで、接続のページの
+# 「エクスポート…」が書き出す形式です。シークレットは含みません（ウィンドウで入力し、メモリーにだけ保持します）。
+format: dmt.resource/1
+kind: connection
+name: 移行先（Dataverse）
+key: target-cloud
+itemList:
+- part: ''
+  kind: connection
+  name: 移行先（Dataverse）
+  lang: yaml
+  data:
+    name: 移行先（Dataverse）
+    method: webapi
+    # the url of the environment / 環境の URL
+    url: https://example-rehearsal.crm7.dynamics.com
+    # how it signs in: an application registered in Entra ID (client credentials); its client secret
+    # is typed in the window
+    # 認証方式：Entra ID に登録したアプリケーション（クライアント資格情報）。クライアントシークレットは
+    # ウィンドウで入力します
+    auth:
+      kind: oauth-client-credentials
+      tenant: 00000000-0000-0000-0000-000000000000
+      clientId: 00000000-0000-0000-0000-000000000000

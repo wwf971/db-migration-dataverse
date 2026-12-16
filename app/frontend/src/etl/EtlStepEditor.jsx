@@ -3,9 +3,10 @@
 // is greyed, and says so when it is chosen all the same), the parameters the operator declares, a
 // label of one's own, its place. Under the steps, a value can be tried through them.
 //
-//   <EtlStepEditor value onChange typeClass? empty? isTryShown? />
+//   <EtlStepEditor value onChange typeClass? empty? isTryShown? markIndex? />
 //     value       the stepList
 //     typeClass   the type class of the value the pipeline starts from (etl-op.js typeClassOf)
+//     markIndex   a step marked among the others (the one a card of a drawing is of), its row framed
 //
 // It knows nothing of what holds the pipeline: a column of a table map, a rule of a check action,
 // a column of a key.
@@ -32,7 +33,7 @@ import { ETL_OP_BY, ETL_TYPE_CLASS_LIST, etlOpGroupList, opIsFit, stepParamText,
 
 const classLabel = (id) => t(ETL_TYPE_CLASS_LIST.find((one) => one.id === id)?.label ?? id);
 
-export function EtlStepEditor({ value, onChange, typeClass = '', empty = 'No step: the value goes as it is.', isTryShown = true }) {
+export function EtlStepEditor({ value, onChange, typeClass = '', empty = 'No step: the value goes as it is.', isTryShown = true, markIndex = -1 }) {
   const set = (index, step) => onChange(value.map((one, at) => (at === index ? step : one)));
   const move = (index, delta) => {
     const next = [...value];
@@ -51,7 +52,7 @@ export function EtlStepEditor({ value, onChange, typeClass = '', empty = 'No ste
         const groupList = etlOpGroupList(classList[index]);
         const isFit = opIsFit(declared, classList[index]);
         return (
-          <Box key={index} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 0.75 }}>
+          <Box key={index} sx={{ border: 1, borderColor: index === markIndex ? 'primary.main' : 'divider', borderRadius: 1.5, p: 0.75, boxShadow: index === markIndex ? (theme) => `0 0 0 1px ${theme.palette.primary.main}` : 'none' }}>
             <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.75 }}>
               <Typography color="text.secondary" sx={{ fontSize: 12, width: 18, textAlign: 'right', flex: 'none' }}>{index + 1}</Typography>
               <TextField select size="small" value={step.op} onChange={(event) => set(index, { op: event.target.value, ...(step.name ? { name: step.name } : {}) })} sx={{ width: 220, ...COMPACT_FIELD_SX }}

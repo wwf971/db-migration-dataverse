@@ -272,7 +272,7 @@ def pack_write(path: str, resource_by: dict) -> None:
 
 # ---------- holding the two together
 
-COMPARED_KEY_LIST = ('outcome', 'targetId', 'key', 'diff', 'cause', 'reason', 'column', 'columnList', 'targetIdList', 'targetCount', 'value', 'step', 'side', 'record', 'table')
+COMPARED_KEY_LIST = ('outcome', 'targetId', 'key', 'keyValue', 'diff', 'cause', 'reason', 'column', 'columnList', 'targetIdList', 'targetCount', 'candidateList', 'value', 'step', 'side', 'record', 'table')
 
 
 def rows_of(out_dir: str, folder: str) -> dict:

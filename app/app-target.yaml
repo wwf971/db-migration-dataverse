@@ -34,11 +34,5 @@ targetList:
     appId: com.wwf971.migration-check
     icon: migration-check/20261118
     toolList: [check, check-input]
-  # Migration check input alone (doc/chk_impl_input.md): for the people writing what a check runs. It
-  # holds the input mode only: it never opens, nor makes, the workspace of the other tools
-  - id: migrationcheck-input
-    name: Migration Check Input
-    exeName: MigrationCheckInput
-    appId: com.wwf971.migrationcheck-input
-    icon: migrationcheck-input/20261206
-    toolList: [check-input]
+  # Migration check input is no executable of its own (the user, 2026-12-16): it is the input mode of the
+  # executables holding the migration check (doc/chk_impl_input.md)

@@ -100,10 +100,18 @@ def check_graph(project: Project) -> dict:
                               'status': 'completed' if one.get('isClean') else 'warning', **example_mark(one)})
     # the reports read from files: each says which execution it is of, and relates to nothing (no edge)
     node_list.extend(report_node_list(project))
-    # the plugins of the workspace, under the root of this tool (dmt/kind/kind_graph.py)
+    # the plugins of the tool (dmt/check/check_plugin.py: Query, Table comparison), each a node with what it holds
+    # under it, and the plugins of the framework (doc/dmt_core_resource.md), the workspace's, under the same node
+    from dmt.check.check_plugin import HOST_ID
     from dmt.kind.kind_graph import kind_graph
-    plugin_node_list, plugin_edge_list = kind_graph(project, ROOT_PATH)
-    node_list.extend(plugin_node_list)
-    edge_list.extend(plugin_edge_list)
+    from dmt.plugins.plugin_graph import KIND_LIST, plugin_graph
+    plugin_node_list, plugin_edge_list = plugin_graph(project, HOST_ID)
+    kind_node_list, kind_edge_list = kind_graph(project, ROOT_PATH, has_list=False)
+    for node in plugin_node_list:
+        if node['kind'] == KIND_LIST:
+            count = sum(1 for one in plugin_node_list + kind_node_list if one['parent'] == node['path'])
+            node['text'] = f'{count} plugin{"" if count == 1 else "s"}'
+    node_list.extend(plugin_node_list + kind_node_list)
+    edge_list.extend(plugin_edge_list + kind_edge_list)
     # an edge to a resource of another tool (a migration plan) is kept: whoever holds both graphs draws it
     return {'nodeList': node_list, 'edgeList': edge_list}

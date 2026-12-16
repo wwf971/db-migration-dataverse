@@ -122,6 +122,7 @@ Its code is a folder of its own on each side, `backend/dmt/plugins/{plugin}/` an
 | host | plugins | instances |
 | --- | --- | --- |
 | Migration check input (`check-input`) | `query`, `table-compare` | one of each: `plugin/check-input/query/`, `plugin/check-input/table-compare/` of the input workspace |
+| the Migration check (`check`: `dmt/check/check_plugin.py`; the user, 2026-12-16: the two plugins are listed in the migration check too) | `query`, `table-compare` | one of each: `plugin/check/query/`, `plugin/check/table-compare/` of the workspace of the tools, under `/check/plugin` beside the plugins of the framework; never the instances of Migration check input, which lie in another workspace. Rust: `HOST_LIST` of `rust-check-input/src/plugin.rs`, drawn in `check/graph` through the core's hook `plugin_graph_set` |
 
 ## What a plugin asks of its host
 

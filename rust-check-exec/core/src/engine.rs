@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 
 use crate::action::{Batch, BatchEnv, BatchError, Count, CountOfTables, IndexStat, TableSet, TargetIndex, batch_run, count_run, source_cut, target_index_build};
 use crate::compile::{ActionSpec, Compiled, Problem, Registry, action_compile};
+use crate::row::{column_list_of, row_whole, row_whole_read_by};
 use crate::driver::auth::Connection;
 use crate::driver::webapi::{Driver, TableLive, TableRef};
 use crate::driver::{DriverError, Stop};
@@ -686,7 +687,7 @@ impl Run {
     /// the two tables of an action held against the databases, before anything of them is read:
     /// answers the spec as it runs (a column the database says no row answers is not compared),
     /// the tables as their rows are asked, what is said of it, and the tables as the databases said them
-    fn live_check(&self, position: usize, source: &Driver, target: &Driver) -> std::result::Result<(ActionSpec, TableSet, Vec<String>, Value), String> {
+    fn live_check(&self, position: usize, source: &Driver, target: &Driver) -> std::result::Result<(ActionSpec, TableSet, Vec<String>, Value, [TableLive; 2]), String> {
         let spec = &self.spec_list[position];
         let mut note_list: Vec<String> = Vec::new();
         let ask = |driver: &Driver, side: &str, logical: &str| -> std::result::Result<TableLive, String> {
@@ -784,7 +785,44 @@ impl Run {
             "source": { "table": live_source.logical, "entitySet": live_source.entity_set, "primaryId": live_source.primary_id, "columnCount": live_source.column_by.len() },
             "target": { "table": live_target.logical, "entitySet": live_target.entity_set, "primaryId": live_target.primary_id, "columnCount": live_target.column_by.len() },
         });
-        Ok((spec, table, note_list, live))
+        Ok((spec, table, note_list, live, [live_source, live_target]))
+    }
+
+    /// One row of an action whole (doc/chk_impl_ui.md#a-row-whole; rust-common/check row.rs): its line, and the rows
+    /// read again now through the connections of the run (the first account of each side), its two tables held
+    /// against the databases as an action run holds them, every column each has there and a row answers. What
+    /// cannot be reached is said (readWhy), never an error
+    pub fn row_whole(&self, order: usize, row_id: &str) -> Result<Value> {
+        let position = order.checked_sub(1).filter(|one| *one < self.spec_list.len()).ok_or_else(|| not_found(format!("the run has no action {order}")))?;
+        let spec = &self.spec_list[position];
+        if spec.is_count() {
+            return Err(invalid(format!("the action {order} counts rows: it has no row of its own")));
+        }
+        let line = output::row_find(&self.action_dir(order)?.join(ROWS_NAME), row_id)?.ok_or_else(|| not_found(format!("the action {order} has no row {row_id}")))?;
+        let plan_column = |table: &crate::compile::TableDef| table.column_list.iter().map(|column| serde_json::to_value(column).unwrap_or(Value::Null)).collect::<Vec<Value>>();
+        let not_read = |why: String| {
+            let column_by = [column_list_of(&plan_column(&spec.source), &spec.source.primary_id, None), column_list_of(&plan_column(&spec.target), &spec.target.primary_id, None)];
+            Ok(row_whole(spec, &column_by, &line, None, &why, ""))
+        };
+        let stop = Stop::new();
+        let mut driver_list: Vec<Driver> = Vec::new();
+        for (side, list) in [("source", &self.source), ("target", &self.target)] {
+            match Driver::new(Arc::clone(self.option.worker_plan.connection_of(list, side, 1)), stop.clone()) {
+                Ok(driver) => driver_list.push(driver),
+                Err(error) => return not_read(format!("the {side} database cannot be reached now: {}", error.message)),
+            }
+        }
+        let (spec_live, table, _, _, live) = match self.live_check(position, &driver_list[0], &driver_list[1]) {
+            Ok(found) => found,
+            Err(why) => return not_read(format!("the tables could not be held against the databases now: {why}")),
+        };
+        // the columns as the database says them: those it has, and those a row answers
+        let read_table = |live: &TableLive| json!({ "columnList": live.column_by.iter().map(|(logical, (kind, is_valid))| json!({ "logical": logical, "type": kind, "isValidForRead": is_valid })).collect::<Vec<_>>() });
+        let column_by = [
+            column_list_of(&plan_column(&spec_live.source), &spec_live.source.primary_id, Some(&read_table(&live[0]))),
+            column_list_of(&plan_column(&spec_live.target), &spec_live.target.primary_id, Some(&read_table(&live[1]))),
+        ];
+        Ok(row_whole_read_by(&spec_live, &table, &column_by, &line, &driver_list[0], &driver_list[1], &stop))
     }
 
     fn action_work(self: &Arc<Self>, position: usize, stop: &Stop) -> std::result::Result<(), String> {
@@ -807,7 +845,7 @@ impl Run {
         let driver_of = |connection: Arc<Connection>| Driver::new(connection, stop.clone()).map_err(|error| error.message);
         let source = driver_of(Arc::clone(self.option.worker_plan.connection_of(&self.source, "source", 1)))?;
         let target = driver_of(Arc::clone(self.option.worker_plan.connection_of(&self.target, "target", 1)))?;
-        let (spec, table, note_list, live) = self.live_check(position, &source, &target)?;
+        let (spec, table, note_list, live, _) = self.live_check(position, &source, &target)?;
         self.update(position, |one| {
             one.note_list = note_list.clone();
             one.live = live.clone();

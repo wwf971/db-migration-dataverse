@@ -7,6 +7,7 @@ from typing import Any, List, Optional
 
 from dmt.api.registry import api
 from dmt.core.error import invalid
+from dmt.check import check_plugin  # noqa: F401 (declares the tool as a host of plugins: doc/dmt_core_plugin.md)
 
 
 # ---------- the operators
@@ -381,10 +382,17 @@ def api_check_exec_receipt(ctx, id: str, action: str):
     return CheckExec(ctx.project, id).receipt(action)
 
 
-@api('check/exec/outcome/list', 'the outcomes of the rows of an action: of an outcome (same, different, missing, ambiguous, failed) or of several (outcomeList), of a batch; with how many rows of each outcome the action or the batch holds (countByOutcome)')
-def api_check_exec_outcome_list(ctx, id: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0, outcomeList: Optional[List[str]] = None):
+@api('check/exec/outcome/list', 'the outcomes of the rows of an action: of an outcome (same, different, missing, ambiguous, failed) or of several (outcomeList), of a batch; with how many rows of each outcome the action or the batch holds (countByOutcome); isSideBySide: with the rows that are not the same side by side (sideBySide)')
+def api_check_exec_outcome_list(ctx, id: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0, outcomeList: Optional[List[str]] = None,
+                                isSideBySide: bool = False):
     from dmt.check.check_exec import CheckExec
-    return CheckExec(ctx.project, id).outcome_list(action, outcomeList if outcomeList is not None else outcome, batch, limit, offset)
+    return CheckExec(ctx.project, id).outcome_list(action, outcomeList if outcomeList is not None else outcome, batch, limit, offset, bool(isSideBySide))
+
+
+@api('check/exec/row', 'one row of an action whole (row: the id of its row of the source): what its run recorded of it (row), and the row of the source and the rows of the target it was held against read again now through what the parameters of the execution are bound to, every column of each table as the plan\'s tables describe it, each pair of columns judged again as a batch judges it (same, differs, not judged, not compared; how a row is found first); now: how it judges now, isChanged: otherwise than when it was checked. A database that cannot be reached is said (readWhy), never an error')
+def api_check_exec_row(ctx, id: str, action: str, row: str):
+    from dmt.check.check_exec import CheckExec
+    return CheckExec(ctx.project, id).row(action, row)
 
 
 @api('check/exec/report', 'the report of a check execution: the item written when it completed, else as it is now (isLive)')
@@ -436,10 +444,17 @@ def api_check_report_receipt(ctx, key: str, action: str):
     return report_receipt(ctx.project, key, action)
 
 
-@api('check/report/outcome/list', 'the outcomes of the rows of an action of a report, from the run folder its file carries (written with the execution): of an outcome or of several (outcomeList), of a batch; with countByOutcome')
-def api_check_report_outcome_list(ctx, key: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0, outcomeList: Optional[List[str]] = None):
+@api('check/report/outcome/list', 'the outcomes of the rows of an action of a report, from the run folder its file carries (written with the execution): of an outcome or of several (outcomeList), of a batch; with countByOutcome; isSideBySide: with the rows that are not the same side by side (sideBySide)')
+def api_check_report_outcome_list(ctx, key: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0, outcomeList: Optional[List[str]] = None,
+                                  isSideBySide: bool = False):
     from dmt.check.check_report import report_outcome_list
-    return report_outcome_list(ctx.project, key, action, outcomeList if outcomeList is not None else outcome, batch, limit, offset)
+    return report_outcome_list(ctx.project, key, action, outcomeList if outcomeList is not None else outcome, batch, limit, offset, bool(isSideBySide))
+
+
+@api('check/report/row', 'one row of an action of a check report read from a file whole (row: the id of its row of the source): a report reaches no database, so what its run recorded of the row (row: from the run folder its file carries, else the first rows of each outcome its receipt carries), its pairs of columns as recorded, the columns of each table of the plan as frozen when the file holds it, and why the rest cannot be read (readWhy)')
+def api_check_report_row(ctx, key: str, action: str, row: str):
+    from dmt.check.check_report import report_row
+    return report_row(ctx.project, key, action, row)
 
 
 @api('check/report/remove', 'a check report imported taken out, with its run folder (one opened from its file is closed instead)')

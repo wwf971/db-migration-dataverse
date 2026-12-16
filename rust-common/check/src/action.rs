@@ -18,6 +18,9 @@
 //! `ambiguous`, `failed` (not judged: reason, cause), and, of the rows read and not checked,
 //! `filtered` (the conditions of the source leave it out) and `filtered-target` (those of the
 //! target leave its row out). Every row read is one outcome, so what a batch wrote is every row it read.
+//! A row found through an index (by key, by an expression) that is not the same keeps the values it
+//! was looked for with, as the source holds them (keyValue); an ambiguous row has each of the first rows
+//! it found judged against it as if it were its row (candidateList), as check_action.py does.
 //!
 //! Start reading at batch_run.
 
@@ -48,6 +51,8 @@ const KEY_SEPARATOR: char = '\u{1}';
 pub const SCAN_PAGE_SIZE: usize = 5000;
 /// rows asked by their ids so many at a time
 const ID_GROUP_SIZE: usize = 200;
+/// how many of the rows an ambiguous row finds are kept by id and judged against it (targetIdList, candidateList)
+const CANDIDATE_MAX: usize = 20;
 const REASON_ROW_GONE: &str = "not in the source any more: a row of the set it was given";
 
 static NULL: Value = Value::Null;
@@ -225,7 +230,7 @@ fn row_id(row: &Row, primary_id: &str) -> String {
     text_of(row.get(primary_id).unwrap_or(&NULL)).to_lowercase()
 }
 
-fn row_get_many(driver: &Driver, table: &TableRef, id_list: &[String], column_list: &[ReadColumn], stop: &Stop) -> Result<HashMap<String, Row>, DriverError> {
+pub(crate) fn row_get_many(driver: &Driver, table: &TableRef, id_list: &[String], column_list: &[ReadColumn], stop: &Stop) -> Result<HashMap<String, Row>, DriverError> {
     let mut wanted: Vec<String> = Vec::new();
     let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for id in id_list {
@@ -404,12 +409,12 @@ pub fn target_index_build(spec: &ActionSpec, target: &Driver, table: &TableRef, 
 /// a row that cannot be judged, with what says why: written into its outcome (cause, column, …)
 #[derive(Debug, Clone)]
 pub struct NotJudged {
-    message: String,
-    detail: Map<String, Value>,
+    pub(crate) message: String,
+    pub(crate) detail: Map<String, Value>,
 }
 
 /// a value as an outcome keeps it: as it is, a long text cut
-fn shown_value(value: &Value) -> Value {
+pub(crate) fn shown_value(value: &Value) -> Value {
     match value {
         Value::String(text) if text.chars().count() > 300 => Value::String(format!("{}…", text.chars().take(300).collect::<String>())),
         other => other.clone(),
@@ -495,7 +500,7 @@ fn identify_by_key(pair_list: &[IdentifyPair], row: &Row, id_list_by_key: &HashM
     match id_list_by_key.get(&key).map(Vec::as_slice).unwrap_or(&[]) {
         [] => Found::Outcome(outcome_of("missing", vec![("key", json!(key_shown(&key)))])),
         [one] => Found::Target(one.clone()),
-        id_list => Found::Outcome(outcome_of("ambiguous", vec![("key", json!(key_shown(&key))), ("targetIdList", json!(id_list.iter().take(20).collect::<Vec<_>>())), ("targetCount", json!(id_list.len()))])),
+        id_list => Found::Outcome(outcome_of("ambiguous", vec![("key", json!(key_shown(&key))), ("targetIdList", json!(id_list.iter().take(CANDIDATE_MAX).collect::<Vec<_>>())), ("targetCount", json!(id_list.len()))])),
     }
 }
 
@@ -623,14 +628,62 @@ fn identify_by_expression(tree: &ExprNode, pair_list: &[IdentifyPair], row: &Row
         many => {
             let mut found_list: Vec<&String> = many.iter().map(|place| &id_list[*place as usize]).collect();
             found_list.sort();
-            Found::Outcome(outcome_of("ambiguous", vec![("key", json!(key)), ("targetIdList", json!(found_list.iter().take(20).collect::<Vec<_>>())), ("targetCount", json!(found_list.len()))]))
+            Found::Outcome(outcome_of("ambiguous", vec![("key", json!(key)), ("targetIdList", json!(found_list.iter().take(CANDIDATE_MAX).collect::<Vec<_>>())), ("targetCount", json!(found_list.len()))]))
         }
     }
 }
 
+/// the columns of the source a row is looked for with: of a key, its columns; of an expression, the
+/// source column of each pair, once, in the order they are met; none when rows are found by their ids
+fn key_column_list(identify: &Identify) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for pair in identify.pair_list() {
+        if !matches!(identify, Identify::Expression { .. }) || !out.contains(&pair.source) {
+            out.push(pair.source.clone());
+        }
+    }
+    out
+}
+
+/// the values a row was looked for with, as the source holds them (before their steps): { column: value }
+fn key_value_of(column_list: &[String], row: &Row) -> Value {
+    Value::Object(column_list.iter().map(|column| (column.clone(), shown_value(row.get(column).unwrap_or(&NULL)))).collect())
+}
+
+/// one of the rows an ambiguous row found, judged against it as if it were its row: { targetId, outcome:
+/// same | different | failed | missing (not there when read), diff? reason? (and what a row not judged
+/// says), isFilteredTarget? (the conditions of the target leave it out) }. Counted nowhere
+fn candidate_judge(spec: &ActionSpec, row: &Row, target_id: &str, target_row: Option<&Row>, record_by: &RecordBy) -> Result<Value, BatchError> {
+    let Some(target_row) = target_row else {
+        return Ok(json!({ "targetId": target_id, "outcome": "missing" }));
+    };
+    // its keys in the order check_action.py writes them (the run files of both are the same bytes)
+    let mut out = Map::new();
+    out.insert("targetId".into(), json!(target_id));
+    match row_judge(spec, row, target_row, record_by) {
+        Ok(diff) if !diff.is_empty() => {
+            out.insert("outcome".into(), json!("different"));
+            out.insert("diff".into(), Value::Array(diff));
+        }
+        Ok(_) => {
+            out.insert("outcome".into(), json!("same"));
+        }
+        Err(error) => {
+            let column = error.detail.get("column").map(text_of).unwrap_or_default();
+            out.insert("outcome".into(), json!("failed"));
+            out.insert("reason".into(), json!(format!("{column}: {}", error.message)));
+            out.extend(error.detail);
+        }
+    }
+    if !filter_eval(&spec.target_filter, target_row, &spec.target_filter_type_by).map_err(BatchError::Other)? {
+        out.insert("isFilteredTarget".into(), json!(true));
+    }
+    Ok(Value::Object(out))
+}
+
 // ---------- judging a pair of rows
 
-type RecordBy = HashMap<(String, &'static str), HashMap<String, Row>>;
+pub type RecordBy = HashMap<(String, &'static str), HashMap<String, Row>>;
 
 fn shown(value: &Value) -> String {
     if is_empty(value) { "—".into() } else { text_of(value) }
@@ -679,7 +732,7 @@ fn record_judge(column: &ColumnRule, source_row: &Row, target_row: &Row, record_
 
 /// one column of a pair of rows: None when it is the same (or not compared), else what differs:
 /// { column, source, expected?, target, actual?, part? }
-fn column_judge(column: &ColumnRule, source_row: &Row, target_row: &Row, record_by: &RecordBy) -> Result<Option<Value>, NotJudged> {
+pub(crate) fn column_judge(column: &ColumnRule, source_row: &Row, target_row: &Row, record_by: &RecordBy) -> Result<Option<Value>, NotJudged> {
     if !column.is_judged {
         return Ok(None);
     }
@@ -733,7 +786,7 @@ fn row_judge(spec: &ActionSpec, source_row: &Row, target_row: &Row, record_by: &
 
 /// the records the lookups of a page refer to, for the columns compared by them: read in groups,
 /// each side in the table its lookup refers to, only the columns the expression holds together
-fn record_by_read(spec: &ActionSpec, env: &BatchEnv, pair_list: &[(&Row, &Row)]) -> Result<RecordBy, DriverError> {
+pub(crate) fn record_by_read(spec: &ActionSpec, env: &BatchEnv, pair_list: &[(&Row, &Row)]) -> Result<RecordBy, DriverError> {
     let mut out: RecordBy = HashMap::new();
     for column in spec.column_list.iter().filter(|column| column.is_judged) {
         let Some(record) = column.lookup.as_ref().and_then(|lookup| lookup.record.as_ref()) else { continue };
@@ -769,6 +822,7 @@ pub struct BatchResult {
 pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dyn FnMut(&Map<String, Value>) -> Result<(), String>) -> Result<BatchResult, BatchError> {
     let mut result = BatchResult::default();
     let is_by_index = spec.identify.reads_target();
+    let key_column = key_column_list(&spec.identify);
     let source_key = &env.table.source.primary_id;
     let page_size = env.source_page_size.max(1);
     let mut emit = |result: &mut BatchResult, id: &str, mut outcome: Map<String, Value>| -> Result<(), BatchError> {
@@ -824,6 +878,8 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
         let mut slot: Vec<Option<Map<String, Value>>> = vec![None; row_list.len()];
         let mut phase: Vec<u8> = vec![0; row_list.len()];
         let mut pending: Vec<(usize, String)> = Vec::new();
+        // the ambiguous rows of the page, each with the first rows it found (read with the rows found)
+        let mut ambiguous: Vec<(usize, Vec<String>)> = Vec::new();
         for (position, row) in row_list.iter().enumerate() {
             if !filter_eval(&spec.filter, row, &spec.filter_type_by).map_err(BatchError::Other)? {
                 slot[position] = Some(outcome_of(OUTCOME_FILTERED, vec![]));
@@ -839,10 +895,20 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
             };
             match found {
                 Found::Target(target_id) => pending.push((position, target_id)),
-                Found::Outcome(outcome) => slot[position] = Some(outcome),
+                Found::Outcome(mut outcome) => {
+                    if is_by_index {
+                        if outcome.get("outcome").and_then(Value::as_str) == Some("ambiguous") {
+                            let id_list = outcome.get("targetIdList").and_then(Value::as_array).map(|list| list.iter().map(text_of).collect()).unwrap_or_default();
+                            ambiguous.push((position, id_list));
+                        }
+                        outcome.insert("keyValue".into(), key_value_of(&key_column, row));
+                    }
+                    slot[position] = Some(outcome);
+                }
             }
         }
-        let target_id_list: Vec<String> = pending.iter().map(|(_, target_id)| target_id.clone()).collect();
+        let mut target_id_list: Vec<String> = pending.iter().map(|(_, target_id)| target_id.clone()).collect();
+        target_id_list.extend(ambiguous.iter().flat_map(|(_, id_list)| id_list.iter().cloned()));
         // found by the same id: read as the range of those ids (a set of rows: by its ids, which are not one range)
         let target_by = if matches!(spec.identify, Identify::Guid) && batch.id_list.is_none() {
             target_between(env.target, &env.table.target, &target_id_list, &spec.read_target, env.target_page_size, env.stop)?
@@ -855,7 +921,7 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
         for (position, target_id) in &pending {
             phase[*position] = 1;
             match target_by.get(target_id) {
-                None => slot[*position] = Some(outcome_of("missing", if is_by_index { vec![("targetId", json!(target_id))] } else { vec![] })),
+                None => slot[*position] = Some(outcome_of("missing", if is_by_index { vec![("targetId", json!(target_id)), ("keyValue", key_value_of(&key_column, &row_list[*position]))] } else { vec![] })),
                 Some(target_row) => {
                     if !filter_eval(&spec.target_filter, target_row, &spec.target_filter_type_by).map_err(BatchError::Other)? {
                         slot[*position] = Some(outcome_of(OUTCOME_FILTERED_TARGET, vec![("targetId", json!(target_id))]));
@@ -866,21 +932,34 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
                 }
             }
         }
-        let pair_list: Vec<(&Row, &Row)> = judged.iter().map(|(position, _, target_row)| (&row_list[*position], *target_row)).collect();
+        let mut pair_list: Vec<(&Row, &Row)> = judged.iter().map(|(position, _, target_row)| (&row_list[*position], *target_row)).collect();
+        for (position, id_list) in &ambiguous {
+            pair_list.extend(id_list.iter().filter_map(|target_id| target_by.get(target_id)).map(|target_row| (&row_list[*position], target_row)));
+        }
         let record_by = record_by_read(spec, env, &pair_list)?;
+        for (position, id_list) in &ambiguous {
+            let candidate_list = id_list.iter().map(|target_id| candidate_judge(spec, &row_list[*position], target_id, target_by.get(target_id), &record_by)).collect::<Result<Vec<_>, _>>()?;
+            if let Some(outcome) = slot[*position].as_mut() {
+                outcome.insert("candidateList".into(), Value::Array(candidate_list));
+            }
+        }
         for (position, target_id, target_row) in &judged {
+            let key_said: Vec<(&str, Value)> = if is_by_index { vec![("keyValue", key_value_of(&key_column, &row_list[*position]))] } else { vec![] };
             slot[*position] = Some(match row_judge(spec, &row_list[*position], target_row, &record_by) {
                 Err(error) => {
                     let column = error.detail.get("column").map(text_of).unwrap_or_default();
                     let mut outcome = outcome_of("failed", vec![("targetId", json!(target_id)), ("reason", json!(format!("{column}: {}", error.message)))]);
                     outcome.extend(error.detail);
+                    outcome.extend(key_said.into_iter().map(|(key, value)| (key.to_string(), value)));
                     outcome
                 }
                 Ok(diff) if !diff.is_empty() => {
                     for one in &diff {
                         *result.column_diff.entry(text_at(one, "column").to_string()).or_insert(0) += 1;
                     }
-                    outcome_of("different", vec![("targetId", json!(target_id)), ("diff", Value::Array(diff))])
+                    let mut more = vec![("targetId", json!(target_id)), ("diff", Value::Array(diff))];
+                    more.extend(key_said);
+                    outcome_of("different", more)
                 }
                 Ok(_) => outcome_of("same", if is_by_index { vec![("targetId", json!(target_id))] } else { vec![] }),
             });

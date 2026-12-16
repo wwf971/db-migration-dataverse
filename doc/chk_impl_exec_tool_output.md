@@ -111,7 +111,7 @@ action:                              # what it checks, as it was compiled
   hash: 44ece384…                    # the action as the plan says it, with the mappings and options of the plan
   source: { table: new_unit, tableName: 区画 }
   target: { table: new_unit, tableName: 区画 }
-  identify: { by: guid }
+  identify: { by: guid }             # of a key: its columnList, each pair with sourceName, targetName (the display names)
   rowSetCount: null                  # of a set of rows: how many
   filter: null, filterText: '', targetFilter: null, targetFilterText: ''
   columnList: [{ id: c0, source: new_name, target: new_name, sourceName: 名前, targetName: 名前, compare: same, judge: equal | ignore, label: the same value }]
@@ -164,7 +164,7 @@ batchList:
 {"id":"0b7c…","outcome":"filtered"}
 ```
 
-- **A row that is the same is its id alone** (and `outcome: same`; with `targetId` when it was found by a key or an expression, its row of the target having another id). **A row that is not carries what says why**: what differs column by column (`diff`), the key it was looked for with, the rows of the target found, why it could not be judged and what that concerns, exactly as the Migration check writes an outcome ([What becomes of a row](chk_impl_action.md#what-becomes-of-a-row), [A row not judged](chk_impl_action.md#a-row-not-judged)).
+- **A row that is the same is its id alone** (and `outcome: same`; with `targetId` when it was found by a key or an expression, its row of the target having another id). **A row that is not carries what says why**: what differs column by column (`diff`), the key it was looked for with (`key`, and as the source holds it, `keyValue`), the rows of the target found (`targetIdList`, each judged against it: `candidateList`), why it could not be judged and what that concerns, exactly as the Migration check writes an outcome ([What becomes of a row](chk_impl_action.md#what-becomes-of-a-row), [A row not judged](chk_impl_action.md#a-row-not-judged)). `keyValue` and `candidateList` were added keys: a folder written before has its rows without them, read the same.
 - **Two outcomes are this format's own**, for the rows read and not checked: `filtered` (the conditions of the source leave the row out) and `filtered-target` (those of the target leave its row out; `targetId` says which). So **the lines are the rows read**: `lineCount` = `count.read`, a row is never without a line and never has two.
 - `id` comes first and `outcome` second in every line, so a reader may tell the outcome of a line without reading the line whole.
 - A row count writes no rows.

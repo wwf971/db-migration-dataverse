@@ -77,6 +77,11 @@ entryList:
     valueList: [overview, detail]
     default: overview
     description: how the page of a migration check plan is shown - its overview (the plan as scenes, changed where it is drawn) or its details (its sections, without the scenes)
+  - key: check-receipt.rowView
+    type: enum
+    valueList: [list, sides]
+    default: list
+    description: how the rows of a check action are shown (its receipt, of an execution or a report) - as a list, or those that are not the same side by side (the source at the left, the rows of the target it found at the right)
   - key: check-plan-list.mode
     type: enum
     valueList: [icon, list]
@@ -101,6 +106,11 @@ entryList:
     valueList: [item, line]
     default: item
     description: how two versions of a plan are compared - its actions (or table maps) matched one to one, each pair's changes key by key, or the lines of their texts as git shows them
+  - key: version-compare.layout
+    type: enum
+    valueList: [split, unified]
+    default: split
+    description: how two versions of a plan compared are laid out, in either view - side by side (the version before at the left, the one after at the right, row by row) or in one column (what was taken out above what was put in, as git prints a change)
   - key: check-input.excelLanguage
     type: enum
     valueList: [ja, en]
@@ -165,7 +175,7 @@ entryList:
 
   - key: table.width.{id}
     type: number-map
-    idList: [kind-item, kind-item-loaded, kind-execution, kind-export-record, plugin-query, plugin-query-result, plugin-table-compare, plugin-table-compare-result, plugin-table-compare-rule, check-exec, check-input-action, check-input-choice-map, check-input-column, check-input-database, check-input-item, check-input-pair, check-input-plan, check-input-plan-action, check-input-rule, check-input-scope, check-input-version, check-plan, check-plan-action, connection, database, database-scan, execution, plan, plan-version, scope, scope-item, sql-group, sql-group-query, sql-playground, sql-query, table-order, table-order-table, version-compare-change, version-compare-item]
+    idList: [kind-item, kind-item-loaded, kind-execution, kind-export-record, plugin-query, plugin-query-result, plugin-table-compare, plugin-table-compare-result, plugin-table-compare-rule, check-exec, check-input-action, check-input-choice-map, check-input-column, check-input-database, check-input-item, check-input-pair, check-input-plan, check-input-plan-action, check-input-rule, check-input-scope, check-input-version, check-plan, check-plan-action, connection, database, database-scan, execution, plan, plan-version, scope, scope-item, sql-group, sql-group-query, sql-playground, sql-query, table-order, table-order-table, version-compare-item]
     default: null
     description: the widths a reader gave the columns of a table, by column; a table of the app keeps them by its tableId
 

@@ -147,30 +147,50 @@ fn connection_resource(key: &str, database: &Database, url: &str) -> Value {
     })
 }
 
+/// the connection file of a simulated database as the other tools export one, its url on the port given
+/// (the demonstration of a config folder adds them by their files: the plan file there carries none)
+pub fn connection_text(key: &str, port: u16) -> Result<String> {
+    let world = world();
+    let (database, path) = if key == CONNECTION_LEGACY { (&world.legacy, "legacy") } else { (&world.cloud, "cloud") };
+    yaml_text(&connection_resource(key, database, &format!("http://127.0.0.1:{port}/{path}")))
+}
+
 /// the pack: the plan and the two connections, their urls on the port given
 pub fn pack_bytes(port: u16) -> Result<Vec<u8>> {
+    pack_bytes_of(Some(port))
+}
+
+/// the pack of the plan alone, carrying no connection (the sample of a config folder: there the
+/// databases are the demonstration's whatever port it is given). The same bytes every time
+pub fn plan_pack_bytes() -> Result<Vec<u8>> {
+    pack_bytes_of(None)
+}
+
+fn pack_bytes_of(port: Option<u16>) -> Result<Vec<u8>> {
     let world = world();
     let plan = plan_resource();
-    let legacy = connection_resource(CONNECTION_LEGACY, &world.legacy, &format!("http://127.0.0.1:{port}/legacy"));
-    let cloud = connection_resource(CONNECTION_CLOUD, &world.cloud, &format!("http://127.0.0.1:{port}/cloud"));
     let plan_file = format!("versioned-plan/{PLAN_ID}.yaml");
-    let legacy_file = format!("resource/connection/{CONNECTION_LEGACY}.yaml");
-    let cloud_file = format!("resource/connection/{CONNECTION_CLOUD}.yaml");
+    let mut entry_list = vec![json!({ "type": "input", "kind": "versioned-plan", "id": PLAN_ID, "name": PLAN_NAME, "file": plan_file })];
+    let mut file_list = vec![(plan_file.clone(), plan)];
+    if let Some(port) = port {
+        for (key, database, path) in [(CONNECTION_LEGACY, &world.legacy, "legacy"), (CONNECTION_CLOUD, &world.cloud, "cloud")] {
+            let file = format!("resource/connection/{key}.yaml");
+            entry_list.push(json!({ "type": "resource", "kind": "connection", "id": key, "name": database.name, "file": file }));
+            file_list.push((file, connection_resource(key, database, &format!("http://127.0.0.1:{port}/{path}"))));
+        }
+    }
     let manifest = json!({
         "format": "dmt.check-input-pack/1", "name": PLAN_NAME, "description": "Migration check execution tool: the demonstration",
         "written": { "time": TIME, "by": "Migration check execution tool (demonstration)", "version": TOOL_VERSION },
         "resourceList": [{ "kind": "versioned-plan", "id": PLAN_ID, "name": PLAN_NAME, "file": plan_file }],
-        "entryList": [
-            { "type": "input", "kind": "versioned-plan", "id": PLAN_ID, "name": PLAN_NAME, "file": plan_file },
-            { "type": "resource", "kind": "connection", "id": CONNECTION_LEGACY, "name": world.legacy.name, "file": legacy_file },
-            { "type": "resource", "kind": "connection", "id": CONNECTION_CLOUD, "name": world.cloud.name, "file": cloud_file },
-        ],
+        "entryList": entry_list,
     });
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let time = zip::DateTime::from_date_and_time(2026, 12, 11, 9, 0, 0).map_err(|_| external("the time of the pack"))?;
     let option = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).last_modified_time(time);
-    for (name, value) in [("pack.yaml", &manifest), (plan_file.as_str(), &plan), (legacy_file.as_str(), &legacy), (cloud_file.as_str(), &cloud)] {
-        writer.start_file(name, option).map_err(|error| external(format!("the pack could not be written: {error}")))?;
+    file_list.insert(0, ("pack.yaml".to_string(), manifest));
+    for (name, value) in &file_list {
+        writer.start_file(name.as_str(), option).map_err(|error| external(format!("the pack could not be written: {error}")))?;
         writer.write_all(yaml_text(value)?.as_bytes()).map_err(|error| external(format!("the pack could not be written: {error}")))?;
     }
     let cursor = writer.finish().map_err(|error| external(format!("the pack could not be written: {error}")))?;
@@ -198,5 +218,10 @@ mod tests {
         // the plan does not depend on the port: a demonstration goes on with its folder
         let other = plan_file_of_bytes("/demo/demo.zip", "demo.zip", pack_bytes(46000).unwrap()).unwrap();
         assert_eq!(plan_hash(&plan_run), plan_hash(&plan_run_build(&other, "versioned-plan", PLAN_ID, None).unwrap().0));
+        // nor on the connections: the pack of the plan alone (a config folder's) holds the same plan, the same bytes every time
+        let alone = plan_file_of_bytes("/demo/demo.zip", "demo.zip", plan_pack_bytes().unwrap()).unwrap();
+        assert!(alone.connection_list.is_empty() && alone.refused_list.is_empty(), "{:?}", alone.refused_list);
+        assert_eq!(plan_hash(&plan_run), plan_hash(&plan_run_build(&alone, "versioned-plan", PLAN_ID, None).unwrap().0));
+        assert_eq!(plan_pack_bytes().unwrap(), plan_pack_bytes().unwrap());
     }
 }

@@ -1,6 +1,8 @@
 // The setup (doc/chk_impl_exec_tool.md#the-setup): the three things a run is made of, each a step of
 // one short page: the check plan file, the connections of the two databases, the output folder. Then Start.
 // Nothing else is set here, on purpose: the tool runs on production, and every setting more is a slip more.
+// A config folder found at launch fixes them (doc/chk_impl_exec_tool.md#the-config-folder): shown filled,
+// every control changing them greyed out saying why (store.fixedWhy); a secret is still typed here.
 import { useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
@@ -18,7 +20,7 @@ import CheckCircleOutlined from '@mui/icons-material/CheckCircleOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import ErrorOutlineOutlined from '@mui/icons-material/ErrorOutlineOutlined';
 import PlayArrowRounded from '@mui/icons-material/PlayArrowRounded';
-import { ActionButton, SelectField } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, SelectField, WhyDisabled } from '@wwf971/react-comp-misc/mui';
 import { filePick, folderPick, isWindow } from '../api.js';
 import { t } from '../i18n.js';
 import { connectionAdd, connectionRemove, connectionSecretSet, connectionTest, outDirSet, planChoose, planOpen, runStart, startWhyList, store } from '../store.js';
@@ -43,22 +45,30 @@ const StepCard = observer(function StepCard({ number, title, lead, action, child
 
 // A path of the disk: typed (or pasted) and taken when the field is left or Enter is pressed, or chosen
 // through the system's dialog. What is typed is a draft until then: nothing is asked letter by letter
-const PathField = observer(function PathField({ value, onCommit, label, placeholder, chooseLabel = 'Choose…', onChoose, busyKey, disabled }) {
+const PathField = observer(function PathField({ value, onCommit, label, placeholder, chooseLabel = 'Choose…', onChoose, busyKey, disabled, disabledWhy }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => { setDraft(value); }, [value]);
   const commit = () => { if (draft.trim() !== value) onCommit(draft.trim()); };
+  const field = (
+    <TextField value={draft} label={t(label)} placeholder={placeholder} disabled={disabled} spellCheck={false} autoComplete="off"
+      onChange={(event) => setDraft(event.target.value)} onBlur={commit}
+      onKeyDown={(event) => { if (event.key === 'Enter') commit(); if (event.key === 'Escape') setDraft(value); }}
+      slotProps={{ htmlInput: { 'aria-label': t(label), style: { textOverflow: 'ellipsis' } } }} />
+  );
   return (
     <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-      <TextField value={draft} label={t(label)} placeholder={placeholder} disabled={disabled} spellCheck={false} autoComplete="off"
-        onChange={(event) => setDraft(event.target.value)} onBlur={commit}
-        onKeyDown={(event) => { if (event.key === 'Enter') commit(); if (event.key === 'Escape') setDraft(value); }}
-        slotProps={{ htmlInput: { 'aria-label': t(label), style: { textOverflow: 'ellipsis' } } }} />
-      {isWindow && <ActionButton busyKey={busyKey} disabled={disabled} onClick={onChoose} sx={{ flex: 'none' }}>{chooseLabel}</ActionButton>}
+      {/* greyed out, it says why under the pointer (a field takes no pointer while it is disabled) */}
+      {disabled && disabledWhy ? <WhyDisabled why={disabledWhy} sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>{field}</WhyDisabled> : field}
+      {isWindow && <ActionButton busyKey={busyKey} disabled={disabled} disabledWhy={disabledWhy} onClick={onChoose} sx={{ flex: 'none' }}>{chooseLabel}</ActionButton>}
     </Box>
   );
 });
 
 const countChip = (count, word, color) => (count > 0 ? <Chip key={word} label={t(word, { count })} color={color} sx={{ height: 22 }} /> : null);
+
+// a control that changes what a config folder fixes, greyed out in its mode, saying why (sx: the box's own,
+// where it takes the control's place)
+const fixedWrap = (control, sx) => (store.isFixed ? <WhyDisabled why={store.fixedWhy} sx={sx}>{control}</WhyDisabled> : control);
 
 // ---------- 1 · the check plan
 
@@ -73,27 +83,28 @@ const PlanStep = observer(function PlanStep() {
   const versionList = described?.versionList ?? [];
   return (
     <StepCard number={1} title="Check plan" lead="The file written by Migration check input: a pack (zip), or a plan file (yaml)">
-      <PathField value={plan?.file.path ?? ''} label="Check plan file" busyKey="plan" onCommit={(path) => path && planOpen(path)} onChoose={choose} />
+      <PathField value={plan?.file.path ?? ''} label="Check plan file" busyKey="plan" onCommit={(path) => path && planOpen(path)} onChoose={choose} disabled={store.isFixed} disabledWhy={store.fixedWhy} />
       {plan && (
         <Box sx={{ mt: 1.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
           {/* a pack and its lock: changed since it was locked, a red warning above the rest; intact, a quiet line */}
           <PackLockAlert integrity={plan.file.integrity} />
           <PackLockLine integrity={plan.file.integrity} />
-          {plan.planList.length > 1 && (
-            <SelectField label={t('Plan of the file')} value={chosen ? `${chosen.kind}:${chosen.id}` : ''} emptyLabel={t('Choose a plan')}
+          {plan.planList.length > 1 && fixedWrap(
+            <SelectField label={t('Plan of the file')} value={chosen ? `${chosen.kind}:${chosen.id}` : ''} emptyLabel={t('Choose a plan')} disabled={store.isFixed}
               optionList={plan.planList.map((one) => ({ value: `${one.kind}:${one.id}`, label: `${one.name || one.id}${one.kind === 'plan' ? ` (${t('single')})` : ''}` }))}
-              onChange={(value) => { const [kind, id] = String(value).split(':'); if (id) planChoose(kind, id); }} />
+              onChange={(value) => { const [kind, id] = String(value).split(':'); if (id) planChoose(kind, id); }} />,
+            { display: 'flex', flexDirection: 'column' },
           )}
           {chosen && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', rowGap: 0.75 }}>
               <Typography sx={{ fontSize: 14, fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>{chosen.name}</Typography>
-              {versionList.length > 1 && (
-                <SelectField label={t('Version')} isCompact fullWidth={false} sx={{ minWidth: 190 }} value={chosen.version?.number ?? ''}
+              {versionList.length > 1 && fixedWrap(
+                <SelectField label={t('Version')} isCompact fullWidth={false} sx={{ minWidth: 190 }} value={chosen.version?.number ?? ''} disabled={store.isFixed}
                   optionList={versionList.map((one) => ({
                     value: one.number,
                     label: `${t('Version {number}', { number: one.number })}${one.alias ? ` · ${one.alias}` : ''}${one.number === versionList.length ? ` · ${t('latest')}` : ''}`,
                   })).reverse()}
-                  onChange={(number) => planChoose(chosen.kind, chosen.id, Number(number))} />
+                  onChange={(number) => planChoose(chosen.kind, chosen.id, Number(number))} />,
               )}
               {versionList.length === 1 && <Chip label={t('Version {number}', { number: 1 })} sx={{ height: 22 }} />}
               <Chip label={t('{count} actions', { count: chosen.actionList.length })} sx={{ height: 22 }} />
@@ -158,7 +169,7 @@ const ThroughputLine = observer(function ThroughputLine({ connection }) {
         {workers ? t('{count} batches at once ({from})', { count: workers.workerCount, from: t(workerFromSaid(workers.from)) }) : t('Batches at once: {said}', { said: throughput.workerPerConnection === 'auto' ? t('auto') : throughput.workerPerConnection })}
         {' · '}{t('rows per request: {said}', { said: rows })}
       </Typography>
-      <ActionButton variant="text" isCompact onClick={() => store.dialogOpen('connection-option', { id: connection.id })} sx={{ flex: 'none' }}>Change…</ActionButton>
+      <ActionButton variant="text" isCompact disabled={store.isFixed} disabledWhy={store.fixedWhy} onClick={() => store.dialogOpen('connection-option', { id: connection.id })} sx={{ flex: 'none' }}>Change…</ActionButton>
     </Box>
   );
 });
@@ -173,9 +184,13 @@ const ConnectionRow = observer(function ConnectionRow({ connection }) {
         <Chip label={connection.authKind} sx={{ height: 20, fontSize: 11.5, flex: 'none' }} />
         <Box sx={{ flex: 1 }} />
         <ActionButton isCompact busyKey={`connection-test-${connection.id}`} disabled={Boolean(connection.lack)} disabledWhy={connection.lack ? t(connection.lack) : ''} onClick={() => connectionTest(connection.id)} sx={{ flex: 'none' }}>Test</ActionButton>
-        <Tooltip title={t('Take this connection out')} disableInteractive>
-          <IconButton size="small" aria-label={t('Take {name} out', { name: connection.name })} onClick={() => connectionRemove(connection.id)} sx={{ m: -0.5, ml: 0 }}><CloseOutlined sx={{ fontSize: 16 }} /></IconButton>
-        </Tooltip>
+        {store.isFixed ? fixedWrap(
+          <IconButton size="small" disabled aria-label={t('Take {name} out', { name: connection.name })} sx={{ m: -0.5, ml: 0 }}><CloseOutlined sx={{ fontSize: 16 }} /></IconButton>,
+        ) : (
+          <Tooltip title={t('Take this connection out')} disableInteractive>
+            <IconButton size="small" aria-label={t('Take {name} out', { name: connection.name })} onClick={() => connectionRemove(connection.id)} sx={{ m: -0.5, ml: 0 }}><CloseOutlined sx={{ fontSize: 16 }} /></IconButton>
+          </Tooltip>
+        )}
       </Box>
       <Typography color="text.secondary" sx={{ fontSize: 12.5, overflowWrap: 'anywhere', userSelect: 'text' }}>
         {connection.url}{connection.user ? ` · ${connection.user}` : ''}
@@ -222,7 +237,7 @@ const SideColumn = observer(function SideColumn({ side }) {
       </Box>
       {list.map((connection) => <ConnectionRow key={connection.id} connection={connection} />)}
       <Box>
-        <ActionButton busyKey={`connection-add-${side}`} icon={<AddOutlined />} variant={list.length ? 'text' : 'outlined'}
+        <ActionButton busyKey={`connection-add-${side}`} icon={<AddOutlined />} variant={list.length ? 'text' : 'outlined'} disabled={store.isFixed} disabledWhy={store.fixedWhy}
           onClick={(event) => (carriedList.length ? setAnchor(event.currentTarget) : fromFile())}>
           {list.length ? 'Add another account…' : 'Choose the connection file…'}
         </ActionButton>
@@ -266,8 +281,24 @@ const DatabaseStep = observer(function DatabaseStep() {
 
 // ---------- 3 · the output folder
 
+// the output folder of the mode of a config folder: a new folder of it each Start, named by the time
+const OutputFixed = observer(function OutputFixed() {
+  const config = store.config;
+  return (
+    <StepCard number={3} title="Output folder" lead="A new folder of the config folder each Start: runs never meet">
+      <PathField value={config.dir} label="Output folder" onCommit={() => {}} disabled disabledWhy={store.fixedWhy} />
+      <Typography color="text.secondary" sx={{ mt: 0.75, fontSize: 12.5, overflowWrap: 'anywhere' }}>
+        {t('Each Start writes its run into a new folder here, named by the time it starts.')}{' '}
+        {/* the name kept on one line */}
+        <Box component="span" sx={{ whiteSpace: 'nowrap' }}>{t('One started now: {name}', { name: config.runFolderExample })}</Box>
+      </Typography>
+    </StepCard>
+  );
+});
+
 const OutputStep = observer(function OutputStep() {
   const state = store.outState;
+  if (store.isFixed) return <OutputFixed />;
   const choose = async () => {
     const path = await folderPick({ title: t('The output folder of the run') });
     if (path) outDirSet(path);
@@ -290,7 +321,8 @@ const OutputStep = observer(function OutputStep() {
 
 export const SetupView = observer(function SetupView() {
   const whyList = startWhyList();
-  const isResume = store.outState?.state === 'run' && store.outState.run?.isSamePlan;
+  // fixed by a config folder, every Start is a new folder: never a run gone on with
+  const isResume = !store.isFixed && store.outState?.state === 'run' && store.outState.run?.isSamePlan;
   return (
     <>
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>

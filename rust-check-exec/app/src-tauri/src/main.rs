@@ -1,6 +1,7 @@
 //! The window of the Migration check execution tool (doc/chk_impl_exec_tool.md#the-window): a page
 //! (app/frontend) over the core. It adds no logic: the page calls the apis of the core by their
-//! names through one command, `api_call`, and asks the system for a file or a folder by itself.
+//! names through one command, `api_call`, and asks the system for a file or a folder by itself. At
+//! launch it hands the core the config folder beside the executable, if there is one.
 
 // no console beside the window of a build that is delivered
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -54,6 +55,9 @@ fn window_make(app: &tauri::App) -> tauri::Result<()> {
 
 fn main() {
     let api = Arc::new(Api::new());
+    // a config folder beside the executable (or CHK_CONFIG_DIR) fixes the setup, before the page asks
+    // anything (doc/chk_impl_exec_tool.md#the-config-folder): what is wrong with it is said by the page
+    api.config_load(chkexec::config::launch_find(None));
     let api_at_exit = Arc::clone(&api);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

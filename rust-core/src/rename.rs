@@ -14,7 +14,7 @@ use crate::project::project_of;
 use crate::resource::Store;
 
 /// where the plugins of a host stand: {root}/plugin (the host of Migration check input)
-const PLUGIN_ROOT_LIST: [&str; 1] = ["/check-input/plugin"];
+const PLUGIN_ROOT_LIST: [&str; 2] = ["/check-input/plugin", "/check/plugin"];
 
 pub fn api_register(registry: &mut Registry) {
     registry.add(ApiEntry {

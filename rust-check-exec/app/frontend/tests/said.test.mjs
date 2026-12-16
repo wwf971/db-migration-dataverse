@@ -25,3 +25,9 @@ test('what the core says of a locked pack changed is said in Japanese', () => {
   assert.equal(patternSay('x.yaml was added'), 'x.yaml が追加されています');
   assert.equal(patternSay('resource/connection/c1.yaml was taken out'), 'resource/connection/c1.yaml が取り除かれています');
 });
+
+test('what the core refuses in the mode of a config folder is said in Japanese', () => {
+  assert.equal(patternSay('the check plan is fixed by the config folder D:\\tools\\config: the tool runs the plan it names, and no other'),
+    '検証計画は設定フォルダー D:\\tools\\config で固定されています。指定された計画だけを実行します');
+  assert.match(patternSay('the config folder D:\\tools\\config is wrong, so nothing is run: the folder holds no config.yaml'), /^設定フォルダー D:\\tools\\config に誤りがあるため、実行できません：/);
+});

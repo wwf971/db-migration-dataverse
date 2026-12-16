@@ -265,6 +265,8 @@ function actBuild() {
     sceneGo: async (path) => { log.push(['scene', path]); },
     execNew: () => log.push(['exec']),
     listOf: () => [{ id: 'd3', name: 'Third' }],
+    // the card of a card of the scene of a column, in its edit (view/CheckRuleCard.jsx): its words, here
+    columnCard: ({ nodeId, part }) => `card ${nodeId} ${part.kind}`,
   };
   return act;
 }
@@ -1000,7 +1002,8 @@ test('an action\'s scene alone: no scene above it or under it, nothing leading t
   // under it, its two basic things and its columns compared: a label leads there, Up back
   assert.deepEqual(alone.childListGet(alone.root).map((one) => one.path), ['rows:found-by', 'rows:source', 'rows:target', 'town', 'kind', 'mas', 'web', 'target:origin'].map((one) => `/plan/actions/a1/${one}`));
   assert.ok(alone.sceneGet('/plan/actions/a1/town'));
-  assert.deepEqual(alone.commandListGet('/plan/actions/a1/town', {}).list, [], 'a column compared: nothing to do there');
+  // a column compared, read: its edit started, its form, its action; nothing changed from there
+  assert.deepEqual(alone.commandListGet('/plan/actions/a1/town', { kind: 'canvas' }).list.map((one) => one.id), ['column-edit', 'column-form', 'column-up']);
   assert.equal(alone.sceneGet('/plan'), null, 'the plan is not a scene of it');
   assert.equal(alone.sceneGet('/plan/actions/a2'), null, 'nor another action');
   const scene = alone.sceneGet(alone.root);
@@ -1035,10 +1038,13 @@ test('a column compared is a scene of its own under its action: the pipeline its
     [['town', 'TOWN'], ['kind', 'KIND'], ['mas', 'MAS'], ['web', 'WEB'], ['target:origin', 'Constant: ORIGIN']]);
   assert.equal(provider.sceneGet('/plan/actions/a1/nope'), null);
   assert.equal(provider.sceneGet('/plan/actions/a3/town'), null, 'an action whose tables are not read has none');
-  // through steps: the value of each side through its own steps, into one leaf, then what it judges; read only
+  // through steps: the value of each side through its own steps, into one leaf, then what it judges; the label
+  // of its way over it (holding the rule as written), edited where it is drawn
   const town = sceneOf('town');
   assert.equal(town.title, 'TOWN → TOWN');
-  assert.equal(town.edit, undefined);
+  assert.ok(town.edit?.isStructureFixed);
+  assert.deepEqual(nodeOf(town, 'way').data.rule, { source: 'town', target: 'town', compare: 'pipeline' });
+  assert.match(nodeOf(town, 'way').data.title, /^How it is compared: /);
   assert.deepEqual(['source:column', 'source:step:0', 'target:column', 'target:step:0'].map((id) => nodeOf(town, id)?.renderer.type), ['card-note', 'operator-text', 'card-note', 'operator-text']);
   assert.deepEqual(lineIdList(town), ['logic:n0>result', 'source:column>source:step:0', 'source:step:0>logic:n0:in-s', 'target:column>target:step:0', 'target:step:0>logic:n0:in-t']);
   assert.match(nodeOf(town, 'logic:n0').data.title, /same value, after steps/);
@@ -1069,13 +1075,13 @@ test('a column compared is a scene of its own under its action: the pipeline its
   a1.resolved.columnList[1].stepList[0].onMissing = 'fail';
   // a lookup by its id and its name: two leaves joined by AND, the name read on a branch of its own
   const mas = sceneOf('mas');
-  assert.deepEqual(mas.diagram.nodes.filter((one) => one.renderer.type === 'card-label').map((one) => one.data.title), ['AND']);
+  assert.deepEqual(mas.diagram.nodes.filter((one) => one.renderer.type === 'card-label' && one.id !== 'way').map((one) => one.data.title), ['AND']);
   assert.ok(lineIdList(mas).includes('source:column>logic:n1:in-s') && lineIdList(mas).includes('source:name>logic:n2:in-s'));
   assert.ok(nodeOf(mas, 'source:name').position.y > nodeOf(mas, 'source:column').position.y, 'a branch stands in a row of its own');
   linesAreDrawable(mas.diagram);
   // a lookup by the records referred to: the record of each side, a leaf per pair of columns, the groups of its expression
   const web = sceneOf('web');
-  assert.deepEqual(web.diagram.nodes.filter((one) => one.renderer.type === 'card-label').map((one) => one.data.title).sort(), ['AND', 'OR']);
+  assert.deepEqual(web.diagram.nodes.filter((one) => one.renderer.type === 'card-label' && one.id !== 'way').map((one) => one.data.title).sort(), ['AND', 'OR']);
   assert.equal(web.diagram.nodes.filter((one) => one.id.startsWith('logic:') && one.renderer.type === 'card-note' && one.id !== 'logic:result').length, 3);
   assert.equal(lineIdList(web).filter((id) => id.startsWith('source:record>')).length, 3);
   assert.equal(nodeOf(web, 'logic:result').data.title, 'The same record');
@@ -1353,5 +1359,79 @@ test('the status of an action of an execution: where it is, then its rows, the s
     [['Members', 'new_memberbasic → new_member', 'going', undefined, 2], ['Areas', undefined, 'not clean', 'counted in one pass: no batches', 0]]);
   // every word of it has its Japanese
   for (const key of [...Object.values(data.CHECK_BLOCK_COLUMN), 'counted in one pass: no batches', 'source {count}', 'target {count}', 'Rows read so far', 'Rows of the source table'])
+    assert.ok(key in ja.JA, key);
+});
+
+// ---------- the rows side by side (view/check-sides.js)
+
+test('the rows side by side: the key first, a line a group in the color of its outcome, cells in words', async () => {
+  const { sidesTablesOf } = await server.ssrLoadModule('/src/view/check-sides.js');
+  const sides = {
+    by: 'key', source: { table: 'new_lease', tableName: '賃貸契約' }, target: { table: 'new_contract', tableName: '契約' },
+    keyList: [{ id: 'k0', source: 'new_number', target: 'new_contractnumber', sourceName: '契約番号', targetName: '契約番号' }],
+    columnList: [{ id: 'c1', source: 'new_rent', target: 'new_rent', sourceName: '賃料', targetName: '賃料', count: 2 }],
+    groupList: [
+      { id: 's1', outcome: 'different', source: { id: 's1', keyBy: { k0: { state: 'value', value: 'C-1' } }, cellBy: { c1: { state: 'differ', value: 80000, after: 80000 } } },
+        targetList: [{ id: 't1', keyBy: { k0: { state: 'same' } }, cellBy: { c1: { state: 'differ', value: 88000 } } }] },
+      { id: 's2', outcome: 'missing', source: { id: 's2', keyBy: { k0: { state: 'value', value: 'C-2' } }, cellBy: {} }, targetList: [] },
+      { id: 's3', outcome: 'ambiguous', targetCount: 3, source: { id: 's3', keyBy: {}, cellBy: { c1: { state: 'value', value: 1 } } },
+        targetList: [{ id: 't3', outcome: 'same', keyBy: {}, cellBy: { c1: { state: 'same' } } }, { id: 't4', outcome: 'different', isFilteredTarget: true, keyBy: {}, cellBy: { c1: { state: 'differ', value: 2 } } }] },
+    ],
+  };
+  const tables = sidesTablesOf(sides, (text, value = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(value[key])));
+  assert.equal(tables.leftTitle, 'Source: 賃貸契約 (new_lease)');
+  assert.deepEqual(tables.columnList.map((one) => [one.id, one.left.title, one.left.sub]), [['k0', '契約番号', 'Finds the row · new_number'], ['c1', '賃料', 'new_rent']]);
+  const [different, missing, ambiguous] = tables.groupList;
+  assert.deepEqual([different.link, different.tone, different.label], ['pair', 'warning.main', 'Different']);
+  assert.deepEqual(different.leftList[0].cellBy.c1, { text: '80000', sub: '→ 80000', tone: 'error' });
+  assert.deepEqual(different.rightList[0].cellBy.k0, { text: '＝', isDim: true, title: 'The same as the other side' });
+  assert.deepEqual([missing.link, missing.rightEmpty], ['none', 'No row of the target has the values of its key']);
+  assert.deepEqual([ambiguous.link, ambiguous.label, ambiguous.rightMore], ['fork', 'Ambiguous 3', '1 more rows of the target have the values of its key']);
+  assert.deepEqual(ambiguous.rightList.map((one) => [one.headSub, one.tone, one.isDim]), [['Would be the same', 'success', false], ['Would differ in 1 · left out by the conditions of the target', undefined, true]]);
+});
+
+// ---------- a row whole (view/check-row.js)
+
+test('a row whole: a row of each table per column, how it is found first and thick, a pair that differs red, the rest dimmed or alone', async () => {
+  const { rowWholeTablesOf, pairWayText, candidateSaidOf, rowNowText } = await server.ssrLoadModule('/src/view/check-row.js');
+  const word = (text, value = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(value[key]));
+  const column = (logical, name, type) => ({ logical, name, type });
+  const whole = {
+    by: 'guid', isRead: true, isIndexed: false, isChanged: true, now: { outcome: 'different' },
+    source: { table: 'new_area', tableName: 'エリア', primaryId: 'new_areaid', columnList: [column('new_areaid', 'エリア', 'Uniqueidentifier'), column('new_name', 'エリア名', 'String'), column('new_memo', 'メモ', 'Memo'), { ...column('to', '宛先', 'PartyList'), readWhy: 'a party list' }] },
+    target: { table: 'new_area', tableName: 'エリア', primaryId: 'new_areaid', columnList: [column('new_areaid', 'エリア', 'Uniqueidentifier'), column('new_name', 'エリア名', 'String'), column('new_code', 'コード', 'String')] },
+    pairList: [
+      { id: 'id', kind: 'identify', by: 'guid', source: 'new_areaid', target: 'new_areaid' },
+      { id: 'c0', kind: 'compare', source: 'new_memo', target: null, compare: 'ignore', judge: 'ignore', label: 'not compared' },
+      { id: 'c1', kind: 'compare', source: 'new_name', target: 'new_name', compare: 'pipeline', judge: 'equal', label: 'trim', isStepped: true },
+    ],
+    row: { id: 'a1', outcome: 'same' },
+    sourceRow: { id: 'a1', valueBy: { new_areaid: 'a1', new_name: ' 本町 ', new_memo: null }, judgeBy: {} },
+    targetList: [{ id: 'a1', valueBy: { new_areaid: 'a1', new_name: '本町（改称）', new_code: 'X' }, outcome: 'different',
+      judgeBy: { id: { state: 'same' }, c1: { state: 'differ', source: ' 本町 ', target: '本町（改称）', expected: '本町' } } }],
+  };
+  const tables = rowWholeTablesOf(whole, null, word);
+  assert.deepEqual(tables.columnList.map((one) => one.left.title), ['Logical name', 'Type', 'Value']);
+  assert.deepEqual(tables.groupList.map((one) => one.id), ['pair:id', 'pair:c1', 'pair:c0', 'source:to', 'target:new_code']);
+  const [identify, name, memo, alone, code] = tables.groupList;
+  assert.deepEqual([identify.link, identify.tone, identify.lineWidth, identify.label], ['pair', 'warning.main', 3, 'Rows found by: the same id']);
+  assert.deepEqual([name.tone, name.label], ['error', 'same value, after steps']);
+  assert.deepEqual(name.leftList[0].cellBy.value, { text: ' 本町 ', sub: '→ 本町', tone: 'error' });
+  assert.deepEqual(name.rightList[0].cellBy.value, { text: '本町（改称）', sub: undefined, tone: 'error' });
+  assert.deepEqual([memo.link, memo.tone, memo.label, memo.leftList[0].isDim, memo.rightList.length], ['none', 'muted', 'not compared', true, 0]);
+  assert.deepEqual([alone.leftList[0].cellBy.value.text, alone.leftList[0].cellBy.value.isDim, alone.rightList.length], ['—', true, 0]);
+  assert.deepEqual([code.leftList.length, code.rightList[0].cellBy.value.text], [0, 'X']);
+  assert.equal(rowNowText(whole, word), 'Different: otherwise than when it was checked');
+  // missing: no row of the target; the right of how it is found says why, dashed
+  const missing = rowWholeTablesOf({ ...whole, now: { outcome: 'missing' }, targetList: [] }, null, word);
+  assert.deepEqual([missing.groupList[0].rightEmpty, missing.groupList[1].label, missing.groupList[1].rightList.length], ['No row of the target has its id', undefined, 0]);
+  // ambiguous: the row of the target shown is the one chosen; each says what it would be
+  const ambiguous = { ...whole, targetList: [whole.targetList[0], { id: 'a2', valueBy: { new_areaid: 'a2', new_name: '本町' }, outcome: 'same', judgeBy: { id: { state: 'same' }, c1: { state: 'same' } } }] };
+  assert.equal(rowWholeTablesOf(ambiguous, 'a2', word).groupList[1].rightList[0].cellBy.value.text, '本町');
+  assert.deepEqual(candidateSaidOf(ambiguous.targetList[0], word), { text: 'Would differ in 1', tone: 'error.main' });
+  assert.deepEqual(pairWayText({ kind: 'compare', source: 'statuscode', compare: 'choice', judge: 'equal', label: 'through the option set map its own map' }, word), 'via its own map');
+  assert.equal(pairWayText({ kind: 'compare', source: null, target: 'new_source', compare: 'pipeline', judge: 'equal' }, word), 'constant');
+  // every word of it has its Japanese
+  for (const key of ['A row whole', 'When it was checked', 'Row of the target shown', 'Not there now', 'same records referred to', '{now}: otherwise than when it was checked', 'Not read: {why}', 'not in its database as read'])
     assert.ok(key in ja.JA, key);
 });

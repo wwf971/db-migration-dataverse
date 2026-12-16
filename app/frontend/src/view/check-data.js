@@ -49,6 +49,11 @@ export const CHOICE_ON_MISSING_LABEL = { fail: 'The row cannot be judged', null:
 export const RULE_FROM_LABEL = { inline: 'written in the action' };
 
 // what became of a source row
+// how a person reads a parameter of a plan (the user, 2026-12-16: never source / target / migration in Japanese): the
+// usual ones by what they are (移行元, 移行先, 移行計画), any other by its id
+export const PARAM_WORD = { source: 'Source', target: 'Target', migration: 'Migration plan' };
+export const paramShown = (id, word = (text) => text) => (PARAM_WORD[id] ? word(PARAM_WORD[id]) : String(id ?? ''));
+
 export const OUTCOME_LIST = ['same', 'different', 'missing', 'ambiguous', 'failed'];
 export const OUTCOME_PROBLEM_LIST = ['different', 'missing', 'ambiguous', 'failed'];
 export const OUTCOME_LABEL = { same: 'The same', different: 'Different', missing: 'Missing in the target', ambiguous: 'Several rows by its key', failed: 'Could not be judged' };

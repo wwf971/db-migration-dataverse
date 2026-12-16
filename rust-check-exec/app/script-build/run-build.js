@@ -1,7 +1,13 @@
 // Builds the Migration check execution tool into what is delivered (doc/chk_impl_exec_tool.md#building-and-delivering):
 //
 //   node script-build/run-build.js mac     build/mac/MigrationCheckExec.app   (tauri build: the app of this machine)
-//   node script-build/run-build.js win     build/win/MigrationCheckExec.exe   one file, built on macOS for Windows
+//   node script-build/run-build.js win     build/win/MigrationCheckExec.exe   one file, built on macOS for Windows,
+//                                          and build/config-sample/config/, the sample of a config folder
+//   node script-build/run-build.js config-sample                              that sample alone
+//
+// The sample (doc/chk_impl_exec_tool.md#the-config-folder) is written by the command line of the core
+// (chkexec config-sample, run on this machine): a config folder whose databases are the demonstration's,
+// which the delivery places beside a copy of the exe, in a folder of its own.
 //
 // The page is built first (vite), then the window with the page inside it (tauri build). For Windows
 // the Rust side is cross-compiled: the target x86_64-pc-windows-msvc, linked by cargo-xwin against the
@@ -65,6 +71,34 @@ function buildWin(env) {
   placeKeepingUnchanged(path.join(TARGET_DIR, WIN_TARGET, 'release', `${EXE_NAME}.exe`), path.join(APP_DIR, 'build', 'win', `${EXE_NAME}.exe`));
 }
 
+// every file under a folder, by its path inside it
+function fileListOf(dir, prefix = '') {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory()
+    ? fileListOf(path.join(dir, entry.name), path.join(prefix, entry.name))
+    : [path.join(prefix, entry.name)]));
+}
+
+function buildConfigSample(env) {
+  toolCheck(env, 'cargo', 'install Rust (https://rustup.rs)');
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'chkexec-config-sample-'));
+  try {
+    const from = path.join(staging, 'config');
+    run('cargo', ['run', '--quiet', '-p', 'chkexec', '--bin', 'chkexec', '--', 'config-sample', from], env);
+    const to = path.join(APP_DIR, 'build', 'config-sample', 'config');
+    const fileList = fileListOf(from);
+    for (const file of fileList) placeKeepingUnchanged(path.join(from, file), path.join(to, file));
+    // what the sample no longer has goes (a run written into it here, an older file): the folder is the sample's alone
+    for (const file of fs.existsSync(to) ? fileListOf(to) : []) {
+      if (!fileList.includes(file)) fs.rmSync(path.join(to, file), { force: true });
+    }
+    for (const entry of fs.readdirSync(to, { withFileTypes: true })) {
+      if (entry.isDirectory() && !fileList.some((file) => file.startsWith(`${entry.name}${path.sep}`))) fs.rmSync(path.join(to, entry.name), { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+}
+
 function buildMac(env) {
   toolCheck(env, 'cargo', 'install Rust (https://rustup.rs)');
   run('npx', ['tauri', 'build', '--bundles', 'app'], env);
@@ -78,8 +112,8 @@ function buildMac(env) {
 
 function main() {
   const packageList = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
-  if (!packageList.length || packageList.some((one) => !['mac', 'win'].includes(one))) {
-    console.error('node script-build/run-build.js <mac | win>...');
+  if (!packageList.length || packageList.some((one) => !['mac', 'win', 'config-sample'].includes(one))) {
+    console.error('node script-build/run-build.js <mac | win | config-sample>...');
     process.exit(2);
   }
   if (process.argv.includes('--clear-build-dir')) fs.rmSync(path.join(APP_DIR, 'build'), { recursive: true, force: true });
@@ -87,7 +121,10 @@ function main() {
   if (!fs.existsSync(path.join(APP_DIR, 'node_modules'))) run('npm', ['install', '--no-audit', '--no-fund'], env);
   for (const one of packageList) {
     console.log(`build: ${one}`);
-    if (one === 'win') buildWin(env);
+    if (one === 'win') {
+      buildWin(env);
+      buildConfigSample(env);
+    } else if (one === 'config-sample') buildConfigSample(env);
     else buildMac(env);
   }
 }

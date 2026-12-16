@@ -26,7 +26,9 @@
 //   /plan/actions/{id}/{column}   **one column compared** (graph/check-column-scene.js): the pipeline its
 //                            rule is compiled into, the value of each side through its steps into what
 //                            holds them together (a logic expression where there are several parts),
-//                            and what that judges; read only. A constant: target:{column}
+//                            and what that judges; edited where it is drawn (graph/check-column-edit.js:
+//                            a click on a card opens the fields of what it stands for, a right-click what
+//                            is done with it). A constant: target:{column}
 //   /plan/mappings           the option set mappings of the plan
 //   /plan/mappings/{key}     one of them: the label of its settings, its two option sets, the source
 //                            saying in each row what its option is written as, a line per pair
@@ -48,7 +50,9 @@
 //             run(key, work, message?), go(path) (a page of the app), reload() (the plan read again:
 //             a promise), sceneGo(path) (a scene, once the plan is read again), execNew(),
 //             listOf(kind), throughListOf(database), ruleCard({ plan, action, column, connectionId,
-//             editor, word }) (the card of a line: the rule of its column, drawn by the page) }
+//             editor, word }) (the card of a line: the rule of its column, drawn by the page),
+//             columnCard({ plan, action, segment, nodeId, part, editor, word }) (the card of a card of the
+//             scene of a column: the fields of what it stands for, drawn by the page) }
 //
 // An action has two views: what is compared (a line from each column compared to the column it is
 // held against), and also what is not (a line from each column not compared to the card 廃棄); each
@@ -63,10 +67,11 @@ import { ArrowDown, ArrowUp, Check, Copy, Database, EyeOff, Filter, Key, ListChe
 import { ETL_FILTER_OP_LIST, conditionText, filterEditEnd, filterValueOf, stepListText, typeClassOf } from '../etl/etl-op.js';
 import { LOGIC_WORD, logicIsEmpty, logicIsGroup, logicLeafList, logicText } from '@wwf971/react-comp-misc/mui/logic-expr.js';
 import { KIND } from '../resource.js';
-import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, identifyText, sideOf, sourceRowsShownOf, tableOf } from '../view/check-data.js';
+import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, identifyText, sideOf, sourceRowsShownOf, tableOf, paramShown } from '../view/check-data.js';
 import { typeLabelOf } from './mig-map-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
-import { columnRuleListOf, columnSceneBuild, columnSegmentOf } from './check-column-scene.js';
+import { COLUMN_WAY_ID, columnDraftReact, columnRuleListOf, columnRuleOf, columnRuleOfDraft, columnSceneBuild, columnSegmentOf, ruleIsSame } from './check-column-scene.js';
+import { columnCommandListOf, columnDraftRead, columnDraftRuleOf, columnPanelWordsOf, columnPartOf, columnRuleImport, columnRuleProblem, stepKeyOf } from './check-column-edit.js';
 import { identifyTreeOf, rowsSceneBuild, rowsSegmentListOf, rowsSegmentOf } from './check-rows-scene.js';
 import {
   ABANDON_HANDLE, ABANDON_ID, abandonIdOf, abandonNodeOf, abandonStackOf, actionLegendOf, CONST_COLOR, FILTER_COLOR, FILTER_ID, FILTER_LINE_STYLE, FILTER_TARGET_ID, IDENTIFY_AND_ID, IDENTIFY_COLOR, IDENTIFY_ID, IDENTIFY_LINE_STYLE, LABEL_ID_LIST, LEGEND_KEY, LINE_LABEL_POSITION, PAIR_COLOR,
@@ -149,7 +154,7 @@ function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
   const blockList = [
     { id: 'param', tone: 'blue', rowMax: Infinity, head: head('database', word('Parameters'), word('{count} given to the plan', { count: paramList.length }), 'database', 'blue'),
       rowList: paramList.map((param) => ({ id: `param:${param.id}`,
-        data: { title: param.name || param.id, text: param.type === 'database' ? [param.id, param.throughName ?? '', param.concern?.tableScope ? word('{count} of {total} tables', { count: param.concern.tableCount, total: param.concern.tableTotal }) : ''].filter(Boolean).join(' · ') : `${param.id} · ${word('migration plan')}`,
+        data: { title: param.name || param.id, text: param.type === 'database' ? [paramShown(param.id, word), param.throughName ?? '', param.concern?.tableScope ? word('{count} of {total} tables', { count: param.concern.tableCount, total: param.concern.tableTotal }) : ''].filter(Boolean).join(' · ') : `${paramShown(param.id, word)} · ${word('migration plan')}`,
           icon: KIND[param.type === 'database' ? 'database' : 'mig-plan']?.icon, tone: KIND[param.type === 'database' ? 'database' : 'mig-plan']?.tone,
           badge: param.planTable?.tableCount ? word('{count} tables', { count: param.planTable.tableCount }) : undefined, statusTone: param.isMissing || param.binding === 'none' ? 'amber' : undefined } })),
       ghostList: isReadOnly ? [] : [{ id: 'ghost:param', title: word('Add a database parameter'), link: 'command:param-database' }] },
@@ -166,7 +171,7 @@ function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
         data: { title: `${numberOf(action)}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? 'hash' : 'arrow-right-left', tone: 'teal',
           badge: action.isDisabled ? word('off') : action.isLeftOut ? word('left out') : undefined,
           text: [action.kind === 'row-count' ? word('row count') : word('{count} columns', { count: (action.resolved?.columnList ?? []).filter((one) => ruleWayOf(one, plan) !== WAY_IGNORE).length }),
-            databaseParamCount > 2 ? `${sideOf(action, 'source').param} → ${sideOf(action, 'target').param}` : ''].filter(Boolean).join(' · '),
+            databaseParamCount > 2 ? `${paramShown(sideOf(action, 'source').param, word)} → ${paramShown(sideOf(action, 'target').param, word)}` : ''].filter(Boolean).join(' · '),
           statusTone: levelToneOf(action.problemList) } }))],
       ghostList: isReadOnly ? [] : [{ id: 'ghost:action', title: word('New action'), link: 'command:action-new' }] },
     { id: 'choice', tone: 'violet', rowMax: Infinity,
@@ -606,7 +611,7 @@ function mappingsBuild(plan, { word, shown = null }) {
   return { defaults: DEFAULTS, connections: [], nodes: (plan.choiceMapList ?? []).filter((map) => !shown || shown.choiceKeySet.has(map.key)).map((map, index) => ({
     id: `choice:${map.key}`, renderer: { type: 'card-icon' }, position: { x: 0, y: index * (ORDER_HEIGHT + 16) }, size: { width: ORDER_WIDTH, height: ORDER_HEIGHT }, link: mappingPathOf(map.key),
     data: { title: map.name || map.key, icon: 'split', tone: 'violet',
-      text: `${map.source?.param} · ${map.source?.choice} → ${map.target?.param} · ${map.target?.choice} · ${word('{mapped} of {count} paired', { mapped: (map.optionList ?? []).filter((one) => one.target !== null && one.target !== undefined).length, count: (map.optionList ?? []).length })}` },
+      text: `${paramShown(map.source?.param, word)} · ${map.source?.choice} → ${paramShown(map.target?.param, word)} · ${map.target?.choice} · ${word('{mapped} of {count} paired', { mapped: (map.optionList ?? []).filter((one) => one.target !== null && one.target !== undefined).length, count: (map.optionList ?? []).length })}` },
     handles: [],
   })) };
 }
@@ -629,7 +634,7 @@ export function mappingValueByRow(plan, map) {
 // One mapping as a diagram: read as it is, and the draft of its edit (check-plan-scene-edit.js)
 export function mappingSceneBuild(plan, map, { word }) {
   const choiceOf = (side) => plan.choiceByParam?.[map[side]?.param]?.[map[side]?.choice] ?? null;
-  const sideText = (side) => `${map[side]?.param} · ${map[side]?.choice}`;
+  const sideText = (side) => `${paramShown(map[side]?.param, word)} · ${map[side]?.choice}`;
   const targetOptionList = mappingOptionListOf(plan, map, 'target');
   const targetValueSet = new Set(targetOptionList.map((option) => String(option.value)));
   const writtenBySource = new Map((map.optionList ?? []).filter((pair) => pair.target !== null && pair.target !== undefined && targetValueSet.has(String(pair.target))).map((pair) => [String(pair.source), String(pair.target)]));
@@ -743,14 +748,14 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
       const entryList = answerList.flatMap(({ param, answer, likelyList }) => (answer.tableList ?? []).map((table) => {
         const likely = likelyList.find((one) => one.logical === table.logical);
         return { id: `${param.id}\t${table.logical}`, label: table.name || table.logical, icon: Table2, param: param.id, table: table.logical, score: likely?.score ?? 0,
-          description: [param.id, table.logical, likely ? word('likely: {percent}%', { percent: Math.round(likely.score * 100) }) : ''].filter(Boolean).join(' · ') };
+          description: [paramShown(param.id, word), table.logical, likely ? word('likely: {percent}%', { percent: Math.round(likely.score * 100) }) : ''].filter(Boolean).join(' · ') };
       })).filter(matchOf(text)).sort((a, b) => b.score - a.score);
       return { entryList: entryList.slice(0, 80), note: entryList.length > 80 ? word('{count} more: type to narrow', { count: entryList.length - 80 }) : undefined };
     };
   };
   const choiceSearch = async (text) => {
     const answerList = await Promise.all(databaseParamList.map(async (param) => ({ param, answer: await tableListOf(param.id) })));
-    return { entryList: answerList.flatMap(({ param, answer }) => (answer.choiceList ?? []).map((choice) => ({ id: `${param.id}\t${choice.name}`, label: choice.displayName || choice.name, description: `${param.id} · ${choice.name}`, icon: ListChecks, param: param.id, choice: choice.name })))
+    return { entryList: answerList.flatMap(({ param, answer }) => (answer.choiceList ?? []).map((choice) => ({ id: `${param.id}\t${choice.name}`, label: choice.displayName || choice.name, description: `${paramShown(param.id, word)} · ${choice.name}`, icon: ListChecks, param: param.id, choice: choice.name })))
       .filter(matchOf(text)).slice(0, 80) };
   };
   const listSearch = (kind) => (text) => ({ entryList: act.listOf(kind).map((one) => ({ id: one.id, label: one.name, description: one.isExample ? word('example') : '', icon: kind === 'database' ? Database : Workflow })).filter(matchOf(text)) });
@@ -854,7 +859,7 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
         // narrowed by a scope: among the actions drawn
         const foundList = actionListFind(actionList.filter((action) => !shown || shown.actionIdSet.has(action.id)), text, word);
         return { entryList: foundList.slice(0, 80).map((action) => ({ id: action.id, label: `${actionList.indexOf(action) + 1}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? ListChecks : Table2,
-          description: [`${sideOf(action, 'source').param}.${sideOf(action, 'source').table} → ${sideOf(action, 'target').param}.${sideOf(action, 'target').table}`, action.kind === 'row-count' ? word('row count') : '', action.isDisabled ? word('off') : ''].filter(Boolean).join(' · ') })),
+          description: [`${paramShown(sideOf(action, 'source').param, word)}.${sideOf(action, 'source').table} → ${paramShown(sideOf(action, 'target').param, word)}.${sideOf(action, 'target').table}`, action.kind === 'row-count' ? word('row count') : '', action.isDisabled ? word('off') : ''].filter(Boolean).join(' · ') })),
         note: foundList.length > 80 ? word('{count} more: type to narrow', { count: foundList.length - 80 }) : foundList.length === 0 ? word('No action by these words.') : undefined };
       },
       choose: (entry, { editor }) => { editor.scene?.go(actionPathOf(entry.id)); } }) });
@@ -982,7 +987,7 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
         await act.reload();
       };
       return {
-        heading: `${param.id} · ${param.name ?? ''}`,
+        heading: `${paramShown(param.id, word)} · ${param.name ?? ''}`,
         list: [
           param.type === 'database'
             ? { id: 'change', label: word('Another database…'), description: param.name, icon: Database, start: () => ({ id: 'database', label: word('Database'), search: listSearch('database'), choose: (entry) => paramSet({ database: entry.id })() }) }
@@ -1014,6 +1019,22 @@ function commandAnswerGet(plan, { word, act, shown = null }, path, target) {
     const action = actionList.find((one) => one.id === rowsMatch[1]);
     const labelId = Object.keys(LABEL_ROWS_KIND).find((one) => rowsSegmentOf(LABEL_ROWS_KIND[one]) === rowsMatch[2]);
     return action && labelId && rowsSegmentListOf(action).includes(rowsMatch[2]) ? actionCommandList(action, { isInScene: labelId }) : [];
+  }
+  // ---- a column compared (graph/check-column-scene.js): changed in the edit of its scene (the pencil, or this
+  // command), or in the form of its rule; nothing is changed from here
+  const columnMatch = scene.match(/^\/plan\/actions\/([^/]+)\/([^/]+)$/);
+  if (columnMatch) {
+    const action = actionList.find((one) => one.id === columnMatch[1]);
+    const found = action && action.kind !== 'row-count' ? columnRuleOf(action, columnMatch[2]) : null;
+    if (!found) return [];
+    const name = found.compiled.sourceName || found.compiled.source || found.compiled.targetName || found.compiled.target;
+    return { heading: name, list: [
+      { id: 'column-edit', label: word('Change it here'), description: word('The edit of this scene: a click on a card changes what it stands for, a right-click says what can be done with it'), icon: Pencil, keywordList: ['edit'],
+        start: ({ editor }) => { void editor.scene?.edit(); } },
+      { id: 'column-form', label: word('Its form…'), description: word('How the column is compared, in the form of its rule'), icon: Settings,
+        start: () => { Promise.resolve().then(() => act.dialogOpen?.('check-plan-action', { id, action: action.id, ruleKey: columnMatch[2] })); } },
+      { id: 'column-up', label: word('The scene of its action'), description: actionNameOf(action), icon: ArrowUp, start: sceneTo(actionPathOf(action.id)) },
+    ] };
   }
   // ---- one action
   const actionMatch = scene.match(/^\/plan\/actions\/([^/]+)$/);
@@ -1166,6 +1187,45 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
       await act.reload();
     },
   } : undefined);
+  // a column compared, edited where it is drawn (graph/check-column-edit.js): the draft holds the rule as written
+  // (the label of the way), the scene drawn again from it at every change; a card opens beside it the fields of
+  // the form of a rule for what it stands for, drawn by the page (act.columnCard); a right-click, what can be
+  // done with it. Save writes the action with that rule (into the plan's changes not saved)
+  const COLUMN_PART_TITLE = { way: 'How it is compared', column: 'Column', step: 'Step', choice: 'Option set mapping', record: 'The records referred to', reason: 'Why it is not compared' };
+  const columnEditOf = (action, segment, built) => (act?.columnCard ? {
+    label: word('Column compared'), source: built.diagram, isStructureFixed: true, fieldIsEditable: () => false,
+    nodeDataIsEditable: (node, keyPath) => node.id === COLUMN_WAY_ID && keyPath[0] === 'rule',
+    react: (value, before) => columnDraftReact(value, before, { plan, action, segment, word, mappingPathOf }),
+    nodeCardGet: (node, editor) => {
+      const rule = columnDraftRuleOf(editor);
+      const part = columnPartOf(rule, node.id);
+      if (!part) return null;
+      const step = part.kind === 'step' ? (rule?.[stepKeyOf(part.side)] ?? [])[part.index] : null;
+      const title = step ? stepListText([step], word) : part.kind === 'column' ? node.data?.title ?? word('Column') : word(COLUMN_PART_TITLE[part.kind]);
+      return { title, kindLabel: built.label, width: 560, render: () => act.columnCard({ plan, action, segment, nodeId: node.id, part, editor, word }) };
+    },
+    // a line of the drawing says what the rule does: its card is the way of comparing
+    lineCardGet: (connection, editor) => ({ title: word('How it is compared'), kindLabel: built.label, width: 560,
+      render: () => act.columnCard({ plan, action, segment, nodeId: COLUMN_WAY_ID, part: { kind: 'way' }, editor, word }) }),
+    // a line let go on the empty canvas makes nothing: the lines are what the rule draws
+    connectEmpty: () => true,
+    createActionList: columnCommandListOf({ plan, action, segment, word, act, actionPath: actionPathOf(action.id),
+      icon: { add: Plus, remove: Trash2, up: ArrowUp, down: ArrowDown, import: Copy, map: ListChecks, check: Check, rename: Pencil, step: Workflow } }),
+    createWordsGet: (target, editor) => columnPanelWordsOf(target, editor, { plan, action, word }),
+    save: async (raw) => {
+      const ruleDrafted = columnRuleOfDraft(yamlParse(raw));
+      // nothing of the rule changed (changed and taken back): nothing to write
+      if (!ruleDrafted || ruleIsSame(ruleDrafted, built.written)) { await act.reload(); return; }
+      const problem = columnRuleProblem(ruleDrafted);
+      if (problem) throw new Error(word(problem));
+      // a mapping of a migration plan taken in: the plan's own copy first, the rule through it
+      const rule = await columnRuleImport(ruleDrafted, { planId: plan.id, call: act.call });
+      // rules taken from a table map are written into the action first
+      const base = action.column?.from === 'table-map' ? ((await act.call('check/plan/action/inline', { id: plan.id, action: action.id })).action ?? action) : action;
+      await act.call('check/plan/action/set', { id: plan.id, action: action.id, data: columnDraftRead(base, segment, rule) });
+      await act.reload();
+    },
+  } : undefined);
   const mappingEditOf = (map, diagram) => (act ? {
     label: word('Option set mapping'), source: diagram, isStructureFixed: true, isTitleEditable: true, fieldIsEditable: draftFieldIsEditable,
     react: (value, before) => mappingDraftReact(value, before),
@@ -1207,9 +1267,10 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
     const underMatch = path.match(/^\/plan\/actions\/([^/]+)\/([^/]+)$/);
     const underAction = underMatch ? actionList.find((one) => one.id === underMatch[1]) : null;
     if (underAction) {
-      const built = rowsSceneBuild(plan, underAction, underMatch[2], { word })
-        ?? (underAction.kind !== 'row-count' ? columnSceneBuild(plan, underAction, underMatch[2], { word, mappingPathOf }) : null);
-      if (built) scene = { path, label: built.label, title: built.title, diagram: built.diagram };
+      const rowsBuilt = rowsSceneBuild(plan, underAction, underMatch[2], { word });
+      const columnBuilt = rowsBuilt || underAction.kind === 'row-count' ? null : columnSceneBuild(plan, underAction, underMatch[2], { word, mappingPathOf });
+      const built = rowsBuilt ?? columnBuilt;
+      if (built) scene = { path, label: built.label, title: built.title, diagram: built.diagram, ...(columnBuilt ? { edit: columnEditOf(underAction, underMatch[2], columnBuilt) } : {}) };
     }
     const mappingMatch = path.match(/^\/plan\/mappings\/([^/]+)$/);
     const map = mappingMatch ? (plan.choiceMapList ?? []).find((one) => one.key === mappingMatch[1]) : null;

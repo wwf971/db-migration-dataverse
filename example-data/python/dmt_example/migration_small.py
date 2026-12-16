@@ -10,11 +10,13 @@ build on (tests/fixture.py), at the sizes they ask for.
     example_plan_decide     what a person decided in the migration plan beyond what the names told
     example_check_create    the migration check plan, showing each way a rule may be said, and its
                             execution, run
+    example_check_revise    what a person changed in it after that run: two versions more
     build              an instance (example-data/python/dmt_example/build.py ExampleBuild): local databases, connections
                        (local, or the mock Web API), a pool of accounts, the scans, a migration plan
                        (version 1 as made, version 2 as decided), an execution of it bound to the pool,
                        two diagrams (one held, one imported from the documents of the instance), a
-                       migration check plan with an execution of it, run. Names of no real system
+                       migration check plan in four versions with an execution of its second, run. Names
+                       of no real system
 """
 from __future__ import annotations
 
@@ -256,6 +258,64 @@ def example_check_create(project: Project, mig_plan_id: str, is_run: bool = True
     return {'plan': pid, 'exec': execution['id']}
 
 
+# what the example check plan says of itself after its first run (version 3, two lines), then with an empty line
+# between them (version 4)
+CHECK_DESCRIPTION_AFTER = ('Whether the rows of Legacy are in Cloud, and the same: the tables the example migration plan migrates, by its own rules.\n'
+                           'The properties without a name are left to the migration; the rooms are counted.')
+
+
+def check_action_by(plan: dict) -> dict:
+    """the actions of a check plan as plan_get answers them, by the logical name of the table of their source
+    (a row count by it and '#count')"""
+    return {one['tableBySide']['source']['logical'] + ('#count' if one['kind'] == 'row-count' else ''): one['id'] for one in plan['actionList']}
+
+
+def check_note_spaced(project: Project, pid: str, aid: str) -> None:
+    """the note of an action one space wider after its first colon: a change of spacing alone"""
+    from dmt.check.check_plan import plan_action_get, plan_action_set
+    action = plan_action_get(project, pid, aid)['action']
+    action['note'] = action['note'].replace(': ', ':  ', 1)
+    plan_action_set(project, pid, aid, action)
+
+
+def example_check_revise(project: Project, pid: str) -> None:
+    """What a person changed in the example check plan after its first run, as the apis a person uses change it,
+    saved as two more versions, so a comparison of any two of its versions shows each way two versions differ
+    (doc/dmt_core_plan.md#two-versions-compared):
+
+        version 3   alias "after the first run": the second phone of the members no longer compared and their
+                    phone compared without its hyphens on both sides (rules changed), the properties without a
+                    name left out (a filter added), the count of the properties taken out and one of the rooms
+                    added, the members run first (moved), the description changed
+        version 4   the latest, read now: a change of spacing alone (the note of the users one space wider, an
+                    empty line in the description)
+
+    Version 2, which the execution of the example was made from, stays as it was"""
+    from dmt.check.check_plan import CheckPlan, plan_action_add, plan_action_get, plan_action_remove, plan_action_set, plan_get, plan_save, plan_update
+    action_by = check_action_by(plan_get(project, pid))
+    member = plan_action_get(project, pid, action_by['new_memberbasic'])['action']
+    for rule in member['column']['columnList']:
+        if rule.get('source') == 'new_phonearea':
+            rule.clear()
+            rule.update({'source': 'new_phonearea', 'compare': 'ignore', 'reason': 'the second phone is changed by the members themselves in Cloud'})
+        elif rule.get('source') == 'new_phone':
+            rule['targetStepList'] = [{'op': 'digits', 'name': 'ハイフンを除く'}]
+    plan_action_set(project, pid, action_by['new_memberbasic'], member)
+    estate = plan_action_get(project, pid, action_by['new_property'])['action']
+    estate['filter'] = {'op': 'and', 'itemList': [{'column': 'new_name', 'op': 'is-not-empty'}]}
+    estate['note'] = 'a property without a name is refused by Cloud: the migration says so'
+    plan_action_set(project, pid, action_by['new_property'], estate)
+    plan_action_remove(project, pid, action_by['new_property#count'])
+    plan_action_add(project, pid, {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'table': 'new_room'}}})
+    plan_update(project, pid, {'description': CHECK_DESCRIPTION_AFTER, 'actionIdList': [action_by['new_memberbasic']]})
+    plan_save(project, pid, is_new_version=True, note='after the first run: the second phone of the members no longer compared, their phone without hyphens on both sides, '
+                                                      'the properties without a name left out, the rooms counted instead of the properties, the members first')
+    CheckPlan(project, pid).version_alias_set('v3', 'after the first run')
+    check_note_spaced(project, pid, action_by['systemuser'])
+    plan_update(project, pid, {'description': CHECK_DESCRIPTION_AFTER.replace('\n', '\n\n', 1)})
+    plan_save(project, pid, is_new_version=True, note='spacing alone')
+
+
 # ---------- diagrams
 
 DIAGRAM_RECORD = {
@@ -392,6 +452,8 @@ def build(b) -> None:
     b.step('diagrams', f'{held["id"]} (held), {len(imported)} imported from {b.rel("doc", "explain.md")}')
     b.out.update({'plan': pid})
     check = example_check_create(project, pid, name_of=b.name, batch_size=10)
+    example_check_revise(project, check['plan'])
     b.out.update({'checkPlan': check['plan'], 'checkExec': check['exec']})
-    b.step('check', f'{check["plan"]}: the tables of the migration plan looked for in Cloud; its execution {check["exec"]} run (before the migration, most rows are missing)')
+    b.step('check', f'{check["plan"]}: the tables of the migration plan looked for in Cloud, in 4 versions; its execution {check["exec"]} run from version 2 '
+                    f'(before the migration, most rows are missing)')
     b.step('next', f'dmt --project {project.root} mig-exec run {b.out.get("exec")}')

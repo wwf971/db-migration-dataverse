@@ -23,6 +23,7 @@ import { SignInDialog } from './view/SignInDialog.jsx';
 import { RowDialog } from './view/RowDialog.jsx';
 import { ConnectionOptionDialog } from './view/ConnectionOptionDialog.jsx';
 import { DemoBanner } from './view/Demo.jsx';
+import { ConfigBanner } from './view/Config.jsx';
 import { demoMenuItemList, demoRefresh } from './demo.js';
 
 export const HEAD_HEIGHT = 44;
@@ -171,6 +172,8 @@ export const App = observer(function App() {
   return (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', fontVariantNumeric: 'tabular-nums' }}>
       <Head />
+      {/* the setup fixed by a config folder found at launch, or what is wrong with it */}
+      <DrawGuard><ConfigBanner /></DrawGuard>
       <DrawGuard><DemoBanner /></DrawGuard>
       <Box component="main" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <DrawGuard>{store.mode === 'setup' ? <SetupView /> : <RunView />}</DrawGuard>

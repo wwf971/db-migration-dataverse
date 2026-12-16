@@ -23,12 +23,13 @@
 //! engine            a run: actions one at a time, batches by workers, their rows merged
 //! examine, export   an output folder read and held against its plan; what it found as one file
 //! api               every capability by a name
+//! config            the config folder beside the executable: found at launch, a mode it puts the tool in
 //! demo              the demonstration: an example plan, databases simulated inside the tool (feature demo)
 //! ```
 
 // shared (rust-common/), under the names the tool always used
 pub use dmt_base::{error, guid, value};
-pub use dmt_check::{action, compile, format, plan};
+pub use dmt_check::{action, compile, format, plan, row};
 pub use dmt_driver as driver;
 pub use dmt_driver::throughput;
 pub use dmt_etl as etl;
@@ -37,6 +38,7 @@ pub use dmt_pack as pack_lock;
 
 // its own
 pub mod api;
+pub mod config;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod engine;

@@ -176,10 +176,10 @@ They are written into the action when it is made (unless the columns are not to 
 | `same` | its row was found, every compared column the same |
 | `different` | its row was found, and a compared column differs: `diff: [{ column, source, expected?, target, actual?, part? }]` (`expected`, `actual`: the values after their steps; `part: name`: the primary names of a lookup; `part: record`: the two lookups, with the columns of their records that are not the same as `expected` and `actual`) |
 | `missing` | no row of the target is its row (`key`: the values it was looked for with, of a key or an expression) |
-| `ambiguous` | several rows of the target are found by its key or its expression (`key`, `targetIdList`: the first 20, `targetCount`) |
+| `ambiguous` | several rows of the target are found by its key or its expression (`key`, `targetIdList`: the first 20, `targetCount`); **each of those first rows judged against it as if it were its row** (`candidateList: [{ targetId, outcome: same \| different \| failed \| missing, diff?, reason?, cause?, …, isFilteredTarget? }]`: what it would be, `missing` when it was not there as it was read, `isFilteredTarget` when the conditions of the target leave it out; counted nowhere), so a person tells which of them it should be |
 | `failed` | it could not be judged (判定不可): its row could not be looked for, or a column could not be compared; why and what of it are in the row (`reason`, `cause`, …: [below](#a-row-not-judged)) |
 
-One line per source row checked, `{ id, outcome, targetId?, key?, diff?, reason?, cause?, column?, side?, value?, step?, columnList?, record?, table? }`. **An action is clean when every row checked is `same`**; a `row-count` when the two counts are equal.
+One line per source row checked, `{ id, outcome, targetId?, key?, diff?, reason?, cause?, column?, side?, value?, step?, columnList?, record?, table?, keyValue?, candidateList? }`. **A row found through an index (by a key, by an expression) that is not the same keeps what it was looked for with, as the source holds it** (`keyValue: { column: value }`, the columns of its key, of an expression each source column once, before their steps): the key a person knows the row by, beside ids that differ on both sides. **An action is clean when every row checked is `same`**; a `row-count` when the two counts are equal. The rows that are not the same are also answered **side by side** ([chk_impl_ui.md](chk_impl_ui.md#side-by-side)).
 
 ### A row not judged
 

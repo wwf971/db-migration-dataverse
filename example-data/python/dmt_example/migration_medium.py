@@ -640,20 +640,76 @@ def medium_after_migration(b, row: Dict[str, Dict[str, List[dict]]]) -> dict:
 
 # ---------- the check
 
+MEDIUM_CHECK_DESCRIPTION = 'Whether the rows of Legacy are in Cloud, and the same: every table the migration plan migrates, by its rules'
+# what it says of itself after its first run (version 3, two lines), then with an empty line between them (version 4)
+MEDIUM_CHECK_DESCRIPTION_AFTER = ('Whether the rows of Legacy are in Cloud, and the same, some days after the migration: every table the migration plan '
+                                  'migrates, by its rules.\nOnly the users of the head office are checked; the mobile phones of the contacts are left to Cloud.')
+
+
 def medium_check_create(project: Project, mig_plan_id: str, name_of) -> dict:
     """the migration check plan of the medium example: an action for every table the migration plan migrates, its rules taken
-    from the table map; the meter readings counted as well; and one execution of it, run after the migration
-    and what both sides went through since (medium_after_migration): most rows the same, a few of every
-    other outcome, as a check finds it in practice"""
+    from the table map (version 1, as derived); batches of 200 and the meter readings counted as well (version 2,
+    reviewed); and one execution of version 2, run after the migration and what both sides went through since
+    (medium_after_migration): most rows the same, a few of every other outcome, as a check finds it in practice.
+    Then what a person changed after that run: two versions more (medium_check_revise)"""
     from dmt.check.check_exec import CheckExec, exec_create
-    from dmt.check.check_plan import plan_action_add, plan_create, plan_save, plan_update
-    plan = plan_create(project, name_of('check'), 'Whether the rows of Legacy are in Cloud, and the same: every table the migration plan migrates, by its rules', mig_plan=mig_plan_id)
-    plan_update(project, plan['id'], {'option': {'batchSize': 200}})
-    plan_action_add(project, plan['id'], {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_meterreading'}, 'target': {'param': 'target', 'table': 'new_reading'}}})
-    plan_save(project, plan['id'], note='the meter readings counted as well')
-    execution = exec_create(project, plan['id'], name_of('check execution'))
+    from dmt.check.check_plan import CheckPlan, plan_action_add, plan_create, plan_save, plan_update
+    plan = plan_create(project, name_of('check'), MEDIUM_CHECK_DESCRIPTION, mig_plan=mig_plan_id)
+    pid = plan['id']
+    plan_update(project, pid, {'option': {'batchSize': 200}})
+    plan_action_add(project, pid, {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_meterreading'}, 'target': {'param': 'target', 'table': 'new_reading'}}})
+    plan_save(project, pid, is_new_version=True, note='batches of 200, the meter readings counted as well')
+    CheckPlan(project, pid).version_alias_set('v1', 'as derived')
+    CheckPlan(project, pid).version_alias_set('v2', 'reviewed')
+    execution = exec_create(project, pid, name_of('check execution'))
     CheckExec(project, execution['id']).run()
-    return {'plan': plan['id'], 'exec': execution['id']}
+    medium_check_revise(project, pid)
+    return {'plan': pid, 'exec': execution['id']}
+
+
+def medium_check_revise(project: Project, pid: str) -> None:
+    """What a person changed in the medium check plan after its first run, as the apis a person uses change it, saved as
+    two more versions, so a comparison of any two of its versions shows each way two versions differ
+    (doc/dmt_core_plan.md#two-versions-compared):
+
+        version 3   alias "after the first run": the rules of the contacts written into the action, their mobile
+                    phone no longer compared and their mail compared whatever its case (rules changed); the users
+                    of the head office only (a filter added); the currencies taken out; the payments counted
+                    (added); the notes counted instead of compared (another action of the same two tables: matched
+                    by them); the counts run first (moved); the description and the batches changed
+        version 4   the latest, read now: a change of spacing alone (the note of the users one space wider, an
+                    empty line in the description)
+
+    Version 2, which the execution of the example was made from, stays as it was"""
+    from dmt.check.check_plan import CheckPlan, plan_action_add, plan_action_get, plan_action_inline, plan_action_remove, plan_action_set, plan_get, plan_save, plan_update
+    from dmt_example.migration_small import check_action_by, check_note_spaced
+    action_by = check_action_by(plan_get(project, pid))
+    contact = plan_action_inline(project, pid, action_by['contact'])['action']
+    for rule in contact['column']['columnList']:
+        if rule.get('source') == 'mobilephone':
+            rule.clear()
+            rule.update({'source': 'mobilephone', 'compare': 'ignore', 'reason': 'kept up to date in Cloud by the people using it'})
+        elif rule.get('source') == 'emailaddress1':
+            rule.update({'compare': 'pipeline', 'stepList': [{'op': 'lower'}], 'targetStepList': [{'op': 'lower'}], 'note': 'the same address whatever its case'})
+    plan_action_set(project, pid, action_by['contact'], contact)
+    user = plan_action_get(project, pid, action_by['systemuser'])['action']
+    user['filter'] = {'op': 'and', 'itemList': [{'column': 'domainname', 'op': 'starts-with', 'value': 'CORP\\'}]}
+    user['note'] = 'the users of the head office: those moved to another domain are checked by hand'
+    plan_action_set(project, pid, action_by['systemuser'], user)
+    plan_action_remove(project, pid, action_by['transactioncurrency'])
+    plan_action_remove(project, pid, action_by['new_note'])
+    note_count = plan_action_add(project, pid, {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_note'}, 'target': {'param': 'target', 'table': 'new_note'}}})['addedList'][0]
+    payment_count = plan_action_add(project, pid, {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_payment'},
+                                                              'target': {'param': 'target', 'table': 'new_payment'}}})['addedList'][0]
+    plan_update(project, pid, {'description': MEDIUM_CHECK_DESCRIPTION_AFTER, 'option': {'batchSize': 500},
+                               'actionIdList': [action_by['new_meterreading#count'], payment_count, note_count]})
+    plan_save(project, pid, is_new_version=True, note='after the first run: the mobile phones of the contacts left to Cloud and their mail compared whatever its case, '
+                                                      'the users of the head office only, the notes counted instead of compared, the payments counted, '
+                                                      'the currencies taken out, the counts first, batches of 500')
+    CheckPlan(project, pid).version_alias_set('v3', 'after the first run')
+    check_note_spaced(project, pid, action_by['systemuser'])
+    plan_update(project, pid, {'description': MEDIUM_CHECK_DESCRIPTION_AFTER.replace('\n', '\n\n', 1)})
+    plan_save(project, pid, is_new_version=True, note='spacing alone')
 
 
 # ---------- an instance
@@ -746,4 +802,4 @@ def build(b) -> None:
                     f'{after["legacyChanged"]} rows changed in Legacy')
     check = medium_check_create(project, pid, b.name)
     b.out.update({'checkPlan': check['plan'], 'checkExec': check['exec']})
-    b.step('check', f'{check["plan"]}: every migrated table looked for in Cloud; its execution {check["exec"]} run after the migration')
+    b.step('check', f'{check["plan"]}: every migrated table looked for in Cloud, in 4 versions; its execution {check["exec"]} run from version 2 after the migration')

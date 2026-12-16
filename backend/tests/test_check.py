@@ -573,7 +573,8 @@ class TestRule(CheckCase):
         legacy.bulk_insert('new_propertymaster', [{**nameless, 'new_code': ''}])
         pid = self.plan_of_pair('new_propertymaster', 'new_propertymaster', identify={'from': 'inline', 'by': 'key', 'columnList': [{'source': 'new_code', 'target': 'new_code'}]},
                                 column={'from': 'inline', 'columnList': [{'source': 'new_name', 'target': 'new_name', 'compare': 'same'}]})
-        receipt = run_to_end(self.project, pid).report()['actionList'][0]
+        done = run_to_end(self.project, pid)
+        receipt = done.report()['actionList'][0]
         count = receipt['count']
         self.assertEqual((count['ambiguous'], count['failed']), (1, 1))
         self.assertEqual(count['same'] + count['missing'], 18)
@@ -582,6 +583,23 @@ class TestRule(CheckCase):
         self.assertIn('its key is empty: new_code', receipt['sampleList']['failed'][0]['reason'])
         self.assertEqual({key: receipt['sampleList']['failed'][0].get(key) for key in ('cause', 'columnList')}, {'cause': 'key-empty', 'columnList': ['new_code']})
         self.assertEqual(receipt['keyIndex']['duplicateCount'], 1)
+        # what it was looked for with, as the source holds it; each row it found judged against it, as if it were its row
+        self.assertEqual(ambiguous['keyValue']['new_code'].lower(), twice['new_code'].lower())
+        by_id = {one['targetId']: one for one in ambiguous['candidateList']}
+        self.assertEqual(sorted(by_id), sorted(ambiguous['targetIdList']))
+        again = next(one for tid, one in by_id.items() if tid != twice['new_propertymasterid'].lower())
+        self.assertEqual((again['outcome'], [one['column'] for one in again['diff']], again['diff'][0]['target']), ('different', ['new_name'], 'the same code again'))
+        self.assertEqual(count['different'] + count['ambiguous'] + count['failed'] + count['same'] + count['missing'], count['checked'])
+        # side by side: the row of the source, the rows it found under it at the right, the column they differ in
+        sides = done.outcome_list(receipt['action']['id'], ['ambiguous', 'failed'], is_side_by_side=True)['sideBySide']
+        self.assertEqual((sides['by'], [(one['source'], one['target']) for one in sides['keyList']]), ('key', [('new_code', 'new_code')]))
+        self.assertEqual([(one['source'], one['count']) for one in sides['columnList']], [('new_name', 1)])
+        group_by = {one['outcome']: one for one in sides['groupList']}
+        found = group_by['ambiguous']
+        self.assertEqual((found['targetCount'], len(found['targetList']), found['source']['keyBy']['k0']['state']), (2, 2, 'value'))
+        cid = sides['columnList'][0]['id']
+        self.assertEqual(sorted(target['cellBy'][cid]['state'] for target in found['targetList']), sorted(['differ', 'same' if by_id[twice['new_propertymasterid'].lower()]['outcome'] == 'same' else 'differ']))
+        self.assertEqual((group_by['failed']['cause'], group_by['failed']['source']['keyBy']['k0']['state'], group_by['failed']['targetList']), ('key-empty', 'empty', []))
 
     def test_rows_found_by_an_expression_are_one_row_or_said_why(self):
         """how a row is found is a query answering one row of the target: pairs of columns joined by and,

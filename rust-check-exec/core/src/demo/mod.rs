@@ -25,8 +25,17 @@
 //!               demonstration, and its temporary folders there now
 //! demo/clean    its temporary folders removed, this window's and those other windows left, but the one
 //!               in use                                                         → { removedList, keptList, demo }
+//! demo/config-sample { path }   a config folder whose databases are the demonstration's, written into a
+//!               folder that holds none (config.yaml, the example plan, an example of real connections
+//!               to copy from: sample/)                                         → { path, fileList }
 //! (the window ending: its own folder removed, exit below, through Api::exit)
 //! ```
+//!
+//! **A config folder may say its databases are the demonstration's** (`connection: demonstration`,
+//! src/config.rs): its plan is then the example plan, opened from the folder by the core at launch, and
+//! the page starts the demonstration as ever (demo/start), which then keeps that plan and adds the two
+//! connections by files of their own in its temporary folder (the plan file there carries none). The
+//! setup stays fixed by the folder: demo/leave is refused.
 mod data;
 mod pack;
 mod server;
@@ -36,7 +45,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::api::Api;
-use crate::error::{CODE_OK, Error, Result, conflict, external, not_found};
+use crate::error::{CODE_OK, Error, Result, conflict, external, invalid, not_found};
 use crate::value::{list_at, text_at};
 
 pub use pack::PLAN_ID;
@@ -50,12 +59,12 @@ struct Started {
 static STARTED: Mutex<Option<Started>> = Mutex::new(None);
 
 pub fn call(api: &Api, name: &str, param: &Value) -> Result<Value> {
-    let _ = param;
     match name {
         "demo/start" => start(api),
         "demo/leave" => leave(api),
         "demo/state" => Ok(state()),
         "demo/clean" => clean(api),
+        "demo/config-sample" => config_sample(param),
         other => Err(not_found(format!("no api {other}"))),
     }
 }
@@ -177,21 +186,71 @@ fn start(api: &Api) -> Result<Value> {
     if setup["isRunOpen"] == json!(true) {
         return Err(conflict("a run is open: close it first"));
     }
-    let (_, path) = started()?;
+    // a config folder saying its databases are the demonstration's: its plan is kept (the example plan,
+    // opened from the folder), and only the connections are set up
+    let is_of_config = text_at(&setup["config"], "connection") == crate::config::CONNECTION_DEMONSTRATION;
+    if is_of_config && text_at(&setup["plan"]["chosen"], "id") != PLAN_ID {
+        return Err(conflict(format!("the config folder names another plan than the demonstration's ({PLAN_ID}): its simulated databases hold only what the example plan checks")));
+    }
+    let (port, path) = started()?;
     // the setup is the demonstration's: whatever was set before gives way to it
     for id in id_list_of(&setup) {
         ask(api, "connection/remove", json!({ "id": id }))?;
     }
-    ask(api, "plan/open", json!({ "path": path.to_string_lossy() }))?;
+    if !is_of_config {
+        ask(api, "plan/open", json!({ "path": path.to_string_lossy() }))?;
+    }
     let mut setup = Value::Null;
     for (side, key) in [("source", pack::CONNECTION_LEGACY), ("target", pack::CONNECTION_CLOUD)] {
         let before = id_list_of(&ask(api, "setup/get", json!({}))?);
-        setup = ask(api, "connection/add", json!({ "side": side, "carried": key }))?;
+        setup = if is_of_config {
+            // the plan file of the config folder carries no connection: each a file beside the pack
+            let file = path.with_file_name(format!("{key}.yaml"));
+            crate::output::file_write(&file, pack::connection_text(key, port)?.as_bytes())?;
+            ask(api, "connection/add", json!({ "side": side, "path": file.to_string_lossy() }))?
+        } else {
+            ask(api, "connection/add", json!({ "side": side, "carried": key }))?
+        };
         if let Some(id) = id_list_of(&setup).into_iter().find(|id| !before.contains(id)) {
             setup = ask(api, "connection/test", json!({ "id": id }))?;
         }
     }
     Ok(json!({ "setup": setup, "demo": state() }))
+}
+
+// ---------- a config folder of the demonstration
+
+/// the files of the sample (sample/), each by its path inside the folder written
+const SAMPLE_TEXT_LIST: [(&str, &str); 4] = [
+    (crate::config::FILE_NAME, include_str!("sample/config.yaml")),
+    ("example-real/config.yaml", include_str!("sample/example-real-config.yaml")),
+    ("example-real/source-legacy.yaml", include_str!("sample/example-real-source-legacy.yaml")),
+    ("example-real/target-cloud.yaml", include_str!("sample/example-real-target-cloud.yaml")),
+];
+/// the example plan in the sample, as its config.yaml names it
+pub const SAMPLE_PACK_NAME: &str = "demo-check-plan.zip";
+
+/// A config folder whose databases are the demonstration's, written into a folder holding none (the
+/// command line's `chkexec config-sample DIR`; the build writes one beside the delivered exe): it runs
+/// anywhere, and shows the mode as a real folder would. The same bytes every time
+fn config_sample(param: &Value) -> Result<Value> {
+    let said = param.get("path").and_then(Value::as_str).unwrap_or("").trim();
+    if said.is_empty() {
+        return Err(invalid("path is not said"));
+    }
+    let dir = PathBuf::from(said);
+    if !dir.is_absolute() {
+        return Err(invalid("the folder is said by its whole path"));
+    }
+    if dir.join(crate::config::FILE_NAME).exists() {
+        return Err(conflict(format!("{} holds a {} already: the sample is written into a folder that has none, and nothing of a folder is replaced", dir.display(), crate::config::FILE_NAME)));
+    }
+    let mut file_list = vec![(SAMPLE_PACK_NAME.to_string(), pack::plan_pack_bytes()?)];
+    file_list.extend(SAMPLE_TEXT_LIST.iter().map(|(name, text)| (name.to_string(), text.as_bytes().to_vec())));
+    for (name, bytes) in &file_list {
+        crate::output::file_write(&dir.join(name), bytes)?;
+    }
+    Ok(json!({ "path": dir.to_string_lossy(), "fileList": file_list.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>() }))
 }
 
 fn leave(api: &Api) -> Result<Value> {
@@ -221,10 +280,30 @@ mod tests {
     use super::*;
     use crate::output::{id_new, manifest_read, yaml_file_read};
 
+    /// the tests of the demonstration share its Web API and its temporary folder (of this process): one at a time
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// an action run to its end by the apis
+    fn action_run(api: &Api, order: u64) -> Value {
+        ask(api, "run/action/start", json!({ "order": order })).unwrap();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            let run = ask(api, "run/state", json!({})).unwrap();
+            if run["going"].is_null() {
+                return run;
+            }
+        }
+    }
+
     /// The whole of the tool, run by its apis against the simulated databases: every action finds
     /// what the databases were made to hold, and the page failed once makes its batch tried again
     #[test]
     fn the_demonstration_finds_what_was_put_in_it() {
+        let _serial = serial();
         let api = Api::new();
         let started = ask(&api, "demo/start", json!({})).unwrap();
         let connection_list = list_at(&started["setup"], "connectionList");
@@ -269,6 +348,42 @@ mod tests {
         let result = yaml_file_read(&out.join(&folder).join("result.yaml")).unwrap();
         assert!(list_at(&result, "batchList").iter().any(|batch| list_at(batch, "attemptList").len() == 2), "no batch was tried again");
 
+        // one row of an action whole (rust-common/check row.rs): read again now through the connections of the run,
+        // every column of each table, each pair judged again, as when it was checked (nothing changed since)
+        let mut outcome_seen: Vec<String> = Vec::new();
+        let mut first_row: Option<(u64, String)> = None;
+        for (place, said) in list_at(&manifest, "actionList").iter().enumerate() {
+            let order = place as u64 + 1;
+            let rows = ask(&api, "run/rows", json!({ "order": order, "limit": 200 })).unwrap();
+            let mut seen: Vec<String> = Vec::new();
+            for line in list_at(&rows, "rowList") {
+                let outcome = text_at(line, "outcome").to_string();
+                if seen.contains(&outcome) {
+                    continue;
+                }
+                seen.push(outcome.clone());
+                let got = ask(&api, "run/row", json!({ "order": order, "row": text_at(line, "id") })).unwrap();
+                assert_eq!((got["isRead"].as_bool(), &got["row"]["outcome"], got["isChanged"].as_bool()), (Some(true), &json!(outcome), Some(false)), "{} {got}", text_at(said, "id"));
+                assert!(list_at(&got["source"], "columnList").len() > 1 && got["sourceRow"]["valueBy"].as_object().is_some_and(|row| row.len() > 1), "{got}");
+                assert_eq!(text_at(&list_at(&got, "pairList")[0], "kind"), "identify");
+                if outcome != "ambiguous" && !got["now"].is_null() {
+                    assert_eq!(got["now"]["outcome"], json!(outcome), "{got}");
+                }
+                first_row.get_or_insert((order, text_at(line, "id").to_string()));
+                outcome_seen.push(outcome);
+            }
+        }
+        for outcome in ["different", "missing", "ambiguous", "failed"] {
+            assert!(outcome_seen.iter().any(|one| one == outcome), "no row {outcome} was read whole");
+        }
+        assert!(ask(&api, "run/row", json!({ "order": 1, "row": "nothing" })).is_err());
+        // a folder examined reaches no database: what its run recorded, and why
+        let (order, row) = first_row.unwrap();
+        ask(&api, "examine/open", json!({ "path": out.to_string_lossy() })).unwrap();
+        let examined = ask(&api, "examine/row", json!({ "order": order, "row": row })).unwrap();
+        assert_eq!((examined["isRead"].as_bool(), text_at(&examined, "readWhy")), (Some(false), crate::row::WHY_EXAMINED));
+        ask(&api, "examine/close", json!({})).unwrap();
+
         // left: the setup as before the demonstration, its temporary folder removed
         ask(&api, "run/close", json!({})).unwrap();
         let own = own_folder().unwrap();
@@ -289,5 +404,61 @@ mod tests {
         ask(&api, "demo/leave", json!({})).unwrap();
         api.exit();
         std::fs::remove_dir_all(&out).ok();
+    }
+
+    /// A config folder of the demonstration (demo/config-sample) fixes the setup: its plan opened from
+    /// the folder, the demonstration adding the connections as the page asks it, every change refused
+    /// saying the folder, and each Start a new folder of it named by its time
+    #[test]
+    fn a_config_folder_of_the_demonstration_runs_each_start_into_a_folder_of_its_time() {
+        let _serial = serial();
+        let dir = std::env::temp_dir().join(format!("chkexec-test-demo-config-{}", id_new()));
+        let written = ask(&Api::new(), "demo/config-sample", json!({ "path": dir.to_string_lossy() })).unwrap();
+        assert_eq!(list_at(&written, "fileList").len(), 5);
+        // never written over a folder holding a config already
+        assert_eq!(Api::new().call("demo/config-sample", &json!({ "path": dir.to_string_lossy() }))["code"], json!(crate::error::CODE_CONFLICT));
+
+        let api = Api::new();
+        api.config_load(crate::config::launch_find(Some(&dir)));
+        let setup = ask(&api, "setup/get", json!({})).unwrap();
+        assert_eq!((text_at(&setup["config"], "state"), text_at(&setup["config"], "connection")), ("fixed", "demonstration"), "{:?}", setup["config"]);
+        assert_eq!(text_at(&setup["plan"]["chosen"], "id"), PLAN_ID);
+        assert_eq!(text_at(&setup["plan"]["file"], "path"), dir.join(SAMPLE_PACK_NAME).to_string_lossy());
+        // what the folder fixes is refused, saying the folder
+        for (name, param) in [
+            ("plan/open", json!({ "path": dir.join(SAMPLE_PACK_NAME).to_string_lossy() })),
+            ("plan/close", json!({})),
+            ("connection/add", json!({ "side": "source", "path": dir.join("example-real/source-legacy.yaml").to_string_lossy() })),
+            ("demo/leave", json!({})),
+        ] {
+            let answer = api.call(name, &param);
+            assert_eq!(answer["code"], json!(crate::error::CODE_REFUSED), "{name}: {answer}");
+            assert!(text_at(&answer, "message").contains(&*dir.to_string_lossy()), "{name}: {answer}");
+        }
+        // the demonstration sets the connections up, as the page asks it; the plan stays the folder's
+        let started = ask(&api, "demo/start", json!({})).unwrap();
+        let connection_list = list_at(&started["setup"], "connectionList");
+        assert_eq!(connection_list.len(), 2);
+        assert!(connection_list.iter().all(|one| one["who"].is_object()), "{connection_list:?}");
+        assert_eq!(text_at(&started["setup"]["plan"]["file"], "path"), dir.join(SAMPLE_PACK_NAME).to_string_lossy());
+        assert_eq!(api.call("connection/remove", &json!({ "id": text_at(&connection_list[0], "id") }))["code"], json!(crate::error::CODE_REFUSED));
+        assert_eq!(api.call("run/start", &json!({ "outDir": std::env::temp_dir().join("elsewhere").to_string_lossy() }))["code"], json!(crate::error::CODE_REFUSED));
+
+        // each Start: a new folder of the config folder, named by its local time and its zone
+        let name_form = regex::Regex::new(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}[+-]\d{2}(\d{2})?(_\d+)?$").unwrap();
+        let mut folder_list = Vec::new();
+        for _ in 0..2 {
+            let run = ask(&api, "run/start", json!({})).unwrap();
+            let out = PathBuf::from(text_at(&run, "outDir"));
+            assert_eq!(out.parent(), Some(dir.as_path()));
+            assert!(name_form.is_match(&out.file_name().unwrap().to_string_lossy()), "{}", out.display());
+            let run = action_run(&api, 1);
+            assert_eq!(text_at(&run["actionList"][0], "state"), "done", "{:?}", run["actionList"][0]);
+            assert!(out.join("check-exec.yaml").is_file());
+            ask(&api, "run/close", json!({})).unwrap();
+            folder_list.push(out);
+        }
+        assert_ne!(folder_list[0], folder_list[1], "two runs met in one folder");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

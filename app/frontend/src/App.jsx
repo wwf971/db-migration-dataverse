@@ -14,6 +14,7 @@ import Typography from '@mui/material/Typography';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import { ActionButton, Page } from '@wwf971/react-comp-misc/mui';
 import { PanelSplit } from '@wwf971/react-comp-misc/mui/PanelSplit.jsx';
+import { ModeRail } from './view/ModeRail.jsx';
 import { store } from './store.js';
 import { uiState } from './ui-state.js';
 import { target } from './target.js';
@@ -153,9 +154,12 @@ export const App = observer(function App() {
     <Box key={language.code} sx={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
       <Cover />
       <Header />
-      {/* the side panel and the page: the edge between them is dragged while the panel stands beside the page */}
+      {/* the modes at the left edge (an executable holding more than one), then the side panel and the page: the
+          edge between those two is dragged while the panel stands beside the page */}
+      <Box sx={{ flex: 1, minHeight: 0, display: 'flex' }}>
+      <ModeRail />
       <PanelSplit direction="row" sizeOf="first" size={uiState.get('side.width')} sizeMin={SIDE_WIDTH_MIN} sizeMax={720} otherMin={420} sizeDefault={uiState.defaultOf('side.width')}
-        isResizable={store.isSideShown && !store.isNarrow} onSizeChange={(width) => uiState.set('side.width', width)} label="Width of the side panel" sx={{ flex: 1 }}
+        isResizable={store.isSideShown && !store.isNarrow} onSizeChange={(width) => uiState.set('side.width', width)} label="Width of the side panel" sx={{ flex: 1, minWidth: 0 }}
         first={<Side />}
         second={(
           // the page, under the bar of the file it is of when its resource was opened as External
@@ -165,6 +169,7 @@ export const App = observer(function App() {
             <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}><Content /></Box>
           </Box>
         )} />
+      </Box>
       <MessagePanel />
       <DialogHost />
       {/* a C# program shown in a window of its own, whatever page the main window shows */}

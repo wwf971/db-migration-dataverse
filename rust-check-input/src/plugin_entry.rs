@@ -11,7 +11,7 @@ use dmt_base::yaml_dump::yaml_dump;
 use dmt_core::pack_entry::{Carried, TYPE_PLUGIN};
 use dmt_core::project::Project;
 
-use crate::plugin::{HOST_ID, PluginInstance, instance_of_plugin, item_put, item_state, item_take};
+use crate::plugin::{HOST_ID, PluginInstance, host_find, instance_of_plugin, item_put, item_state, item_take};
 
 const PLUGIN_FOLDER: &str = "plugin";
 
@@ -31,7 +31,7 @@ pub fn plugin_file_name(kind: &str, rid: &str) -> Result<String> {
 /// A thing of a plugin of the tool as the text of its file, under the name given: (file, name, bytes)
 pub fn plugin_file_build(project: &Project, kind: &str, rid: &str, name: &str) -> Result<(String, String, Vec<u8>)> {
     let (plugin, what) = plugin_kind_split(kind)?;
-    let mut data = item_take(&instance_of_plugin(project, &plugin)?, &what, rid)?;
+    let mut data = item_take(&instance_of_plugin(project, HOST_ID, &plugin)?, &what, rid)?;
     if !name.trim().is_empty() {
         data["name"] = json!(name.trim());
     }
@@ -41,10 +41,10 @@ pub fn plugin_file_build(project: &Project, kind: &str, rid: &str, name: &str) -
 
 /// the instance of a plugin the tools hold (of several, the one holding plugins), or why they hold none
 fn plugin_instance(project: &Project, plugin: &str, tools: Option<&[String]>) -> std::result::Result<PluginInstance, String> {
-    if !tools.unwrap_or(&[]).iter().any(|one| one == HOST_ID) {
+    let Some(host) = tools.unwrap_or(&[]).iter().find(|one| host_find(one).is_some()) else {
         return Err("this tool holds no plugin".into());
-    }
-    let instance = instance_of_plugin(project, plugin).map_err(|error| error.message.clone())?;
+    };
+    let instance = instance_of_plugin(project, host, plugin).map_err(|error| error.message.clone())?;
     if instance.plugin().is_none() {
         return Err(format!("the plugin {plugin} is not of this build"));
     }

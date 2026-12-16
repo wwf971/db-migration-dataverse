@@ -52,8 +52,8 @@ import { language, t } from '../i18n.js';
 import { checkExecNew, checkPlanNew } from './check-act.js';
 import { ScopeSection } from '../scope/ScopeSection.jsx';
 import { concernCountText, concernScopeText } from '../scope/scope-data.js';
-import { ruleCardOf } from './CheckRuleCard.jsx';
-import { actionParamListOf, actionShownSetOf, paramTableCountText, sideOf, sideText } from './check-data.js';
+import { columnCardOf, ruleCardOf } from './CheckRuleCard.jsx';
+import { actionParamListOf, actionShownSetOf, paramTableCountText, sideOf, sideText, paramShown } from './check-data.js';
 import { PlanTableSection } from './CheckPlanTable.jsx';
 import { ACTION_KIND_LABEL, COMPARE_LIST, RULE_FROM_LABEL, actionListFind, filterShownOf, identifyText, planRunWhy, sourceRowsShownOf, versionText } from './check-data.js';
 
@@ -170,7 +170,7 @@ const ParamCard = observer(function ParamCard({ plan, param, reload }) {
     <Card><CardContent>
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.75, minHeight: 32 }}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-          <Chip size="small" label={param.id} sx={{ height: 20, fontWeight: 600 }} />
+          <Chip size="small" label={paramShown(param.id, t)} sx={{ height: 20, fontWeight: 600 }} />
           <Typography variant="subtitle2" noWrap>{t(isDatabase ? 'Database' : 'Migration plan')}</Typography>
         </Stack>
         <Stack direction="row" spacing={0.5}>
@@ -251,7 +251,7 @@ export const ParamScopeChip = observer(function ParamScopeChip({ viewKey, param,
   const key = ref ? JSON.stringify([ref, selected ? selected.logicalList?.length ?? -1 : 'reading', selected?.error ?? '']) : '';
   useEffect(() => { if (!ref || selected) onSelected(param.id, ref ? selected : null); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <ScopeViewChip type="table" label={t('Tables of {param}', { param: param.id })} holderList={holderList} value={ref} isLoading={isLoading} selected={selected}
+    <ScopeViewChip type="table" label={t('Tables of {param}', { param: paramShown(param.id, t) })} holderList={holderList} value={ref} isLoading={isLoading} selected={selected}
       countText={countTextOf ? countTextOf(selected) : paramTableCountText(actionList, param.id, selected)} onChange={(next) => uiState.set(SCOPE_VIEW_ENTRY, scopeViewWrite(uiState.get(SCOPE_VIEW_ENTRY), view, next))} />
   );
 });
@@ -324,6 +324,8 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
     execNew: () => (dataRef.current ? planRun(dataRef.current, load) : checkExecNew(id)),
     // the card of a line of an action edited in its scene: how its column is compared
     ruleCard: ruleCardOf,
+    // the card of a card of the scene of a column, in its edit: the fields of what it stands for
+    columnCard: columnCardOf,
     // what a parameter may name: of the data folder of the plan (an example relates only to its instance)
     listOf: (kind) => store.listShown(store.listOfFolder(kind === 'database' ? store.databaseList : store.planList, store.folderOf(store.checkPlanList.find((one) => one.id === id))))
       .map((one) => ({ id: one.id, name: one.name, isExample: one.isExample })),
@@ -409,20 +411,9 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
       </Page>
     );
   }
-  // the details: its sections; the scenes are the overview's
+  // the details: its sections, its actions first (the user, 2026-12-16), then what they stand on; the scenes are the overview's
   return (
     <Page {...pageProp}>
-      <Section title={t('Parameters')}
-        lead={t('What the plan is given: the database instances its actions name tables of, each with the connection it is reached through when the plan runs; and, when wanted, migration plans whose table maps and option set mappings the actions take their rules from. A table and an option set are those of concern of their database: its active reading, narrowed by the scopes the parameter names.')}
-        action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('check-plan-param', { id })}>Add a parameter…</ActionButton>}>
-        {data.paramList.length === 0 ? <Empty>{t('No parameter yet: give the plan the database to read from and the database to look into (the same one may be both).')}</Empty> : (
-          <CardColumns minWidth={340}>
-            {data.paramList.map((param) => <ParamCard key={param.id} plan={data} param={param} reload={load} />)}
-          </CardColumns>
-        )}
-      </Section>
-      <PlanTableSection plan={data} />
-      <DependSection plan={data} reload={load} />
       <Section title={t('Actions')} lead={t('One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. A row opens it; its round mark chooses it, to be removed from here. They run in batches, cut when a table is about to be checked.')}
         action={<ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} disabledWhy={noDatabaseWhy} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>}>
         {/* found by a name or a table of either side: the order they run in is kept */}
@@ -445,7 +436,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
                   slotProps={{ input: { 'aria-label': t('Choose {name}', { name: actionNameOf(row) }) } }} sx={{ p: 0.25, my: -0.5 }} />) },
               { key: 'table', title: 'Source table → target table', render: (row) => (
                 <TwoLine main={`${sideText(row, 'source')} → ${sideText(row, 'target')}`}
-                  sub={`${sideOf(row, 'source').param}.${sideOf(row, 'source').table} → ${sideOf(row, 'target').param}.${sideOf(row, 'target').table}`} />) },
+                  sub={`${paramShown(sideOf(row, 'source').param, t)}.${sideOf(row, 'source').table} → ${paramShown(sideOf(row, 'target').param, t)}.${sideOf(row, 'target').table}`} />) },
               { key: 'kind', title: 'Check', isNoWrap: true, render: (row) => (
                 <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                   <span>{t(ACTION_KIND_LABEL[row.kind] ?? row.kind)}</span>
@@ -465,6 +456,17 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
             ]} />
         </Box>
       </Section>
+      <Section title={t('Parameters')}
+        lead={t('What the plan is given: the database instances its actions name tables of, each with the connection it is reached through when the plan runs; and, when wanted, migration plans whose table maps and option set mappings the actions take their rules from. A table and an option set are those of concern of their database: its active reading, narrowed by the scopes the parameter names.')}
+        action={<ActionButton icon={<AddOutlined />} onClick={() => store.dialogOpen('check-plan-param', { id })}>Add a parameter…</ActionButton>}>
+        {data.paramList.length === 0 ? <Empty>{t('No parameter yet: give the plan the database to read from and the database to look into (the same one may be both).')}</Empty> : (
+          <CardColumns minWidth={340}>
+            {data.paramList.map((param) => <ParamCard key={param.id} plan={data} param={param} reload={load} />)}
+          </CardColumns>
+        )}
+      </Section>
+      <PlanTableSection plan={data} />
+      <DependSection plan={data} reload={load} />
       <ScopeSection holder={id} title="Scopes of the plan"
         lead={t('Sets of tables and of option sets kept with the plan: a database parameter takes its tables or option sets of concern from one of these, or from a scope of its database (Parameters › Change…). The same scope may serve both sides: each side keeps what it finds of it.')} />
       <Section title={t('Option set mappings')} lead={t('Option set mappings of the plan itself: an option set of one database parameter written as one of another, value to value. A column of an option set is compared through one of these, through a mapping of a migration plan given to the plan, or through a mapping of its own.')}

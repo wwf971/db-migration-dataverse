@@ -10,6 +10,7 @@
 //! adopt_set(fn)           the canvas of a database's option sets, made once from their list (rust-migration)
 //! rebuild_set(fn)         what the entry keeps of a database made again from its items, after a file placed them
 //! after_write_set(fn)     after a call that wrote: the temp files of the files opened as External
+//! plugin_graph_set(fn)    the plugins a tool holds (rust-check-input's mechanism) as nodes of its graph
 //! ```
 
 use serde_json::Value;
@@ -35,6 +36,8 @@ pub type AdoptFn = fn(&mut Store, &str) -> Result<()>;
 pub type RebuildFn = fn(&mut Store, &str) -> Result<()>;
 /// after a call that wrote, of a workspace (its root)
 pub type AfterWriteFn = fn(&std::path::Path);
+/// the plugins a tool (a host: its id) holds, as nodes and edges of its graph: (nodeList, edgeList)
+pub type PluginGraphFn = fn(&Store, &str) -> Result<(Vec<Value>, Vec<Value>)>;
 
 #[derive(Clone, Copy)]
 pub struct ActionBind {
@@ -48,9 +51,10 @@ struct Hook {
     adopt: Option<AdoptFn>,
     rebuild: Option<RebuildFn>,
     after_write: Option<AfterWriteFn>,
+    plugin_graph: Option<PluginGraphFn>,
 }
 
-static HOOK: RwLock<Hook> = RwLock::new(Hook { rename: Vec::new(), action: Vec::new(), adopt: None, rebuild: None, after_write: None });
+static HOOK: RwLock<Hook> = RwLock::new(Hook { rename: Vec::new(), action: Vec::new(), adopt: None, rebuild: None, after_write: None, plugin_graph: None });
 
 fn hook_read() -> std::sync::RwLockReadGuard<'static, Hook> {
     HOOK.read().unwrap_or_else(|poison| poison.into_inner())
@@ -104,4 +108,12 @@ pub fn after_write_set(after: AfterWriteFn) {
 
 pub fn after_write_of() -> Option<AfterWriteFn> {
     hook_read().after_write
+}
+
+pub fn plugin_graph_set(graph: PluginGraphFn) {
+    hook_write().plugin_graph = Some(graph);
+}
+
+pub fn plugin_graph_of() -> Option<PluginGraphFn> {
+    hook_read().plugin_graph
 }

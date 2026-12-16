@@ -257,6 +257,31 @@ pub struct ActionSpec {
 }
 
 impl ActionSpec {
+    /// how a row finds its row, as the plan says it, each pair of columns with the display names of its two
+    /// columns (sourceName, targetName) where the tables say them: what a person reads of it (the rows side
+    /// by side name the columns of the key so)
+    fn identify_named(&self) -> Value {
+        let named = |pair: &Value| -> Value {
+            let mut out = pair.as_object().cloned().unwrap_or_default();
+            for (side, table) in [("source", &self.source), ("target", &self.target)] {
+                if let Some(name) = pair.get(side).and_then(Value::as_str).and_then(|logical| table.column(logical)).map(|column| column.name.clone()).filter(|name| !name.is_empty()) {
+                    out.insert(format!("{side}Name"), json!(name));
+                }
+            }
+            Value::Object(out)
+        };
+        let mut out = self.identify_said.clone();
+        if let Some(list) = out.get_mut("columnList").and_then(Value::as_array_mut) {
+            for pair in list.iter_mut() {
+                *pair = named(pair);
+            }
+        }
+        if let Some(tree) = out.get("expression").cloned() {
+            out["expression"] = dmt_logic::map(&tree, &mut |leaf: &Value| named(leaf));
+        }
+        out
+    }
+
     pub fn is_count(&self) -> bool {
         self.kind == CHECK_ROW_COUNT
     }
@@ -267,7 +292,7 @@ impl ActionSpec {
             "order": self.order, "id": self.id, "name": self.name, "kind": self.kind, "hash": self.hash,
             "source": { "table": self.source.logical, "tableName": self.source.label() },
             "target": { "table": self.target.logical, "tableName": self.target.label() },
-            "identify": self.identify_said,
+            "identify": self.identify_named(),
             "rowSetCount": self.row_set.as_ref().map(Vec::len),
             "filter": self.filter, "filterText": self.filter_text,
             "targetFilter": self.target_filter, "targetFilterText": self.target_filter_text,

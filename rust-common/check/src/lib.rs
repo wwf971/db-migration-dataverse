@@ -10,9 +10,13 @@
 //! plan      a plan file (a pack, a versioned plan) read; a plan chosen, its hash
 //! compile   a plan compiled: tables, column rules, how a row finds its row, the actions
 //! action    one action run: rows read in pages, compared, what was found
+//! sides     the rows of an action that are not the same, side by side
+//! row       one row of an action whole: read again, every column, each pair judged again
 //! ```
 
 pub mod action;
 pub mod compile;
 pub mod format;
 pub mod plan;
+pub mod row;
+pub mod sides;

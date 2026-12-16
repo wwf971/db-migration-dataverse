@@ -2,24 +2,39 @@
 // tables, as database.table with the logical name light), how its rows are found and which are checked,
 // its result; then its rows, the main of it: a table of every row (the id of its row of the source, of
 // the target when it differs, its outcome, what differs column by column or why), chosen by outcome with
-// small filters, several at once. The same wherever a receipt is shown: an action tried from its plan
-// (nothing kept), an action of an execution or of a report, one batch of it.
+// small filters, several at once; as a list, or side by side (the rows that are not the same: the row of
+// the source at the left, the rows of the target it found at the right, only the columns something is
+// wrong in, shared/PairedTables.jsx: doc/chk_impl_ui.md#side-by-side, uiState check-receipt.rowView). The same wherever a receipt
+// is shown: an action tried from its plan (nothing kept), an action of an execution or of a report, one
+// batch of it.
 //
-//   <ReceiptView receipt rowLoad? batch? />
-//     rowLoad(outcomeList)   the rows of those outcomes ([]: every row), read from the run folder
-//                            ({ outcomeList, total, countByOutcome }); absent, the first rows of each
-//                            outcome the receipt itself carries (a trial, a report written without the
-//                            execution)
+//   <ReceiptView receipt rowLoad? rowRead? batch? />
+//     rowLoad(outcomeList, more?)   the rows of those outcomes ([]: every row), read from the run folder
+//                            ({ outcomeList, total, countByOutcome }); more: { isSideBySide, limit, offset }
+//                            (sideBySide: what the backend answers of them side by side); absent, the
+//                            first rows of each outcome the receipt itself carries (a trial, a report
+//                            written without the execution), as a list alone
+//     rowRead(rowId)         one row whole (check/exec/row, check/report/row): a click on a row of the list, or on a
+//                            group of the rows side by side, opens it (CheckRowDialog.jsx); absent, nothing opens
 //     batch                  the index of one batch: its rows alone, its counts
 //   <TablePair source target />   the two tables an action compares
 //   <RowTable rowList total isBatchShown isTargetShown />   rows of a check, each with what differs or why
 import { useEffect, useMemo, useState } from 'react';
+import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import ViewListOutlined from '@mui/icons-material/ViewListOutlined';
+import VerticalSplitOutlined from '@mui/icons-material/VerticalSplitOutlined';
 import { DataTable, Empty, FilterChipSet, KeyValue, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
+import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
+import { PagerBar } from '@wwf971/react-comp-misc/mui/PagerBar.jsx';
 import { t } from '../i18n.js';
+import { PairedTables } from '../shared/PairedTables.jsx';
+import { uiState } from '../ui-state.js';
+import { sidesTablesOf } from './check-sides.js';
+import { CheckRowDialog } from './CheckRowDialog.jsx';
 import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, OUTCOME_SHORT, OUTCOME_WHAT, diffLineList, filterShownOf, identifyText, notJudgedOf, sourceRowsShownOf, outcomeDetailText } from './check-data.js';
 
 const filterShown = (filter, text) => filterShownOf(filter, text, t);
@@ -92,13 +107,13 @@ function DiffList({ diff }) {
 // rows of a check: the id of its row of the source, of its row of the target (isTargetShown: rows found
 // by a key, whose row of the target has another id), its outcome, its batch (isBatchShown), what differs
 // or why
-export function RowTable({ rowList, total, isBatchShown = true, isTargetShown = false, empty }) {
+export function RowTable({ rowList, total, isBatchShown = true, isTargetShown = false, empty, onRowClick }) {
   if (!rowList) return <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography>;
   if (rowList.length === 0) return <Empty>{t(empty ?? 'No row of the outcomes chosen.')}</Empty>;
   const cell = (text) => <Typography component="span" sx={{ fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>{text}</Typography>;
   return (
     <Box>
-      <DataTable rowList={rowList} rowKey={(row) => `${row.batch}:${row.id}`} tableId="check-row"
+      <DataTable rowList={rowList} rowKey={(row) => `${row.batch}:${row.id}`} tableId="check-row" onRowClick={onRowClick}
         columnList={[
           { key: 'id', title: 'Row of the source', isNoWrap: true, render: (row) => cell(row.id) },
           ...(isTargetShown ? [{ key: 'targetId', title: 'Row of the target', isNoWrap: true, render: (row) => (row.targetId ? cell(row.targetId) : (row.targetIdList ?? []).length ? cell(t('{count} rows', { count: row.targetIdList.length })) : cell('–')) }] : []),
@@ -115,13 +130,58 @@ export function RowTable({ rowList, total, isBatchShown = true, isTargetShown = 
 // the outcomes listed at first: those of a problem there are rows of, else every row
 const chosenFirst = (count) => OUTCOME_PROBLEM_LIST.filter((key) => Number(count?.[key] || 0) > 0);
 
-export function ReceiptView({ receipt, rowLoad, batch = null }) {
+// how the rows are shown (uiState check-receipt.rowView): a list of every row chosen, or those that are not
+// the same side by side; side by side needs the rows kept by an execution
+const rowViewListOf = (isKept) => [
+  { value: 'list', label: 'List', icon: ViewListOutlined, tip: 'Every row of the outcomes chosen, one a row' },
+  { value: 'sides', label: 'Side by side', icon: VerticalSplitOutlined, tip: 'The rows that are not the same: the source at the left, the rows of the target it found at the right, only the columns something is wrong in',
+    disabledWhy: isKept ? undefined : 'Only an execution keeps every row: an action tried, or a report written without its execution, lists the first rows of each outcome' },
+];
+
+// the rows that are not the same of the outcomes chosen, side by side, a page at a time
+const RowSides = observer(function RowSides({ rowLoad, chosenList, reloadKey, openId, onOpen }) {
+  const outcomeList = chosenList.length ? chosenList.filter((one) => OUTCOME_PROBLEM_LIST.includes(one)) : OUTCOME_PROBLEM_LIST;
+  const isSameChosen = chosenList.includes('same');
+  const [page, setPage] = useState({ offset: 0, limit: 50 });
+  const [loaded, setLoaded] = useState(null);
+  const outcomeKey = outcomeList.join(',');
+  useEffect(() => { setPage((before) => ({ ...before, offset: 0 })); }, [outcomeKey, reloadKey]);
+  useEffect(() => {
+    let isCurrent = true;
+    setLoaded(null);
+    if (!outcomeList.length) { setLoaded({ outcomeList: [], total: 0, sideBySide: null }); return undefined; }
+    rowLoad(outcomeList, { isSideBySide: true, limit: page.limit, offset: page.offset })
+      .then((out) => { if (isCurrent) setLoaded(out); })
+      .catch((error) => { if (isCurrent) setLoaded({ error: error.message }); });
+    return () => { isCurrent = false; };
+  }, [outcomeKey, reloadKey, page.offset, page.limit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tables = loaded?.sideBySide ? sidesTablesOf(loaded.sideBySide, t) : null;
+  return (
+    <Stack spacing={1}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+        <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 240 }}>
+          {t('Red: a value that differs (what it became after its steps under it). Amber: a value a step refused, a record not there. ＝: the same.')}
+          {isSameChosen ? ` ${t('The rows that are the same are not shown side by side.')}` : ''}
+        </Typography>
+        <PagerBar offset={page.offset} limit={page.limit} total={loaded?.total ?? null} isBusy={!loaded} limitList={[20, 50, 100]} onChange={setPage} label={t('Rows that are not the same')} />
+      </Box>
+      {loaded?.error && <Typography variant="body2" color="error.main">{loaded.error}</Typography>}
+      {!loaded ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography>
+        : tables?.groupList.length ? <PairedTables {...tables} chosenId={openId} onGroupClick={onOpen ? (group) => onOpen(group.id) : undefined} /> : <Empty>{t('No row of the outcomes chosen.')}</Empty>}
+    </Stack>
+  );
+});
+
+// an observer: the way its rows are shown is remembered (uiState) and followed here
+export const ReceiptView = observer(function ReceiptView({ receipt, rowLoad, rowRead, batch = null }) {
   const isCount = receipt.kind === 'row-count';
   const batchOne = batch === null || batch === undefined ? null : (receipt.batchList ?? []).find((one) => one.index === Number(batch)) ?? { index: Number(batch), state: 'pending' };
   // the counts of the rows shown: of the batch, else of the action
   const count = batchOne ? batchOne.count ?? null : receipt.count;
   const [chosenList, setChosenList] = useState(() => chosenFirst(count));
   const [loaded, setLoaded] = useState(null);
+  // the row opened whole (a click on a row of the list or on a group side by side)
+  const [openId, setOpenId] = useState(null);
   const key = `${receipt.action?.id}:${batch}:${receipt.state}:${JSON.stringify(count)}`;
   useEffect(() => {
     if (isCount) return undefined;
@@ -139,6 +199,7 @@ export function ReceiptView({ receipt, rowLoad, batch = null }) {
     return () => { isCurrent = false; };
   }, [chosenList, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const countOf = (outcome) => count?.[outcome] ?? loaded?.countByOutcome?.[outcome] ?? 0;
+  const rowView = rowLoad ? uiState.get('check-receipt.rowView') : 'list';
   const batchDone = (receipt.batchList ?? []).filter((one) => one.state === 'done').length;
   // the row of the target is said when rows are found by a key, or when one of them has another id
   const isTargetShown = useMemo(() => receipt.identify?.by === 'key' || (loaded?.outcomeList ?? []).some((row) => (row.targetId && row.targetId !== row.id) || (row.targetIdList ?? []).length), [receipt.identify, loaded]);
@@ -174,16 +235,28 @@ export function ReceiptView({ receipt, rowLoad, batch = null }) {
       {!isCount && (
         <>
           {/* the rows: chosen by outcome, several at once; none chosen, every row */}
-          <FilterChipSet chosenList={chosenList} onChange={setChosenList} allLabel="Checked" allCount={count?.checked ?? loaded?.total} allHint={count ? leftOutHint(count) : ''}
-            itemList={OUTCOME_LIST.map((one) => ({ id: one, label: OUTCOME_SHORT[one], count: countOf(one), color: OUTCOME_COLOR[one], hint: `${t(OUTCOME_LABEL[one])}: ${t(OUTCOME_WHAT[one])}` }))} />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <FilterChipSet chosenList={chosenList} onChange={setChosenList} allLabel="Checked" allCount={count?.checked ?? loaded?.total} allHint={count ? leftOutHint(count) : ''}
+                itemList={OUTCOME_LIST.map((one) => ({ id: one, label: OUTCOME_SHORT[one], count: countOf(one), color: OUTCOME_COLOR[one], hint: `${t(OUTCOME_LABEL[one])}: ${t(OUTCOME_WHAT[one])}` }))} />
+            </Box>
+            <PageModeSwitch value={rowView} onChange={(next) => uiState.set('check-receipt.rowView', next)} label="How the rows are shown" modeList={rowViewListOf(Boolean(rowLoad))} />
+          </Box>
+          {rowView === 'sides' ? (
+            <Box sx={{ flex: 1, minHeight: 160, overflowY: 'auto', mt: '8px !important' }}>
+              <RowSides rowLoad={rowLoad} chosenList={chosenList} reloadKey={key} openId={openId} onOpen={rowRead ? setOpenId : undefined} />
+            </Box>
+          ) : (
           <Box sx={{ flex: 1, minHeight: 160, overflowY: 'auto', mt: '8px !important' }}>
             {loaded?.error && <Typography variant="body2" color="error.main" sx={{ mb: 1 }}>{loaded.error}</Typography>}
             {loaded?.isSameLeftOut && !rowLoad && <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.75 }}>{t('The rows that are the same are not listed here: only an execution keeps them.')}</Typography>}
             <RowTable rowList={loaded?.outcomeList} total={loaded?.total ?? 0} isBatchShown={!batchOne} isTargetShown={isTargetShown}
-              empty={batchOne && batchOne.state !== 'done' ? 'No row: the batch is not done yet.' : undefined} />
+              empty={batchOne && batchOne.state !== 'done' ? 'No row: the batch is not done yet.' : undefined} onRowClick={rowRead ? (row) => setOpenId(row.id) : undefined} />
           </Box>
+          )}
+          {openId && rowRead && <CheckRowDialog rowRead={rowRead} rowId={openId} title={receipt.action?.name} onClose={() => setOpenId(null)} />}
         </>
       )}
     </Stack>
   );
-}
+});

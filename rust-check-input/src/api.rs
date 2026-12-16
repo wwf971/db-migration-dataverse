@@ -31,6 +31,8 @@ macro_rules! entry {
 
 pub fn api_register(registry: &mut Registry) {
     dmt_core::hook::rename_add("check-input", rename);
+    // the plugins the migration check holds too (plugin.rs HOST_LIST), drawn in its graph by rust-check
+    dmt_core::hook::plugin_graph_set(crate::plugin::plugin_graph);
     let list = [
         entry!("check-input/workspace", "the input workspace: the folder Migration check input keeps everything in, apart from every other workspace; made the first time it is asked for", false, [], api_workspace),
         entry!("check-input/format", "the format of the resources of the input tool: its name, its kinds, and the values each of its lists holds", false, [], api_format),
@@ -78,8 +80,8 @@ fn store_of(ctx: &ApiContext) -> Result<InputStore> {
 /// name in its file, and where the others name it). Ok(false) when it is not one
 fn rename(ctx: &ApiContext, part: &[String], name: &str) -> Result<bool> {
     match part.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        // a thing of a plugin, or an instance of one: the plugin's to rename
-        ["check-input", "plugin", _, ..] => {
+        // a thing of a plugin, or an instance of one: the plugin's to rename (of either tool holding them)
+        ["check-input" | "check", "plugin", _, ..] => {
             let store = dmt_core::resource::Store::open(project_of(ctx.project_root.as_deref())?)?;
             crate::plugin::plugin_rename(&store, &format!("/{}", part.join("/")), name)?;
         }

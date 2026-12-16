@@ -9,8 +9,10 @@
 //!                       the target already, the same or not (a conflict)
 //! example_plan_decide   what a person decided in the migration plan beyond what the names told
 //! example_check_create  the migration check plan, showing each way a rule may be said, and its execution, run
+//! example_check_revise  what a person changed in it after that run: two versions more
 //! build                 an instance: local databases, connections, a pool, the scans, a migration plan in two
-//!                       versions, an execution of it, two diagrams, a migration check plan with an execution, run
+//!                       versions, an execution of it, two diagrams, a migration check plan in four versions with an
+//!                       execution of its second, run
 //! ```
 
 use serde_json::{Map, Value, json};
@@ -404,6 +406,82 @@ pub fn example_check_create(b: &ExampleBuild, mig_plan_id: &str, batch_size: i64
     Ok((pid, eid))
 }
 
+/// what the example check plan says of itself after its first run (version 3, two lines), then with an empty line between
+/// them (version 4)
+const CHECK_DESCRIPTION_AFTER: &str =
+    "Whether the rows of Legacy are in Cloud, and the same: the tables the example migration plan migrates, by its own rules.\nThe properties without a name are left to the migration; the rooms are counted.";
+
+/// the actions of a check plan as plan_get answers them, by the logical name of the table of their source (a row count
+/// by it and `#count`)
+pub fn check_action_by(plan: &Value) -> Map<String, Value> {
+    list_at(plan, "actionList")
+        .iter()
+        .map(|one| {
+            let count = if text_at(one, "kind") == "row-count" { "#count" } else { "" };
+            (format!("{}{count}", text_of(&one["tableBySide"]["source"]["logical"])), one["id"].clone())
+        })
+        .collect()
+}
+
+/// the id of an action of check_action_by
+pub fn check_action_of(action_by: &Map<String, Value>, key: &str) -> String {
+    action_by.get(key).map(text_of).unwrap_or_default()
+}
+
+/// the note of an action one space wider after its first colon: a change of spacing alone
+pub fn check_note_spaced(b: &ExampleBuild, pid: &str, aid: &str) -> Result<()> {
+    use dmt_check_tool::action::{plan_action_get, plan_action_set};
+    let mut action = plan_action_get(&b.store()?, pid, aid)?["action"].clone();
+    action["note"] = json!(text_at(&action, "note").replacen(": ", ":  ", 1));
+    plan_action_set(&mut b.store()?, pid, aid, &action)?;
+    Ok(())
+}
+
+/// What a person changed in the example check plan after its first run (python's example_check_revise): version 3,
+/// "after the first run" (rules changed, a filter added, an action taken out, one added, one moved, the description
+/// changed), and version 4, the latest, a change of spacing alone. Version 2, which the execution was made from,
+/// stays as it was
+pub fn example_check_revise(b: &ExampleBuild, pid: &str) -> Result<()> {
+    use dmt_check_tool::action::{plan_action_add, plan_action_get, plan_action_remove, plan_action_set};
+    use dmt_check_tool::plan::{plan_get, plan_save, plan_update, plan_version_alias_set};
+    let action_by = check_action_by(&plan_get(&b.store()?, pid, "")?);
+    let member_id = check_action_of(&action_by, "new_memberbasic");
+    let mut member = plan_action_get(&b.store()?, pid, &member_id)?["action"].clone();
+    if let Some(list) = member.get_mut("column").and_then(|one| one.get_mut("columnList")).and_then(Value::as_array_mut) {
+        for rule in list.iter_mut() {
+            match rule.get("source").and_then(Value::as_str) {
+                Some("new_phonearea") => {
+                    *rule = json!({ "source": "new_phonearea", "compare": "ignore", "reason": "the second phone is changed by the members themselves in Cloud" });
+                }
+                Some("new_phone") => {
+                    rule["targetStepList"] = json!([{ "op": "digits", "name": "ハイフンを除く" }]);
+                }
+                _ => {}
+            }
+        }
+    }
+    plan_action_set(&mut b.store()?, pid, &member_id, &member)?;
+    let estate_id = check_action_of(&action_by, "new_property");
+    let mut estate = plan_action_get(&b.store()?, pid, &estate_id)?["action"].clone();
+    estate["filter"] = json!({ "op": "and", "itemList": [{ "column": "new_name", "op": "is-not-empty" }] });
+    estate["note"] = json!("a property without a name is refused by Cloud: the migration says so");
+    plan_action_set(&mut b.store()?, pid, &estate_id, &estate)?;
+    plan_action_remove(&mut b.store()?, pid, &check_action_of(&action_by, "new_property#count"))?;
+    plan_action_add(&mut b.store()?, pid, &json!({ "action": { "kind": "row-count", "source": { "param": "source", "table": "new_unit" }, "target": { "param": "target", "table": "new_room" } } }))?;
+    plan_update(&mut b.store()?, pid, &json!({ "description": CHECK_DESCRIPTION_AFTER, "actionIdList": [member_id] }))?;
+    plan_save(
+        &mut b.store()?,
+        pid,
+        true,
+        "after the first run: the second phone of the members no longer compared, their phone without hyphens on both sides, the properties without a name left out, the rooms counted instead of the properties, the members first",
+    )?;
+    plan_version_alias_set(&mut b.store()?, pid, "v3", "after the first run")?;
+    check_note_spaced(b, pid, &check_action_of(&action_by, "systemuser"))?;
+    plan_update(&mut b.store()?, pid, &json!({ "description": CHECK_DESCRIPTION_AFTER.replacen('\n', "\n\n", 1) }))?;
+    plan_save(&mut b.store()?, pid, true, "spacing alone")?;
+    Ok(())
+}
+
 // ---------- diagrams
 
 fn diagram_record() -> Value {
@@ -604,9 +682,10 @@ pub fn build(b: &mut ExampleBuild) -> Result<()> {
     b.step("diagrams", &said);
     b.out.insert("plan".into(), json!(pid));
     let (check_plan, check_exec) = example_check_create(b, &pid, 10)?;
+    example_check_revise(b, &check_plan)?;
     b.out.insert("checkPlan".into(), json!(check_plan));
     b.out.insert("checkExec".into(), json!(check_exec));
-    let said = format!("{check_plan}: the tables of the migration plan looked for in Cloud; its execution {check_exec} run (before the migration, most rows are missing)");
+    let said = format!("{check_plan}: the tables of the migration plan looked for in Cloud, in 4 versions; its execution {check_exec} run from version 2 (before the migration, most rows are missing)");
     b.step("check", &said);
     let exec = b.out.get("exec").map(text_of).unwrap_or_else(|| "None".into());
     let said = format!("dmt --project {} mig-exec run {exec}", b.root.display());

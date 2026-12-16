@@ -12,8 +12,7 @@ import { DocumentPart, DocumentSection, DocumentSheet } from '@wwf971/react-comp
 import { t } from '../i18n.js';
 import {
   ACTION_KIND_LABEL, COMPARE_COLOR, COMPARE_LABEL, DEPEND_EFFECT_LABEL, DEPEND_EFFECT_STATUS, DEPEND_KIND_LABEL, RULE_FROM_LABEL, dependExpectedText, dependWhatOf, filterShownOf, sourceRowsShownOf, identifyText,
-  planFromText, ruleText, sideOf, sideText, tableFromText, tableOf, versionText,
-} from './check-data.js';
+  planFromText, ruleText, sideOf, sideText, tableFromText, tableOf, versionText, paramShown } from './check-data.js';
 
 // a way of comparing in a small outlined chip, with how many columns have it when count is given
 export const CompareChip = ({ compare, count }) => (
@@ -42,7 +41,7 @@ function ParamPart({ param }) {
   const isDatabase = param.type === 'database';
   const bound = param.binding === 'none' ? t('nothing') : param.isMissing ? t('{name} (gone)', { name: param.name || param.database || param.plan }) : param.name;
   return (
-    <DocumentPart title={`${param.id}`} sub={t(isDatabase ? 'A database' : 'A migration plan')} tone={param.binding === 'bound' ? undefined : 'warning'}>
+    <DocumentPart title={paramShown(param.id, t)} sub={t(isDatabase ? 'A database' : 'A migration plan')} tone={param.binding === 'bound' ? undefined : 'warning'}>
       <KeyValue item={[
         ['Bound to', bound],
         ...(isDatabase ? [
@@ -70,7 +69,7 @@ function ActionPart({ plan, action, number }) {
   const tone = action.isDisabled ? 'disabled' : action.isLeftOut ? 'warning' : (action.problemList ?? []).some((one) => one.level === 'error') ? 'error' : undefined;
   return (
     <DocumentPart number={number} title={name} tone={tone}
-      sub={`${sideOf(action, 'source').param}.${sideOf(action, 'source').table} → ${sideOf(action, 'target').param}.${sideOf(action, 'target').table} · ${t(ACTION_KIND_LABEL[action.kind] ?? action.kind)}`}
+      sub={`${paramShown(sideOf(action, 'source').param, t)}.${sideOf(action, 'source').table} → ${paramShown(sideOf(action, 'target').param, t)}.${sideOf(action, 'target').table} · ${t(ACTION_KIND_LABEL[action.kind] ?? action.kind)}`}
       badge={action.isDisabled ? <StatusChip status="pending" label="switched off" /> : action.isLeftOut ? <StatusChip status="warning" label="left out" /> : null}>
       {action.isLeftOut && action.leftOutWhy && <Typography variant="body2" color="warning.main" sx={{ mb: 1 }}>{action.leftOutWhy}</Typography>}
       <KeyValue item={[
@@ -110,7 +109,7 @@ function MappingPart({ plan, map, number }) {
   const target = plan.choiceByParam?.[map.target?.param]?.[map.target?.choice];
   const labelOf = (choice, value) => (choice?.optionList ?? []).find((one) => one.value === value)?.label ?? '';
   return (
-    <DocumentPart number={number} title={map.name || map.key} sub={`${map.source?.param}.${map.source?.choice} → ${map.target?.param}.${map.target?.choice}`}>
+    <DocumentPart number={number} title={map.name || map.key} sub={`${paramShown(map.source?.param, t)}.${map.source?.choice} → ${paramShown(map.target?.param, t)}.${map.target?.choice}`}>
       <DataTable rowList={map.optionList ?? []} rowKey={(row) => String(row.source)} empty="No option paired."
         columnList={[
           { key: 'source', title: 'Option of the source', render: (row) => `${row.source} ${labelOf(source, row.source)}`.trim() },
@@ -158,7 +157,7 @@ export function CheckPlanDocument({ plan, frozen }) {
           <DataTable rowList={plan.tableList} rowKey={(row) => row.id}
             columnList={[
               { key: 'name', title: 'Table', render: (row) => `${row.name || row.logical} (${row.logical})` },
-              { key: 'param', title: 'Assumed to be in', render: (row) => `${row.databaseName || row.param} (${row.param})` },
+              { key: 'param', title: 'Assumed to be in', render: (row) => `${row.databaseName || paramShown(row.param, t)} (${paramShown(row.param, t)})` },
               { key: 'version', title: 'Version', isNum: true, isNoWrap: true, render: (row) => (row.versionList.length > 1 ? t('{number} of {count}', { number: row.version, count: row.versionList.length }) : '1') },
               { key: 'from', title: 'Copied from', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{tableFromText(row.from, t)}</Typography> },
             ]} />

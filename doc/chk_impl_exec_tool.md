@@ -1,4 +1,4 @@
-<!-- The Migration check execution tool: a small executable of its own (Rust, a Tauri window) that runs a migration check plan on production, one action at a time, and writes what it found into an output folder. What it is made of (the core, the window), the plan file and the plan as run (its hash), how a plan is compiled, connections and their secrets, a run (its setup, an action: prepare, batches by workers, attempts, merge), what makes it hold on production, an output folder examined (whether its results came from its plan), the export as one file, the window, the demonstration (chk_impl_exec_tool_demo.md), the apis, the command line, building and delivering, its tests. The output folder itself: chk_impl_exec_tool_output.md. Parent document: chk_impl.md -->
+<!-- The Migration check execution tool: a small executable of its own (Rust, a Tauri window) that runs a migration check plan on production, one action at a time, and writes what it found into an output folder. What it is made of (the core, the window), the plan file and the plan as run (its hash), how a plan is compiled, connections and their secrets, a run (its setup, an action: prepare, batches by workers, attempts, merge), what makes it hold on production, an output folder examined (whether its results came from its plan), the export as one file, the config folder beside the executable (the mode fixed-run: the setup fixed by it, each run a folder of it; its sample), the window, the demonstration (chk_impl_exec_tool_demo.md), the apis, the command line, building and delivering, its tests. The output folder itself: chk_impl_exec_tool_output.md. Parent document: chk_impl.md -->
 
 # The Migration check execution tool: Design
 
@@ -18,7 +18,7 @@ the other tools                       2 a connection of each side, its secret ty
 
 | | |
 | --- | --- |
-| **It holds nothing.** | What it knows while its window is open is in memory: the plan read, the connections, the secrets typed. What it writes, it writes into the output folder a person chose, and no secret ever. Closed, nothing of it is left but that folder. The one thing it puts in the temporary folder of the system is the pack of the demonstration, removed when the demonstration is left and when the window closes, and on demand ([Its temporary files](chk_impl_exec_tool_demo.md#its-temporary-files)); the window's WebView2 keeps its own profile (its cache) in the folder of the app's data (Windows: `%LOCALAPPDATA%\com.wwf971.migration-check-exec`) |
+| **It holds nothing.** | What it knows while its window is open is in memory: the plan read, the connections, the secrets typed. What it writes, it writes into the output folder a person chose (started beside a config folder, into a new folder of it: [The config folder](#the-config-folder)), and no secret ever. Closed, nothing of it is left but that folder. The one thing it puts in the temporary folder of the system is the pack of the demonstration, removed when the demonstration is left and when the window closes, and on demand ([Its temporary files](chk_impl_exec_tool_demo.md#its-temporary-files)); the window's WebView2 keeps its own profile (its cache) in the folder of the app's data (Windows: `%LOCALAPPDATA%\com.wwf971.migration-check-exec`) |
 | **It runs what the Migration check runs.** | A check action means here exactly what it means there ([chk_impl_action.md](chk_impl_action.md)): the same rows read, found and judged the same way. The two are held together row by row by a test ([Tests](#tests)) |
 | **It is small on purpose.** | One window, three faces (the setup, a run, an output folder examined), no side panel, no tree, no setting beyond what a run is made of. Every control more is a slip more on a production machine |
 | **Its backend is Rust.** | No python, no node on the machine: one executable. The core is a library of its own with a command line; the window adds no logic |
@@ -44,6 +44,7 @@ the other tools                       2 a connection of each side, its secret ty
 | every capability by a name | `core/src/api.rs` | [The apis](#the-apis) |
 | the command line | `core/src/bin/chkexec.rs` | [The command line](#the-command-line) |
 | the window | `app/src-tauri/` (Tauri), `app/frontend/` (the page) | [The window](#the-window) |
+| the config folder beside the executable: found at launch, the mode it puts the tool in (the setup fixed by it, each run a folder of it) | `core/src/config.rs`, `api.rs` (`config_load`, the refusals), `app/frontend/src/view/Config.jsx` | [The config folder](#the-config-folder) |
 | the demonstration: an example plan run against databases simulated inside the tool; apart, a client of the apis | `core/src/demo/` (feature `demo`), `app/frontend/src/demo.js`, `view/Demo.jsx` | [chk_impl_exec_tool_demo.md](chk_impl_exec_tool_demo.md) |
 
 ## The plan file
@@ -122,6 +123,8 @@ the other tools                       2 a connection of each side, its secret ty
 | the output folder | **empty, or not there yet** (the tool makes it). A folder holding something else is refused. **A folder holding a run of the same plan** (the same hash) **is gone on with** ([Gone on with](#gone-on-with)); a run of another plan is refused |
 | how much each connection carries | on its card: the batches at once as its account and the rows a request reads, each auto or a number ([Workers](#workers)); the batches at once of the run follow |
 
+**Started beside a config folder, all of it is the folder's**, filled in and read only, and the output folder a new folder of it each *Start* ([The mode fixed-run](#the-mode-fixed-run)).
+
 *Start*: every connection is asked who it is; then the folder is made and **the plan is frozen into it**: the file as it was given (byte for byte), the plan as run (what the hash is the hash of), the connection files, and the manifest of the run ([chk_impl_exec_tool_output.md](chk_impl_exec_tool_output.md#the-manifest)). Nothing is written before every connection answered.
 
 ### An action run
@@ -180,6 +183,81 @@ A row count (`row-count`) is one batch of its own kind: both tables read through
 - **Every level says which plan it came from** ([below](#an-output-folder-examined)).
 - **No secret is written, logged or shown.**
 
+## The config folder
+
+**A folder named `config` beside the executable puts the tool into a special mode when it starts** (`core/src/config.rs`; the mechanism, which the other tools of db-migration-tool will take: [A config folder beside the executable](dmt_impl_config.md#a-config-folder-beside-the-executable)). It holds a config file, `config.yaml`, and the files that file names by their paths inside the folder; its `mode` says which mode. None there, the tool is as ever. It is how the tool is handed to whoever runs a check on production: the person who prepared the check puts the plan and the connections into the folder beside the exe, and the person at that machine presses *Start*.
+
+```text
+{folder of the executable}/
+  MigrationCheckExec.exe
+  config/
+    config.yaml                    the config file (dmt.check-exec-config/1)
+    check-plan.zip                 the files it names, by their paths inside the folder
+    source-legacy.yaml
+    target-cloud.yaml
+    2026-12-16_14-30-05+09/        a run: a new folder each Start, named by its time (an output folder as any)
+    2026-12-16_15-02-41+09/
+```
+
+| | |
+| --- | --- |
+| **where it is looked for** | at launch, the first found: `--config DIR` of `chkexec serve`; the environment, `CHK_CONFIG_DIR` (the window too: a build tried with another folder); the folder `config` beside the executable (`std::env::current_exe`; on macOS beside the `.app`). Read once: a change of the folder is taken when the tool starts again |
+| **a config that is wrong** | never a crash, and never the tool as ever: the folder is held, every control it would fix greyed out, and a red line under the head says the folder and each thing wrong with it, worded by its code (`setup/get` `config.problemList`: `{ code, key, value, detail, message }`, `view/Config.jsx`); nothing runs (`run/start` refused, *Start* greyed saying why) until the folder is put right, or taken away, and the tool started again |
+
+### The config file
+
+```yaml
+format: dmt.check-exec-config/1        # always this line; a later number is refused, saying to update the tool
+mode: fixed-run                        # the mode: fixed-run is the one there is
+description: "移行リハーサル（本番相当環境）"   # optional: what the folder is for, shown as it is written
+plan:
+  file: check-plan.zip                 # a pack, or a plan file (yaml), by its path inside the folder
+  id: p-rehearsal                      # optional: which plan of the file (needed when it holds several)
+  version: 3                           # optional: which version (1, 2, …); the latest when not said
+connection:
+  source: source-legacy.yaml           # a connection file of each side (dmt.resource/1, no secret in it)
+  target: [target-cloud.yaml, target-cloud-2.yaml]   # several accounts of one side: a list
+# or:  connection: demonstration       # the demonstration's simulated databases (the sample: below)
+```
+
+- **Every key is checked, as the settings of the other tools are** ([Reading and writing](dmt_impl_config.md#reading-and-writing)): a key unknown, a mode unknown, a format of another name, a version that is no number, a path absolute or climbing out of the folder, a file not there; each is a problem of its own (`config.rs` `Problem`: `folder-missing`, `config-missing`, `config-unreadable`, `format-missing`, `format-other`, `format-later`, `key-unknown`, `key-missing`, `mode-unknown`, `plan-shape`, `version-wrong`, `connection-shape`, `path-outside`, `path-missing`, `demo-absent`), and **a file with any of them is followed in nothing**.
+- **The files are named inside the folder** (`sub/x.yaml`, `sub\x.yaml`), never by an absolute path or by `..`: the folder is whole in itself, copied to another machine as it is.
+- **What the files hold is read by the apis themselves**, by their names, as they set the setup up (`Api::config_load`): the plan file opened (`plan/open`), the plan and the version chosen (`plan/choose`), each connection file added (`connection/add`). What they refuse is a problem too (`plan-unread`, `plan-which`, `plan-absent`, `plan-unchosen`, `connection-unread`, the reader's words kept as its `detail`), everything wrong said at once.
+
+### The mode fixed-run
+
+**The setup is what the folder names, filled in and read only; a person only runs.**
+
+| | in the mode |
+| --- | --- |
+| the check plan | the file, the plan and the version the folder names, opened at launch. `plan/open`, `plan/choose`, `plan/close` are refused |
+| the connections | those of its files, added at launch. `connection/add`, `connection/remove`, `connection/option/set` are refused: how much a connection carries is as its file says |
+| a secret, a sign-in, a test | **a person's, as ever**: a password or a client secret typed (it is never written to a file), *Sign in…*, *Test* (`connection/secret/set`, `connection/signin/*`, `connection/test`) |
+| the output folder | **not chosen**: each *Start* (`run/start` with no `outDir`; one said is refused) makes a new folder of the config folder, named by the local time it starts with its zone, sortable (`2026-12-16_14-30-05+09`; `+0530` of a zone not of whole hours; `_2` after one started in the same second: `config.rs` `run_folder_name`, `run_folder_new`), made once every connection answered. **Runs never meet**: *Start* never goes on with a run (a run cut off stays in its folder, examined as any) |
+| the demonstration | *Try the demonstration*, *Leave the demonstration* refused (greyed in the menu, saying why); a folder saying `connection: demonstration` has its own ([The sample](#the-sample)) |
+| what else | *Examine an output folder…*, a run worked action by action, the export: as ever |
+
+- **The core enforces it** (`api.rs` `fixed_refuse`): an api changing what the folder fixes is refused (`-4`) whoever asks, saying what is fixed and the folder (*the check plan is fixed by the config folder D:\tools\config: the tool runs the plan it names, and no other*; the page says it in Japanese by its form, `JA_PATTERN_LIST`).
+- **The page shows it**: a line under the head in the setup and in a run made of it (*The setup is fixed by the config folder {dir}: …*, the folder's `description` above it in the setup), every control it fixes greyed out where it stands saying why (`disabledWhy`, `WhyDisabled`: *Fixed by the config folder beside the tool ({dir})…*), the third step showing the config folder and the name a run started now would have (`runFolderExample`). `view/Config.jsx`, `store.isFixed`, `store.fixedWhy`.
+
+### The sample
+
+**A config folder that runs anywhere, with no database at hand**: `connection: demonstration` says its databases are the demonstration's, simulated inside the tool ([A config folder of the demonstration](chk_impl_exec_tool_demo.md#a-config-folder-of-the-demonstration)). The core opens its plan (the example plan, a pack in the folder) at launch as any; the page, seeing the config say so, starts the demonstration through its apis as ever (`demo/start`), which keeps that plan and adds the two connections. The setup is fixed as any, and the demonstration says itself on every face as ever.
+
+`chkexec config-sample DIR` (the api `demo/config-sample { path }`) writes one into a folder that holds no `config.yaml`; the same bytes every time:
+
+```text
+config/
+  config.yaml                  mode fixed-run, the example plan, connection: demonstration; every key commented in English and Japanese
+  demo-check-plan.zip          the example plan, a pack of the plan alone (it carries no connection)
+  example-real/                an example for real databases, read by nothing: its files copied up into config/ to be used
+    config.yaml                the connection file of each side, commented
+    source-legacy.yaml         a connection file of a server on premises (ntlm)
+    target-cloud.yaml          a connection file of Dataverse online (oauth-client-credentials)
+```
+
+The build writes it too (`build/config-sample/config/`), and the delivery places it beside a copy of the exe, in a folder of its own ([Building and delivering](#building-and-delivering)).
+
 ## An output folder examined
 
 **An output folder is read by nothing but its files, and held against the plan it says it came from** (`examine.rs` `folder_examine`; in the window, *Examine an output folder…* in the menu of the head, ⋯, in the setup). It needs no connection and no plan file: the folder holds the plan.
@@ -209,8 +287,8 @@ A run not complete is exported as far as it is, saying so. The rows that are the
 
 | face | what it shows |
 | --- | --- |
-| **the setup** (`view/SetupView.jsx`) | three numbered steps on one page (the check plan, the database connections, the output folder) and *Start* at the foot, greyed out saying what is still missing. *Read the plan…* shows the actions that run, those left out, what the plan was told |
-| **a run** (`view/RunView.jsx`) | **the bar of the actions at the top**: a segment an action, in the color of where it stands (not run yet, running, done and clean, done with differences, failed, stopped), the action shown framed. Under it the one action shown (`view/ActionPanel.jsx`): what it checks; while it runs its phase, **its batches as a map of blocks** (`BlockMap` of the kit, as the Migration check draws them: a block a batch in the color of where it stands, waiting, going (with the number of its worker on it), done with every row the same or not, failed, stopped; under the pointer its rows, its worker, its attempts, what it found), its rows; once done its counts, the same map, the columns that differ (each by its display name, its logical name beside it, as wherever a column is named), **its rows that are not the same** a page at a time, a row opened whole by a click. At the foot **the one thing to do next**: *Run action n* (or *Stop* while one goes; *Export…* once all are done). A click on a segment shows that action again: what is done stays to be looked at |
+| **the setup** (`view/SetupView.jsx`) | three numbered steps on one page (the check plan, the database connections, the output folder) and *Start* at the foot, greyed out saying what is still missing. *Read the plan…* shows the actions that run, those left out, what the plan was told. Started beside a config folder: filled in and greyed out, a line under the head saying the folder ([The mode fixed-run](#the-mode-fixed-run)) |
+| **a run** (`view/RunView.jsx`) | **the bar of the actions at the top**: a segment an action, all of one width (never stretched over the bar; more than a line holds wrap), its number at its left and the name of its action after it, in the color of where it stands (not run yet, running, done and clean, done with differences, failed, stopped), the action shown framed. Under it the one action shown (`view/ActionPanel.jsx`): what it checks; while it runs its phase, **its batches as a map of blocks** (`BlockMap` of the kit, as the Migration check draws them: a block a batch in the color of where it stands, waiting, going (with the number of its worker on it), done with every row the same or not, failed, stopped; under the pointer its rows, its worker, its attempts, what it found), its rows; once done its counts, the same map, the columns that differ (each by its display name, its logical name beside it, as wherever a column is named), **its rows that are not the same** a page at a time, **as a list or side by side** (`PageModeSwitch` beside the pager: the row of the source at the left, the rows of the target it found at the right, only the columns something is wrong in, a line between in the color of its outcome: [chk_impl_ui.md](chk_impl_ui.md#side-by-side), drawn the same, `view/sides.js` over the app's `PairedTables`, `@dmt-shared` of its vite config; the choice kept while the window is open); **a row of the list, or a group side by side, opened whole by a click** (`view/RowDialog.jsx`, a large dialog: what the run recorded and how the row judges now, the two rows transposed, every column, a line per pair labelled by how it is compared, how the row is found thick and amber, a pair that differs red; of an ambiguous row the row of the target shown chosen among those it found: [A row whole](chk_impl_ui.md#a-row-whole); `run/row`, of a folder examined `examine/row`). At the foot **the one thing to do next**: *Run action n* (or *Stop* while one goes; *Export…* once all are done). A click on a segment shows that action again: what is done stays to be looked at |
 | **an output folder examined** | the page of a run, read only, with one line saying whether its results came from its plan |
 
 **The demonstration** ([chk_impl_exec_tool_demo.md](chk_impl_exec_tool_demo.md)): offered quietly, an entry of the menu of the head in the setup (⋯, under *Examine an output folder…*: *Try the demonstration*), it sets up an example plan and two databases simulated inside the tool, a person choosing only the output folder; a line under the head says, on every face, that what is shown is the demonstration.
@@ -221,7 +299,7 @@ A run not complete is exported as far as it is, saying so. The rows that are the
 - **One line at the top, never two**: the window has no title bar of the system, and the head of the page is its title bar (`App.jsx` `Head`). It drags the window (`data-tauri-drag-region="deep"`: anywhere on it but its buttons; a double click maximizes and restores), and leaves the room of the buttons of the window: on Windows the page draws them at its right end (`WindowButtons` of the kit: minimize, maximize or restore, close, as Windows draws them; close goes through the same question as the system's would), on macOS the system keeps its own over its left end (`titleBarStyle: Overlay`). The window is made in `main.rs` (`window_make`), not in `tauri.conf.json`, as the two systems are told different things: on Windows no frame (`decorations: false`; it is still resized by its edges and keeps its shadow, and maximized it fills the work area exactly), on macOS the title hidden and the buttons placed in the middle of the head.
 - The window itself (`app/src-tauri/src/main.rs`) is one command, `api_call(name, param)`, run apart from the window so an api asking a database never holds the page; the system's dialogs choose a file or a folder, a folder is shown in the file manager. Closing the window while an action goes asks first.
 - **The content policy of the window lets the page's own styles through** (`tauri.conf.json` `security`: `style-src 'self' 'unsafe-inline'` with `dangerousDisableAssetCspModification: ["style-src"]`). Material UI writes its styles into the page as it draws; Tauri adds a nonce to every source list of the policy, and a browser that sees a nonce ignores `'unsafe-inline'`, so without the second key every style is refused and the page comes up bare (found on the Windows build, which is why that build is looked at: [Tests](#tests)). Scripts keep the nonce: nothing but the page's own script runs.
-- **In a browser** (the page developed, or looked at by a test): `chkexec serve` answers the same apis over http (`?backend=http://127.0.0.1:45410`), and a path is typed where the system would be asked.
+- **In a browser** (the page developed, or looked at by a test): `chkexec serve` answers the same apis over http (`?backend=http://127.0.0.1:45410`), and a path is typed where the system would be asked; `chkexec serve --config DIR` starts it as the window beside that config folder would start.
 
 ## The apis
 
@@ -232,12 +310,13 @@ A run not complete is exported as far as it is, saying so. The rows that are the
 | the tool | `app/info`, `format/list` (the lists of the input format as this tool reads it) |
 | the plan | `plan/open { path }`, `plan/choose { kind, id, version? }`, `plan/close` |
 | connections | `connection/add { side, path \| carried }`, `connection/remove { id }`, `connection/option/set { id, workerPerConnection?, rowsPerRequest? }` (auto \| a number), `connection/secret/set { id, secret }`, `connection/test { id }`, `connection/signin/start { id }`, `connection/signin/poll { id, deviceCode }` |
-| the setup | `setup/get` (the plan read and chosen, the connections of each side), `output/check { path }` (what a folder is to a run: `new`, `empty`, `taken`, or a `run`, of this plan or not) |
-| a run | `run/start { outDir, workerCount? }` (made, or gone on with; `workerCount`: fewer workers than the connections carry, the command line's `--workers`), `run/state`, `run/action/start { order? }`, `run/action/stop`, `run/rows { order, outcomeList?, offset?, limit? }`, `run/close` |
-| a folder examined | `examine/open { path }`, `examine/rows { order, … }`, `examine/close` |
+| the setup | `setup/get` (the plan read and chosen, the connections of each side, the config folder: `config`), `output/check { path }` (what a folder is to a run: `new`, `empty`, `taken`, or a `run`, of this plan or not) |
+| the config folder | `config/state`: the folder found at launch, `{ dir, file, from: option \| environment \| beside, state: fixed \| wrong, mode, description, plan: { file, id, version }, connection: file \| demonstration, connectionFile: { source, target }, problemList, runFolderExample }`; null: none ([The config folder](#the-config-folder)). In its mode the apis changing what it fixes are refused (`-4`, saying the folder): `plan/open`, `plan/choose`, `plan/close`, `connection/add`, `connection/remove`, `connection/option/set`, `run/start` with an `outDir`, `demo/start` (but by a folder of the demonstration), `demo/leave`; a folder that is wrong refuses `run/start` |
+| a run | `run/start { outDir?, workerCount? }` (made, or gone on with; `outDir`: none in the mode of a config folder, where each run is a new folder of it; `workerCount`: fewer workers than the connections carry, the command line's `--workers`), `run/state`, `run/action/start { order? }`, `run/action/stop`, `run/rows { order, outcomeList?, offset?, limit?, isSideBySide? }` (`isSideBySide`: the page of rows side by side too, `sideBySide`: `rust-common/check` `sides.rs`, of the action as its result says it), **`run/row { order, row }`** (one row whole: its line, and the row of the source and the rows of the target read again now through the connections of the run (the first account of each side), the two tables held against the databases first as an action run holds them, every column each has there and a row answers, each pair judged again: `rust-common/check` `row.rs`, the Migration check's `check/exec/row`, [A row whole](chk_impl_ui.md#a-row-whole); a database not reached said, `readWhy`), `run/close` |
+| a folder examined | `examine/open { path }`, `examine/rows { order, … }`, `examine/row { order, row }` (one row whole as its line holds it: a folder reaches no database; the columns as the plan kept in the folder describes them), `examine/close` |
 | the export | `export { from: run \| examine, format: xlsx \| json, path, language? }` |
 | a pack | `pack/check { path }`: a pack held against its lock, nothing else read of it (its `integrity`, [The plan file](#the-plan-file)) |
-| the demonstration | `demo/start`, `demo/leave`, `demo/state` (feature `demo`: [chk_impl_exec_tool_demo.md](chk_impl_exec_tool_demo.md#apart-from-everything-else)) |
+| the demonstration | `demo/start`, `demo/leave`, `demo/state`, `demo/clean`, `demo/config-sample { path }` (a config folder of the demonstration written: [The sample](#the-sample)) (feature `demo`: [chk_impl_exec_tool_demo.md](chk_impl_exec_tool_demo.md#apart-from-everything-else)) |
 
 ## The command line
 
@@ -251,7 +330,9 @@ chkexec run --plan pack.zip --source legacy.yaml --target cloud.yaml --out DIR \
 chkexec examine DIR                             # an output folder held against its plan
 chkexec export DIR --out FILE [--format xlsx|json] [--language ja]
 chkexec pack-check FILE                         # a pack held against its lock, its integrity as JSON (ends 1: locked and changed since)
-chkexec serve [--port 45410]                    # the apis over http, for the page in a browser (feature dev-server)
+chkexec config-sample DIR                       # a config folder of the demonstration written into DIR (one holding no config.yaml)
+chkexec serve [--port 45410] [--config DIR]     # the apis over http, for the page in a browser (feature dev-server); a config
+                                                # folder as the window finds one: DIR, else CHK_CONFIG_DIR, else config/ beside chkexec
 ```
 
 ## Building and delivering
@@ -265,8 +346,9 @@ rust-check-exec/
     package.json         the page's libraries, the Tauri command line (@tauri-apps/cli)
     frontend/            the page (vite, react, Material UI, the kit of react-comp-misc)
     src-tauri/           the window: Cargo.toml, tauri.conf.json, capabilities/, src/main.rs
-    script-build/        locate.js (where react-comp-misc is), run-build.js (mac, win)
-    build/               what a build leaves: mac/MigrationCheckExec.app, win/MigrationCheckExec.exe (out of git)
+    script-build/        locate.js (where react-comp-misc is), run-build.js (mac, win, config-sample)
+    build/               what a build leaves: mac/MigrationCheckExec.app, win/MigrationCheckExec.exe,
+                         config-sample/config/ (the sample of a config folder) (out of git)
   tests/                 the tests against the Migration check and the mock Web API (python)
 ```
 
@@ -275,17 +357,19 @@ rust-check-exec/
 | needs | Rust (rustup, the stable toolchain), node, and react-comp-misc's checkout (`CHK_REACT_COMP_MISC`, else `{workspace}/2025/react-comp-misc`); neither python nor react-doc |
 | develop | `launch-dev chk-exec`: the window over the page of vite (`cd rust-check-exec/app && npm install && npm run dev`, 45411). `launch-dev chk-exec-app`: in a browser, the core answering over http (`cargo run -p chkexec --features dev-server --bin chkexec -- serve`, 45410) and the page (`npm run dev:frontend`, `http://localhost:45411/?backend=http://127.0.0.1:45410`) |
 | `node script-build/run-build.js mac` | `tauri build`: `build/mac/MigrationCheckExec.app` |
+| `node script-build/run-build.js config-sample` | **the sample of a config folder** ([The sample](#the-sample)): `chkexec config-sample` run on this machine (`cargo run`), placed into `build/config-sample/config/`, a file of the same bytes keeping its time; `win` writes it too, after the exe |
 | `node script-build/run-build.js win` | **the Windows executable built on macOS**: `tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-bundle`, then `build/win/MigrationCheckExec.exe`, **one file**. Needs the Rust target `x86_64-pc-windows-msvc`, `cargo-xwin` (which fetches the Windows SDK and CRT it links against) and LLVM (`clang-cl`, `llvm-rc`: `brew install llvm`; `lld-link`: `brew install lld`). The script finds `~/.cargo/bin` and the two of Homebrew itself: none has to be on the PATH of the shell |
 | its icon | `app/icon/migration-check-exec/{YYYYMMDD}/` ([The icons](dmt_impl_build.md#the-icons)): the two databases of the migration check, and over them the mark of something run |
 | on the machine | **the one file, and the WebView2 runtime of Windows** (part of Windows 11, and of Windows 10 kept up to date; else its installer from Microsoft). Nothing else: the C runtime it needs is the one of Windows 10 and later (no Visual C++ redistributable), the loader of WebView2 is inside the file. It keeps no data folder: nothing stands beside it |
 
-Delivered to the test machine by `copy_to_dest-check-exec.py` (beside the repository, as every script naming that machine: [Delivering a build](dmt_impl_build.md#delivering-a-build-to-a-test-machine)), into `{destination}/rust/`, the folder of every tool of Rust, beside the Rust version of the app (whose delivery leaves its file there); `launch-dev chk-exec-win` builds and sends it alone, and `launch-dev dmt-win` with the rest of db-migration-tool (its build targets, then this tool); the tools named after it, only those: `launch-dev dmt-win check-exec` this tool alone, `launch-dev dmt-win migration-check check-exec` the two. The tool open on that machine holds its file: it is closed before a build is sent.
+Delivered to the test machine by `copy_to_dest-check-exec.py` (beside the repository, as every script naming that machine: [Delivering a build](dmt_impl_build.md#delivering-a-build-to-a-test-machine)), into `{destination}/rust/`, the folder of every tool of Rust, beside the Rust version of the app (whose delivery leaves its file there); and **a second time, with the sample of a config folder beside it, into `{destination}/check-exec-config-sample/`** (`MigrationCheckExec.exe`, `config/`): started from there it opens fixed by the sample, while `rust/` never gets a `config/` (the tool there would always open fixed; the script warns if one is there). The sample's files are sent as the exe is, when newer here; the runs written into its `config/` on the machine stay; `launch-dev chk-exec-win` builds and sends it alone, and `launch-dev dmt-win` with the rest of db-migration-tool (its build targets, then this tool); the tools named after it, only those: `launch-dev dmt-win check-exec` this tool alone, `launch-dev dmt-win migration-check check-exec` the two. The tool open on that machine holds its file: it is closed before a build is sent.
 
 ## Tests
 
 | | holds |
 | --- | --- |
-| `cargo test -p chkexec demo` | **the whole of the tool run by its apis against the simulated databases of the demonstration**, needing nothing beside the crate: every action finds what the databases were made to hold, a page failed once makes its batch tried again ([Its test](chk_impl_exec_tool_demo.md#its-test)) |
+| `cargo test -p chkexec demo` | **the whole of the tool run by its apis against the simulated databases of the demonstration**, needing nothing beside the crate: every action finds what the databases were made to hold, a page failed once makes its batch tried again ([Its test](chk_impl_exec_tool_demo.md#its-test)); a row of each outcome of each action read whole again (`run/row`: every column, judged as when it was checked), and of the folder examined (`examine/row`: the line, and why) |
+| `cargo test -p chkexec config` | **the config folder**: one read (every key, a folder said first), every key wrong at once and each said, a file not there, a format later; the mode fixed-run made of the example of real connections (every change refused saying the folder, a secret typed still); a folder naming files that cannot be read (wrong, everything said, nothing runs); the name of a run's folder (its zone, sortable, two in a second); and a config folder of the demonstration (`demo::tests`): each *Start* a new folder of its time, an action run in each |
 | `cargo test -p chkexec` | what is pure: values as texts, values compared, the operators, row filters, logic expressions, the format (a resource in its form, what is refused), a plan file and a pack (of `dmt.pack/1` and of the format before, a later one refused), a locked pack checked (intact; a file changed, added, taken out; `lock.yaml` gone; the lock line taken out of `pack.yaml`; the hash in `lock.yaml` edited), the plan as run and its hash, a plan compiled (what is left out, what is an error), a set of rows cut, an expression as sets of rows, the files of the output folder (a batch file that ended and one cut off, rows merged and listed, a folder held by one run at a time) |
 | `tests/reference_test.py` | **the tool held against the Migration check itself**: an example (36 tables, about 7000 rows, migrated then changed on both sides) served as two mock Web APIs; a plan of the input format made of its migration check plan, with actions for everything else an action may say (rows found by an expression, lookups by their records, option sets by label, conditions of both sides, a set of rows, the operators, a row count with conditions); run by the Migration check and by `chkexec`; **every row of every action the same outcome, the same target row, the same differences, the same reason**. Then: an earlier version is another hash and its folder refuses the latest; databases that fail (batches failing, tried again, a run that gives up gone on with); a run killed three times and gone on with, a second run asked for its folder meanwhile refused; a folder examined, rows changed by hand and a result of another plan both told |
 | `tests/ntlm_test.py` | the ntlm sign-in against a server that checks it as MS-NLMP says (the proof computed from the password it knows), signs in a connection and not a request: the run ends as without the sign-in, a connection signed in is used again, a wrong password and none are refused in words before anything is written |

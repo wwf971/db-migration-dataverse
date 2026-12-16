@@ -9,7 +9,9 @@
 //! chkexec examine DIR                             an output folder read and held against its plan
 //! chkexec export DIR --out FILE [--format xlsx|json] [--language ja]
 //! chkexec pack-check FILE                         a pack held against its lock, as JSON (exit 1: locked and changed since)
-//! chkexec serve [--port N]                        the apis over http, for the page in a browser (feature dev-server)
+//! chkexec config-sample DIR                       a config folder of the demonstration written into DIR (a folder holding no config.yaml)
+//! chkexec serve [--port N] [--config DIR]         the apis over http, for the page in a browser (feature dev-server);
+//!                                                 a config folder: DIR, else CHK_CONFIG_DIR, else config/ beside chkexec
 //! ```
 
 use chkexec::api::Api;
@@ -140,6 +142,16 @@ fn serve(arg_list: &[String]) -> i32 {
         }
     };
     let api = std::sync::Arc::new(Api::new());
+    // the config folder, as the window finds it at launch (--config said first): the setup fixed by it
+    api.config_load(chkexec::config::launch_find(option(arg_list, "--config").map(std::path::Path::new)));
+    let config = api.call("config/state", &json!({}))["data"].clone();
+    if !config.is_null() {
+        let problem_list = config["problemList"].as_array().cloned().unwrap_or_default();
+        println!("config folder: {} ({})", config["dir"].as_str().unwrap_or(""), if problem_list.is_empty() { "the setup is fixed by it" } else { "wrong: nothing runs" });
+        for problem in problem_list {
+            println!("  {}", problem["message"].as_str().unwrap_or(""));
+        }
+    }
     println!("chkexec serve: http://127.0.0.1:{port}/api (POST {{ name, param }})");
     let mut worker_list = Vec::new();
     for _ in 0..4 {
@@ -223,9 +235,22 @@ fn main() {
             println!("{}", serde_json::to_string_pretty(&said).unwrap_or_default());
             if said["isLocked"] == json!(true) && said["isIntact"] != json!(true) { 1 } else { 0 }
         }
+        Some("config-sample") => {
+            let Some(dir) = rest.first() else {
+                eprintln!("chkexec config-sample DIR");
+                std::process::exit(2)
+            };
+            let said = ask(&Api::new(), "demo/config-sample", json!({ "path": absolute(dir) }));
+            println!("a config folder of the demonstration, in {}:", said["path"].as_str().unwrap_or(""));
+            for name in said["fileList"].as_array().into_iter().flatten() {
+                println!("  {}", name.as_str().unwrap_or(""));
+            }
+            println!("placed as config/ beside the executable (or given to chkexec serve --config), the tool starts with its setup fixed");
+            0
+        }
         Some("serve") => serve(rest),
         _ => {
-            eprintln!("chkexec call | run | examine | export | pack-check | serve (doc/chk_impl_exec_tool.md#the-command-line)");
+            eprintln!("chkexec call | run | examine | export | pack-check | config-sample | serve (doc/chk_impl_exec_tool.md#the-command-line)");
             2
         }
     };

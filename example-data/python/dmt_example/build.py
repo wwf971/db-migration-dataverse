@@ -56,11 +56,11 @@ WEBAPI_PORT_FIRST = 45201
 EXAMPLE_TYPE_LIST = [
     {'id': 'small', 'label': 'Small', 'letter': 'S', 'module': 'dmt_example.migration_small',
      'what': 'Seven tables and about a hundred rows: users found by their sign-in name, an N:N relationship, records meant to fail or to meet '
-             'what the target has. A migration plan in two versions, an execution of it, a migration check plan run, diagrams.'},
+             'what the target has. A migration plan in two versions, an execution of it, a migration check plan in four versions, its second run, diagrams.'},
     {'id': 'medium', 'label': 'Medium', 'letter': 'M', 'module': 'dmt_example.migration_medium',
      'what': 'Thirty-six tables and several thousand rows of a facility and lease business: hierarchies, a cycle between two tables, '
              'chains of lookups, four N:N relationships, tables renamed, option sets mapped, masters found by code, tables left behind. '
-             'A migration plan in two versions, an execution of it, a migration check plan run; a scope of the lease business with its groups.'},
+             'A migration plan in two versions, an execution of it, a migration check plan in four versions, its second run; a scope of the lease business with its groups.'},
 ]
 EXAMPLE_TYPE_BY_ID = {one['id']: one for one in EXAMPLE_TYPE_LIST}
 

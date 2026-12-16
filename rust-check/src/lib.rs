@@ -17,6 +17,7 @@
 //! tables    the tables of a plan's own; depend: what it expects of them; rowset: the rows an action reads
 //! run       an action run as the function it is, nothing kept
 //! derive    an execution derived from the outcomes of another
+//! row       one row of an action whole: of an execution read again now, of a report as its file holds it
 //! graph     the resources of the tool as a graph of its root /check
 //! api       the apis of the tool (check/*, etl/*), named as python names them; its paths renamed
 //! ```
@@ -34,6 +35,7 @@ pub mod plan;
 pub mod receipt;
 pub mod report;
 pub mod resolve;
+pub mod row;
 pub mod rowset;
 pub mod rule;
 pub mod run;

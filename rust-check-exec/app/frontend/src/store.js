@@ -20,6 +20,8 @@ export const store = makeAutoObservable({
   examine: null,
   // the action shown (its place, from 1); null: the one going, else the next
   shownOrder: null,
+  // how the rows that are not the same are shown: list | sides (side by side); for as long as the window is open
+  rowView: 'list',
   busy: {},
   notice: null,
   dialog: null,
@@ -27,11 +29,26 @@ export const store = makeAutoObservable({
   noticeSet(tone, text) {
     this.notice = text ? { tone, text, key: Date.now() } : null;
   },
+  rowViewSet(next) {
+    this.rowView = next;
+  },
   dialogOpen(kind, param = {}) {
     this.dialog = { kind, param };
   },
   dialogClose() {
     this.dialog = null;
+  },
+  // the config folder found at launch (doc/chk_impl_exec_tool.md#the-config-folder; setup/get config): the
+  // setup fixed by it, its state fixed (the mode entered) or wrong (said, nothing runs). null: none
+  get config() {
+    return this.setup?.config ?? null;
+  },
+  get isFixed() {
+    return Boolean(this.setup?.config);
+  },
+  // why a control changing what the config folder fixes is greyed out
+  get fixedWhy() {
+    return this.isFixed ? t('Fixed by the config folder beside the tool ({dir}): the tool runs what it names, and nothing is changed here.', { dir: this.setup.config.dir }) : '';
   },
   // the run or the folder shown
   get view() {
@@ -137,6 +154,8 @@ export function outDirSet(path) {
 // what keeps a run from starting, each a line: [] when it may start
 export function startWhyList() {
   const out = [];
+  // a config folder that is wrong: said first, as nothing else set here can change it
+  if (store.config?.state === 'wrong') out.push(t('The config folder is wrong: correct it, or take it away, and start the tool again.'));
   const chosen = store.setup?.plan?.chosen;
   if (!store.setup?.plan) out.push(t('Choose the check plan file.'));
   else if (!chosen) out.push(t('Choose which plan of the file is run.'));
@@ -147,6 +166,8 @@ export function startWhyList() {
     if (!list.length) out.push(t(side === 'source' ? 'Choose the connection of the source database.' : 'Choose the connection of the target database.'));
     for (const one of list) if (one.lack) out.push(t('{name}: {lack}', { name: one.name, lack: t(one.lack) }));
   }
+  // in the mode of a config folder the output folder is a new folder of it, each Start: nothing to choose
+  if (store.isFixed) return out;
   const state = store.outState;
   if (!store.outDir.trim()) out.push(t('Choose the output folder.'));
   else if (!state) out.push(t('The output folder is being looked at: a moment.'));
@@ -159,7 +180,8 @@ export function startWhyList() {
 // ---------- a run
 
 export const runStart = () => act('run-start', async () => {
-  const run = await call('run/start', { outDir: store.outDir.trim() });
+  // fixed by a config folder: the core names the folder of the run (a new folder of it, by the time)
+  const run = await call('run/start', store.isFixed ? {} : { outDir: store.outDir.trim() });
   runInAction(() => {
     store.run = run;
     store.shownOrder = null;
@@ -231,5 +253,8 @@ export const examineClose = () => act(null, async () => {
 
 // the rows of an action that are not the same, a page of them
 export const rowsRead = (order, param) => call(store.mode === 'examine' ? 'examine/rows' : 'run/rows', { order, ...param });
+
+// one row of an action whole: of a run, read again now through its connections; of a folder examined, as recorded
+export const rowWholeRead = (order, row) => call(store.mode === 'examine' ? 'examine/row' : 'run/row', { order, row });
 
 export const exportWrite = (param) => call('export', { from: store.mode === 'examine' ? 'examine' : 'run', ...param });

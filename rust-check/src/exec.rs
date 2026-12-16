@@ -515,9 +515,16 @@ impl CheckExec {
         Ok(receipt_build(&spec, prepared, list_at(&found, "batchList"), &|index| self.outcome_of(action_id, index), sample, state, error))
     }
 
-    pub fn outcome_list(&self, action: &str, wanted: &[String], batch: Option<i64>, limit: usize, offset: usize) -> Result<Value> {
+    /// the outcomes of the rows of an action: of one outcome or of several, of one batch; is_side_by_side:
+    /// with those that are not the same side by side (sideBySide: dmt_check::sides)
+    pub fn outcome_list(&self, action: &str, wanted: &[String], batch: Option<i64>, limit: usize, offset: usize, is_side_by_side: bool) -> Result<Value> {
         let spec = self.spec(action)?;
-        Ok(outcome_list_of(&self.dir, text_at(&spec, "id"), wanted, batch, limit, offset))
+        let mut out = outcome_list_of(&self.dir, text_at(&spec, "id"), wanted, batch, limit, offset);
+        if is_side_by_side {
+            let sides = dmt_check::sides::side_by_side(&dmt_check::sides::shape_of_spec(&spec), list_at(&out, "outcomeList"));
+            out["sideBySide"] = sides;
+        }
+        Ok(out)
     }
 
     /// The report (doc/chk_impl.md#the-report): the receipt of every action and their counts summed, the
@@ -730,7 +737,7 @@ fn per_connection_of(param: &Value, pool: Option<&Value>) -> usize {
     per.unwrap_or(1) as usize
 }
 
-fn connection_list_of_param(store: &Store, param: &Value) -> Result<Vec<String>> {
+pub(crate) fn connection_list_of_param(store: &Store, param: &Value) -> Result<Vec<String>> {
     let list = if truthy(param.get("pool")) {
         let pool = store.pool_get(text_at(param, "pool"))?;
         list_at(&pool, "connectionList").iter().map(text_of).collect()

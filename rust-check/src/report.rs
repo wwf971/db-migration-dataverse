@@ -156,8 +156,14 @@ pub fn report_receipt(store: &Store, key: &str, action: &str) -> Result<Value> {
     Ok(Value::Object(out))
 }
 
-pub fn report_outcome_list(store: &Store, key: &str, action: &str, wanted: &[String], batch: Option<i64>, limit: usize, offset: usize) -> Result<Value> {
-    report_file::report_outcome_list(&SPEC, store, key, action, wanted, batch, limit, offset)
+pub fn report_outcome_list(store: &Store, key: &str, action: &str, wanted: &[String], batch: Option<i64>, limit: usize, offset: usize, is_side_by_side: bool) -> Result<Value> {
+    let mut out = report_file::report_outcome_list(&SPEC, store, key, action, wanted, batch, limit, offset)?;
+    if is_side_by_side {
+        // the action as the report keeps it: its receipt
+        let shape = dmt_check::sides::shape_of_spec(&report_receipt(store, key, action)?);
+        out["sideBySide"] = dmt_check::sides::side_by_side(&shape, list_at(&out, "outcomeList"));
+    }
+    Ok(out)
 }
 
 pub fn report_remove(store: &mut Store, key: &str) -> Result<Value> {

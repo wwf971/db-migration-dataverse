@@ -6,10 +6,15 @@
 //   By action    its actions (a migration plan: its table maps) matched one to one: the same id, else the same
 //                two tables, else alike; each pair said the same, changed, of spacing alone, added or taken
 //                out (moved, when it runs at another place); the plan itself (its name, sides, options,
-//                scopes) a row of its own; a pair chosen shows what changed of it, key by key, the words of
-//                a text changed tinted where they changed
+//                scopes) a row of its own; a pair chosen shows what changed of it, key by key, each change
+//                headed by where it is, the value before and after, the words of a text changed tinted
+//                where they changed (ChangeColumns: DiffColumns of the kit, drawn as the lines are)
 //   Lines        the texts of the two versions as git shows a change (TextDiff of the kit): around the
 //                changes, or every line
+//
+// Both laid out one of two ways, chosen beside them and remembered (uiState version-compare.layout): side by
+// side, the default (the version before at the left, the one after at the right, row by row), or in one
+// column (what was taken out above what was put in, as git prints a change).
 //
 // A difference of spacing alone (a space more, an empty line more) is said apart and drawn grey, its spaces
 // made visible: never counted as a change of what the plan says.
@@ -32,10 +37,12 @@ import CheckOutlined from '@mui/icons-material/CheckOutlined';
 import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import FormatListBulletedOutlined from '@mui/icons-material/FormatListBulletedOutlined';
+import HorizontalSplitOutlined from '@mui/icons-material/HorizontalSplitOutlined';
 import NotesOutlined from '@mui/icons-material/NotesOutlined';
+import VerticalSplitOutlined from '@mui/icons-material/VerticalSplitOutlined';
 import { DataTable, Empty, SelectField, StatusChip, TwoLine } from '@wwf971/react-comp-misc/mui';
 import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
-import { DiffPieces, SpacingText, TextDiff } from '@wwf971/react-comp-misc/mui/TextDiff.jsx';
+import { DiffColumns, DiffPieces, SpacingText, TextDiff } from '@wwf971/react-comp-misc/mui/TextDiff.jsx';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { uiState } from '../ui-state.js';
@@ -129,18 +136,31 @@ function ChangeValue({ change, side }) {
 
 const CHANGE_KIND = { added: 'Added', removed: 'Taken out', changed: 'Modified', order: 'Order changed' };
 
-// what changed of a pair, key by key; its columns titled by the two versions
-function ChangeTable({ changeList, beforeTitle, afterTitle }) {
-  if (!changeList?.length) return <Empty>{t('Nothing of it changed.')}</Empty>;
+// where a change is and what it is, over its values: source › table › columns · Modified
+function ChangeHead({ change }) {
   return (
-    <DataTable tableId="version-compare-change" rowList={changeList.map((one, index) => ({ ...one, index }))} rowKey={(row) => row.index}
-      columnList={[
-        { key: 'what', title: 'What changed', render: (row) => <TwoLine main={changePathText(row.path)} sub={t(CHANGE_KIND[row.kind] ?? row.kind)} /> },
-        { key: 'before', title: beforeTitle, render: (row) => <ChangeValue change={row} side="before" /> },
-        { key: 'after', title: afterTitle, render: (row) => <ChangeValue change={row} side="after" /> },
-        { key: 'spacing', title: '', isNoWrap: true, render: (row) => (row.isSpacing ? <StatusChip status="pending" label="Spacing alone" /> : null) },
-      ]} />
+    <Box component="span" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 1 }}>
+      <Box component="span" sx={{ color: 'text.primary', fontWeight: 500, overflowWrap: 'anywhere' }}>{changePathText(change.path)}</Box>
+      <span>{t(CHANGE_KIND[change.kind] ?? change.kind)}</span>
+      {change.isSpacing && <span>{`· ${t('Spacing alone')}`}</span>}
+    </Box>
   );
+}
+
+// what changed of a pair, key by key, drawn as the lines of the two versions are (DiffColumns of the kit):
+// each change headed by where it is, the value before at the left, after at the right (or above and under
+// it, in one column); a key added has nothing at the left, one taken out nothing at the right
+function ChangeColumns({ changeList, layout, beforeTitle, afterTitle }) {
+  if (!changeList?.length) return <Empty>{t('Nothing of it changed.')}</Empty>;
+  const sectionList = changeList.map((change, index) => {
+    const sideOf = (which) => ({ kind: which === 'before' ? 'removed' : 'added', isSpacing: Boolean(change.isSpacing), body: <ChangeValue change={change} side={which} /> });
+    return {
+      key: index,
+      head: <ChangeHead change={change} />,
+      rowList: [{ before: change.kind === 'added' ? undefined : sideOf('before'), after: change.kind === 'removed' ? undefined : sideOf('after') }],
+    };
+  });
+  return <DiffColumns sectionList={sectionList} layout={layout} beforeTitle={beforeTitle} afterTitle={afterTitle} />;
 }
 
 // a count of the comparison, as a chip: what it is about, and how many (nothing when none)
@@ -161,6 +181,11 @@ const viewListOf = (word) => [
   { value: 'item', label: word.view, icon: FormatListBulletedOutlined, tip: word.viewTip },
   { value: 'line', label: 'As lines', icon: NotesOutlined, tip: 'The lines of the two versions, as git shows a change' },
 ];
+// how the two are laid out, in either view
+const LAYOUT_LIST = [
+  { value: 'split', label: 'Side by side', icon: VerticalSplitOutlined, tip: 'The version before at the left, the one after at the right, row by row' },
+  { value: 'unified', label: 'Unified', icon: HorizontalSplitOutlined, tip: 'Both in one column, as git prints a change: what was taken out above what was put in' },
+];
 
 export const VersionComparePane = observer(function VersionComparePane({ versionList, load, start, itemWord = 'action', partWord = 'The plan itself (its name, sides, options, scopes)' }) {
   const last = versionList[versionList.length - 1];
@@ -170,6 +195,7 @@ export const VersionComparePane = observer(function VersionComparePane({ version
   const [answer, setAnswer] = useState(null);
   const [chosen, setChosen] = useState(null);
   const view = uiState.get('version-compare.view');
+  const layout = uiState.get('version-compare.layout');
   useEffect(() => {
     let isCurrent = true;
     setAnswer(null);
@@ -200,6 +226,7 @@ export const VersionComparePane = observer(function VersionComparePane({ version
         <SelectField label={t('Compared to')} value={after} onChange={setAfter} optionList={optionList} size="small" fullWidth={false} sx={{ width: 320 }} />
         <Box sx={{ flex: 1 }} />
         <PageModeSwitch value={view} onChange={(next) => uiState.set('version-compare.view', next)} label="How two versions are compared" modeList={viewListOf(word)} />
+        <PageModeSwitch value={layout} onChange={(next) => uiState.set('version-compare.layout', next)} label="How the two versions are laid out" modeList={LAYOUT_LIST} />
       </Stack>
       {/* what was found, in counts */}
       <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5, minHeight: 26 }}>
@@ -228,7 +255,7 @@ export const VersionComparePane = observer(function VersionComparePane({ version
               optionList={[{ value: 'around', label: t('Around the changes') }, { value: 'all', label: t('Every line') }]} />
           </Stack>
           <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
-            <TextDiff hunkList={answer.text.hunkList} />
+            <TextDiff hunkList={answer.text.hunkList} layout={layout} beforeTitle={versionLabel(answer.before)} afterTitle={versionLabel(answer.after)} />
           </Box>
         </Stack>
       )}
@@ -250,21 +277,21 @@ export const VersionComparePane = observer(function VersionComparePane({ version
                 { key: 'how', title: 'How matched', render: (row) => (row.how ? <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>{t(HOW[row.how], { score: Math.round((row.score ?? 0) * 100) })}</Typography> : '') },
               ]} />
           </Box>
-          {/* what changed of the pair chosen */}
-          <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
-            {chosenRow && (
-              <Stack spacing={1}>
-                <Typography variant="subtitle2">
-                  {chosenRow.isPart ? t(partWord) : chosenRow.status === 'added' ? t('Added in {version}: {name}', { version: versionLabel(answer.after), name: chosenRow.after?.label ?? '' })
-                    : chosenRow.status === 'removed' ? t('Taken out in {version}: {name}', { version: versionLabel(answer.after), name: chosenRow.before?.label ?? '' })
-                      : t('What changed of {name}', { name: chosenRow.after?.label || chosenRow.before?.label || '' })}
-                </Typography>
+          {/* what changed of the pair chosen: its title in sight, what changed scrolled under it */}
+          {chosenRow && (
+            <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
+              <Typography variant="subtitle2">
+                {chosenRow.isPart ? t(partWord) : chosenRow.status === 'added' ? t('Added in {version}: {name}', { version: versionLabel(answer.after), name: chosenRow.after?.label ?? '' })
+                  : chosenRow.status === 'removed' ? t('Taken out in {version}: {name}', { version: versionLabel(answer.after), name: chosenRow.before?.label ?? '' })
+                    : t('What changed of {name}', { name: chosenRow.after?.label || chosenRow.before?.label || '' })}
+              </Typography>
+              <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
                 {chosenRow.status === 'added' || chosenRow.status === 'removed'
                   ? <Typography variant="body2" color="text.secondary">{t('The whole of it: read it in Lines, or on its page.')}</Typography>
-                  : <ChangeTable changeList={chosenRow.changeList} beforeTitle={versionLabel(answer.before)} afterTitle={versionLabel(answer.after)} />}
-              </Stack>
-            )}
-          </Box>
+                  : <ChangeColumns changeList={chosenRow.changeList} layout={layout} beforeTitle={versionLabel(answer.before)} afterTitle={versionLabel(answer.after)} />}
+              </Box>
+            </Stack>
+          )}
         </Stack>
       )}
     </Stack>

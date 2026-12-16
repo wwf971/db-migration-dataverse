@@ -7,9 +7,8 @@ One source is built into **several executables**. Each executable is a **build t
 ```text
 app/app-target.yaml            the build targets
   DbMigrationTool                the migration tool, with the migration check, its input tool and the SQL to FetchXML tool inside it
-  MigrationCheck                 the migration check, with its input tool
+  MigrationCheck                 the migration check, with its input tool (its input mode)
   Sql2FetchXml                   the SQL to FetchXML tool alone
-  MigrationCheckInput            Migration check input alone: for the people writing what a check runs
         │
         │  node script-build/run-build.js <package>... [--target <id>,...]
         ▼
@@ -33,9 +32,8 @@ rust-app/build/win/            the Rust version: one executable per target, reso
 | `db-migration-tool` | `DbMigrationTool` | the migration, the migration check and SQL to FetchXML: the header line switches between them; and, in the input mode, Migration check input |
 | `migration-check` | `MigrationCheck` | the migration check, with the base resources it works on (databases, connections, pools); and, in the input mode, Migration check input |
 | `sql2fetchxml` | `Sql2FetchXml` | SQL to FetchXML alone: no switch |
-| `migrationcheck-input` | `MigrationCheckInput` | Migration check input alone ([chk_impl_input.md](chk_impl_input.md)): no switch. It works in the input workspace only, and never makes the workspace of the other tools |
 
-A tool is of a **mode** ([Modes](dmt_impl_ui.md#modes): `main`, or `input`, a workspace of its own): a target holding tools of both has the switch between the modes in its header line, and opens in the one the setting `app.modeDefault` names.
+A tool is of a **mode** ([Modes](dmt_impl_ui.md#modes): `main`, or `input`, a workspace of its own): a target holding tools of both has the switch between the modes in the strip at the left of the window, and opens in the one the setting `app.modeDefault` names. **Migration check input is no executable of its own** (the user, 2026-12-16; the target `migrationcheck-input` was removed): it is the input mode of `DbMigrationTool` and `MigrationCheck`; its icon stays in `app/icon/migrationcheck-input/`, the mark of the mode.
 
 The targets are declared once, in `app/app-target.yaml`:
 
@@ -152,7 +150,7 @@ One folder per target and per version, `app/icon/{target}/{YYYYMMDD}/`: the icon
 | `db-migration-tool` | a source database (outlined), a target database (filled), the right-angled line of a migration between them |
 | `migration-check` | a source database (outlined) and a target database (filled) side by side, and over them the mark of a check that found them the same |
 | `sql2fetchxml` | the letters SQL (outlined), the same right-angled line, the angle brackets of the FetchXML it becomes |
-| `migrationcheck-input` | the two databases of the migration check, and over them a pencil: what is checked between them is written here |
+| `migrationcheck-input` | the two databases of the migration check, and over them a pencil: what is checked between them is written here. No build target now: the mark of the input mode |
 | `migration-check-exec` | the two databases of the migration check, and over them the mark of something run. Not a build target of the app: the icon of the Migration check execution tool, which is built by itself ([below](#the-migration-check-execution-tool)) |
 
 ## The Migration check execution tool
@@ -200,10 +198,13 @@ The app is tried on a Windows machine other than the one it is built on. A build
     DbMigrationTool.exe, MigrationCheck.exe, Sql2FetchXml.exe, resources/ ...
   single/                      the portable files      python3 ../copy_to_dest-single.py    (after a win-single build)
   rust/                        every tool of Rust
-    DbMigrationTool.exe, MigrationCheck.exe, Sql2FetchXml.exe, MigrationCheckInput.exe, resources/ ...
+    DbMigrationTool.exe, MigrationCheck.exe, Sql2FetchXml.exe, resources/ ...
                                the Rust version        python3 ../copy_to_dest-rust.py      (after node rust-app/script-build/run-build.js win)
     MigrationCheckExec.exe     the Migration check execution tool, one file   python3 ../copy_to_dest-check-exec.py
-                               (after node script-build/run-build.js win in rust-check-exec/app); it finds no data folder
+                               (after node script-build/run-build.js win in rust-check-exec/app); it finds no data folder,
+                               and never a config/ beside it (it would open fixed by it)
+  check-exec-config-sample/    the same tool beside the sample of a config folder, sent by the same script
+    MigrationCheckExec.exe, config/   (chk_impl_exec_tool.md#the-config-folder); the runs written into config/ there stay
   data/                        the data folder of every executable there: written on that machine
     project/example/           with --example: an example project, when none is there
   data-input/                  the input workspace of Migration check input, made by the tool the first time

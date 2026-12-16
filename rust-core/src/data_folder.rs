@@ -41,13 +41,13 @@ pub const EXAMPLE_TYPE_LIST: [(&str, &str, &str, &str); 2] = [
         "small",
         "Small",
         "S",
-        "Seven tables and about a hundred rows: users found by their sign-in name, an N:N relationship, records meant to fail or to meet what the target has. A migration plan in two versions, an execution of it, a migration check plan run, diagrams.",
+        "Seven tables and about a hundred rows: users found by their sign-in name, an N:N relationship, records meant to fail or to meet what the target has. A migration plan in two versions, an execution of it, a migration check plan in four versions, its second run, diagrams.",
     ),
     (
         "medium",
         "Medium",
         "M",
-        "Thirty-six tables and several thousand rows of a facility and lease business: hierarchies, a cycle between two tables, chains of lookups, four N:N relationships, tables renamed, option sets mapped, masters found by code, tables left behind. A migration plan in two versions, an execution of it, a migration check plan run; a scope of the lease business with its groups.",
+        "Thirty-six tables and several thousand rows of a facility and lease business: hierarchies, a cycle between two tables, chains of lookups, four N:N relationships, tables renamed, option sets mapped, masters found by code, tables left behind. A migration plan in two versions, an execution of it, a migration check plan in four versions, its second run; a scope of the lease business with its groups.",
     ),
 ];
 

@@ -115,7 +115,7 @@ pub fn input_graph(store: &InputStore, core: &mut Store) -> Result<Value> {
     let (base_node, base_edge) = dmt_migration::graph::base_graph(core, ROOT_PATH)?;
     node_list.extend(base_node.into_iter().filter(|one| one["kind"] != "api"));
     edge_list.extend(base_edge.into_iter().filter(|one| !text_at(one, "target").starts_with("/api/")));
-    let (mut plugin_node, plugin_edge) = crate::plugin::plugin_graph(core)?;
+    let (mut plugin_node, plugin_edge) = crate::plugin::plugin_graph(core, crate::plugin::HOST_ID)?;
     // and the plugins of the framework (dmt_core::kind), the workspace's: under the same node Plugins
     let kind_node = dmt_core::kind::kind_graph(&core.project, ROOT_PATH, false);
     let count_of = |path: &str, list: &[Value]| list.iter().filter(|one| text_at(one, "parent") == path).count();

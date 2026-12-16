@@ -1,4 +1,4 @@
-<!-- The configuration of the machine: the settings a person chooses (config.yaml), and the shape the app was left in (ui-state.json); several windows on one data folder, one of them writing. The semantic config of a workspace: dmt_core_config.md. Parent document: dmt_impl.md -->
+<!-- The configuration of the machine: the settings a person chooses (config.yaml), and the shape the app was left in (ui-state.json); several windows on one data folder, one of them writing; a config folder beside an executable, putting a tool into a special mode at launch (the mechanism; the Migration check execution tool has it first). The semantic config of a workspace: dmt_core_config.md. Parent document: dmt_impl.md -->
 
 # Application Configuration
 
@@ -191,3 +191,18 @@ Before the data folder kept the shape, the browser of the app did (`localStorage
 - **The Rust backend and the python backend it starts are one window** ([dmt_impl_rust.md](dmt_impl_rust.md#passing-on)): the Rust `dmt serve` passes python the calls it does not answer, both on the same data folder. The Rust one registers the window, beats it and answers `instance/state` and `instance/take`; it gives python its id and its process (`DMT_INSTANCE_ID`, `DMT_INSTANCE_PID`), and python registers nothing, takes that id for every write it asks the lease for, and ends when that process is gone (`_parent_watch`); the registration of a Rust backend killed turns stale like any other.
 - **A call sees what another process wrote before it**: an object a backend keeps read is looked at again at the start of every api call (`call_begin` of `dmt/core/workspace_object.py`, called by `api_call`), besides every 50 ms; what the Rust backend writes is read by the next call python answers.
 
+## A config folder beside the executable
+
+**A tool handed to someone to do one thing is told what by a folder beside it.** A folder named `config` beside the executable, holding a config file and the data files it names, puts the tool into a special mode when it starts; none there, the tool is as ever. It is neither the settings above (a person's choices on a machine, in the data folder) nor the semantic config of a workspace: it is what the one who prepares a task gives with the executable to whoever does it (a check run on production by a person who only presses *Start*), and it travels with the executable.
+
+**The Migration check execution tool has it first** ([The config folder](chk_impl_exec_tool.md#the-config-folder): the mode `fixed-run`, `rust-check-exec/core/src/config.rs`); another tool takes it the same way, with a format and modes of its own:
+
+| | |
+| --- | --- |
+| where | the folder `config` beside the executable (on macOS beside the `.app`); before it, said for a test or a page in a browser: an option of the command line serving the apis (`--config DIR`), then the environment (`CHK_CONFIG_DIR` for that tool: each tool names its own) |
+| the file | `config/config.yaml`: a format id of the tool's own (`dmt.check-exec-config/1`), a key `mode` saying which mode, the keys of that mode, `description` (what the folder is for, shown as written). A key the format does not have is wrong, as in the settings ([Reading and writing](#reading-and-writing)) |
+| the data files | named by their paths inside the folder, never absolute and never climbing out (`..`): the folder is whole in itself, copied to another machine as it is |
+| found at launch | read once, before the page asks anything; what its files hold read through the tool's own apis by their names (a plan opened, connections added), as a person would set it up; a change of the folder is taken at the next start |
+| wrong | never a crash, and never the tool as ever: each thing wrong is a problem with a code the page words (`{ code, key, value, detail }`), said under the head with the folder; nothing the mode is for runs until it is put right, or taken away, and the tool started again |
+| the mode | **enforced by the core** (the apis changing what the folder fixes refused, with words naming the folder) and **shown by the page** (filled in, every control it fixes greyed out saying why); what is a person's own (a secret, a sign-in) stays theirs, never written into the folder; what the tool writes goes into the folder, a new subfolder a run named by its local time with its zone (`2026-12-16_14-30-05+09`), so runs never meet |
+| a sample | a command of the tool's command line writing a folder that runs anywhere (`chkexec config-sample DIR`: the demonstration's databases), commented in English and Japanese with an example of real files to copy from; the build writes it, and the delivery places it beside a copy of the executable in a folder of its own, never beside the one delivered for use |

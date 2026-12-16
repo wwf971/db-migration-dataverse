@@ -1,18 +1,25 @@
 // One action of a run (doc/chk_impl_exec_tool.md#an-action-in-the-window): what it checks, where it
 // stands, and once it is done what it found: its counts, the columns that differ, its rows that are not
-// the same (a page at a time; a click on a row shows the row whole).
+// the same (a page at a time; a click on a row shows the row whole), as a list or side by side (the row
+// of the source at the left, the rows of the target it found at the right, only the columns something is
+// wrong in: view/sides.js).
 import { useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Typography from '@mui/material/Typography';
+import ViewListOutlined from '@mui/icons-material/ViewListOutlined';
+import VerticalSplitOutlined from '@mui/icons-material/VerticalSplitOutlined';
 import { ActionButton, DataTable, Empty, FilterChipSet, countPad } from '@wwf971/react-comp-misc/mui';
 import { BlockMap } from '@wwf971/react-comp-misc/mui/BlockMap.jsx';
+import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
 import { PagerBar } from '@wwf971/react-comp-misc/mui/PagerBar.jsx';
+import { PairedTables } from '@dmt-shared/PairedTables.jsx';
 import { timeShort } from '@wwf971/react-comp-misc/mui/time-text.js';
 import { t } from '../i18n.js';
 import { rowsRead, store } from '../store.js';
+import { sidesTablesOf } from './sides.js';
 import { BATCH_STATE_LIST, KIND_LABEL, OUTCOME_BY_ID, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, PHASE_LABEL, STATE_LABEL, batchStateOf, columnNameOf, columnText, notJudgedSaid, numberText } from './words.js';
 
 const STATE_COLOR = { pending: 'default', running: 'info', done: 'success', failed: 'error', stopped: 'default' };
@@ -71,21 +78,28 @@ function rowSaid(row, action) {
   return notJudgedSaid(row, action);
 }
 
+// the two ways the rows are shown
+const ROW_VIEW_LIST = [
+  { value: 'list', label: 'List', icon: ViewListOutlined, tip: 'One row a line, with what differs or why' },
+  { value: 'sides', label: 'Side by side', icon: VerticalSplitOutlined, tip: 'The source at the left, the rows of the target it found at the right, only the columns something is wrong in' },
+];
+
 const RowList = observer(function RowList({ action }) {
   const [chosenList, setChosenList] = useState([]);
   const [page, setPage] = useState({ offset: 0, limit: 50 });
   const [found, setFound] = useState(null);
   const [isBusy, setIsBusy] = useState(false);
   const outcomeKey = chosenList.join(',');
+  const isSides = store.rowView === 'sides';
   useEffect(() => {
     let isLive = true;
     setIsBusy(true);
-    rowsRead(action.order, { outcomeList: chosenList, offset: page.offset, limit: page.limit })
+    rowsRead(action.order, { outcomeList: chosenList, offset: page.offset, limit: page.limit, isSideBySide: isSides })
       .then((answer) => { if (isLive) setFound(answer); })
       .catch((error) => { if (isLive) store.noticeSet('error', error.message); })
       .finally(() => { if (isLive) setIsBusy(false); });
     return () => { isLive = false; };
-  }, [action.order, action.timeEnd, outcomeKey, page.offset, page.limit]);
+  }, [action.order, action.timeEnd, outcomeKey, page.offset, page.limit, isSides]);
   const count = action.count ?? {};
   const itemList = OUTCOME_PROBLEM_LIST.map((one) => ({ id: one.id, label: one.label, count: count[one.id] ?? 0, color: one.color }));
   const problem = itemList.reduce((sum, one) => sum + one.count, 0);
@@ -97,7 +111,18 @@ const RowList = observer(function RowList({ action }) {
         <FilterChipSet itemList={itemList} chosenList={chosenList} allCount={problem} onChange={(next) => { setChosenList(next); setPage((before) => ({ ...before, offset: 0 })); }} />
         <Box sx={{ flex: 1 }} />
         <PagerBar offset={page.offset} limit={page.limit} total={found?.total ?? null} isBusy={isBusy} limitList={[50, 100, 200]} onChange={setPage} label={t('Rows that are not the same')} />
+        <PageModeSwitch value={store.rowView} onChange={(next) => store.rowViewSet(next)} label="How the rows are shown" modeList={ROW_VIEW_LIST} />
       </Box>
+      {isSides ? (
+        <>
+          <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>
+            {t('Red: a value that differs (what it became after its steps under it). Amber: a value a step refused, a record not there. ＝: the same.')}
+          </Typography>
+          {found?.sideBySide?.groupList?.length ? <PairedTables {...sidesTablesOf(found.sideBySide)} chosenId={store.dialog?.kind === 'row' ? store.dialog.param.row?.id : undefined}
+            onGroupClick={(group) => store.dialogOpen('row', { row: { id: group.id }, action })} />
+            : <Empty>{isBusy || (found && !found.sideBySide) ? t('Reading the rows…') : t('No row of these outcomes.')}</Empty>}
+        </>
+      ) : (
       <DataTable rowKey={(one) => one.id} empty={isBusy ? t('Reading the rows…') : t('No row of these outcomes.')}
         onRowClick={(row) => store.dialogOpen('row', { row, action })}
         columnList={[
@@ -107,6 +132,7 @@ const RowList = observer(function RowList({ action }) {
           { key: 'said', title: 'What differs', render: (row) => rowSaid(row, action) },
         ]}
         rowList={found?.rowList ?? []} />
+      )}
     </Box>
   );
 });

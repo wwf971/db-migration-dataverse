@@ -354,20 +354,24 @@ function useReceipt(id, action, reportKey) {
   return receipt;
 }
 
-// the rows of outcomes (outcomeList; []: every row) of an action, of one batch of it
+// the rows of outcomes (outcomeList; []: every row) of an action, of one batch of it; more: side by side,
+// a page of them ({ isSideBySide, limit, offset })
 const rowLoadOf = (id, action, reportKey, receipt, batch = null) => {
   const param = { action, outcomeList: [], limit: 300, ...(batch === null ? {} : { batch }) };
-  if (reportKey) return receipt?.isRowRead ? (outcomeList) => store.call('check/report/outcome/list', { key: reportKey, ...param, outcomeList }) : undefined;
-  return (outcomeList) => store.call('check/exec/outcome/list', { id, ...param, outcomeList });
+  if (reportKey) return receipt?.isRowRead ? (outcomeList, more = {}) => store.call('check/report/outcome/list', { key: reportKey, ...param, outcomeList, ...more }) : undefined;
+  return (outcomeList, more = {}) => store.call('check/exec/outcome/list', { id, ...param, outcomeList, ...more });
 };
+
+// one row of an action whole: read again now (an execution), or as the file of a report holds it
+const rowReadOf = (id, action, reportKey) => (row) => (reportKey ? store.call('check/report/row', { key: reportKey, action, row }) : store.call('check/exec/row', { id, action, row }));
 
 const CheckExecAction = observer(function CheckExecAction({ id, action, reportKey, onClose }) {
   const receipt = useReceipt(id, action, reportKey);
   return (
-    <DetailDialog title={receipt?.action?.name || t('Reading…')} width="lg" onClose={onClose}
+    <DetailDialog title={receipt?.action?.name || t('Reading…')} width="xl" onClose={onClose}
       lead={reportKey && receipt && !receipt.error && !receipt.isRowRead ? t('The file of the report was written without the execution: the first rows of each outcome are what it holds.') : undefined}>
       {receipt?.error && <Alert severity="error">{receipt.error}</Alert>}
-      {receipt && !receipt.error && <ReceiptView receipt={receipt} rowLoad={rowLoadOf(id, action, reportKey, receipt)} />}
+      {receipt && !receipt.error && <ReceiptView receipt={receipt} rowLoad={rowLoadOf(id, action, reportKey, receipt)} rowRead={rowReadOf(id, action, reportKey)} />}
     </DetailDialog>
   );
 });
@@ -376,9 +380,9 @@ const CheckExecAction = observer(function CheckExecAction({ id, action, reportKe
 const CheckExecBatch = observer(function CheckExecBatch({ id, action, batch, name, reportKey, onClose }) {
   const receipt = useReceipt(id, action, reportKey);
   return (
-    <DetailDialog title={t('{name}: batch {index}', { name: name || receipt?.action?.name || '', index: batch + 1 })} width="lg" onClose={onClose}>
+    <DetailDialog title={t('{name}: batch {index}', { name: name || receipt?.action?.name || '', index: batch + 1 })} width="xl" onClose={onClose}>
       {receipt?.error && <Alert severity="error">{receipt.error}</Alert>}
-      {receipt && !receipt.error && <ReceiptView receipt={receipt} batch={batch} rowLoad={rowLoadOf(id, action, reportKey, receipt, batch)} />}
+      {receipt && !receipt.error && <ReceiptView receipt={receipt} batch={batch} rowLoad={rowLoadOf(id, action, reportKey, receipt, batch)} rowRead={rowReadOf(id, action, reportKey)} />}
     </DetailDialog>
   );
 });

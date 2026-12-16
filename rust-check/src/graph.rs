@@ -161,8 +161,27 @@ pub fn check_graph(store: &mut Store) -> Result<Value> {
     }
     // the reports read from files: each says which execution it is of, and relates to nothing (no edge)
     node_list.extend(dmt_core::run::report_file::report_node_list(&crate::report::SPEC, store, ROOT_PATH, "Migration check execution reports")?);
-    // the plugins of the workspace, under the root of this tool (dmt_core::kind)
-    node_list.extend(dmt_core::kind::kind_graph(&store.project, ROOT_PATH, true));
+    // the plugins of the tool (Query, Table comparison: rust-check-input's mechanism, through the core's hook), each a
+    // node with what it holds under it, and the plugins of the framework (dmt_core::kind), the workspace's, under the
+    // same node (python's check_graph.py)
+    match dmt_core::hook::plugin_graph_of() {
+        Some(plugin_graph) => {
+            let (mut plugin_node, plugin_edge) = plugin_graph(store, "check")?;
+            let kind_node = dmt_core::kind::kind_graph(&store.project, ROOT_PATH, false);
+            let count_of = |path: &str, list: &[Value]| list.iter().filter(|one| text_at(one, "parent") == path).count();
+            for index in 0..plugin_node.len() {
+                if text_at(&plugin_node[index], "kind") == dmt_core::kind::KIND_LIST {
+                    let path = text_at(&plugin_node[index], "path").to_string();
+                    let count = count_of(&path, &plugin_node) + count_of(&path, &kind_node);
+                    plugin_node[index]["text"] = json!(format!("{count} plugin{}", if count == 1 { "" } else { "s" }));
+                }
+            }
+            node_list.extend(plugin_node);
+            node_list.extend(kind_node);
+            edge_list.extend(plugin_edge);
+        }
+        None => node_list.extend(dmt_core::kind::kind_graph(&store.project, ROOT_PATH, true)),
+    }
     // an edge to a resource of another tool (a migration plan) is kept: whoever holds both graphs draws it
     Ok(json!({ "nodeList": node_list, "edgeList": edge_list }))
 }

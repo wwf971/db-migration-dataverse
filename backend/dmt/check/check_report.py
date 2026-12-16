@@ -118,8 +118,41 @@ def report_receipt(project, key: str, action: str) -> dict:
     return {**found, 'isRowRead': project.workspace.has(key + PART_EXEC)}
 
 
-def report_outcome_list(project, key: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0) -> dict:
-    return report_file.report_outcome_list(SPEC, project, key, action, outcome, batch, limit, offset)
+def report_outcome_list(project, key: str, action: str, outcome: Optional[str] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0,
+                        is_side_by_side: bool = False) -> dict:
+    out = report_file.report_outcome_list(SPEC, project, key, action, outcome, batch, limit, offset)
+    if is_side_by_side:
+        # the action as the report keeps it: its receipt
+        from dmt.check.check_sides import shape_of_spec, side_by_side
+        out['sideBySide'] = side_by_side(shape_of_spec(report_receipt(project, key, action)), out.get('outcomeList') or [])
+    return out
+
+
+def report_row(project, key: str, action: str, row: str) -> dict:
+    """one row of an action of a report whole, as its file holds it (dmt/check/check_row.py): a report reaches
+    no database, so what the run recorded of the row (its line: from the run folder the file carries, else
+    the first rows of each outcome its receipt carries), with the columns of the plan as frozen when the file
+    holds it, and why the rest cannot be read"""
+    from dmt.check.check_row import WHY_REPORT, column_list_of, definition_of_side, outcome_find, row_whole
+    from dmt.core.error import invalid
+    record = report_file.report_require(SPEC, project, key)
+    receipt = report_receipt(project, key, action)
+    if receipt.get('kind') == 'row-count':
+        raise invalid(f'the action {(receipt.get("action") or {}).get("name") or action} counts rows: it has no row of its own')
+    frozen = project.workspace.data(key + PART_PLAN) or {}
+    spec = next((one for one in frozen.get('actionList') or [] if one.get('id') == action), None)
+    if spec is None:
+        # the file holds no plan: the action as its receipt says it, its tables by their names
+        side = lambda said: {'table': {'logical': said.get('table') or '', 'name': said.get('tableName') or said.get('table') or '', 'primaryId': f'{said.get("table") or ""}id'}}  # noqa: E731
+        spec = {'id': action, 'name': (receipt.get('action') or {}).get('name') or '', 'kind': receipt.get('kind'), 'source': side(receipt.get('source') or {}), 'target': side(receipt.get('target') or {}),
+                'identify': receipt.get('identify') or {'by': 'guid'}, 'columnList': receipt.get('columnList') or [], 'leftOutList': []}
+    line = outcome_find(project.run_dir(record.get('partition') or 'real', key), action, row) if receipt.get('isRowRead') else None
+    if line is None:
+        line = next((dict(one) for one_list in (receipt.get('sampleList') or {}).values() for one in one_list or [] if str(one.get('id') or '').lower() == str(row or '').lower()), None)
+    if line is None:
+        raise not_found(f'the report holds no row {row} of the action {(receipt.get("action") or {}).get("name") or action}')
+    column_by = {side_name: column_list_of(definition_of_side(frozen.get('document'), spec, side_name), spec[side_name]['table'].get('primaryId') or '', None) for side_name in ('source', 'target')}
+    return row_whole(spec, column_by, line, why=WHY_REPORT)
 
 
 def report_remove(project, key: str) -> dict:

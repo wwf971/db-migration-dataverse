@@ -371,6 +371,19 @@ def worker_list_of(project, param_list: List[dict]):
     return out, driver_by
 
 
+def param_driver_open(project, param: dict):
+    """a driver of a database parameter as its runs reach it: its connection, else the first of its pool"""
+    from dmt.core.resource import PoolStore
+    from dmt.driver.registry import driver_of_connection
+    if param.get('pool'):
+        connection_list = list(PoolStore(project).get(param['pool']).get('connectionList') or [])
+    else:
+        connection_list = [param['connection']] if param.get('connection') else []
+    if not connection_list:
+        raise invalid(f'the parameter {param.get("id")} is reached through no connection')
+    return driver_of_connection(project, connection_list[0])
+
+
 def step_list_of(frozen: dict) -> List[dict]:
     """the steps of a frozen plan: a connect per database parameter an action names, then a prepare
     and its batches per action"""
@@ -610,9 +623,34 @@ class CheckExec:
         return receipt_build(spec, found['prepared'], found['batchList'], lambda index: self.outcome_of(action_id, index), sample,
                              state=('failed' if found['state'] == 'failed' else 'pending') if is_unprepared else None, error=found.get('error'))
 
-    def outcome_list(self, action: str, outcome: Union[str, List[str], None] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0) -> dict:
-        """the outcomes of the rows of an action: of one outcome or of several, of one batch"""
-        return outcome_list_of(self.dir, self._spec(action)['id'], outcome, batch, limit, offset)
+    def outcome_list(self, action: str, outcome: Union[str, List[str], None] = None, batch: Optional[int] = None, limit: int = 500, offset: int = 0,
+                     is_side_by_side: bool = False) -> dict:
+        """the outcomes of the rows of an action: of one outcome or of several, of one batch; is_side_by_side:
+        with those that are not the same side by side (sideBySide: dmt/check/check_sides.py)"""
+        spec = self._spec(action)
+        out = outcome_list_of(self.dir, spec['id'], outcome, batch, limit, offset)
+        if is_side_by_side:
+            from dmt.check.check_sides import shape_of_spec, side_by_side
+            out['sideBySide'] = side_by_side(shape_of_spec(spec), out['outcomeList'])
+        return out
+
+    def row(self, action: str, row: str) -> dict:
+        """one row of an action whole (dmt/check/check_row.py): its line, and the rows read again now through what
+        the parameters of the plan as frozen are bound to, as its runs reach them; every column of each table
+        as the plan's tables describe it, each pair judged again. A database not reached is said (readWhy)"""
+        from dmt.check.check_row import column_list_of, definition_of_side, outcome_find, reading_table_of, row_whole_read
+        spec = self._spec(action)
+        if spec['kind'] != 'row-compare':
+            raise invalid(f'the action {spec.get("name") or action} counts rows: it has no row of its own')
+        line = outcome_find(self.dir, spec['id'], row)
+        if line is None:
+            raise not_found(f'the action {spec.get("name") or action} has no row {row}')
+        frozen = self.frozen()
+        param_by = {param['id']: param for param in frozen.get('paramList') or []}
+        column_by = {side: column_list_of(definition_of_side(frozen.get('document'), spec, side), spec[side]['table'].get('primaryId') or '',
+                                          reading_table_of(self.project, param_by.get(spec[side]['param']), spec[side]['table'].get('logical') or ''))
+                     for side in ('source', 'target')}
+        return row_whole_read(spec, column_by, line, lambda side: param_driver_open(self.project, param_by.get(spec[side]['param']) or {'id': spec[side]['param']}))
 
     def report_build(self) -> dict:
         """The report (doc/chk_impl.md#the-report): the receipt of every action and their counts summed,

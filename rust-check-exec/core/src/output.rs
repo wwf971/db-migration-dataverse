@@ -483,6 +483,33 @@ pub fn rows_page(rows_path: &Path, index: &RowsIndex, outcome_list: &[String], o
     Ok((out, total))
 }
 
+/// the line of a row of an action (rows.jsonl), by the id of its row of the source; None when the action has none
+/// of it (not run yet, or no such row)
+pub fn row_find(rows_path: &Path, row_id: &str) -> Result<Option<Value>> {
+    if !rows_path.is_file() {
+        return Ok(None);
+    }
+    let wanted = row_id.to_lowercase();
+    let file = File::open(rows_path).map_err(|error| disk("the rows could not be read:", rows_path, error))?;
+    let mut reader = BufReader::with_capacity(1024 * 1024, file);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line).map_err(|error| disk("the rows could not be read:", rows_path, error))? == 0 {
+            return Ok(None);
+        }
+        // a line naming the id at all, then read whole
+        if !line.to_lowercase().contains(&wanted) {
+            continue;
+        }
+        if let Ok(row) = serde_json::from_str::<Value>(line.trim_end()) {
+            if row.get("id").and_then(Value::as_str).is_some_and(|id| id.to_lowercase() == wanted) {
+                return Ok(Some(row));
+            }
+        }
+    }
+}
+
 // ---------- the log of the runs
 
 /// what the runs did, a line a thing, added to and never rewritten

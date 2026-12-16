@@ -36,7 +36,7 @@ import { CheckList } from '@wwf971/react-comp-misc/mui/FormFields.jsx';
 import { typeLabelOf } from '../graph/mig-map-scenes.js';
 import { store } from '../store.js';
 import { t } from '../i18n.js';
-import { TABLE_STATE_LABEL, tableFromText, tableShownOf } from './check-data.js';
+import { TABLE_STATE_LABEL, tableFromText, tableShownOf, paramShown } from './check-data.js';
 import { ParamScopeChip, paramScopeHolderList, useScopeListByHolder } from './CheckPlan.jsx';
 import { planKindOf, userListOf } from './plan-kind.js';
 
@@ -339,7 +339,7 @@ const CheckPlanTableAdd = observer(function CheckPlanTableAdd({ kind, id, copyOf
       isReady: Boolean(logical) && !clash, why: t('Go back and choose.'),
       body: <KeyValue item={[
         ['Copied from', answer.from === 'reading' ? `${databaseParamList.find((one) => one.id === answer.readParam)?.name ?? answer.readParam} · ${answer.readTable}` : answer.from === 'table' ? `${planTable?.name || planTable?.logical} v${planVersion}` : t('nothing: a new table')],
-        ['Assumed to be in', `${databaseParamList.find((one) => one.id === param)?.name ?? param} (${param})`],
+        ['Assumed to be in', `${databaseParamList.find((one) => one.id === param)?.name ?? paramShown(param, t)} (${paramShown(param, t)})`],
         ['Logical name', logical], ['Display name', answer.name || nameDefault],
       ]} />,
     },

@@ -37,6 +37,9 @@ import HubOutlined from '@mui/icons-material/HubOutlined';
 import ViewAgendaOutlined from '@mui/icons-material/ViewAgendaOutlined';
 import { DiagramScenes } from '../diagram/DiagramHost.jsx';
 import { actionPathOf, actionProviderOf, checkPlanProviderBuild, checkPlanSceneSignatureOf } from '../graph/check-plan-scenes.js';
+import { columnRuleOf } from '../graph/check-column-scene.js';
+import { columnRuleRemoved } from '../graph/check-column-edit.js';
+import { compareShortOf } from '../graph/check-plan-scene-edit.js';
 import { uiState } from '../ui-state.js';
 import { ChoiceCards, StepDialog } from '@wwf971/react-comp-misc/mui/StepDialog.jsx';
 import { FactTile, FactTileGrid } from '@wwf971/react-comp-misc/mui/FactTile.jsx';
@@ -61,7 +64,7 @@ import { typeLabelOf } from '../graph/mig-map-scenes.js';
 import { store } from '../store.js';
 import { language, t } from '../i18n.js';
 import { checkExecNew, checkPlanNew } from './check-act.js';
-import { ruleCardOf } from './CheckRuleCard.jsx';
+import { columnCardOf, ruleCardOf } from './CheckRuleCard.jsx';
 import {
   ACTION_KIND_LABEL, ACTION_KIND_LIST, ACTION_KIND_WHAT, CHOICE_BY_LABEL, CHOICE_BY_LIST, CHOICE_MAP_FROM_LABEL, COMPARE_LABEL, COMPARE_LIST, IDENTIFY_BY_LIST, IDENTIFY_LABEL, IDENTIFY_MODE_BY, IDENTIFY_MODE_LIST, identifyModeOf,
   ACTION_ADD_STEP_LABEL, CHOICE_ON_MISSING_LABEL, LOOKUP_BY_LABEL, LOOKUP_BY_LIST, ROW_ID_REGEX, actionAddPathOf, filterPresetAdd, filterPresetListOf, filterWords, identifyText, lookupMatchStart, lookupMatchText,
@@ -875,6 +878,8 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
   const mode = uiState.get('check-plan-action.mode');
   const [detail, setDetail] = useState(null);
   const [editing, setEditing] = useState(null);
+  // the rule of a column of the scene being removed (its question, over this dialog)
+  const [ruleRemoving, setRuleRemoving] = useState(null);
   const [filterKey, setFilterKey] = useState(filterKeyInitial);
   const [isIdentify, setIsIdentify] = useState(isIdentifyInitial);
   // the side whose table (or version of it) is being changed
@@ -944,7 +949,9 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
   const sceneAct = useMemo(() => {
     const reload = async () => { await Promise.all([planLoad(), load()]); store.refresh(); };
     return {
-      dialogOpen: (dialog, param) => (dialog === 'check-plan-action' && param?.action === actionId ? formOpenRef.current(param) : store.dialogOpen(dialog, param)),
+      // the forms of this action, and the question removing a rule of a column, stand over this dialog
+      dialogOpen: (dialog, param) => (dialog === 'check-plan-action' && param?.action === actionId ? formOpenRef.current(param)
+        : dialog === 'check-plan-rule-remove' ? setRuleRemoving(param) : store.dialogOpen(dialog, param)),
       call: (name, param) => store.call(name, param),
       run: (key, work, message) => store.run(key, work, message),
       go: (to) => { onClose(); store.go(to); },
@@ -952,6 +959,7 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
       sceneGo: async (to) => { if (to === actionPathOf(actionId)) { await reload(); return; } onClose(); await store.refresh(); },
       execNew: () => checkExecNew(id),
       ruleCard: ruleCardOf,
+      columnCard: columnCardOf,
       listOf: () => [],
       throughListOf: () => [],
     };
@@ -987,6 +995,7 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
           // its scene alone: no path to another scene, the forms its commands ask for opened here
           <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             <DiagramScenes provider={sceneProvider} title={title} />
+            {ruleRemoving && <CheckPlanRuleRemove {...ruleRemoving} onClose={() => setRuleRemoving(null)} />}
           </Box>
         ) : <Empty>{t('The plan read has no such action: it was removed, or the plan was checked out at a version without it.')}</Empty>
       )}
@@ -1044,6 +1053,14 @@ const CheckPlanAction = observer(function CheckPlanAction({ id, action: actionId
 
 const choiceMapValueOf = (ref) => (ref?.from === 'plan' ? `plan:${ref.key}` : ref?.from === 'mig-plan' ? `mig-plan:${ref.param}:${ref.key}` : ref?.from === 'inline' ? 'inline' : '');
 
+// a side of the action a form is of, as { param, table } (the logical name): an action of a plan names a table
+// of the plan (tableBySide of check/plan/action/get), one written elsewhere (Migration check input) its
+// parameter and table
+const detailSideOf = (detail, side) => {
+  const by = detail?.tableBySide?.[side];
+  return by ? { param: by.param, table: by.logical } : detail?.action?.[side] ?? {};
+};
+
 // the rule as written: what its way of comparing does not use is left out
 export function ruleClean(rule, { isTargetStepShown = false } = {}) {
   const isCompared = rule.compare && rule.compare !== 'ignore';
@@ -1075,8 +1092,12 @@ export function ruleClean(rule, { isTargetStepShown = false } = {}) {
 // scenes of a plan (CheckRuleCard.jsx): one way to say a rule, wherever it is said.
 // row: { rule (as first written), sourceColumn, isConst, isImplicit }
 // isCompact: the ways of comparing in a narrower row (the card of a line)
-export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStepShown, onTargetStepShow, isTargetChosen = true, isCompact = false }) {
+// partList: the parts shown, the card of one thing of the scene of a column (view/CheckRuleCard.jsx
+// ColumnPartCard): way, target, same, steps, targetSteps, lookup, choice, reason, none, diagram, note; every
+// one when absent. stepMark: { side, index }, the step that card is of, marked among its steps
+export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStepShown, onTargetStepShow, isTargetChosen = true, isCompact = false, partList = null, stepMark = null }) {
   const setRule = (next, isTyped = false) => onRuleChange(next, { isTyped });
+  const isShown = (part) => !partList || partList.includes(part);
   const [migPlanMapList, setMigPlanMapList] = useState([]);
   const sourceTable = detail.table.source;
   const targetTable = detail.table.target;
@@ -1091,7 +1112,7 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
   }, [plan.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const isCompared = rule.compare && rule.compare !== 'ignore';
   // the columns of the target this column most likely corresponds to: offered first, each saying how likely
-  const rankList = useColumnRank({ plan: plan.id, source: detail.action?.source, column: sourceColumn?.logical, target: detail.action?.target });
+  const rankList = useColumnRank({ plan: plan.id, source: detailSideOf(detail, 'source'), column: sourceColumn?.logical, target: detailSideOf(detail, 'target') });
   // a way of comparing chosen: the target column of the same name when none is named yet (else the
   // likeliest, when one is likely enough), and what the way needs to start from
   const compareSet = (compare) => {
@@ -1117,7 +1138,7 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
   const columnSide = (column, logical) => (column ? { title: column.name || column.logical, text: `${column.logical} · ${t(typeLabelOf(column.type))}` } : logical ? { title: logical, text: '' } : null);
   return (
     <>
-      {rule.source && (
+      {rule.source && isShown('way') && (
         <Box>
           <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>{t('How the column is judged the same')}</Typography>
           <ToggleButtonGroup exclusive size="small" value={rule.compare} onChange={(event, compare) => compare && compareSet(compare)} sx={{ flexWrap: 'wrap' }}>
@@ -1125,25 +1146,29 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
           </ToggleButtonGroup>
         </Box>
       )}
-      {isCompared && isTargetChosen && <SelectField label={t('Column of the target')} value={rule.target ?? ''} onChange={(target) => setRule({ ...rule, target })} emptyLabel={t('choose one')}
+      {isCompared && isTargetChosen && isShown('target') && <SelectField label={t('Column of the target')} value={rule.target ?? ''} onChange={(target) => setRule({ ...rule, target })} emptyLabel={t('choose one')}
         optionList={columnOptionListRanked(targetTable?.columnList ?? [], rankList, columnOptionLabel, t)} />}
-      {isCompared && targetColumn && <Typography variant="caption" color="text.secondary">{t('Target')}: {columnInfo(targetColumn)}</Typography>}
-      {rule.compare === 'same' && <Typography variant="body2" color="text.secondary">{t('The two values are the same as their type means it: nothing and an empty text are one, two times are held as moments, two numbers as numbers, two ids without case.')}</Typography>}
-      {rule.compare === 'pipeline' && (
+      {isCompared && targetColumn && isShown('target') && <Typography variant="caption" color="text.secondary">{t('Target')}: {columnInfo(targetColumn)}</Typography>}
+      {rule.compare === 'same' && isShown('same') && <Typography variant="body2" color="text.secondary">{t('The two values are the same as their type means it: nothing and an empty text are one, two times are held as moments, two numbers as numbers, two ids without case.')}</Typography>}
+      {rule.compare === 'pipeline' && (isShown('steps') || isShown('targetSteps')) && (
         <Stack spacing={1.25}>
-          <Box>
-            <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{rule.source ? t('Steps of the source value, in order') : t('The value the target must hold')}</Typography>
-            <EtlStepEditor value={rule.stepList ?? []} onChange={(stepList) => setRule({ ...rule, stepList }, true)} typeClass={typeClassOf(sourceColumn?.type)} empty="No step: the value of the source as it is." />
-          </Box>
-          {isTargetStepShown ? (
+          {isShown('steps') && (
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{rule.source ? t('Steps of the source value, in order') : t('The value the target must hold')}</Typography>
+              <EtlStepEditor value={rule.stepList ?? []} onChange={(stepList) => setRule({ ...rule, stepList }, true)} typeClass={typeClassOf(sourceColumn?.type)} empty="No step: the value of the source as it is."
+                markIndex={stepMark?.side === 'source' ? stepMark.index : -1} />
+            </Box>
+          )}
+          {!isShown('targetSteps') ? null : isTargetStepShown ? (
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{t('Steps of the target value, before the two are held together')}</Typography>
-              <EtlStepEditor value={rule.targetStepList ?? []} onChange={(targetStepList) => setRule({ ...rule, targetStepList }, true)} typeClass={typeClassOf(targetColumn?.type)} empty="No step: the value of the target as it is." />
+              <EtlStepEditor value={rule.targetStepList ?? []} onChange={(targetStepList) => setRule({ ...rule, targetStepList }, true)} typeClass={typeClassOf(targetColumn?.type)} empty="No step: the value of the target as it is."
+                markIndex={stepMark?.side === 'target' ? stepMark.index : -1} />
             </Box>
           ) : <Box><Button size="small" startIcon={<AddOutlined />} onClick={onTargetStepShow}>{t('Steps on the target value too')}</Button></Box>}
         </Stack>
       )}
-      {rule.compare === 'lookup' && (
+      {rule.compare === 'lookup' && isShown('lookup') && (
         <Stack spacing={0.5}>
           <RadioGroup value={rule.lookup?.by ?? 'id'} onChange={(event) => setRule({ ...rule, lookup: { ...rule.lookup, by: event.target.value } })}>
             {LOOKUP_BY_LIST.map((by) => (
@@ -1160,10 +1185,10 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
             ))}
           </RadioGroup>
           {!(LOOKUP_TYPE_SET.has(sourceColumn?.type) && LOOKUP_TYPE_SET.has(targetColumn?.type)) && targetColumn && <Alert severity="warning" sx={{ py: 0 }}>{t('Not a lookup on both sides: a name is only known of a lookup.')}</Alert>}
-          {rule.lookup?.by === 'record' && <LookupRecordFields plan={plan} detail={detail} rule={rule} sourceColumn={sourceColumn} targetColumn={targetColumn} onChange={setRule} />}
+          {rule.lookup?.by === 'record' && <LookupRecordFields plan={plan} detail={detail} rule={rule} sourceColumn={sourceColumn} targetColumn={targetColumn} onChange={setRule} isDiagramShown={isShown('diagram')} />}
         </Stack>
       )}
-      {rule.compare === 'choice' && (
+      {rule.compare === 'choice' && isShown('choice') && (
         <Stack spacing={1}>
           <RadioGroup row value={choiceBy} onChange={(event) => (event.target.value === 'map' ? mapSet(mapValue || mapOptionList[0].value) : setRule({ ...rule, choice: { by: event.target.value } }))}>
             {CHOICE_BY_LIST.map((by) => <FormControlLabel key={by} value={by} control={<Radio size="small" />} label={<Typography sx={{ fontSize: 13.5 }}>{t(CHOICE_BY_LABEL[by])}</Typography>} />)}
@@ -1180,14 +1205,14 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
           )}
         </Stack>
       )}
-      {rule.compare === 'ignore' && <TextField label={t('Why it is not compared')} value={rule.reason ?? ''} onChange={(event) => setRule({ ...rule, reason: event.target.value }, true)} multiline minRows={2} />}
-      {!rule.compare && <Typography variant="body2" color="text.secondary">{t('The column has no rule yet: it is not compared until a way is chosen.')}</Typography>}
+      {rule.compare === 'ignore' && isShown('reason') && <TextField label={t('Why it is not compared')} value={rule.reason ?? ''} onChange={(event) => setRule({ ...rule, reason: event.target.value }, true)} multiline minRows={2} />}
+      {!rule.compare && isShown('none') && <Typography variant="body2" color="text.secondary">{t('The column has no rule yet: it is not compared until a way is chosen.')}</Typography>}
       {/* the rule as a pipeline: the source value through its steps, held against the target (or ended on the card Not compared) */}
-      {['same', 'pipeline', 'ignore'].includes(rule.compare) && (
+      {['same', 'pipeline', 'ignore'].includes(rule.compare) && isShown('diagram') && (
         <EtlPipelineDiagram source={columnSide(sourceColumn, rule.source)} target={columnSide(targetColumn, rule.target)} stepList={rule.compare === 'pipeline' ? rule.stepList ?? [] : []}
           targetStepList={rule.compare === 'pipeline' && isTargetStepShown ? rule.targetStepList ?? [] : []} isJudged isAbandoned={rule.compare === 'ignore'} abandonLabel="Not compared" judgeLabel="the same?" />
       )}
-      <TextField label={t('Note')} value={rule.note ?? ''} onChange={(event) => setRule({ ...rule, note: event.target.value }, true)} slotProps={{ inputLabel: { shrink: true } }} placeholder={t('What is worth knowing of this rule')} />
+      {isShown('note') && <TextField label={t('Note')} value={rule.note ?? ''} onChange={(event) => setRule({ ...rule, note: event.target.value }, true)} slotProps={{ inputLabel: { shrink: true } }} placeholder={t('What is worth knowing of this rule')} />}
     </>
   );
 }
@@ -1216,12 +1241,13 @@ function useRecordTable(planId, param, logical, read) {
 // A lookup compared by the records it refers to (doc/chk_impl_action.md#column-rules): the table of
 // each side (the one its lookup refers to; a lookup of several tables names one), the pairs of
 // their columns that hold the same values, joined by all of / any of / not as deep as needed (the
-// general LogicEditor: components/LogicEditor.jsx), and the expression drawn
-function LookupRecordFields({ plan, detail, rule, sourceColumn, targetColumn, onChange }) {
+// general LogicEditor: components/LogicEditor.jsx), and the expression drawn (isDiagramShown: not where the
+// scene of the column draws it already)
+function LookupRecordFields({ plan, detail, rule, sourceColumn, targetColumn, onChange, isDiagramShown = true }) {
   const lookup = rule.lookup ?? {};
   const tableNameOf = (side, column) => lookup.table?.[side] || column?.targetList?.[0] || '';
   const tableName = { source: tableNameOf('source', sourceColumn), target: tableNameOf('target', targetColumn) };
-  const table = { source: useRecordTable(plan.id, detail.action?.source?.param, tableName.source, detail.recordTableRead), target: useRecordTable(plan.id, detail.action?.target?.param, tableName.target, detail.recordTableRead) };
+  const table = { source: useRecordTable(plan.id, detailSideOf(detail, 'source').param, tableName.source, detail.recordTableRead), target: useRecordTable(plan.id, detailSideOf(detail, 'target').param, tableName.target, detail.recordTableRead) };
   const isRead = table.source && !table.source.error && table.target && !table.target.error;
   const match = logicEditStart(lookup.match);
   const set = (patch) => onChange({ ...rule, lookup: { ...lookup, by: 'record', ...patch } });
@@ -1256,7 +1282,7 @@ function LookupRecordFields({ plan, detail, rule, sourceColumn, targetColumn, on
             </Stack>
           )} />
       )}
-      {isRead && (
+      {isRead && isDiagramShown && (
         <LogicDiagram value={logicEditEnd(match)} emptyText="No pair of columns yet."
           leafCardOf={(leaf) => ({ title: leaf.source === leaf.target ? columnName('source', leaf.source) || '…' : `${columnName('source', leaf.source) || '…'} ＝ ${columnName('target', leaf.target) || '…'}`,
             text: leaf.source && leaf.target ? `${leaf.source === leaf.target ? leaf.source : `${leaf.source} ＝ ${leaf.target}`} · ${t('the same in both records')}` : t('choose the two columns'), tone: 'violet' })}
@@ -1404,7 +1430,46 @@ function CheckPlanActionRemove({ id, action, name, onClose }) {
   );
 }
 
+// The rule of a column taken out of its action (the scene of the column, graph/check-column-edit.js), asked
+// first in words of the case: what it compares now (or why it is not compared, or the constant it holds),
+// what becomes of the column, where the rules come from (a table map: written into the action first), and
+// the changes of the scene not saved, lost with it. onRemoved: what the scene does once it is gone (its edit
+// left, the scene of the action shown)
+const CheckPlanRuleRemove = observer(function CheckPlanRuleRemove({ id, action: actionId, segment, isDirty = false, onRemoved, onClose }) {
+  const [plan] = usePlan(id);
+  const action = plan && !plan.error ? (plan.actionList ?? []).find((one) => one.id === actionId) : null;
+  const found = action ? columnRuleOf(action, segment) : null;
+  if (!plan) return null;
+  const rule = found?.written ?? {};
+  const compiled = found?.compiled ?? {};
+  const sourceName = compiled.sourceName || rule.source || '';
+  const targetName = compiled.targetName || rule.target || '';
+  const isConst = !rule.source;
+  const way = compareShortOf(rule, t);
+  const lead = [
+    !found ? t('The action has no rule of this column any more.')
+      : isConst ? t('The column {target} of the target is held against the constant {value}. Taken away, the column is held against nothing.', { target: targetName, value: String((rule.stepList ?? []).find((step) => step.op === 'const')?.value ?? '') })
+        : rule.compare === 'ignore' ? (rule.reason ? t('{column} is not compared, for this reason: {reason}. Taken away, the reason goes with it: a column without a rule is not compared, and nothing says why.', { column: sourceName, reason: rule.reason })
+          : t('{column} is not compared. Taken away, a column without a rule is not compared all the same: only the rule goes.', { column: sourceName }))
+          : t('{column} is compared with {target} ({way}). Taken away, it is compared no more: a column without a rule is not compared.', { column: sourceName, target: targetName, way }),
+    action?.column?.from === 'table-map' ? t('Its rules are those of a table map: they are written into the action first, and only this one goes.') : '',
+    isDirty ? t('What was changed in this scene and not saved is lost with it.') : '',
+  ].filter(Boolean).join(' ');
+  // written, the scene told (it reads the plan again), then closed: stacked over the dialog of an action, that one stays
+  const remove = () => store.run('check-plan-rule-remove', async () => {
+    const base = action.column?.from === 'table-map' ? ((await store.call('check/plan/action/inline', { id, action: actionId })).action ?? action) : action;
+    await store.call('check/plan/action/set', { id, action: actionId, data: columnRuleRemoved(base, segment) });
+    onClose();
+    await onRemoved?.();
+  }, 'Removed.');
+  return (
+    <FormDialog title={isConst ? t('Remove the constant of {column}?', { column: targetName }) : t('Remove the rule of {column}?', { column: sourceName })} actionLabel={t('Remove the rule')} actionColor="error" busyKey="check-plan-rule-remove" onClose={onClose}
+      isDisabled={!found} actionWhy={t('The action has no rule of this column any more.')} lead={lead} onAction={remove} />
+  );
+});
+
 export const checkPlanDialogs = {
   'check-plan-from-mig-plan': CheckPlanFromMigPlan, 'check-plan-param': CheckPlanParam, 'check-plan-action-add': CheckPlanActionAdd, 'check-plan-action': CheckPlanAction,
   'check-plan-action-remove': CheckPlanActionRemove, 'check-plan-choice': CheckPlanChoice, 'check-plan-option': CheckPlanOption, 'check-plan-remove': CheckPlanRemove,
+  'check-plan-rule-remove': CheckPlanRuleRemove,
 };

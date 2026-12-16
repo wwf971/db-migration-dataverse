@@ -107,19 +107,19 @@ pub fn input_inspect(store: &Store, data: &[u8], file_name: &str) -> Result<Valu
 }
 
 /// the base resources of a pack picked (their ids as entries) taken into the workspace, each a copy as Import of
-/// its file makes one: what the import of the rest of the pack then finds here. A thing of a plugin is said and left
+/// its file makes one: what the import of the rest of the pack then finds here. A thing of a plugin (a query, a
+/// comparison) is taken into the plugin of the Migration check keeping it (plugin.rs HOST_LIST), what it names of
+/// the base resources taken in under another key following them (check_input_import.py)
 fn carried_import(store: &mut Store, pack: &PackRead, carried_list: &[String], note_list: &mut Vec<String>) -> Result<Vec<Value>> {
     if carried_list.is_empty() {
         return Ok(Vec::new());
     }
     let found: Vec<&Carried> = pack.carried.iter().filter(|one| carried_list.contains(&one.id())).collect();
-    for one in &found {
-        if one.entry_type() != TYPE_RESOURCE {
-            note_list.push(format!("{} is a thing of a plugin of the input tool: the Migration check holds no plugin, so it is left", one.name()));
-        }
-    }
-    let resource_list: Vec<Carried> = found.into_iter().filter(|one| one.entry_type() == TYPE_RESOURCE).cloned().collect();
-    let (out, _key_after) = resource_entry_import(store, &resource_list, Some(&[TOOL_ID.to_string()]), "copy", &HashMap::new(), note_list, false, "", "")?;
+    let resource_list: Vec<Carried> = found.iter().filter(|one| one.entry_type() == TYPE_RESOURCE).map(|one| (*one).clone()).collect();
+    let plugin_list: Vec<Carried> = found.iter().filter(|one| one.entry_type() != TYPE_RESOURCE).map(|one| (*one).clone()).collect();
+    let tools = [TOOL_ID.to_string()];
+    let (mut out, key_after) = resource_entry_import(store, &resource_list, Some(&tools), "copy", &HashMap::new(), note_list, false, "", "")?;
+    out.extend(crate::plugin_entry::plugin_entry_import(&store.project, &plugin_list, Some(&tools), "copy", &HashMap::new(), &key_after, note_list));
     Ok(out)
 }
 

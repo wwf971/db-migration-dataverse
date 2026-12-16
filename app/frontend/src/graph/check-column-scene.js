@@ -4,6 +4,7 @@
 // together, and what that judges. It is under the scene of its action, its path the column of the source
 // (a constant: target:{column}), reached by the label of the line of that column (its link):
 //
+//   (How it is compared: the same value, after steps)                     the label of the way
 //   [source column] ─▶ [step] ─▶ [step] ──┐
 //                                         ├─▶ [＝ held together] ─▶ [the column is the same]
 //   [target column] ─▶ [step] ────────────┘
@@ -21,11 +22,18 @@
 //                                  the row cannot be judged]           │    cannot be judged: ends there)
 //   [target column] ───────────────────────────────────────────────────┘
 //
-// Read only: it is changed in the scene of its action (its edit), or in the form of the action.
+// **Edited where it is drawn** (graph/check-column-edit.js): the label of the way holds the rule as written
+// (its data, rule), which the draft of the scene changes; every change draws the scene again from it
+// (columnDraftReact): the rule as written is drawn as what it compiles into (ruleDrawnOf: what the plan
+// compiled while it says the same, else the same compiling, of what the plan holds, without reading).
 //
 //   columnSegmentOf(rule)       the last segment of its path
 //   columnRuleListOf(action)    the rules of an action that have a scene, in their order
-//   columnSceneBuild(plan, action, segment, { word, mappingPathOf })   { label, title, diagram }, or null
+//   columnRuleOf(action, segment)   { compiled, written }: the rule of the column as compiled and as written
+//   columnSceneBuild(plan, action, segment, { word, mappingPathOf })   { label, title, diagram, written }, or null
+//   ruleDrawnOf(plan, action, rule, { written, compiled })   the rule as a batch would run it, for the drawing
+//   columnDraftDiagramOf(plan, action, segment, rule, option)   the diagram a draft holding that rule draws
+//   columnDraftReact(value, before, { plan, action, segment, word, mappingPathOf })   edit.react of the scene
 //
 // Pure: no store, no api (tests/check.test.mjs).
 import { logicLeafList, logicMap } from '@wwf971/react-comp-misc/mui/logic-expr.js';
@@ -33,9 +41,15 @@ import { etlStepNodeBuild } from '../etl/etl-diagram.js';
 import { stepListIsAbandoned, typeClassOf } from '../etl/etl-op.js';
 import { CHOICE_ON_MISSING_LABEL, OUTCOME_TONE, sideOf, tableOf } from '../view/check-data.js';
 import { PIPE_MAP_ROW_MAX, PIPE_PART_WIDTH, pipeColumnCardOf, pipeHandleListOf, pipelineDrawingBuild } from './check-pipeline-drawing.js';
+import { compareShortOf, ruleWayOf, wayToneOf } from './check-plan-scene-edit.js';
 import { typeLabelOf } from './mig-map-scenes.js';
 
 const bandOf = (side) => (side === 'source' ? 'top' : 'bottom');
+
+// the label over the drawing saying how the column is compared: it holds the rule as written (data.rule),
+// what the draft of the scene changes
+export const COLUMN_WAY_ID = 'way';
+const WAY_LABEL_Y = -58;
 
 export const columnSegmentOf = (rule) => (rule.source ? rule.source : `target:${rule.target}`);
 
@@ -55,6 +69,28 @@ export function columnRuleListOf(action) {
   });
 }
 
+// the rule of a column as compiled (what a batch runs; a rule that did not compile: as written) and as
+// written (where its map is from, its note, why it is not compared; of a table map, as the map means it)
+export function columnRuleOf(action, segment) {
+  const compiled = columnRuleListOf(action).find((one) => columnSegmentOf(one) === segment) ?? null;
+  if (!compiled) return null;
+  const written = (action.resolved?.ruleList ?? action.column?.columnList ?? []).find((one) => columnSegmentOf(one) === segment) ?? null;
+  return { compiled, written: written ?? ruleWrittenOf(compiled) };
+}
+
+// a rule as written, from one compiled with nothing written beside it
+function ruleWrittenOf(compiled) {
+  const keyList = ['source', 'target', 'compare', 'stepList', 'targetStepList', 'lookup', 'choice', 'reason', 'note'];
+  const out = Object.fromEntries(keyList.filter((key) => compiled[key] !== undefined && !(Array.isArray(compiled[key]) && !compiled[key].length)).map((key) => [key, compiled[key]]));
+  if (compiled.judge === 'ignore' || stepListIsAbandoned(compiled.stepList)) return { ...(out.source ? { source: out.source } : {}), compare: 'ignore', ...(out.reason ? { reason: out.reason } : {}), ...(out.note ? { note: out.note } : {}) };
+  return out;
+}
+
+// two values alike whatever the order of their keys (a rule written by a form, by the plan)
+const canonical = (value) => (Array.isArray(value) ? value.map(canonical)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().filter((key) => value[key] !== undefined).map((key) => [key, canonical(value[key])])) : value);
+export const ruleIsSame = (one, other) => JSON.stringify(canonical(one ?? null)) === JSON.stringify(canonical(other ?? null));
+
 // how two values are held together, as the type of the column means it (value_equal of dmt/etl/etl_compare.py),
 // in a few words: a leaf among others has one line of words (the rows of the drawing of an expression)
 export function valueEqualText(kind, word, { isShort = false } = {}) {
@@ -66,17 +102,89 @@ export function valueEqualText(kind, word, { isShort = false } = {}) {
   return isShort ? how : word('{how}. Nothing and an empty text are the same.', { how });
 }
 
-export function columnSceneBuild(plan, action, segment, { word = (text) => text, mappingPathOf = null } = {}) {
-  const rule = columnRuleListOf(action).find((one) => columnSegmentOf(one) === segment);
-  if (!rule) return null;
-  // the rule as written: where its map is from, its note, why it is not compared
-  const written = (action.resolved?.ruleList ?? action.column?.columnList ?? []).find((one) => columnSegmentOf(one) === segment) ?? rule;
+// The rule as a batch would run it, for what the drawing shows: what rule_compile of
+// dmt/check/check_rule.py makes of it (an option set by its labels: a map of each side from value to
+// label; through a mapping: the map inlined; a lookup by the records it refers to: the table of each
+// side), of what the plan holds, reading nothing. While it says what the rule written did, what the plan
+// compiled is drawn (compiled). A mapping of a migration plan is drawn by its name alone (its pairs are
+// the migration plan's, read when the plan is)
+export function ruleDrawnOf(plan, action, rule, { written = null, compiled = null } = {}) {
+  if (compiled && written && ruleIsSame(rule, written)) return compiled;
+  const tableBy = { source: tableOf(plan, action, 'source'), target: tableOf(plan, action, 'target') };
+  const columnOf = (side, logical) => (tableBy[side]?.columnList ?? []).find((one) => one.logical === logical) ?? null;
+  const column = { source: rule.source ? columnOf('source', rule.source) : null, target: rule.target ? columnOf('target', rule.target) : null };
+  const compare = rule.compare || 'same';
+  const out = { source: rule.source, target: rule.target, sourceName: column.source?.name || rule.source, targetName: column.target?.name || rule.target,
+    sourceType: column.source?.type, targetType: column.target?.type, compare, judge: 'equal', stepList: [], targetStepList: [], kind: column.target?.type ?? '',
+    ...(rule.reason ? { reason: rule.reason } : {}), ...(rule.note ? { note: rule.note } : {}) };
+  if (compare === 'ignore') return { ...out, judge: 'ignore', stepList: [{ op: 'abandon' }] };
+  if (compare === 'pipeline') {
+    const stepList = rule.stepList ?? [];
+    return { ...out, stepList, targetStepList: rule.targetStepList ?? [], ...(stepListIsAbandoned(stepList) ? { judge: 'ignore' } : {}) };
+  }
+  if (compare === 'lookup') {
+    const by = rule.lookup?.by ?? 'id';
+    if (by !== 'record') return { ...out, kind: 'Lookup', lookup: { by, isNameChecked: by === 'id' && Boolean(rule.lookup?.isNameChecked) } };
+    // the table of the records of each side: the one named, else the first its lookup refers to
+    const recordTableOf = (side) => {
+      const logical = rule.lookup?.table?.[side] || column[side]?.targetList?.[0] || '';
+      const found = logical ? plan.tableByParam?.[sideOf(action, side).param]?.[logical] : null;
+      return found ?? (logical ? { logical } : null);
+    };
+    const table = { source: recordTableOf('source'), target: recordTableOf('target') };
+    const kindOf = (logical) => (table.target?.columnList ?? []).find((one) => one.logical === logical)?.type ?? '';
+    const match = rule.lookup?.match ? logicMap(rule.lookup.match, (pair) => ({ source: pair.source, target: pair.target, kind: kindOf(pair.target) })) : null;
+    return { ...out, kind: 'Lookup', lookup: { by: 'record', isNameChecked: false, match, sourceTable: table.source, targetTable: table.target } };
+  }
+  if (compare === 'choice') {
+    const by = rule.choice?.by ?? 'value';
+    if (by === 'value') return { ...out, choice: { by: 'value' } };
+    const optionListOf = (side) => plan.choiceByParam?.[sideOf(action, side).param]?.[column[side]?.choice]?.optionList ?? [];
+    if (by === 'label') {
+      const labelMapOf = (side) => Object.fromEntries(optionListOf(side).map((option) => [String(option.value), option.label]));
+      return { ...out, kind: '', choice: { by: 'label' }, stepList: [{ op: 'map', name: 'label', map: labelMapOf('source'), onMissing: 'keep' }], targetStepList: [{ op: 'map', name: 'label', map: labelMapOf('target'), onMissing: 'keep' }] };
+    }
+    const ref = rule.choice?.map ?? {};
+    const tableOfPairs = (pairList) => Object.fromEntries((pairList ?? []).map((pair) => [String(pair.source), pair.target]));
+    if (ref.from === 'inline') return { ...out, choice: { by: 'map', name: 'its own map' }, stepList: [{ op: 'map', name: 'its own map', map: tableOfPairs(ref.optionList), onMissing: ref.onMissing || 'fail' }] };
+    if (ref.from === 'plan') {
+      const found = (plan.choiceMapList ?? []).find((one) => one.key === ref.key);
+      if (!found) return { ...out, choice: { by: 'map', name: ref.key ?? '' }, stepList: [{ op: 'map', name: ref.key ?? '', onMissing: 'fail' }] };
+      return { ...out, choice: { by: 'map', name: found.name || found.key }, stepList: [{ op: 'map', name: found.name || found.key, map: tableOfPairs(found.optionList), onMissing: found.onMissing || 'fail' }] };
+    }
+    // of a migration plan: its name, its pairs read with the plan
+    const name = ref.key ?? '';
+    return { ...out, choice: { by: 'map', name }, stepList: name ? [{ op: 'map', name }] : [] };
+  }
+  return out;
+}
+
+// The scene of a column: the pipeline of its rule as compiled (or as a draft says it: rule given) under the
+// label of its way. Null when the action has no rule of that column
+export function columnSceneBuild(plan, action, segment, { word = (text) => text, mappingPathOf = null, rule: ruleGiven = null } = {}) {
+  const found = columnRuleOf(action, segment);
+  if (!found) return null;
+  const written = ruleGiven ?? found.written;
+  const isAsWritten = ruleIsSame(written, found.written);
+  const rule = ruleDrawnOf(plan, action, written, found);
+  const built = columnDrawingBuild(plan, action, rule, written, { word, mappingPathOf, isProblemSaid: isAsWritten });
+  // the label of the way, over the drawing: what it holds is the rule as written
+  const way = ruleWayOf(written, plan);
+  const short = !written.compare ? word('No rule') : way === 'ignore' ? word('not compared') : compareShortOf(written, word) || word('same value');
+  const wayLabel = { id: COLUMN_WAY_ID, renderer: { type: 'card-label' }, position: { x: 0, y: WAY_LABEL_Y }, isPositionLocked: true, handles: [],
+    data: { title: `${word('How it is compared')}: ${short}`, icon: 'arrow-right-left', tone: wayToneOf(way), rule: written } };
+  return { ...built, written, diagram: { ...built.diagram, nodes: [wayLabel, ...built.diagram.nodes] } };
+}
+
+// the drawing of a rule (compiled: rule; written: where its map is from, its note, why it is not compared)
+function columnDrawingBuild(plan, action, rule, written, { word, mappingPathOf, isProblemSaid = true }) {
+  const segment = columnSegmentOf(rule.source || rule.target ? rule : written);
   const tableBy = { source: tableOf(plan, action, 'source'), target: tableOf(plan, action, 'target') };
   const columnOf = (side, logical) => (tableBy[side]?.columnList ?? []).find((one) => one.logical === logical) ?? null;
   const column = { source: rule.source ? columnOf('source', rule.source) : null, target: rule.target ? columnOf('target', rule.target) : null };
   const nameOf = (side) => column[side]?.name || rule[`${side}Name`] || rule[side] || '';
   const compare = rule.judge === 'ignore' || rule.compare === 'ignore' || stepListIsAbandoned(rule.stepList) ? 'ignore' : rule.compare ?? 'same';
-  const label = rule.source ? nameOf('source') : `${word('Constant')}: ${nameOf('target')}`;
+  const label = rule.source ? nameOf('source') : `${word('Constant')}: ${nameOf('target') || segment.replace(/^target:/, '')}`;
   const title = compare === 'ignore' ? `${nameOf('source')}: ${word('not compared')}` : `${rule.source ? nameOf('source') : word('Constant')} → ${nameOf('target')}`;
 
   // ---- the parts: what the value of each side goes through, a card each (placed at the end)
@@ -84,7 +192,7 @@ export function columnSceneBuild(plan, action, segment, { word = (text) => text,
   const part = (id, node, side) => { if (!partBy.has(id)) partBy.set(id, { ...node, id, band: bandOf(side) }); return id; };
   const columnCard = (side) => {
     const table = tableBy[side];
-    return part(`${side}:column`, pipeColumnCardOf({ title: nameOf(side), tag: word(side === 'source' ? 'Source' : 'Target'), tone: side === 'source' ? 'blue' : 'green',
+    return part(`${side}:column`, pipeColumnCardOf({ title: nameOf(side) || word('choose a column'), tag: word(side === 'source' ? 'Source' : 'Target'), tone: side === 'source' ? 'blue' : 'green',
       text: [table ? table.name || table.logical : sideOf(action, side).table, rule[side], word(typeLabelOf(column[side]?.type ?? rule[`${side}Type`]))].filter(Boolean).join(' · ') }), side);
   };
   const stepPartList = (side, stepList, option = {}) => (stepList ?? []).filter((step) => step.op !== 'abandon')
@@ -99,7 +207,8 @@ export function columnSceneBuild(plan, action, segment, { word = (text) => text,
   const noteList = [];
   const noteAdd = (head, text, tone = 'slate') => noteList.push({ head, text, tone });
   if (written.note || rule.note) noteAdd(word('Note'), written.note || rule.note);
-  for (const problem of action.problemList ?? []) {
+  // what the plan says of the rule as written (not of a draft saying otherwise)
+  for (const problem of isProblemSaid ? action.problemList ?? [] : []) {
     const at = String(problem.where ?? '').split(' · ').pop();
     if (at && (at === rule.source || at === rule.target)) noteAdd(word(problem.level === 'error' ? 'Error' : problem.level === 'warning' ? 'Warning' : 'Note'), problem.message, problem.level === 'error' ? 'red' : 'amber');
   }
@@ -132,7 +241,9 @@ export function columnSceneBuild(plan, action, segment, { word = (text) => text,
     const sourcePath = [...sourceStart, recordCard('source')];
     const targetPath = [...targetStart, recordCard('target')];
     const match = lookup.match ?? written.lookup?.match ?? null;
-    tree = match ? logicMap(match, (pair) => leafOf(sourcePath, targetPath, pair.source === pair.target ? pair.source : `${pair.source} ＝ ${pair.target}`, valueEqualText(pair.kind, word, { isShort: true }))) : null;
+    tree = match && logicLeafList(match).length ? logicMap(match, (pair) => leafOf(sourcePath, targetPath, pair.source === pair.target ? pair.source || '…' : `${pair.source || '…'} ＝ ${pair.target || '…'}`, valueEqualText(pair.kind, word, { isShort: true }))) : null;
+    // no pair yet: the two records meet in a leaf saying so
+    if (!tree) tree = leafOf(sourcePath, targetPath, word('no pair of columns yet'), word('Name the columns of the two records that hold the same values'));
     resultTitle = word('The same record');
     noteAdd(word('Records not there'), word('No record on either side: the same. On one side alone: different. A record not in its table: the row cannot be judged.'));
   } else if (compare === 'lookup' && lookup.by === 'name') {
@@ -150,19 +261,23 @@ export function columnSceneBuild(plan, action, segment, { word = (text) => text,
     const mapOfPlan = ref?.from === 'plan' ? (plan.choiceMapList ?? []).find((one) => one.key === ref.key) : null;
     const mapPart = sourcePath.find((id) => id.startsWith('source:step:'));
     if (mapOfPlan && mapPart && mappingPathOf) partBy.set(mapPart, { ...partBy.get(mapPart), link: mappingPathOf(mapOfPlan.key) });
-    const onMissing = (rule.stepList ?? []).find((step) => step.op === 'map')?.onMissing ?? mapOfPlan?.onMissing ?? 'fail';
+    const mapStep = (rule.stepList ?? []).find((step) => step.op === 'map');
+    const onMissing = mapStep?.onMissing ?? mapOfPlan?.onMissing ?? 'fail';
     const missingText = word(CHOICE_ON_MISSING_LABEL[onMissing] ?? onMissing);
+    // a mapping whose pairs are not known here (of a migration plan, in a draft): nothing said of what it lacks
+    const isMapKnown = Boolean(mapStep?.map);
     tree = leafOf(sourcePath, targetStart, word('the same option value'), word('What the option of the source is written as, against the option of the target'));
     // a value the mapping lacks takes a way of its own off the mapping: the row ends there (it cannot be
     // judged), or the value goes on into the comparison (as empty, as it is)
-    if (mapPart) {
+    if (mapPart && isMapKnown) {
       const isEnd = onMissing === 'fail';
       const missingPart = part('source:missing', { renderer: { type: 'card-note' }, size: { width: PIPE_PART_WIDTH, height: 'auto' },
         handles: pipeHandleListOf(false).slice(0, isEnd ? 1 : 2), data: { title: word('A value the mapping lacks'), text: missingText, tone: isEnd ? OUTCOME_TONE.failed : 'slate' } }, 'source');
       // it leaves the mapping under its pairs, not beside one of them
       partBy.set(mapPart, { ...partBy.get(mapPart), handles: [...(partBy.get(mapPart).handles ?? []), { id: 'missing', direction: 'out', anchor: { target: 'body', side: 'right', offset: 1 } }] });
       branchList = [{ path: [...sourcePath.slice(0, sourcePath.indexOf(mapPart) + 1), missingPart], fromHandle: 'missing', ...(isEnd ? {} : { leafIndex: 0 }) }];
-    } else noteAdd(word('A value the mapping lacks'), missingText);
+    } else if (isMapKnown || !mapPart) noteAdd(word('A value the mapping lacks'), missingText);
+    if (ref?.from === 'mig-plan' && !isMapKnown) noteAdd(word('Mapping'), ref.importAs !== undefined ? word('A mapping of a migration plan, copied into the plan when this is saved: its pairs are drawn once it is the plan\'s.') : word('A mapping of a migration plan: its pairs are the migration plan\'s.'));
   } else if (compare === 'choice' && choice.by === 'label') {
     const labelStep = (step) => ({ ...step, name: word('Its label') });
     tree = leafOf([...sourceStart, ...stepPartList('source', (rule.stepList ?? []).map(labelStep))], [...targetStart, ...stepPartList('target', (rule.targetStepList ?? []).map(labelStep))],
@@ -179,3 +294,40 @@ export function columnSceneBuild(plan, action, segment, { word = (text) => text,
   const result = { title: resultTitle, text: word('Not the same: the row is different, this column said.'), tone: 'green' };
   return { label, title, diagram: pipelineDrawingBuild({ partBy, leafList, tree, result, branchList, noteList, word }) };
 }
+
+// ---------- the scene as a draft (graph/check-column-edit.js)
+
+// the rule a draft of the scene holds (the data of the label of the way)
+export const columnRuleOfDraft = (diagram) => (diagram?.nodes ?? []).find((node) => node.id === COLUMN_WAY_ID)?.data?.rule ?? null;
+
+// the diagram a draft holding a rule draws: the scene drawn anew from it, every node locked where the
+// drawing put it (a draft of a structure given)
+export function columnDraftDiagramOf(plan, action, segment, rule, option = {}) {
+  const built = columnSceneBuild(plan, action, segment, { ...option, rule });
+  if (!built) return null;
+  return { ...built.diagram, nodes: built.diagram.nodes.map((node) => ({ ...node, isPositionLocked: true })) };
+}
+
+// what joins the ends of the lines of a draft
+const endsSignature = (connections) => (connections ?? []).map((line) => `${line.id}:${line.source?.nodeId}/${line.source?.handleId}>${line.target?.nodeId}/${line.target?.handleId}`).sort().join('|');
+
+// After a change of the draft of the scene (edit.react): **the scene is drawn again from the rule it
+// holds** when that changed; and a line drawn, moved or taken away by hand is put back, since what the
+// lines say is the rule's (the drawing is what the rule compiles into). The title of the scene, a node
+// the editor put there, stays. Answers the draft to hold instead, or nothing
+export function columnDraftReact(value, before, { plan, action, segment, word = (text) => text, mappingPathOf = null } = {}) {
+  const rule = columnRuleOfDraft(value);
+  if (!rule) return undefined;
+  const isRuleChanged = !ruleIsSame(rule, columnRuleOfDraft(before));
+  if (!isRuleChanged && endsSignature(value.connections) === endsSignature(before?.connections)) return undefined;
+  const drawn = columnDraftDiagramOf(plan, action, segment, rule, { word, mappingPathOf });
+  if (!drawn) return undefined;
+  if (!isRuleChanged && endsSignature(drawn.connections) === endsSignature(value.connections)) return undefined;
+  // what of the draft is not the drawing's (the title of the scene) stays where it is
+  const drawnIdSet = new Set(drawn.nodes.map((node) => node.id));
+  const restList = (value.nodes ?? []).filter((node) => !drawnIdSet.has(node.id) && !isDrawnId(node.id));
+  return { ...value, defaults: drawn.defaults ?? value.defaults, nodes: [...restList, ...drawn.nodes], connections: drawn.connections };
+}
+
+// a node the drawing makes (its parts, its expression, its notes, the label of the way)
+const isDrawnId = (id) => id === COLUMN_WAY_ID || id === 'abandon' || /^(source|target|logic|note):/.test(String(id ?? ''));

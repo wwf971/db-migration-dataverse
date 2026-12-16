@@ -42,7 +42,7 @@ import { KIND } from '../resource.js';
 import { sqlStore } from '../sql2fetchxml-store.js';
 import { store } from '../store.js';
 import { target, targetIconUrl } from '../target.js';
-import { MODE, TOOL } from '../tool.js';
+import { TOOL } from '../tool.js';
 import { checkPlanNew } from './check-act.js';
 import { inputResourceNew } from './check-input-act.js';
 import { packExportOpen } from '../file/pack-act.js';
@@ -134,28 +134,6 @@ const NEW_LIST_BY_TOOL = {
   'sql2fetchxml': [['tsql-text', 'T-SQL text', () => sqlStore.tsqlNew()], ['sql-query', 'FetchXML query', () => sqlStore.queryNew('fetchxml')], ['tsql2csharp', 'C# program from T-SQL', () => sqlStore.queryNew('csharp')],
     ['tsql2javascript', 'JavaScript program from T-SQL', () => sqlStore.queryNew('javascript')], ['sql-group', 'Group of queries', () => sqlStore.groupNew()]],
 };
-
-// The modes of the app, when the executable holds tools of both (doc/dmt_impl_ui.md#modes): a state, so both are
-// said and the one the app is in is marked; choosing the other reads its workspace and shows its tools
-const HeaderMode = observer(function HeaderMode() {
-  if (store.modeList.length < 2) return null;
-  return (
-    <Box role="radiogroup" aria-label={t('Mode')} sx={{ ...NO_DRAG, display: 'flex', alignItems: 'center', height: 26, p: '2px', mr: 0.75, borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.default' }}>
-      <Typography component="span" sx={{ display: { xs: 'none', lg: 'inline' }, px: 0.75, fontSize: 11.5, color: 'text.secondary' }}>{t('Mode')}</Typography>
-      {store.modeList.map((id) => {
-        const isOn = store.mode === id;
-        return (
-          <Tooltip key={id} title={t(MODE[id].what)} disableInteractive>
-            <ButtonBase role="radio" aria-checked={isOn} aria-label={t('{mode} mode', { mode: t(MODE[id].label) })} disabled={Boolean(store.busy.mode)} onClick={() => store.modeGo(id)}
-              sx={{ px: 1, height: '100%', borderRadius: 1, fontSize: 12.5, whiteSpace: 'nowrap', color: isOn ? 'text.primary' : 'text.secondary', bgcolor: isOn ? 'action.selected' : 'transparent', '&:hover': { color: 'text.primary', bgcolor: isOn ? 'action.selected' : 'action.hover' } }}>
-              <SteadyText isBold={isOn} sx={{ justifyItems: 'center' }}>{t(MODE[id].label)}</SteadyText>
-            </ButtonBase>
-          </Tooltip>
-        );
-      })}
-    </Box>
-  );
-});
 
 // the tools of the app, when it holds several: one is shown at a time, each where the reader left it
 const HeaderTool = observer(function HeaderTool() {
@@ -267,7 +245,6 @@ export const Header = observer(function Header() {
         <Tooltip title={t(target.name)} disableInteractive>
           <ButtonBase onClick={() => store.go(store.root)} aria-label={t(store.graph.get(store.root)?.label ?? 'Overview')} sx={{ ...NO_DRAG, borderRadius: 1, p: 0.5, mr: 0.5 }}><Box component="img" src={targetIconUrl} alt="" sx={{ width: 20, height: 20, display: 'block' }} /></ButtonBase>
         </Tooltip>
-        <HeaderMode />
         <HeaderTool />
         <HeaderButton title={store.isSideShown ? t('Hide the side panel') : t('Show the side panel')} isOn={store.isSideShown} onClick={store.sideToggle}><ViewSidebarOutlined sx={{ fontSize: 17, transform: 'scaleX(-1)' }} /></HeaderButton>
         <Box sx={{ width: 6 }} />

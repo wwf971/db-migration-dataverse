@@ -1,4 +1,4 @@
-<!-- The demonstration of the Migration check execution tool: an example check plan run against two databases simulated inside the tool, a person choosing only an output folder. How it stays apart from the rest (a client of the apis, a feature of its own), the simulated databases and the slips placed in them, the example plan, the simulated Web API, the window (where it is offered, the line saying it is shown), what keeps a demonstration from being taken for a real run, its test. Parent document: chk_impl_exec_tool.md -->
+<!-- The demonstration of the Migration check execution tool: an example check plan run against two databases simulated inside the tool, a person choosing only an output folder. How it stays apart from the rest (a client of the apis, a feature of its own), the simulated databases and the slips placed in them, the example plan, the simulated Web API, the window (where it is offered, the line saying it is shown), a config folder whose databases are the demonstration's (the sample of the config folder), what keeps a demonstration from being taken for a real run, its test. Parent document: chk_impl_exec_tool.md -->
 
 # The Demonstration: Design
 
@@ -30,6 +30,7 @@ the window                           the core
 | `demo/start` | the Web API started (once a process), the pack written (again, with its port), the setup replaced by it: the connections set before removed, the plan opened, the two connections of the pack added and asked who they are. Refused while a run is open. Answers `{ setup, demo }` |
 | `demo/leave` | the connections of the simulated databases removed, the plan closed when it is the demonstration's. Answers `{ setup, demo }` |
 | `demo/state` | `{ planId, planPath, url }`: the id of the example plan, where its pack is, where the Web API answers (null before the start) |
+| `demo/config-sample { path }` | a config folder whose databases are the demonstration's written into a folder holding no `config.yaml` ([A config folder of the demonstration](#a-config-folder-of-the-demonstration)); the command line's `chkexec config-sample DIR`. Answers `{ path, fileList }` |
 
 ## The databases
 
@@ -50,7 +51,7 @@ the window                           the core
 | 1 | 取引先の件数 | 件数比較 | a row count | 600 and 597 |
 | 2 | 取引先 | データ比較 | by id; a step (`half-width`), an option set by its label, a column not compared and why | 591 same, 6 different, 3 missing |
 | 3 | 取引先担当者 | データ比較 | by id; steps on both sides (`lower`), a step that refuses a value (`check-length`), a lookup by id; **a batch failed and tried again** | 1489 same, 8 different, 2 missing, 1 not judged |
-| 4 | 賃貸契約 → 契約 | データ比較 | by a key (the contract number) between two tables of other names | 393 same, 3 different, 2 missing, 2 ambiguous |
+| 4 | 賃貸契約 → 契約 | データ比較 | by a key (the contract number) between two tables of other names; side by side, a row of each outcome: the rents of the rows that differ, the two rows each ambiguous row finds (each would be the same: two rows of one number), the place of a missing row | 393 same, 3 different, 2 missing, 2 ambiguous |
 | 5 | 取引先担当者の件数 | 件数比較 | a row count | 1500 and 1498 |
 
 **The plan is the same every time** (its ids, its times, its words), so its hash is too: a demonstration stopped, or its window closed, is gone on with from its folder as any run is. Only the connections change, with the port the Web API was given; they are not part of the plan.
@@ -85,6 +86,16 @@ What a real one does besides, it does too, so that a person sees it:
 - **A line under the head says that what is shown is the demonstration**, on each face, whenever the plan shown is the example plan (by its id): in the setup (with *Leave the demonstration*), in a run (*the two databases are simulated inside this tool; what is found here is of no real database*), and in an output folder examined, even in another session (*this output folder holds a run of the demonstration*).
 - What it sets up is shown as any setup is: the plan file (its temporary path), the two connections (`デモ用の移行元（模擬）`, `デモ用の移行先（模擬）`, their urls on 127.0.0.1, who they answered as), the output folder still to choose.
 
+## A config folder of the demonstration
+
+**A config folder may say its databases are the demonstration's** (`connection: demonstration`: [The config folder](chk_impl_exec_tool.md#the-config-folder)), so the mode it puts the tool in is seen anywhere, with no database at hand. It stays a client of the apis:
+
+- **the core opens the plan of the folder at launch, as any** (a pack of the example plan alone, `pack.rs` `plan_pack_bytes`: the same plan, so the same hash, carrying no connection);
+- **the page starts the demonstration as ever** (`demo.js` `demoOfConfig`, once, as the setup is first read), and `demo/start`, seeing the setup's `config` say so, **keeps that plan** (refusing one that is not the example plan: the simulated databases hold only what it checks) and adds the two connections by files of their own written beside its pack in its temporary folder (`pack::connection_text`), then asks who they are. The core lets the demonstration set up the connections a config folder fixes for that call alone (`api.rs`, `SetupByConfig`, on its thread);
+- **the setup stays fixed by the folder**: *Leave the demonstration* is refused, greyed saying why; *Start* writes each run into a new folder of the config folder, named by its time. The line of the demonstration is shown under the line of the config folder.
+
+`demo/config-sample` writes the sample (`sample/` of the module, included in the executable): `config.yaml` (every key commented in English and Japanese), `demo-check-plan.zip`, and `example-real/` (a config file and two connection files of real databases, an on-premises server by ntlm and Dataverse online by client credentials, to be copied up and changed). The build writes it beside the exe it delivers ([Building and delivering](chk_impl_exec_tool.md#building-and-delivering)).
+
 ## Never taken for a real run
 
 The tool runs on production machines: a demonstration's results must never be read as those of real databases.
@@ -95,4 +106,4 @@ The tool runs on production machines: a demonstration's results must never be re
 
 ## Its test
 
-`cargo test -p chkexec demo`: the world made the same twice, the Web API answering as the driver asks, the page that fails once, the pack read as a pack of the format and compiled with no problem, its hash independent of the port; and **the whole of the tool run by its apis against the simulated databases** (`demo::tests::the_demonstration_finds_what_was_put_in_it`): every action finds what the databases were made to hold (`Expect`), the failed page makes its batch tried again, *Leave* leaves the setup empty. In the tests the answers take no time. It is the one test of the engine needing nothing beside the crate.
+`cargo test -p chkexec demo`: the world made the same twice, the pack of the plan alone holding the same plan (the same hash, the same bytes every time), the Web API answering as the driver asks, the page that fails once, the pack read as a pack of the format and compiled with no problem, its hash independent of the port; and **the whole of the tool run by its apis against the simulated databases** (`demo::tests::the_demonstration_finds_what_was_put_in_it`): every action finds what the databases were made to hold (`Expect`), the failed page makes its batch tried again, *Leave* leaves the setup empty; and a config folder of the demonstration (`demo::tests::a_config_folder_of_the_demonstration_runs_each_start_into_a_folder_of_its_time`): written by `demo/config-sample` (never over a folder holding a config), its plan opened at launch, every change refused saying the folder, the demonstration adding the connections, two *Start*s two folders of their time. The tests of the demonstration run one at a time (they share its Web API and its temporary folder). In the tests the answers take no time. It is the one test of the engine needing nothing beside the crate.

@@ -27,6 +27,10 @@ column by column (column_judge).
 
 How a row is found is a query answering exactly one row of the target for each source row: none is
 missing, several are ambiguous, a source row whose values it is asked with are empty cannot be judged.
+A row found through an index (by key, by an expression) that is not the same keeps the values it was
+looked for with, as the source holds them (keyValue); an ambiguous row has each of the first rows it
+found judged against it as if it were its row (candidateList), so a person tells which one it should be
+(doc/chk_impl_action.md#what-becomes-of-a-row).
 By the same id it is the row of that id; by a key, the one row of the index of keys (key_index_build);
 by an expression, the set its pairs of columns and their groups make of the index of each column
 (identify_index_build, identify_by_expression, identify_set_eval).
@@ -54,6 +58,8 @@ OUTCOME_PROBLEM_LIST = ['different', 'missing', 'ambiguous', 'failed']
 COUNT_KEY_LIST = ['read', 'filtered', 'filteredTarget', 'checked', *OUTCOME_LIST]
 KEY_SEPARATOR = '\u0001'
 ID_GROUP_SIZE = 200
+# how many of the rows an ambiguous row finds are kept by id and judged against it (targetIdList, candidateList)
+CANDIDATE_MAX = 20
 # why a row of a set is not judged when the source has it no more
 REASON_ROW_GONE = 'not in the source any more: a row of the set it was given'
 # why a row is not judged (`failed`), written into its outcome as `cause` beside `reason` and what the
@@ -254,6 +260,7 @@ class RowCompare(ActionKind):
         row_max = env.get('rowMax')
         by = spec['identify']['by']
         is_by_index = identify_reads_target(spec)
+        key_column = key_column_list(spec)
         key_index = (env.get('prepared') or {}).get('keyIndex') or {}
         count, column_diff = count_empty(), {}
         outcome_list: List[dict] = []
@@ -266,6 +273,7 @@ class RowCompare(ActionKind):
             count['filtered'] += len(row_list) - len(kept_list)
             # the target row of each: by its id, or through the index of the target (by key, by an expression)
             pending: List[Tuple[dict, str, Optional[str]]] = []
+            ambiguous: List[Tuple[dict, dict]] = []
             for row in kept_list:
                 rid = str(row[pid_source]).lower()
                 if not is_by_index:
@@ -273,30 +281,38 @@ class RowCompare(ActionKind):
                     continue
                 found = identify_by_key(spec, row, key_index.get('idListByKey') or {}) if by == 'key' else identify_by_expression(spec, row, key_index)
                 if found.get('outcome'):
-                    outcome_list.append({'id': rid, **found})
+                    said = {'id': rid, **found, 'keyValue': key_value_of(key_column, row)}
+                    outcome_list.append(said)
+                    if said['outcome'] == 'ambiguous':
+                        ambiguous.append((row, said))
                 else:
                     pending.append((row, rid, found['targetId']))
-            target_by = _row_get_many(target, target_table, [tid for _, _, tid in pending], spec['readTarget'], cancel_check)
+            # the rows found, and those an ambiguous row found (read with them)
+            target_by = _row_get_many(target, target_table, [tid for _, _, tid in pending] + [tid for _, said in ambiguous for tid in said['targetIdList']], spec['readTarget'], cancel_check)
             # the conditions of the target: a row found that they leave out is not checked (a row not
             # found at all is still missing: nothing of it is there to leave out)
             judged: List[Tuple[dict, str, Optional[str], dict]] = []
             for row, rid, tid in pending:
                 target_row = target_by.get(tid)
                 if target_row is None:
-                    outcome_list.append({'id': rid, 'outcome': 'missing', **({'targetId': tid} if is_by_index else {})})
+                    outcome_list.append({'id': rid, 'outcome': 'missing', **({'targetId': tid, 'keyValue': key_value_of(key_column, row)} if is_by_index else {})})
                 elif not filter_eval(spec.get('targetFilter'), target_row, spec.get('targetFilterTypeByColumn')):
                     count['filteredTarget'] += 1
                 else:
                     judged.append((row, rid, tid, target_row))
-            record_by = record_by_read(spec, source, target, [(row, target_row) for row, _, _, target_row in judged], cancel_check)
+            candidate_pair = [(row, target_by[tid]) for row, said in ambiguous for tid in said['targetIdList'] if tid in target_by]
+            record_by = record_by_read(spec, source, target, [(row, target_row) for row, _, _, target_row in judged] + candidate_pair, cancel_check)
+            for row, said in ambiguous:
+                said['candidateList'] = [candidate_judge(spec, row, tid, target_by.get(tid), record_by) for tid in said['targetIdList']]
             for row, rid, tid, target_row in judged:
+                key_said = {'keyValue': key_value_of(key_column, row)} if is_by_index else {}
                 try:
                     diff = row_judge(spec, row, target_row, record_by)
                 except RowNotJudged as error:
-                    outcome_list.append({'id': rid, 'outcome': 'failed', 'targetId': tid, 'reason': f'{error.detail.get("column")}: {error}', **error.detail})
+                    outcome_list.append({'id': rid, 'outcome': 'failed', 'targetId': tid, 'reason': f'{error.detail.get("column")}: {error}', **error.detail, **key_said})
                     continue
                 if diff:
-                    outcome_list.append({'id': rid, 'outcome': 'different', 'targetId': tid, 'diff': diff})
+                    outcome_list.append({'id': rid, 'outcome': 'different', 'targetId': tid, 'diff': diff, **key_said})
                     for one in diff:
                         column_diff[one['column']] = column_diff.get(one['column'], 0) + 1
                 else:
@@ -369,7 +385,7 @@ def identify_by_key(spec: dict, row: dict, key_index: Dict[str, List[str]]) -> d
     if not id_list:
         return {'outcome': 'missing', 'key': key_shown(key)}
     if len(id_list) > 1:
-        return {'outcome': 'ambiguous', 'key': key_shown(key), 'targetIdList': id_list[:20], 'targetCount': len(id_list)}
+        return {'outcome': 'ambiguous', 'key': key_shown(key), 'targetIdList': id_list[:CANDIDATE_MAX], 'targetCount': len(id_list)}
     return {'targetId': id_list[0]}
 
 
@@ -527,8 +543,40 @@ def identify_by_expression(spec: dict, row: dict, index: dict) -> dict:
         return {'outcome': 'missing', 'key': key}
     if len(found) > 1:
         id_list = sorted(found)
-        return {'outcome': 'ambiguous', 'key': key, 'targetIdList': id_list[:20], 'targetCount': len(id_list)}
+        return {'outcome': 'ambiguous', 'key': key, 'targetIdList': id_list[:CANDIDATE_MAX], 'targetCount': len(id_list)}
     return {'targetId': next(iter(found))}
+
+
+def key_column_list(spec: dict) -> List[str]:
+    """the columns of the source a row is looked for with: of a key, its columns; of an expression, the
+    source column of each pair, once, in the order they are met; none when rows are found by their ids"""
+    identify = spec.get('identify') or {}
+    if identify.get('by') == 'key':
+        return [one['source'] for one in identify.get('columnList') or []]
+    if identify.get('by') == 'expression':
+        return list(dict.fromkeys(one['source'] for one in logic_leaf_list(identify['expression'])))
+    return []
+
+
+def key_value_of(column_list: List[str], row: dict) -> dict:
+    """the values a row was looked for with, as the source holds them (before their steps): { column: value }"""
+    return {column: _shown_value(row.get(column)) for column in column_list}
+
+
+def candidate_judge(spec: dict, row: dict, target_id: str, target_row: Optional[dict], record_by: Dict[Tuple[str, str], Dict[str, dict]]) -> dict:
+    """one of the rows an ambiguous row found, judged against it as if it were its row: { targetId, outcome:
+    same | different | failed | missing (not there when read), diff? reason? (and what a row not judged
+    says), isFilteredTarget? (the conditions of the target leave it out) }. Counted nowhere"""
+    if target_row is None:
+        return {'targetId': target_id, 'outcome': 'missing'}
+    try:
+        diff = row_judge(spec, row, target_row, record_by)
+        out = {'targetId': target_id, 'outcome': 'different', 'diff': diff} if diff else {'targetId': target_id, 'outcome': 'same'}
+    except RowNotJudged as error:
+        out = {'targetId': target_id, 'outcome': 'failed', 'reason': f'{error.detail.get("column")}: {error}', **error.detail}
+    if not filter_eval(spec.get('targetFilter'), target_row, spec.get('targetFilterTypeByColumn')):
+        out['isFilteredTarget'] = True
+    return out
 
 
 def _row_get_many(driver, table: dict, id_list: List[str], column_list: List[dict], cancel_check: Callable[[], None]) -> Dict[str, dict]:

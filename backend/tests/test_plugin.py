@@ -362,5 +362,36 @@ class TestInputHost(unittest.TestCase):
             shutil.rmtree(base, ignore_errors=True)
 
 
+class TestCheckHost(unittest.TestCase):
+    def test_the_migration_check_holds_one_of_each_plugin_of_its_own(self):
+        """the tool Migration check holds Query and Table comparison too (dmt/check/check_plugin.py), in the workspace of
+        the tools, apart from those of Migration check input; the input workspace is refused it"""
+        base = tempfile.mkdtemp(prefix='dmt-plugin-check-test-')
+        kept = {key: os.environ.get(key) for key in ('DMT_DATA_DIR', 'DMT_INPUT_DATA_DIR')}
+        os.environ['DMT_DATA_DIR'] = os.path.join(base, 'data')
+        os.environ.pop('DMT_INPUT_DATA_DIR', None)
+        try:
+            project = project_init(os.path.join(base, 'ws'), 'plugins of the check')
+            listed = api_call('plugin/list', {'project': project.root, 'host': 'check'})
+            self.assertEqual(listed['code'], 0, listed)
+            self.assertEqual(([one['id'] for one in listed['data']['pluginList']], [one['id'] for one in listed['data']['instanceList']], listed['data']['host']['pluginRoot']),
+                             (['query', 'table-compare'], ['query', 'table-compare'], '/check/plugin'))
+            graph = api_call('check/graph', {'project': project.root})['data']
+            by_path = {node['path']: node for node in graph['nodeList']}
+            self.assertEqual((by_path['/check/plugin']['label'], by_path['/check/plugin']['parent']), ('Plugins', '/check'))
+            self.assertEqual((by_path['/check/plugin/query']['kind'], by_path['/check/plugin/table-compare']['kind']), ('plugin.query', 'plugin.table-compare'))
+            # the plugins of the framework under the same node, once
+            self.assertEqual(sum(1 for node in graph['nodeList'] if node['path'] == '/check/plugin'), 1)
+            # the input workspace holds its own, never these
+            self.assertNotEqual(api_call('plugin/list', {'project': input_project().root, 'host': 'check'})['code'], 0)
+        finally:
+            for key, value in kept.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+            shutil.rmtree(base, ignore_errors=True)
+
+
 if __name__ == '__main__':
     unittest.main()

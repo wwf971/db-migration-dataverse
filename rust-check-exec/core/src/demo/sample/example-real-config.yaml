@@ -1,0 +1,37 @@
+# An example of the config folder for real databases. The tool reads nothing of this folder
+# (example-real/): to use it, copy this file and the two connection files beside it into the config
+# folder (this file replacing config.yaml there), put the check plan file there too, and change what
+# is said below.
+# 実際のデータベース向けの設定フォルダーの例です。ツールはこのフォルダー（example-real/）を読みません。
+# 使うときは、このファイルと隣の 2 つの接続ファイルを config フォルダーにコピーし（このファイルで
+# そこの config.yaml を置き換えます）、検証計画ファイルもそこに置いて、下の内容を書き換えてください。
+
+# The format of this file: always this line.
+# このファイルの形式。常にこの行です。
+format: dmt.check-exec-config/1
+
+# fixed-run: the plan and the connections below are fixed; each Start writes a new folder here, named
+# by the time it starts.
+# fixed-run：下の計画と接続で固定されます。「開始」のたびに、開始時刻を名前とするフォルダーをここに作ります。
+mode: fixed-run
+
+# What this folder is for, shown in the window (optional).
+# このフォルダーの用途。ウィンドウに表示されます（省略可）。
+description: "移行リハーサル（本番相当環境） / Migration rehearsal (an environment like production)"
+
+# The check plan file, by its path inside the config folder.
+# 検証計画ファイル（config フォルダーの中でのパス）。
+plan:
+  file: check-plan.zip
+  # id: the id of the plan, when the file holds several / ファイルに複数の計画があるときの計画の ID
+  # version: 3   the number of the version; the latest when not said / 版の番号。省略すると最新版
+
+# The connection file of each side, by its path inside the config folder. Several accounts of one side
+# are a list of files, and the workers of a run are spread over them:
+#   target: [target-cloud.yaml, target-cloud-2.yaml]
+# 各側の接続ファイル（config フォルダーの中でのパス）。1 つの側で複数のアカウントを使うときはファイルの
+# 一覧にします（実行のワーカーがアカウントに分散されます）：
+#   target: [target-cloud.yaml, target-cloud-2.yaml]
+connection:
+  source: source-legacy.yaml
+  target: target-cloud.yaml

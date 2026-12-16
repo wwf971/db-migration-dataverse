@@ -319,6 +319,38 @@ class TestCheckExecution(TestConnectionsAndPools):
         self.assertEqual(run_normalized(normalized(self.said(one, {}, self.example.root))), run_normalized(normalized(self.said(two, {}, self.rust_root))), f'{name} {param}')
         return one
 
+    def rows_whole(self, eid: str, got: dict) -> None:
+        """one row of each kind of each action whole, read again now (dmt/check/check_row.py, rust-common/check
+        row.rs); then a row of the target changed in both copies of the databases, and the rows read again"""
+        from dmt.driver.local import local_store_open
+        said_list = []
+        for action in got['actionList']:
+            if action['kind'] != 'row-compare':
+                self.both('check/exec/row', {'id': eid, 'action': action['id'], 'row': 'nothing'})
+                continue
+            listed = self.python('check/exec/outcome/list', {'id': eid, 'action': action['id'], 'outcomeList': [], 'limit': 400})['data']['outcomeList']
+            first_by = {}
+            for row in listed:
+                first_by.setdefault(row['outcome'], row)
+            for row in first_by.values():
+                said_list.append((action, row, self.both('check/exec/row', {'id': eid, 'action': action['id'], 'row': row['id']})['data']))
+            self.both('check/exec/row', {'id': eid, 'action': action['id'], 'row': '00000000-0000-0000-0000-00000000dead'})
+        self.assertTrue({said['row']['outcome'] for _, _, said in said_list} >= {'different', 'missing', 'ambiguous', 'failed', 'same'})
+        self.assertTrue(all(said['isRead'] for _, _, said in said_list))
+        # a row the run found the same, changed in the target since: it judges otherwise now, said by both
+        action, row, said = next((one for one in said_list if one[2]['row']['outcome'] == 'same' and any(pair.get('judge') == 'equal' for pair in one[2]['pairList'])))
+        column = next(pair['target'] for pair in said['pairList'] if pair.get('judge') == 'equal')
+        table = said['target']['table']
+        # one time of the change in both copies: the row whole shows its modifiedon
+        from unittest import mock
+        from dmt.util.ids import time_now
+        with mock.patch('dmt.local.store.time_now', return_value=time_now()):
+            for root in (self.example.root, self.rust_root):
+                # the store of a folder is shared by whoever opens it (python's driver too): not closed here
+                local_store_open(os.path.join(root, 'local-db', 'cloud')).upsert(table, row.get('targetId') or row['id'], {column: 'changed since it was checked'}, mode='update')
+        again = self.both('check/exec/row', {'id': eid, 'action': action['id'], 'row': row['id']})['data']
+        self.assertEqual((again['now']['outcome'], again['isChanged']), ('different', True))
+
     def test_a_story_of_a_check_execution_leaves_the_same_answers_and_files(self):
         eid = self.exec_id
         self.both('check/action/kind/list', {})
@@ -339,6 +371,9 @@ class TestCheckExecution(TestConnectionsAndPools):
             self.both('check/exec/outcome/list', {'id': eid, 'action': action['id']})
             self.both('check/exec/outcome/list', {'id': eid, 'action': action['id'], 'outcomeList': ['missing', 'failed'], 'limit': 3, 'offset': 1})
             self.both('check/exec/outcome/list', {'id': eid, 'action': action['id'], 'outcome': 'same', 'batch': 1})
+            # the rows that are not the same, side by side (dmt/check/check_sides.py, rust-common/check sides.rs)
+            self.both('check/exec/outcome/list', {'id': eid, 'action': action['id'], 'outcomeList': [], 'isSideBySide': True})
+        self.rows_whole(eid, got)
         self.assertTrue(any(action['count']['ambiguous'] for action in got['actionList']))
         self.assertTrue(any(action['count']['failed'] for action in got['actionList']))
         self.both('check/exec/receipt', {'id': eid, 'action': 'nothing'})
@@ -951,6 +986,14 @@ class TestCheckReport(MadeIdCase):
                 self.both('check/report/outcome/list', {'key': key, 'action': action['id']})
             self.both('check/report/outcome/list', {'key': self.whole_key, 'action': action['id'], 'outcomeList': ['missing', 'failed'], 'limit': 3, 'offset': 1})
             self.both('check/report/outcome/list', {'key': self.opened_key, 'action': action['id'], 'outcome': 'same', 'batch': 1})
+            self.both('check/report/outcome/list', {'key': self.whole_key, 'action': action['id'], 'outcomeList': [], 'isSideBySide': True})
+            # one row whole, as the file holds it: from its run folder and its plan (whole), from the first rows its
+            # receipt carries and the receipt alone (alone); a row count has none
+            sample = self.python('check/report/receipt', {'key': self.alone_key, 'action': action['id']})['data'].get('sampleList') or {}
+            for row in [one_list[0] for one_list in sample.values() if one_list][:3] or [{'id': 'nothing'}]:
+                for key in (self.whole_key, self.alone_key):
+                    self.both('check/report/row', {'key': key, 'action': action['id'], 'row': row['id']})
+        self.both('check/report/row', {'key': self.whole_key, 'action': 'nothing', 'row': 'nothing'})
         self.both('check/report/receipt', {'key': self.whole_key, 'action': 'nothing'})
         self.both('check/report/outcome/list', {'key': self.whole_key, 'action': 'nothing'})
         self.export_both({'id': eid, 'isPlan': True, 'isExec': True}, 'whole.zip')
@@ -3416,10 +3459,30 @@ class TestExample(TestProjectInit):
     @staticmethod
     def id_list_sorted(value):
         if isinstance(value, dict):
-            return {key: sorted(one) if key == 'targetIdList' and isinstance(one, list) else TestExample.id_list_sorted(one) for key, one in value.items()}
+            out = {}
+            for key, one in value.items():
+                if key == 'targetIdList' and isinstance(one, list):
+                    out[key] = sorted(one)
+                elif key == 'candidateList' and isinstance(one, list):
+                    # the rows an ambiguous row found, each judged against it: in the order of their ids, and those the
+                    # database made stand anywhere; what they differ in, the times the database wrote them put aside
+                    out[key] = sorted((TestExample.time_written_out(TestExample.id_list_sorted(found)) for found in one), key=lambda found: json.dumps(found, sort_keys=True, ensure_ascii=False))
+                else:
+                    out[key] = TestExample.id_list_sorted(one)
+            return out
         if isinstance(value, list):
             return [TestExample.id_list_sorted(one) for one in value]
         return value
+
+    TIME_WRITTEN = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$')
+
+    @staticmethod
+    def time_written_out(value):
+        if isinstance(value, dict):
+            return {key: TestExample.time_written_out(one) for key, one in value.items()}
+        if isinstance(value, list):
+            return [TestExample.time_written_out(one) for one in value]
+        return '<time-written>' if isinstance(value, str) and TestExample.TIME_WRITTEN.match(value) else value
 
     def made_aliased(self, value, made: dict):
         text = json.dumps(value, ensure_ascii=False)
@@ -3485,11 +3548,39 @@ class TestExample(TestProjectInit):
                     json.dump(said, f, indent=1, ensure_ascii=False, sort_keys=True)
         self.assertEqual(python, rust)
 
+    # in the text of a version compared line by line: the version of a reading a table was copied from, made by each
+    VERSION_LINE = re.compile(r'((?:versionId|base): )[\w-]+')
+
+    def versions_same(self, pid: str) -> None:
+        """the versions of the migration check plan of an example, and two of them compared (each way two versions
+        differ: doc/dmt_impl_example.md); in the text of the lines, the times and the versions of the readings each
+        side made put aside"""
+        self.both('check/plan/version/list', {'id': pid})
+        for before, after in (('v1', 'v2'), ('reviewed', 'after the first run'), ('v3', 'v4'), ('as derived', '')):
+            param = {'id': pid, 'before': before, **({'after': after} if after else {})}
+            said = []
+            for answer, root, made in ((self.python('check/plan/version/compare', param), self.example.root, self.made_python),
+                                       (self.rust('check/plan/version/compare', self.rust_param(param)), self.rust_root, self.made_rust)):
+                # what changed inside a line naming an id each side made: its characters differ
+                for hunk in ((answer.get('data') or {}).get('text') or {}).get('hunkList') or []:
+                    for line in hunk.get('lineList') or []:
+                        if 'pieceList' in line and MADE_ID.search(line.get('text') or ''):
+                            line['pieceList'] = '<pieces of an id made>'
+                text = self.VERSION_LINE.sub(r'\1<version>', WRITE_TIME.sub('<time>', json.dumps(answer, ensure_ascii=False)))
+                said.append(self.made_aliased(normalized(self.said(json.loads(text), {}, root)), made))
+            if said[0] != said[1] and os.environ.get('DMT_PARITY_DUMP'):
+                for side, one in zip(('python', 'rust'), said):
+                    with open(os.path.join(os.environ['DMT_PARITY_DUMP'], f'{side}.json'), 'w', encoding='utf-8') as f:
+                        json.dump(one, f, indent=1, ensure_ascii=False, sort_keys=True)
+            self.assertEqual(said[0], said[1], f'check/plan/version/compare {param}')
+            self.assertEqual(said[0]['code'], 0, said[0])
+
     def test_examples(self):
         both = self.both
         both('example/list', {})
         both('example/add', {'type': 'nothing'})
-        both('example/add', {})
+        made = both('example/add', {})['data']
+        self.versions_same(made['checkPlan'])
         self.instance_same()
         both('example/add', {'type': 'small', 'isWebApi': True})
         both('example/list', {})
@@ -3502,7 +3593,8 @@ class TestExample(TestProjectInit):
         self.files_same()
 
     def test_medium_example(self):
-        self.both('example/add', {'type': 'medium'})
+        made = self.both('example/add', {'type': 'medium'})['data']
+        self.versions_same(made['checkPlan'])
         self.both('example/list', {})
         self.instance_same()
         self.files_same()

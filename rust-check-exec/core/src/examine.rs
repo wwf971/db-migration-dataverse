@@ -193,3 +193,19 @@ pub fn folder_examine(out_dir: &Path) -> Result<Value> {
 fn short(hash: &str) -> &str {
     &hash[..hash.len().min(12)]
 }
+
+/// one row of an action of an output folder whole (rust-common/check row.rs): a folder reaches no database, so what
+/// its run recorded of the row, with the columns of the two tables as the plan kept in the folder describes them
+pub fn folder_row(out_dir: &Path, order: usize, row_id: &str) -> Result<Value> {
+    let manifest = manifest_read(out_dir)?;
+    let said = list_at(&manifest, "actionList").iter().find(|one| one.get("order").and_then(Value::as_u64) == Some(order as u64)).cloned().ok_or_else(|| crate::error::not_found(format!("the run has no action {order}")))?;
+    let plan_path = out_dir.join(Some(text_at(&manifest["plan"], "run")).filter(|one| !one.is_empty()).unwrap_or("plan/plan.json"));
+    let compiled = plan_compile(&json_file_read(&plan_path)?);
+    let spec = compiled.action_list.iter().find(|spec| spec.id == text_at(&said, "id")).ok_or_else(|| crate::error::not_found(format!("the plan kept in the folder has no action {}", text_at(&said, "id"))))?;
+    if spec.is_count() {
+        return Err(crate::error::invalid(format!("the action {order} counts rows: it has no row of its own")));
+    }
+    let line = crate::output::row_find(&out_dir.join(text_at(&said, "folder")).join(crate::output::ROWS_NAME), row_id)?.ok_or_else(|| crate::error::not_found(format!("the action {order} has no row {row_id}")))?;
+    let column = |table: &crate::compile::TableDef| crate::row::column_list_of(&table.column_list.iter().map(|one| serde_json::to_value(one).unwrap_or(Value::Null)).collect::<Vec<_>>(), &table.primary_id, None);
+    Ok(crate::row::row_whole(spec, &[column(&spec.source), column(&spec.target)], &line, None, crate::row::WHY_EXAMINED, ""))
+}

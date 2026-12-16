@@ -7,7 +7,8 @@
 //! medium_rows            Legacy whole, and what Cloud has already
 //! medium_plan_decide     what a person decided in the migration plan beyond what the names told
 //! medium_after_migration what both sides went through after the migration, before it is checked
-//! medium_check_create    the check of every migrated table, run
+//! medium_check_create    the check of every migrated table, in versions, its second run
+//! medium_check_revise    what a person changed in it after that run: two versions more
 //! medium_scope_create    a scope of the lease business with its groups
 //! build                  an instance
 //! ```
@@ -954,17 +955,16 @@ fn medium_after_migration(b: &ExampleBuild, legacy: &TableRows) -> Result<Value>
 
 // ---------- the check
 
-/// the migration check plan of the medium example: an action for every table the migration plan migrates, the meter
-/// readings counted as well; and one execution of it, run
+const MEDIUM_CHECK_DESCRIPTION: &str = "Whether the rows of Legacy are in Cloud, and the same: every table the migration plan migrates, by its rules";
+/// what it says of itself after its first run (version 3, two lines), then with an empty line between them (version 4)
+const MEDIUM_CHECK_DESCRIPTION_AFTER: &str = "Whether the rows of Legacy are in Cloud, and the same, some days after the migration: every table the migration plan migrates, by its rules.\nOnly the users of the head office are checked; the mobile phones of the contacts are left to Cloud.";
+
+/// the migration check plan of the medium example (python's medium_check_create): an action for every table the migration
+/// plan migrates (version 1, as derived); batches of 200 and the meter readings counted as well (version 2, reviewed);
+/// one execution of version 2, run; then what a person changed after that run, two versions more (medium_check_revise)
 fn medium_check_create(b: &ExampleBuild, mig_plan_id: &str) -> Result<(String, String)> {
-    use dmt_check_tool::plan::{plan_create, plan_save, plan_update};
-    let plan = plan_create(
-        &mut b.store()?,
-        &b.name("check"),
-        "Whether the rows of Legacy are in Cloud, and the same: every table the migration plan migrates, by its rules",
-        mig_plan_id,
-        None,
-    )?;
+    use dmt_check_tool::plan::{plan_create, plan_save, plan_update, plan_version_alias_set};
+    let plan = plan_create(&mut b.store()?, &b.name("check"), MEDIUM_CHECK_DESCRIPTION, mig_plan_id, None)?;
     let pid = text_of(&plan["id"]);
     plan_update(&mut b.store()?, &pid, &json!({ "option": { "batchSize": 200 } }))?;
     dmt_check_tool::action::plan_action_add(
@@ -972,11 +972,73 @@ fn medium_check_create(b: &ExampleBuild, mig_plan_id: &str) -> Result<(String, S
         &pid,
         &json!({ "action": { "kind": "row-count", "source": { "param": "source", "table": "new_meterreading" }, "target": { "param": "target", "table": "new_reading" } } }),
     )?;
-    plan_save(&mut b.store()?, &pid, false, "the meter readings counted as well")?;
+    plan_save(&mut b.store()?, &pid, true, "batches of 200, the meter readings counted as well")?;
+    plan_version_alias_set(&mut b.store()?, &pid, "v1", "as derived")?;
+    plan_version_alias_set(&mut b.store()?, &pid, "v2", "reviewed")?;
     let execution = dmt_check_tool::exec::exec_create(&b.project()?, &pid, &b.name("check execution"))?;
     let eid = text_of(&execution["id"]);
     dmt_check_tool::exec::CheckExec::open(b.store()?, &eid)?.run(None)?;
+    medium_check_revise(b, &pid)?;
     Ok((pid, eid))
+}
+
+/// What a person changed in the medium check plan after its first run (python's medium_check_revise): version 3, "after
+/// the first run" (the rules of the contacts written into the action and two of them changed, a filter added, an action
+/// taken out, two counts added, one of them of the tables of an action taken out, the counts moved first, the
+/// description and the batches changed), and version 4, the latest, a change of spacing alone
+fn medium_check_revise(b: &ExampleBuild, pid: &str) -> Result<()> {
+    use crate::migration_small::{check_action_by, check_action_of, check_note_spaced};
+    use dmt_check_tool::action::{plan_action_add, plan_action_get, plan_action_inline, plan_action_remove, plan_action_set};
+    use dmt_check_tool::plan::{plan_get, plan_save, plan_update, plan_version_alias_set};
+    let action_by = check_action_by(&plan_get(&b.store()?, pid, "")?);
+    let contact_id = check_action_of(&action_by, "contact");
+    let mut contact = plan_action_inline(&mut b.store()?, pid, &contact_id)?["action"].clone();
+    if let Some(list) = contact.get_mut("column").and_then(|one| one.get_mut("columnList")).and_then(Value::as_array_mut) {
+        for rule in list.iter_mut() {
+            match rule.get("source").and_then(Value::as_str) {
+                Some("mobilephone") => {
+                    *rule = json!({ "source": "mobilephone", "compare": "ignore", "reason": "kept up to date in Cloud by the people using it" });
+                }
+                Some("emailaddress1") => {
+                    rule["compare"] = json!("pipeline");
+                    rule["stepList"] = json!([{ "op": "lower" }]);
+                    rule["targetStepList"] = json!([{ "op": "lower" }]);
+                    rule["note"] = json!("the same address whatever its case");
+                }
+                _ => {}
+            }
+        }
+    }
+    plan_action_set(&mut b.store()?, pid, &contact_id, &contact)?;
+    let user_id = check_action_of(&action_by, "systemuser");
+    let mut user = plan_action_get(&b.store()?, pid, &user_id)?["action"].clone();
+    user["filter"] = json!({ "op": "and", "itemList": [{ "column": "domainname", "op": "starts-with", "value": "CORP\\" }] });
+    user["note"] = json!("the users of the head office: those moved to another domain are checked by hand");
+    plan_action_set(&mut b.store()?, pid, &user_id, &user)?;
+    plan_action_remove(&mut b.store()?, pid, &check_action_of(&action_by, "transactioncurrency"))?;
+    plan_action_remove(&mut b.store()?, pid, &check_action_of(&action_by, "new_note"))?;
+    let count_add = |table: &str| -> Result<Value> {
+        let added = plan_action_add(&mut b.store()?, pid, &json!({ "action": { "kind": "row-count", "source": { "param": "source", "table": table }, "target": { "param": "target", "table": table } } }))?;
+        Ok(added["addedList"][0].clone())
+    };
+    let note_count = count_add("new_note")?;
+    let payment_count = count_add("new_payment")?;
+    plan_update(
+        &mut b.store()?,
+        pid,
+        &json!({ "description": MEDIUM_CHECK_DESCRIPTION_AFTER, "option": { "batchSize": 500 }, "actionIdList": [check_action_of(&action_by, "new_meterreading#count"), payment_count, note_count] }),
+    )?;
+    plan_save(
+        &mut b.store()?,
+        pid,
+        true,
+        "after the first run: the mobile phones of the contacts left to Cloud and their mail compared whatever its case, the users of the head office only, the notes counted instead of compared, the payments counted, the currencies taken out, the counts first, batches of 500",
+    )?;
+    plan_version_alias_set(&mut b.store()?, pid, "v3", "after the first run")?;
+    check_note_spaced(b, pid, &user_id)?;
+    plan_update(&mut b.store()?, pid, &json!({ "description": MEDIUM_CHECK_DESCRIPTION_AFTER.replacen('\n', "\n\n", 1) }))?;
+    plan_save(&mut b.store()?, pid, true, "spacing alone")?;
+    Ok(())
 }
 
 // ---------- an instance
@@ -1128,7 +1190,7 @@ pub fn build(b: &mut ExampleBuild) -> Result<()> {
     let (check_plan, check_exec) = medium_check_create(b, &pid)?;
     b.out.insert("checkPlan".into(), json!(check_plan));
     b.out.insert("checkExec".into(), json!(check_exec));
-    let said = format!("{check_plan}: every migrated table looked for in Cloud; its execution {check_exec} run after the migration");
+    let said = format!("{check_plan}: every migrated table looked for in Cloud, in 4 versions; its execution {check_exec} run from version 2 after the migration");
     b.step("check", &said);
     Ok(())
 }

@@ -615,11 +615,14 @@ class TestEntry(InputCase):
         seen = call('check/input/inspect', path=path)
         carried = {one['id']: one for one in seen['carriedList']}
         self.assertEqual(carried['resource:database:legacy']['state'], 'new')
-        self.assertIn('holds no plugin', carried[f'plugin:query.query:{self.query["id"]}']['why'])
-        out = call('check/input/import', path=path, mode='plan', carriedList=['resource:database:legacy'])
+        # the Migration check holds the plugins too (dmt/check/check_plugin.py): a query is taken into its own
+        query_entry = f'plugin:query.query:{self.query["id"]}'
+        self.assertEqual((carried[query_entry]['state'], carried[query_entry].get('why')), ('new', None))
+        out = call('check/input/import', path=path, mode='plan', carriedList=['resource:database:legacy', query_entry])
         self.assertEqual(len(out['planList']), 1)
-        self.assertEqual([(one['id'], one['state']) for one in out['carriedList']], [('legacy', 'added')])
+        self.assertEqual([(one['id'], one['state']) for one in out['carriedList']], [('legacy', 'added'), (self.query['id'], 'added')])
         self.assertEqual([one['id'] for one in DatabaseStore(tools).list()], ['legacy'])
+        self.assertEqual(call('plugin/query/get', host='check', instance='query', id=self.query['id'])['database']['id'], 'legacy')
         # the base resources alone
         again = call('check/input/import', path=path, mode='base', carriedList=['resource:database:legacy'])
         self.assertEqual((again['planList'], again['carriedList'][0]['state']), ([], 'same'))
