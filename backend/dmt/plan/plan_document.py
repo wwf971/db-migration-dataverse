@@ -294,6 +294,23 @@ class PlanDocument:
         self.workspace.version_alias_set(self.id, version_id, alias or None)
         return next(one for one in self.version_list() if one['versionId'] == version_id)
 
+    def version_remove(self, version: str) -> str:
+        """a version removed for good (never the one read now, never a locked one, never the only one)"""
+        name = self.data.get('name') or self.id
+        if self.workspace.is_external(self.id):
+            raise invalid(f'{name} is kept in a file, which holds one version')
+        version_id = self.version_id_of(version)
+        found = self.version_list()
+        if len(found) <= 1:
+            raise invalid(f'the only version of {name} cannot be removed')
+        one = next(item for item in found if item['versionId'] == version_id)
+        if one.get('isHead'):
+            raise conflict('the version read now cannot be removed: check out another version first')
+        if one.get('isLocked'):
+            raise conflict(f'version {one["number"]} of {name} is kept as it was, {LOCK_WHY}')
+        self.workspace.version_remove(self.id, version_id)
+        return version_id
+
     def version_lock(self, version_id: str) -> None:
         """a version kept as it was from now on: an execution was made from it, and says so. A plan kept in a
         file has no versions to keep: the execution says the file it came from"""

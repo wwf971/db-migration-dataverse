@@ -15,6 +15,7 @@ export const checkPlanNew = (param = {}) => store.run('check-plan-create', async
 // an execution of a plan as it is now, made and run at once: its page shows the batches as they go
 export const checkExecNew = (plan) => store.run('check-exec-create', async () => {
   const out = await store.call('check/exec/create', { plan });
+  store.execStartingSet(out.id);
   await store.call('check/exec/run', { id: out.id });
   await store.refresh();
   store.go(`/check/exec/${out.id}`);

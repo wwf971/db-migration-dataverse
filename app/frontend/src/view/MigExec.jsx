@@ -187,9 +187,15 @@ export const MigExecDetail = observer(function MigExecDetail({ id }) {
   const isEarlierVersion = Boolean(data.isEarlierVersion);
   const canRun = !isOngoing && !isOver && !isStarting && !isEarlierVersion;
   const run = () => store.run('exec-run', async () => {
-    await store.call('mig-exec/run', { id });
     setIsStarting(Date.now());
-    setTimeout(load, 400);
+    try {
+      await store.call('mig-exec/run', { id });
+      setTimeout(load, 400);
+    } catch (error) {
+      setIsStarting(false);
+      await load();
+      throw error;
+    }
   });
   const status = execStatusOf(data);
   const count = data.count || {};

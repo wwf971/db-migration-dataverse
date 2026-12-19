@@ -9,6 +9,7 @@
 //   details    its sections, without the scenes: what it is given (its parameters: databases with what
 //              each is reached through and its active reading, migration plans), its actions, its
 //              scopes, its own option set mappings, its problems and its executions
+//   document   the plan read as a document (CheckPlanDocument.jsx), nothing changed on it, its parts folded
 // Every change is a form one level down (CheckPlanDialog.jsx). A plan is a document kept in versions: the
 // line under its title says which version is read and whether it has changes not saved, and saves them
 // (CheckPlanVersion.jsx); what it depends on, and what is not found as expected, is a section of its
@@ -31,10 +32,17 @@ import EastOutlined from '@mui/icons-material/EastOutlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
+import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
+import CreateNewFolderOutlined from '@mui/icons-material/CreateNewFolderOutlined';
+import LibraryAddOutlined from '@mui/icons-material/LibraryAddOutlined';
 import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import { ResourceExportButton, ResourceImportButton } from '../file/FileAction.jsx';
-import { CheckInputPackButton, checkInputPackPick } from './CheckInputImport.jsx';
+import { ResourceImportButton, resourceExportOpen, resourceListExportOpen } from '../file/FileAction.jsx';
+import { checkInputPackPick } from './CheckInputImport.jsx';
+import { CheckHandOnMenu } from './CheckRunFolder.jsx';
+import { CheckPlanDocument } from './CheckPlanDocument.jsx';
+import { ReorderTable } from '@wwf971/react-comp-misc/mui/ReorderTable.jsx';
+import { FOLD_NONE } from '@wwf971/react-comp-misc/mui/document-fold-data.js';
 import { ActionButton, ActionMenu, DataTable, Empty, KeyValue, NameCell, Page, ResourceIcon, ResourceLink, SearchField, Section, StatusChip, TwoLine, timeShort } from '@wwf971/react-comp-misc/mui';
 import { CardColumns } from '@wwf971/react-comp-misc/mui/CardColumns.jsx';
 import { ItemGallery, viewModeListOf } from '@wwf971/react-comp-misc/mui/ItemGallery.jsx';
@@ -55,7 +63,7 @@ import { concernCountText, concernScopeText } from '../scope/scope-data.js';
 import { columnCardOf, ruleCardOf } from './CheckRuleCard.jsx';
 import { actionParamListOf, actionShownSetOf, paramTableCountText, sideOf, sideText, paramShown } from './check-data.js';
 import { PlanTableSection } from './CheckPlanTable.jsx';
-import { ACTION_KIND_LABEL, COMPARE_LIST, RULE_FROM_LABEL, actionListFind, filterShownOf, identifyText, planRunWhy, sourceRowsShownOf, versionText } from './check-data.js';
+import { ACTION_KIND_LABEL, COMPARE_LIST, RULE_FROM_LABEL, actionBlockedText, actionListFind, filterShownOf, identifyText, planRunWhy, sourceRowsShownOf, versionText } from './check-data.js';
 
 const filterShown = (filter, text) => filterShownOf(filter, text, t);
 
@@ -111,12 +119,17 @@ export const CheckPlanList = observer(function CheckPlanList() {
       lead={t('A series of check actions on the databases a plan is given: for a pair of tables, which rows of the source are looked for, how each finds its row in the target, how each column is judged the same. Apart from a migration: a plan may take its rules from a migration plan, or say them itself.')}
       action={<>
         <PageModeSwitch value={mode} onChange={(next) => uiState.set('check-plan-list.mode', next)} label="How the migration check plans are shown" modeList={CHECK_PLAN_LIST_MODE_LIST} />
-        <ActionButton icon={<AddOutlined />} variant="contained" busyKey="check-plan-create" onClick={() => checkPlanNew()}>New migration check plan</ActionButton>
-        <ActionButton icon={<PlaylistAddOutlined />} disabled={!store.planList.length} disabledWhy={t('There is no migration plan yet: make one in the migration tool, or start a plan with New migration check plan.')} onClick={() => store.dialogOpen('check-plan-from-mig-plan')}>From a migration plan…</ActionButton>
+        {/* an empty plan at once; what a plan may be made of, each said in its entry */}
+        <ActionMenu label="Every way to make a plan" primary={{ label: 'New migration check plan', icon: <AddOutlined />, busyKey: 'check-plan-create', onClick: () => checkPlanNew() }} variant="contained" itemList={[
+          { id: 'compose', label: 'From existing plans…', icon: <LibraryAddOutlined fontSize="small" />, detail: t('Actions picked from any of the plans here, in an order of your own'),
+            disabled: !planList.length, disabledWhy: t('There is no migration check plan to take actions from yet.') },
+          { id: 'migration', label: 'From a migration plan…', icon: <PlaylistAddOutlined fontSize="small" />, detail: t('An action per table map, checking what the migration writes'),
+            disabled: !store.planList.length, disabledWhy: t('There is no migration plan yet: make one in the migration tool, or start a plan with New migration check plan.') },
+          { id: 'input', label: 'From an input pack…', icon: <Inventory2Outlined fontSize="small" />, detail: t('What other people wrote with Migration check input') },
+        ]} onChoose={(item) => (item.id === 'input' ? checkInputPackPick('') : store.dialogOpen(item.id === 'compose' ? 'check-plan-compose' : 'check-plan-from-mig-plan'))} />
         <ResourceImportButton />
-        <ResourceExportButton resourceList={planList.map((one) => ({ kind: 'check-plan', key: one.id, name: one.name, path: `/check/plan/${one.id}` }))} />
-        {/* what other people wrote with Migration check input, sent as a pack (CheckInputImport.jsx) */}
-        <CheckInputPackButton />
+        <CheckHandOnMenu packWhy={planList.length ? '' : t('There is none to export yet.')} folderWhy={planList.length ? '' : t('There is none to export yet.')} packLabel="As a pack…"
+          onPack={() => resourceListExportOpen(planList.map((one) => ({ kind: 'check-plan', key: one.id, name: one.name, path: `/check/plan/${one.id}` })))} onFolder={() => store.dialogOpen('check-run-folder')} />
       </>}>
       <Section>
         {/* in the order a person gives them, those of each data folder among themselves (doc/dmt_core.md#the-order-of-a-list) */}
@@ -277,9 +290,13 @@ export function useScopeListByHolder(holderIdList) {
   return byHolder;
 }
 
-// the two modes of the page of a check plan (PageModeSwitch, uiState check-plan.mode)
-const CHECK_PLAN_MODE_LIST = pageModeListOf('The plan on one canvas: its parameters, its actions, its mappings, changed where they are drawn',
-  'Its sections: parameters, what it depends on, actions, scopes, option set mappings, problems');
+// while a move of an action is kept, no other is begun
+const ACTION_ORDER_KEY = 'check-plan-action-order';
+
+// the modes of the page of a check plan (PageModeSwitch, uiState check-plan.mode)
+const CHECK_PLAN_MODE_LIST = [...pageModeListOf('The plan on one canvas: its parameters, its actions, its mappings, changed where they are drawn',
+  'Its sections: parameters, what it depends on, actions, scopes, option set mappings, problems'),
+  { value: 'document', label: 'Document', icon: ArticleOutlined, tip: 'The plan to be read: which table is checked against which, its actions one after another, its mappings' }];
 
 export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   const [data, setData] = useState(null);
@@ -306,6 +323,9 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   const [actionText, setActionText] = useState('');
   const [actionChosenId, setActionChosenId] = useState('');
   useEffect(() => { setActionText(''); setActionChosenId(''); }, [id]);
+  // which parts of the document are folded: as left while the page is open, whichever mode is shown between
+  const [fold, setFold] = useState(FOLD_NONE);
+  useEffect(() => { setFold(FOLD_NONE); }, [id]);
   // what the commands of the scenes do: the store stays here
   const act = useMemo(() => ({
     dialogOpen: (dialog, param) => store.dialogOpen(dialog, param),
@@ -378,6 +398,16 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   // the action chosen, while it is there and shown
   const actionChosen = actionShownList.find((one) => one.id === actionChosenId) ?? null;
   const actionNameOf = (row) => row.resolved?.name || row.name || `${sideText(row, 'source')} → ${sideText(row, 'target')}`;
+  // an action put in another place among the others: shown there at once, kept by the plan (a change not saved yet, as any)
+  const actionReorder = (next) => store.run(ACTION_ORDER_KEY, async () => {
+    setData((before) => ({ ...before, actionList: next }));
+    try {
+      await store.call('check/plan/update', { id, actionIdList: next.map((one) => one.id) });
+    } finally {
+      await act.reload();
+    }
+  });
+  const orderWhy = actionText.trim() ? t('Clear the search first: an action is put in its place among all of them.') : store.busy[ACTION_ORDER_KEY] ? t('The last move is being kept: a moment.') : '';
   const actionRemove = () => store.dialogOpen('check-plan-action-remove', { id, action: actionChosen.id, name: actionNameOf(actionChosen) });
   const pageProp = {
     kind: 'check-plan', path, title: data.name, isExample: data.isExample, isWide: true,
@@ -392,10 +422,15 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
         <ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} disabledWhy={noDatabaseWhy} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>
         <ActionButton icon={<PlayArrowOutlined />} variant="contained" busyKey="check-exec-create" disabled={!data.isRunnable} disabledWhy={planRunWhy(data, t)}
           onClick={() => planRun(data, load)}>Run</ActionButton>
-        <ResourceExportButton kind="check-plan" resourceKey={id} name={data.name} path={path} />
+        <CheckHandOnMenu onPack={() => resourceExportOpen({ kind: 'check-plan', key: id, name: data.name, path })} onFolder={() => store.dialogOpen('check-run-folder', { plan: id, name: data.name })}
+          folderWhy={data.actionList.length ? '' : t('The plan has no action yet.')} />
         <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'option', label: 'Options…', icon: <TuneOutlined fontSize="small" /> },
-          { id: 'input-pack', label: 'Add actions from an input pack…', icon: <Inventory2Outlined fontSize="small" /> }, { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
+          { id: 'folder', label: 'Prepare a folder for the execution tool…', icon: <CreateNewFolderOutlined fontSize="small" />, detail: t('What goes into it is shown before anything is written'), isDividerBefore: true, disabled: !data.actionList.length, disabledWhy: t('The plan has no action yet.') },
+          { id: 'compose', label: 'New plan from this one…', icon: <LibraryAddOutlined fontSize="small" />, isDividerBefore: true, disabled: !data.actionList.length, disabledWhy: t('The plan has no action yet.') },
+          { id: 'input-pack', label: 'Add actions from an input pack…', icon: <Inventory2Outlined fontSize="small" />, detail: t('Actions other people wrote with Migration check input') }, { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" />, isDividerBefore: true }]}
           onChoose={(item) => (item.id === 'input-pack' ? checkInputPackPick(id)
+            : item.id === 'compose' ? store.dialogOpen('check-plan-compose', { planList: [id] })
+            : item.id === 'folder' ? store.dialogOpen('check-run-folder', { plan: id, name: data.name })
               : store.dialogOpen(item.id === 'option' ? 'check-plan-option' : 'check-plan-remove', { id, name: data.name }))} />
       </>,
   };
@@ -411,10 +446,18 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
       </Page>
     );
   }
+  // the plan to be read: nothing on it is changed; what changes it is the other two modes. Its description is the document's
+  if (mode === 'document') {
+    return (
+      <Page {...pageProp} lead={undefined}>
+        <Box sx={{ mt: 2, bgcolor: 'action.hover', borderRadius: 1, py: 2 }}><CheckPlanDocument plan={data} fold={fold} onFoldChange={setFold} /></Box>
+      </Page>
+    );
+  }
   // the details: its sections, its actions first (the user, 2026-12-16), then what they stand on; the scenes are the overview's
   return (
     <Page {...pageProp}>
-      <Section title={t('Actions')} lead={t('One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. A row opens it; its round mark chooses it, to be removed from here. They run in batches, cut when a table is about to be checked.')}
+      <Section title={t('Actions')} lead={t('One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. They run in this order: drag one by its handle, or move it with its arrows. A row opens it; its round mark chooses it, to be removed from here.')}
         action={<ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} disabledWhy={noDatabaseWhy} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>}>
         {/* found by a name or a table of either side: the order they run in is kept */}
         {data.actionList.length > 0 && (
@@ -427,7 +470,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
           </Stack>
         )}
         <Box sx={{ maxHeight: 520, overflowY: 'auto' }}>
-          <DataTable tableId="check-plan-action" rowList={actionShownList} rowKey={(row) => row.id} onRowClick={actionOpen} chosenKey={actionChosen?.id ?? ''}
+          <ReorderTable tableId="check-plan-action" rowList={actionShownList} rowKey={(row) => row.id} onRowClick={actionOpen} chosenKey={actionChosen?.id ?? ''} onReorder={actionReorder} labelOf={actionNameOf} disabledWhy={orderWhy}
             empty={paramDatabaseCount === 0 ? 'No action yet: add the database parameters first.' : data.actionList.length === 0 ? 'No action yet.' : 'No action by these words.'}
             columnList={[
               // chosen by its mark, opened by the rest of its row
@@ -441,6 +484,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
                 <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                   <span>{t(ACTION_KIND_LABEL[row.kind] ?? row.kind)}</span>
                   {row.isDisabled && <Chip size="small" variant="outlined" label={t('switched off')} sx={{ height: 19, fontSize: 11.5 }} />}
+                  {!row.isDisabled && row.isLeftOut && <Tooltip title={actionBlockedText(data, row, t)}><span><StatusChip status="warning" label="cannot run" /></span></Tooltip>}
                 </Stack>) },
               { key: 'identify', title: 'Rows found by', render: (row) => (row.kind === 'row-count' ? '' : <Typography variant="body2" sx={{ fontSize: 12.5 }}>{row.resolved ? identifyText(row.resolved.identify, t) : ''}</Typography>) },
               { key: 'filter', title: 'Rows of the source checked', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{sourceRowsShownOf(row.resolved?.rowSet ?? row.rowSet, row.resolved?.filter ?? row.filter, row.resolved?.filterText, t)}</Typography> },

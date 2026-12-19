@@ -15,6 +15,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import CompareArrowsOutlined from '@mui/icons-material/CompareArrowsOutlined';
+import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined';
 import SaveOutlined from '@mui/icons-material/SaveOutlined';
@@ -112,6 +113,7 @@ const PlanVersions = observer(function PlanVersions({ kind, id, reload, onClose 
   const [data, setData] = useState(null);
   const [mode, setMode] = useState(() => uiState.get('version-panel.mode'));
   const [compareStart, setCompareStart] = useState(null);
+  const [removeTarget, setRemoveTarget] = useState(null);
   useEffect(() => { store.call(`${K.api}/version/list`, { id }).then(setData).catch((error) => setData({ error: error.message })); }, [id, store.refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
   const version = data?.version ?? {};
   const modeSet = (next) => { setMode(next); uiState.set('version-panel.mode', next); };
@@ -137,6 +139,14 @@ const PlanVersions = observer(function PlanVersions({ kind, id, reload, onClose 
     store.refresh().catch(() => {});
   }, t('Version {number} checked out.', { number: row.number }));
   const checkoutWhy = (row) => (row.isHead ? t('It is the version read already.') : version.isDirty ? t('The plan has changes not saved: save them or discard them first.') : '');
+  const removeWhy = (row) => (row.isLocked ? t('Kept as it was: an execution was made from it.') : row.isHead ? t('It is the version read now: check out another version first.') : (data?.versionList?.length ?? 0) <= 1 ? t('The only version cannot be removed.') : '');
+  const versionRemove = (row) => store.run(`${K.dialog}-version-remove:${row.versionId}`, async () => {
+    const out = await store.call(`${K.api}/version/remove`, { id, version: row.versionId });
+    setRemoveTarget(null);
+    setData((before) => ({ ...before, versionList: out.versionList, version: out.version }));
+    await reload?.();
+    store.refresh().catch(() => {});
+  }, t('Version {number} removed.', { number: row.number }));
   return (
     <DetailDialog title={t('Versions')} onClose={onClose} isLarge
       lead={t('Each save as a new version is kept: one is read whole as it was, named by an alias, compared with another, or checked out to be read and changed from then on. A version an execution was made from is kept as it was.')}
@@ -146,7 +156,7 @@ const PlanVersions = observer(function PlanVersions({ kind, id, reload, onClose 
           partWord="The plan itself (its name, parameters, tables, mappings, options)"
           load={(before, after, context) => store.call(`${K.api}/version/compare`, { id, before, after, context })} />
       ) : (
-        <DataTable tableId="plan-version" rowList={data.versionList} rowKey={(row) => row.versionId} onRowClick={(row) => store.dialogOpen(`${K.dialog}-read`, { planId: id, version: row.versionId })}
+        <DataTable tableId="plan-version" rowList={data.versionList} rowKey={(row) => row.versionId}
           columnList={[
             { key: 'number', title: 'Version', isNoWrap: true, isNum: true, render: (row) => row.number },
             { key: 'alias', title: 'Alias', isNoWrap: true, render: (row) => <AliasCell alias={row.alias} busyKey={`${K.dialog}-alias`} onSave={(alias) => aliasSet(row, alias)} /> },
@@ -159,13 +169,21 @@ const PlanVersions = observer(function PlanVersions({ kind, id, reload, onClose 
               </Stack>) },
             { key: 'action', title: '', isNoWrap: true, render: (row) => (
               <RowActions slotList={[
-                { key: 'read', width: 72, node: <ActionButton size="small" onClick={() => store.dialogOpen(`${K.dialog}-read`, { planId: id, version: row.versionId })}>Read</ActionButton> },
-                { key: 'compare', width: 150, node: <ActionButton size="small" icon={<CompareArrowsOutlined />} disabled={row.number === 1} disabledWhy={t('The first version has none before it.')}
-                  onClick={(event) => { event.stopPropagation(); compareOpen(row); }}>{t('With the one before')}</ActionButton> },
+                { key: 'read', width: 144, node: <ActionButton size="small" icon={<ArticleOutlined />} onClick={() => store.dialogOpen(`${K.dialog}-read`, { planId: id, version: row.versionId })}>Read the version</ActionButton> },
+                { key: 'compare', width: 160, node: <ActionButton size="small" icon={<CompareArrowsOutlined />} disabled={row.number === 1} disabledWhy={t('The first version has none before it.')}
+                  onClick={() => compareOpen(row)}>{t('With the one before')}</ActionButton> },
                 { key: 'checkout', width: 104, node: <ActionButton size="small" busyKey={`${K.dialog}-checkout:${row.versionId}`} disabled={Boolean(checkoutWhy(row))} disabledWhy={checkoutWhy(row)}
                   onClick={() => checkout(row)}>Check out</ActionButton> },
+                { key: 'remove', width: 84, node: <ActionButton size="small" color="error" icon={<DeleteOutline />} busyKey={`${K.dialog}-version-remove:${row.versionId}`} disabled={Boolean(removeWhy(row))} disabledWhy={removeWhy(row)}
+                  onClick={() => setRemoveTarget(row)}>Delete</ActionButton> },
               ]} />) },
           ]} />
+      )}
+      {removeTarget && (
+        <FormDialog title={t('Delete version {number}?', { number: removeTarget.number })} actionLabel={t('Delete')} actionColor="error"
+          busyKey={`${K.dialog}-version-remove:${removeTarget.versionId}`} onClose={() => setRemoveTarget(null)}
+          lead={t('This version is removed for good and cannot be restored.')}
+          onAction={() => versionRemove(removeTarget)} />
       )}
     </DetailDialog>
   );

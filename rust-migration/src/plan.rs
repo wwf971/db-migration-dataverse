@@ -428,6 +428,14 @@ pub fn plan_version_alias_set(store: &mut Store, pid: &str, version: &str, alias
     Ok(json!({ "version": one, "versionList": version_list }))
 }
 
+pub fn plan_version_remove(store: &mut Store, pid: &str, version: &str) -> Result<Value> {
+    let plan = plan_open(store, pid, "")?;
+    let removed = plan.version_remove(store, version)?;
+    let mut version_list = plan.version_list(store);
+    version_list.reverse();
+    Ok(json!({ "removed": removed, "versionList": version_list, "version": plan.version_info(store) }))
+}
+
 pub fn plan_compare(store: &Store, pid: &str, before: &str, after: &str, context: Option<usize>) -> Result<Value> {
     dmt_core::plan::compare::plan_compare(store, &MIG_PLAN, "tableMapList", pid, before, after, context)
 }

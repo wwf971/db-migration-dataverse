@@ -79,6 +79,14 @@ def api_plan_version_alias_set(ctx, id: str, version: str, alias: str = ''):
     return {'version': plan.version_alias_set(version, alias), 'versionList': list(reversed(plan.version_list()))}
 
 
+@api('mig-plan/version/remove', 'a version of a migration plan removed (never the one read now, never a locked one, never the only one)')
+def api_plan_version_remove(ctx, id: str, version: str):
+    from dmt.mig.mig_plan import MigPlan
+    plan = MigPlan(ctx.project, id)
+    removed = plan.version_remove(version)
+    return {'removed': removed, 'versionList': list(reversed(plan.version_list())), 'version': plan.version_info()}
+
+
 @api('mig-plan/version/compare', 'two versions of a migration plan compared: as lines of their text (git style), and its table maps matched one to one (the same id, else the same two tables, else alike), each pair compared key by key; a difference of spacing alone said apart. before, after: an id, v{number}, an alias, or unsaved; after not said: the version read, before: the version before it')
 def api_plan_version_compare(ctx, id: str, before: str = '', after: str = '', context: Optional[int] = 3):
     from dmt.mig.mig_plan import MigPlan

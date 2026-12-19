@@ -74,9 +74,9 @@ entryList:
     description: how the page of a database is shown - its overview (a canvas of everything read from it and done to it, in scenes) or its details (its sections)
   - key: check-plan.mode
     type: enum
-    valueList: [overview, detail]
+    valueList: [overview, detail, document]
     default: overview
-    description: how the page of a migration check plan is shown - its overview (the plan as scenes, changed where it is drawn) or its details (its sections, without the scenes)
+    description: how the page of a migration check plan is shown - its overview (the plan as scenes, changed where it is drawn), its details (its sections, without the scenes) or the plan read as a document (nothing changed on it)
   - key: check-receipt.rowView
     type: enum
     valueList: [list, sides]

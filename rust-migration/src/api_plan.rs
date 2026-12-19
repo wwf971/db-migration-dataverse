@@ -10,7 +10,7 @@ use dmt_core::api::{ApiContext, ApiEntry, Registry, may, need, param_of, text_li
 use dmt_core::project::project_of;
 use dmt_core::resource::Store;
 
-use crate::plan::{plan_compare, plan_create, plan_discard, plan_get, plan_list, plan_move, plan_param_set, plan_remove, plan_save, plan_update, plan_version_alias_set, plan_version_checkout, plan_version_list};
+use crate::plan::{plan_compare, plan_create, plan_discard, plan_get, plan_list, plan_move, plan_param_set, plan_remove, plan_save, plan_update, plan_version_alias_set, plan_version_checkout, plan_version_list, plan_version_remove};
 use crate::plan_map::{
     plan_choice_copy, plan_choice_propose, plan_choice_remove, plan_choice_set, plan_depend_accept, plan_depend_drop, plan_depend_rebind, plan_localize, plan_map_add, plan_map_column_set, plan_map_get, plan_map_propose,
     plan_map_remove, plan_map_set, plan_table_add, plan_table_column_remove, plan_table_column_set, plan_table_get, plan_table_list, plan_table_remove, plan_table_set, plan_table_use, plan_table_version_add,
@@ -35,6 +35,7 @@ pub fn api_register(registry: &mut Registry) {
         entry!("mig-plan/version/list", "the versions of a migration plan, the latest first: each numbered, when saved, its note, whether it is read now, whether it is kept as it was", [need("id")], api_plan_version_list),
         entry!("mig-plan/version/checkout", "another version of a migration plan made the head: read and changed from then on (refused with changes not saved, unless isDiscarded)", [need("id"), need("version"), may("isDiscarded")], api_plan_version_checkout),
         entry!("mig-plan/version/alias/set", "a version of a migration plan given a name for people (alias: 1 to 64 characters, one version each), renamed, or its name taken away (empty); it changes nothing of the version", [need("id"), need("version"), may("alias")], api_plan_version_alias_set),
+        entry!("mig-plan/version/remove", "a version of a migration plan removed (never the one read now, never a locked one, never the only one)", [need("id"), need("version")], api_plan_version_remove),
         entry!("mig-plan/version/compare", "two versions of a migration plan compared: as lines of their text (git style), and its table maps matched one to one (the same id, else the same two tables, else alike), each pair compared key by key; a difference of spacing alone said apart. before, after: an id, v{number}, an alias, or unsaved; after not said: the version read, before: the version before it", [need("id"), may("before"), may("after"), may("context")], api_plan_version_compare),
         entry!("mig-plan/param/set", "a parameter of a migration plan (source, target) bound anew: { id, database?, tableScope?, choiceScope? }; its tables stay the plan's, held against the database bound now", [need("id"), need("param")], api_plan_param_set),
         entry!("mig-plan/table/list", "the tables of a migration plan (where each is assumed to be, its versions, the table maps reading it, what it is against its database as read); with param, what is offered of that parameter: its tables and option sets of concern", [need("id"), may("param")], api_plan_table_list),
@@ -128,6 +129,10 @@ fn api_plan_version_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
 
 fn api_plan_version_checkout(ctx: &ApiContext, param: &Value) -> Result<Value> {
     plan_version_checkout(&mut store_of(ctx)?, &id_of(param)?, &text_param(param, "version")?, flag(param, "isDiscarded"))
+}
+
+fn api_plan_version_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    plan_version_remove(&mut store_of(ctx)?, &id_of(param)?, &text_param(param, "version")?)
 }
 
 fn api_plan_version_alias_set(ctx: &ApiContext, param: &Value) -> Result<Value> {

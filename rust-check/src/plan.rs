@@ -169,6 +169,15 @@ pub fn plan_version_alias_set(store: &mut Store, pid: &str, version: &str, alias
     Ok(json!({ "version": one, "versionList": version_list }))
 }
 
+/// a version removed for good: { removed, versionList, version }
+pub fn plan_version_remove(store: &mut Store, pid: &str, version: &str) -> Result<Value> {
+    let plan = plan_open(store, pid, "")?;
+    let removed = plan.version_remove(store, version)?;
+    let mut version_list = plan.version_list(store);
+    version_list.reverse();
+    Ok(json!({ "removed": removed, "versionList": version_list, "version": plan.version_info(store) }))
+}
+
 /// a plan taken out with its versions and its scopes: { removedList }
 pub fn plan_remove(store: &mut Store, pid: &str) -> Result<Value> {
     plan_open(store, pid, "")?;

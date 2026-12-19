@@ -59,6 +59,24 @@ class TestVersions(PlanCase):
         self.assertEqual(out['compiled']['option']['rangeCount'], 16)
         self.assertEqual([one['number'] for one in plan_version_list(self.project, pid)['versionList']], [2, 1])
 
+    def test_a_version_is_removed_but_the_one_read_now_the_only_one_and_a_locked_one(self):
+        pid = plan_create(self.project, 'legacy', 'cloud', 'removed', table_list=['new_area'])['id']
+        remove = lambda version: api_call('mig-plan/version/remove', {'id': pid, 'version': version}, ApiContext(self.project.root))
+        self.assertIn('the only version', remove('v1')['message'])
+        for number in (2, 3):
+            plan_update(self.project, pid, {'note': f'number {number}'})
+            plan_save(self.project, pid, is_new_version=True, note=f'number {number}')
+        self.assertIn('read now', remove('v3')['message'])
+        kept = plan_version_list(self.project, pid)['versionList'][-1]['versionId']
+        MigPlan(self.project, pid).version_lock(kept)
+        self.assertIn('kept as it was', remove('v1')['message'])
+        # the versions left are numbered by their place, the one read now stays
+        out = remove('v2')
+        self.assertEqual(out['code'], 0, out)
+        self.assertEqual([(one['number'], one['note'], one['isHead']) for one in out['data']['versionList']], [(2, 'number 3', True), (1, 'made', False)])
+        self.assertEqual((out['data']['version']['number'], out['data']['version']['count']), (2, 2))
+        self.assertEqual(plan_get(self.project, pid)['note'], 'number 3')
+
     def test_the_version_an_execution_froze_is_kept_as_it_was(self):
         pid = self.example.plan_make()
         execution = exec_create(self.project, pid)

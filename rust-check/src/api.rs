@@ -11,7 +11,7 @@ use dmt_core::project::project_of;
 use dmt_core::resource::Store;
 
 use crate::exec::{CheckExec, exec_list, exec_remove, exec_update};
-use crate::plan::{plan_discard, plan_get, plan_list, plan_save, plan_update, plan_version_checkout, plan_move, plan_remove, plan_version_alias_set, plan_version_list};
+use crate::plan::{plan_discard, plan_get, plan_list, plan_save, plan_update, plan_version_checkout, plan_move, plan_remove, plan_version_alias_set, plan_version_list, plan_version_remove};
 use crate::receipt::OUTCOME_LIST;
 
 fn api_check_graph(ctx: &ApiContext, _param: &Value) -> Result<Value> {
@@ -54,7 +54,7 @@ fn rename(ctx: &ApiContext, part: &[String], name: &str) -> Result<bool> {
 
 pub fn api_register(registry: &mut Registry) {
     dmt_core::hook::rename_add("check", rename);
-    let list: [ApiEntry; 68] = [
+    let list: [ApiEntry; 69] = [
         ApiEntry { name: "check/graph", description: "the resources of the tool Migration check as a graph of the root /check: the databases and what reaches them, the check plans, the check executions with their reports", is_project: true, param_list: &[], is_open: false, call: api_check_graph },
         ApiEntry { name: "etl/op/list", description: "the ETL operators as declared: those of a value (a step of a pipeline) and the conditions of a row filter", is_project: false, param_list: &[], is_open: false, call: api_etl_op_list },
         ApiEntry { name: "etl/step/apply", description: "a pipeline tried on a value: the value after every step, or the step that refused it", is_project: false, param_list: const { &[need("stepList"), may("value"), may("row")] }, is_open: false, call: api_etl_step_apply },
@@ -209,6 +209,14 @@ pub fn api_register(registry: &mut Registry) {
             param_list: const { &[need("id"), need("version"), may("alias")] },
             is_open: false,
             call: api_check_plan_version_alias_set,
+        },
+        ApiEntry {
+            name: "check/plan/version/remove",
+            description: "a version of a check plan removed (never the one read now, never a locked one, never the only one)",
+            is_project: true,
+            param_list: const { &[need("id"), need("version")] },
+            is_open: false,
+            call: api_check_plan_version_remove,
         },
         ApiEntry {
             name: "check/plan/version/compare",
@@ -558,6 +566,10 @@ fn api_check_plan_list(ctx: &ApiContext, _param: &Value) -> Result<Value> {
 
 fn api_check_plan_version_list(ctx: &ApiContext, param: &Value) -> Result<Value> {
     plan_version_list(&store_of(ctx)?, &text_param(param, "id")?)
+}
+
+fn api_check_plan_version_remove(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    plan_version_remove(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "version")?)
 }
 
 fn api_check_plan_version_alias_set(ctx: &ApiContext, param: &Value) -> Result<Value> {

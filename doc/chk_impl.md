@@ -104,9 +104,10 @@ choiceMapList:                   # the option set mappings of its own
 | **Check out** | `check/plan/version/checkout { id, version, isDiscarded? }` | another version made the head: read and changed from then on (its id, `v{number}` or its alias); refused with changes not saved, unless they are thrown away |
 | a version read | `check/plan/get { id, version }` | that version alone, as it was saved, resolved now: read, never written |
 | **an alias** | `check/plan/version/alias/set { id, version, alias }` | a version named for people (the general version system's alias): it changes nothing of the version |
+| **a version removed** | `check/plan/version/remove { id, version }` | taken away for good, its number with it: those after it are numbered one less. Refused for the version read now, for one kept as it was (an execution was made from it), and for the only one |
 | **two compared** | `check/plan/version/compare { id, before?, after?, context? }` | as lines, and its actions matched one to one, a difference of spacing alone said apart ([Two versions compared](dmt_core_plan.md#two-versions-compared)); `unsaved`: the plan as read now |
 
-A plan made is its first version (`check/plan/create`); the examples keep theirs in four versions as a person made them, named (*as derived*, *reviewed*, *after the first run*), so a comparison of any two shows each way two versions differ ([dmt_impl_example.md](dmt_impl_example.md#the-versions-of-the-migration-check-plan)). A plan made of a versioned plan of an input pack has as many versions as it, each with its alias and note ([Read by the Migration check](chk_impl_input.md#read-by-the-migration-check)). **The scopes of a plan** (`{id}.scope.{scope}`) are kept beside its versions, not in them: a version names a scope by its id, and holds it against what it is given each time. A version is never removed (its number is its place among them).
+A plan made is its first version (`check/plan/create`); the examples keep theirs in four versions as a person made them, named (*as derived*, *reviewed*, *after the first run*), so a comparison of any two shows each way two versions differ ([dmt_impl_example.md](dmt_impl_example.md#the-versions-of-the-migration-check-plan)). A plan made of a versioned plan of an input pack has as many versions as it, each with its alias and note ([Read by the Migration check](chk_impl_input.md#read-by-the-migration-check)). **The scopes of a plan** (`{id}.scope.{scope}`) are kept beside its versions, not in them: a version names a scope by its id, and holds it against what it is given each time. The number of a version is its place among them: it changes when one before it is removed.
 
 ### The tables of a plan
 
@@ -176,6 +177,21 @@ A plan made is its first version (`check/plan/create`); the examples keep theirs
 - **What is offered of a database parameter are its definitions**: the plan's own tables assumed to be in it, over its active reading, every table as it was read last (the head of each canvas, joined) and the option sets as scanned last (`DatabaseObject.reading_active()`, [The active reading](dmt_core_database.md#the-active-reading)), narrowed to what is [of concern](#of-concern). A plan reads nothing itself; to see the database as it is now, it is read again on its page, and the tables of the plan say how they differ from it ([The tables of a plan](#the-tables-of-a-plan)).
 - A plan made **from a migration plan** (`check/plan/create { migPlan }`) gets its two databases and the migration plan as parameters `source`, `target`, `migration`, and an action per table map that can be checked, each taking its rules by reference, its two tables copied into the plan from the migration plan's.
 - A parameter something of the plan uses (an action's rules, a mapping, a table assumed to be in it) is not removed; one bound to nothing is kept, and said.
+
+### A plan made of other plans
+
+**A plan may be made of actions of others** (`check/plan/compose`, `dmt/check/check_plan_compose.py`): chosen from any of the plans of the workspace, in the order a person puts them, each under a name of its own. **The plans they come from are read as they are now, never followed and never changed**: the new plan holds everything its actions read, and its note says where they came from.
+
+| what goes with an action | in the new plan |
+| --- | --- |
+| its databases | a database read from is the parameter `source`, one looked into `target` (`source2`, … when the plans read several), reached as the plan it came from reaches it. Plans of one database share its parameter. `bindingList` points what they read at another database |
+| its tables | once each, at the version it reads. **Two plans describing one table differently: two versions of it**, each action reading the one it was written against (said) |
+| the option sets its columns use, the tables its lookups by record refer to | once each; one the plans describe differently is the first's (said) |
+| its option set mappings | once each; two of one key holding something else are two |
+| a migration plan it takes rules from | a parameter `migration`: still by reference |
+| the options of the plans | where they differ, those of the first (said) |
+
+What narrows a parameter (its scopes) is not taken: it says what was of concern to another plan. An example's actions are joined with those of the same example alone ([Example data is isolated](dmt_core.md#example-data-is-isolated)).
 
 ### Of concern
 
@@ -390,7 +406,9 @@ An execution and what is under it lie in the partition of its plan, a plan made 
 | --- | --- |
 | the operators | `etl/op/list`, `etl/step/apply { stepList, value, row? }` |
 | plans | `check/plan/list` (in their order), `/get { id, version? }`, `/create { name?, paramList?, migPlan? }`, `/update { id, patch }` (name, description, note, option, the order of the actions), `/move { id, before?, after? }` (its place among the plans, kept beside its versions), `/remove` |
-| versions | `check/plan/save { id, isNewVersion?, note? }`, `/discard`, `/version/list`, `/version/checkout { id, version, isDiscarded? }`, `/version/alias/set { id, version, alias }`, `/version/compare { id, before?, after?, context? }` ([A document in versions](#a-document-in-versions)) |
+| a plan made of other plans | `check/plan/compose/source` (every plan with its actions in short), `check/plan/compose { actionList: [{ plan, action, name? }], name?, description?, bindingList?, isPreview? }` ([A plan made of other plans](#a-plan-made-of-other-plans)) |
+| a folder for the execution tool | `check/run-folder/preview`, `/write`, `/download` ([chk_impl_run_folder.md](chk_impl_run_folder.md#the-apis)) |
+| versions | `check/plan/save { id, isNewVersion?, note? }`, `/discard`, `/version/list`, `/version/checkout { id, version, isDiscarded? }`, `/version/alias/set { id, version, alias }`, `/version/remove { id, version }`, `/version/compare { id, before?, after?, context? }` ([A document in versions](#a-document-in-versions)) |
 | dependencies | `check/plan/localize { id, param, choiceList?, isScopeTaken? }`, `/depend/rebind { id, table, to?, version?, column?, side? }`, `/depend/accept { id, action?, table? }`, `/depend/drop { id, table, column, side? }` ([Dependencies](#dependencies)) |
 | its tables | `check/plan/table/list { id }` (the plan's tables: where each is assumed to be, its versions, what reads it, what it is against its database as read), `/table/get { id, table, version? }`, `/table/add { id, param, copyFrom?, logical?, name?, note? }`, `/table/set { id, table, patch }`, `/table/column/set { id, table, data, column? }`, `/table/column/remove`, `/table/version/add { id, table, note?, isRead?, isMoved? }`, `/table/use { id, table, version, actionList?, side? }`, `/table/remove`; `check/plan/choice/copy { id, param, choiceList }` ([The tables of a plan](#the-tables-of-a-plan)) |
 | parameters | `check/plan/param/set { id, param }` (added, or bound anew, with its scopes), `/param/remove { id, param }`, `check/plan/table/list { id, param }` (what is offered of it: the tables and option sets of concern, the plan's own there over its database as read, each table saying whether it is the plan's, whether it is in the database as read, whether an action reads it already), `check/plan/table/get { id, param, table }` (one table by its logical name among the definitions, of concern or not: the table a lookup refers to), `check/plan/table-map/list { id, param }` (of a migration plan parameter) |

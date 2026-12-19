@@ -1,8 +1,11 @@
 //! A connection: how a database is reached and as whom (doc/dmt_impl_connection.md#connections), as
 //! the other tools of db-migration-tool write it into a resource file (`dmt.resource/1`, kind
-//! `connection`: doc/dmt_impl_file.md). **A connection file never holds a secret**: what this tool
-//! needs of one (a password, a client secret, a token) is typed where the connection is chosen and
-//! kept in memory until the window closes.
+//! `connection`: doc/dmt_impl_file.md). **The items of a connection file never hold a secret**: what this
+//! tool needs of one (a password, a client secret, a token) is typed where the connection is chosen and
+//! kept in memory until the window closes. A file exported with its secrets carries them beside its items
+//! (`secret`, doc/dmt_impl_pack.md#the-secrets-of-a-connection): `connection_file_open` hands them over apart
+//! from the connection, for whoever may use them (a config folder), and `text` never holds them, so what a
+//! run copies of the file never does.
 //!
 //! ```text
 //! connection   { name, key, method: webapi, url, apiVersion, auth: { kind, ... }, option }
@@ -22,6 +25,8 @@ const RESOURCE_FORMAT_PREFIX: &str = "dmt.resource/";
 const RESOURCE_FORMAT_NUMBER: i64 = 1;
 pub const METHOD_WEBAPI: &str = "webapi";
 pub const AUTH_KIND_LIST: [&str; 6] = ["none", "bearer", "basic", "ntlm", "oauth-client-credentials", "entra-user"];
+/// what a connection may keep secret
+pub const SECRET_KEY_LIST: [&str; 4] = ["password", "clientSecret", "token", "refreshToken"];
 const CONNECTION_FILE_SIZE_MAX: u64 = 4 * 1024 * 1024;
 
 /// a connection as its file says it
@@ -35,7 +40,7 @@ pub struct ConnectionConfig {
     pub api_version: String,
     pub auth: Value,
     pub option: Value,
-    /// the file it was read from ("" when a plan file carried it), and the text of that file
+    /// the file it was read from ("" when a plan file carried it), and the text of that file, without its secrets
     pub path: String,
     pub text: String,
 }
@@ -86,8 +91,28 @@ impl ConnectionConfig {
     }
 }
 
-/// a connection read from its resource file
+/// a connection read from its resource file; the secrets the file carries are left where they are
 pub fn connection_file_read(path: &str) -> Result<ConnectionConfig> {
+    connection_file_open(path).map(|(config, _)| config)
+}
+
+/// the secrets a resource file carries beside its items: those a connection has, as texts
+pub fn secret_of_resource(raw: &Value) -> SecretMap {
+    let said = raw.get("secret").and_then(Value::as_object);
+    SECRET_KEY_LIST.iter().filter_map(|key| said?.get(*key).filter(|one| truthy(Some(one))).map(|one| (key.to_string(), text_of(one)))).collect()
+}
+
+/// the text of a resource file as it may be copied elsewhere: without the secrets it carries
+pub fn text_without_secret(raw: &Value) -> String {
+    let mut out = raw.clone();
+    if let Some(map) = out.as_object_mut() {
+        map.remove("secret");
+    }
+    serde_yaml::to_string(&out).unwrap_or_default()
+}
+
+/// a connection read from its resource file, and the secrets the file carries
+pub fn connection_file_open(path: &str) -> Result<(ConnectionConfig, SecretMap)> {
     let file_path = Path::new(path);
     let meta = std::fs::metadata(file_path).map_err(|error| not_found(format!("the connection file {path} cannot be read: {error}")))?;
     if !meta.is_file() {
@@ -102,8 +127,8 @@ pub fn connection_file_read(path: &str) -> Result<ConnectionConfig> {
     let raw = yaml_read(&text).map_err(|error| invalid(format!("{name} is no connection file: {}", error.message)))?;
     let mut config = connection_of_resource(&raw, &name)?;
     config.path = path.to_string();
-    config.text = text;
-    Ok(config)
+    config.text = if raw.get("secret").is_some() { text_without_secret(&raw) } else { text };
+    Ok((config, secret_of_resource(&raw)))
 }
 
 /// a connection of a resource file as it was parsed (`dmt.resource/1`, kind connection)
@@ -163,7 +188,7 @@ fn connection_check(config: &ConnectionConfig) -> Result<()> {
         )));
     }
     // a secret never lies in a connection file: one that holds one in clear is refused
-    for key in ["password", "clientSecret", "token", "refreshToken"] {
+    for key in SECRET_KEY_LIST {
         if let Some(said) = config.auth.get(key).filter(|said| truthy(Some(said))) {
             let text = text_of(said);
             if !text.starts_with("env:") && !text.starts_with("file:") {
@@ -197,6 +222,22 @@ mod tests {
         assert_eq!(config.user_text(), "CORP\\migrator");
         assert_eq!(config.option_f64("timeoutSec", 60.0), 30.0);
         assert_eq!(config.describe()["secretList"], json!(["password"]));
+    }
+
+    #[test]
+    fn the_secrets_of_a_file_are_handed_over_apart_and_never_in_its_text() {
+        let path = std::env::temp_dir().join(format!("dmt-driver-secret-{}.yaml", std::process::id()));
+        let item = "format: dmt.resource/1\nkind: connection\nname: Legacy\nkey: c1\nitemList:\n- part: ''\n  kind: connection\n  data:\n    name: Legacy\n    method: webapi\n    url: http://crm.example/org\n    auth: { kind: ntlm, user: migrator }\n";
+        std::fs::write(&path, format!("{item}secret:\n  password: 'p4ss #word'\n  other: x\n")).unwrap();
+        let (config, secret) = connection_file_open(path.to_str().unwrap()).unwrap();
+        assert_eq!(secret, SecretMap::from([("password".to_string(), "p4ss #word".to_string())]));
+        assert!(!config.text.contains("p4ss") && !config.text.contains("secret"), "{}", config.text);
+        assert_eq!(connection_of_resource(&yaml_read(&config.text).unwrap(), "copy").unwrap().url, "http://crm.example/org");
+        // a file carrying none keeps its text as it is written
+        std::fs::write(&path, item).unwrap();
+        let (config, secret) = connection_file_open(path.to_str().unwrap()).unwrap();
+        assert!(secret.is_empty() && config.text == item);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

@@ -22,6 +22,7 @@ import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import CreateNewFolderOutlined from '@mui/icons-material/CreateNewFolderOutlined';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import PauseOutlined from '@mui/icons-material/PauseOutlined';
@@ -34,6 +35,7 @@ import { WORKER_STATE_LIST, workerBlockMap, workerWaitList } from '../blockmap/b
 import { store } from '../store.js';
 import { t } from '../i18n.js';
 import { ACTION_KIND_LABEL, ACTION_STATE_LABEL, BATCH_STATE_LIST, OUTCOME_COLOR, OUTCOME_LABEL, OUTCOME_LIST, OUTCOME_SHORT, OUTCOME_WHAT, CHECK_BLOCK_COLUMN, checkBlockMap, checkExecStateColor, checkExecStateWord, checkExecStatusOf, countText, earlierVersionText, outcomeListText, planFromText } from './check-data.js';
+import { CheckHandOnMenu } from './CheckRunFolder.jsx';
 import { ParamScopeChip, paramScopeHolderList, useScopeListByHolder } from './CheckPlan.jsx';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import CallSplitOutlined from '@mui/icons-material/CallSplitOutlined';
@@ -96,7 +98,8 @@ export const ReportExportButton = ({ id, name, variant }) => (
 export const CheckExecList = observer(function CheckExecList() {
   return (
     <Page kind="check-exec" title={t('Migration check executions')}
-      lead={t('A migration check plan frozen and run, batch by batch: paused at any moment and run again until it is complete. What it found is the outcome of every row, summed in its report. To check again, run the plan again: a new execution.')}>
+      lead={t('A migration check plan frozen and run, batch by batch: paused at any moment and run again until it is complete. What it found is the outcome of every row, summed in its report. To check again, run the plan again: a new execution.')}
+      action={<ActionButton icon={<CreateNewFolderOutlined />} disabled={!store.checkPlanList.length} disabledWhy={t('There is no migration check plan to run yet.')} onClick={() => store.dialogOpen('check-run-folder')}>For the execution tool…</ActionButton>}>
       <Section>
         <DataTable tableId="check-exec" rowList={store.listShown(store.checkExecList)} rowKey={(row) => row.id} onRowClick={(row) => store.go(`/check/exec/${row.id}`)} empty="No migration check execution yet: run a migration check plan."
           columnList={[
@@ -196,7 +199,7 @@ export function FigureRow({ actionLabel = 'Actions', actionText, actionNote, bat
 
 export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
   const [data, setData] = useState(null);
-  const [isStarting, setIsStarting] = useState(false);
+  const [isStarting, setIsStarting] = useState(() => store.execStartingAt(id));
   // the id shown now: an answer of an id left meanwhile is dropped (a refresh reads the page left while
   // the page gone to is read, as after deriving an execution, and the larger answer comes last)
   const idShown = useRef(id);
@@ -207,18 +210,19 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
     setData(next);
     return next;
   };
-  useEffect(() => { setData(null); }, [id]);
+  useEffect(() => { setData(null); setIsStarting(store.execStartingAt(id)); }, [id]);
   useEffect(() => { load(); }, [id, store.refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
   const isOngoing = data?.state === 'ongoing';
   useInterval(async () => {
     const next = await load();
-    if (next?.state === 'ongoing' && isStarting) setIsStarting(false);
+    if ((next?.state === 'ongoing' || next?.state === 'complete') && isStarting) setIsStarting(false);
     if (next?.state !== 'ongoing' && isStarting && Date.now() - isStarting > 4000) { setIsStarting(false); store.refresh(); }
   }, 1000, isOngoing || Boolean(isStarting));
   // when a run ends, everything is read again once (the graph, the lists: its report is there)
   const [stateLast, setStateLast] = useState(null);
   useEffect(() => {
     if (!data || data.error) return;
+    if ((data.state === 'ongoing' || data.state === 'complete') && isStarting) setIsStarting(false);
     if (stateLast === 'ongoing' && data.state !== 'ongoing') store.refresh();
     setStateLast(data.state);
   }, [data?.state]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -230,19 +234,29 @@ export const CheckExecDetail = observer(function CheckExecDetail({ id }) {
   const isEarlierVersion = Boolean(data.isEarlierVersion);
   const canRun = !isOngoing && !isComplete && !isStarting && !isEarlierVersion;
   const run = () => store.run('check-exec-run', async () => {
-    await store.call('check/exec/run', { id });
     setIsStarting(Date.now());
-    setTimeout(load, 400);
+    try {
+      await store.call('check/exec/run', { id });
+      setTimeout(load, 400);
+    } catch (error) {
+      setIsStarting(false);
+      await load();
+      throw error;
+    }
   });
   return (
     <Page kind="check-exec" path={path} status={checkExecStatusOf(data)} title={data.name} isExample={data.isExample} badge={<CheckExecStateChip exec={data} />} lead={isEarlierVersion ? earlierVersionText(t) : stateSentence(data)}
       action={<>
         <ActionButton icon={data.state === 'paused' ? <ReplayOutlined /> : <PlayArrowOutlined />} variant="contained" busyKey="check-exec-run" disabled={!canRun} disabledWhy={isEarlierVersion ? earlierVersionText(t) : t(isComplete ? 'It is complete: make a new execution of its plan to check again.' : isOngoing ? 'It is going already.' : 'It is starting.')} onClick={run}>{data.state === 'paused' ? 'Resume' : 'Run'}</ActionButton>
         <ActionButton icon={<PauseOutlined />} busyKey="check-exec-pause" disabled={!isOngoing || isEarlierVersion} disabledWhy={isEarlierVersion ? earlierVersionText(t) : t('It is not going: nothing to pause.')} onClick={() => store.run('check-exec-pause', () => store.call('check/exec/pause', { id }), 'Pausing: the batches going are given up and done again by the next run.')}>Pause</ActionButton>
-        <ReportExportButton id={id} name={data.name} />
-        <ActionButton icon={<CallSplitOutlined />} disabled={Boolean(deriveWhy(data))} disabledWhy={deriveWhy(data)} onClick={() => store.dialogOpen('check-exec-derive', { id, name: data.name })}>Derive an execution…</ActionButton>
-        {isApp() && <ActionButton icon={<FolderOpenOutlined />} onClick={() => window.dmtApp.pathOpen(`${store.projectRoot}/${data.dir}`)}>Folder</ActionButton>}
-        <ActionMenu label="More" icon={<MoreHoriz />} disabled={isOngoing} disabledWhy={t('Pause it first.')} itemList={[{ id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]} onChoose={() => store.dialogOpen('check-exec-remove', { id, name: data.name })} />
+        <CheckHandOnMenu packLabel="Its report…" packDetail="What it found so far, as a pack: to read elsewhere, or to keep" onPack={() => store.dialogOpen('check-report-export', { id, name: data.name })}
+          folderWhy={isEarlierVersion ? earlierVersionText(t) : ''} onFolder={() => store.dialogOpen('check-run-folder', { exec: id, name: data.name })} />
+        <ActionMenu label="More" icon={<MoreHoriz />} itemList={[
+          { id: 'derive', label: 'Derive an execution…', icon: <CallSplitOutlined fontSize="small" />, detail: t('Some of the rows it checked, checked again'), disabled: Boolean(deriveWhy(data)), disabledWhy: deriveWhy(data) },
+          ...(isApp() ? [{ id: 'folder', label: 'Show its folder', icon: <FolderOpenOutlined fontSize="small" /> }] : []),
+          { id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" />, isDividerBefore: true, disabled: isOngoing, disabledWhy: t('Pause it first.') },
+        ]} onChoose={(item) => (item.id === 'folder' ? window.dmtApp.pathOpen(`${store.projectRoot}/${data.dir}`)
+          : store.dialogOpen(item.id === 'derive' ? 'check-exec-derive' : 'check-exec-remove', { id, name: data.name }))} />
       </>}>
       <ExecBody data={data} id={id} isOngoing={isOngoing} />
     </Page>
@@ -296,6 +310,7 @@ export function ExecBody({ data, id, reportKey, planWhy = '', isOngoing = false 
       <Section title={t('Batches')} lead={t('A row per action: its status (where it is, then the rows read, the same and not the same of those of its table) and a block per batch in its state now. A table is cut into batches of ids when it is about to be checked; a block opens the rows of its batch.')} action={scopeChips}>
         <ScopeShownNote shownSet={shownSet} total={data.actionList.length} />
         <Card><CardContent>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{t('Status counts: checked (same / with differences or issues) / total source rows')}</Typography>
           <BlockMap stateList={BATCH_STATE_LIST} sectionList={batchSectionList} columnTitle={CHECK_BLOCK_COLUMN} onBlockClick={(block, group) => store.dialogOpen('check-exec-batch', dialogOf({ id, action: group.id, batch: Number(block.id), name: group.label }))} />
         </CardContent></Card>
       </Section>

@@ -38,7 +38,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::compile::{Compiled, Registry, plan_compile, registry_build};
 use crate::config::{ConnectionSaid, Found, Problem};
 use crate::driver::auth::Connection;
-use crate::driver::connection::{ConnectionConfig, SecretMap, connection_file_read, connection_of_resource};
+use crate::driver::connection::{ConnectionConfig, SecretMap, connection_file_open, connection_of_resource, text_without_secret};
 use crate::engine::{Run, RunOption, RunSetup, WORKER_COUNT_MAX, who_ask};
 use crate::error::{CODE_OK, Error, Result, conflict, external, invalid, not_found, refused};
 use crate::examine::folder_examine;
@@ -189,7 +189,8 @@ impl Api {
         if let ConnectionSaid::File { source, target } = &config.connection {
             for (side, list) in [("source", source), ("target", target)] {
                 for (said, path) in list {
-                    if let Err(error) = self.dispatch("connection/add", &json!({ "side": side, "path": path.to_string_lossy() })) {
+                    // the secrets a file carries are used here alone: who prepared the folder put them into it
+                    if let Err(error) = self.connection_add(&json!({ "side": side, "path": path.to_string_lossy() }), true) {
                         out.push(Problem::new("connection-unread", &format!("connection.{side}"), said).with_detail(error.message));
                     }
                 }
@@ -257,7 +258,7 @@ impl Api {
             }
             "connection/add" => {
                 self.fixed_refuse(CONNECTION_FIXED)?;
-                self.connection_add(param)
+                self.connection_add(param, false)
             }
             "connection/remove" => {
                 self.fixed_refuse(CONNECTION_FIXED)?;
@@ -517,26 +518,29 @@ impl Api {
         self.lock().slot_list.iter().find(|slot| slot.id == id).map(|slot| Arc::clone(&slot.connection)).ok_or_else(|| not_found("no such connection is chosen"))
     }
 
-    fn connection_add(&self, param: &Value) -> Result<Value> {
+    /// a connection chosen for a side. is_secret_taken: the secrets its file carries are used (the files a config
+    /// folder names); else they are left in the file, and a person types them
+    fn connection_add(&self, param: &Value, is_secret_taken: bool) -> Result<Value> {
         self.run_none()?;
         let side = param_need(param, "side")?.to_string();
         side_check(&side)?;
-        let config: ConnectionConfig = if !param_text(param, "carried").is_empty() {
+        let (config, secret): (ConnectionConfig, SecretMap) = if !param_text(param, "carried").is_empty() {
             let key = param_text(param, "carried");
             let inner = self.lock();
             let Some(file) = &inner.plan_file else { return Err(conflict("no plan file is open")) };
             let found = file.connection_list.iter().find(|raw| text_at(raw, "key") == key).ok_or_else(|| not_found(format!("the plan file carries no connection {key}")))?;
             let mut config = connection_of_resource(found, &file.file_name)?;
-            config.text = serde_yaml::to_string(found).unwrap_or_default();
-            config
+            config.text = text_without_secret(found);
+            (config, SecretMap::new())
         } else {
-            connection_file_read(param_need(param, "path")?)?
+            let (config, secret) = connection_file_open(param_need(param, "path")?)?;
+            (config, if is_secret_taken { secret } else { SecretMap::new() })
         };
         let mut inner = self.lock();
         if inner.slot_list.iter().any(|slot| slot.side == side && slot.connection.config.url == config.url && slot.connection.config.user_text() == config.user_text() && slot.connection.config.name == config.name) {
             return Err(conflict(format!("the connection {} is chosen for the {side} already", config.name)));
         }
-        inner.slot_list.push(Slot { id: id_new(), side, connection: Arc::new(Connection::new(config, SecretMap::new())), who: None, error: String::new() });
+        inner.slot_list.push(Slot { id: id_new(), side, connection: Arc::new(Connection::new(config, secret)), who: None, error: String::new() });
         drop(inner);
         Ok(self.setup_view())
     }

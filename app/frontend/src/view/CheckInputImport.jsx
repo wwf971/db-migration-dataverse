@@ -30,7 +30,17 @@ const packInspect = (source, into = '') => store.run('check-input-inspect', asyn
   return seen;
 });
 
-export async function checkInputPackPick(into = '') {
+// a pack asked for: what it is said first, the file after (into: the plan whose page asked)
+export const checkInputPackPick = (into = '') => store.dialogOpen('check-input-pack-ask', { into });
+
+function CheckInputPackAsk({ into, onClose }) {
+  return (
+    <FormDialog title={t(into ? 'Add actions from an input pack' : 'A plan from an input pack')} onClose={onClose} actionLabel={t('Choose the pack…')} actionIcon={<Inventory2Outlined />} busyKey="check-input-inspect" onAction={() => packFilePick(into)}
+      lead={t('An input pack is one zip file, written with the tool Migration check input by whoever knows the tables. What it holds is shown next, and nothing is added before you say so.')} />
+  );
+}
+
+async function packFilePick(into = '') {
   if (isApp()) {
     const picked = (await window.dmtApp.fileOpenPick({ title: t('Import a pack of the input tool'), filterList: [{ name: t('A pack of Migration check input (zip)'), extensions: ['zip'] }] })).data?.path;
     if (picked) await packInspect({ path: picked }, into);
@@ -166,4 +176,4 @@ function CheckInputImportNote({ result, path, onClose }) {
   );
 }
 
-export const checkInputImportDialogs = { 'check-input-import': CheckInputImport, 'check-input-import-note': CheckInputImportNote };
+export const checkInputImportDialogs = { 'check-input-pack-ask': CheckInputPackAsk, 'check-input-import': CheckInputImport, 'check-input-import-note': CheckInputImportNote };

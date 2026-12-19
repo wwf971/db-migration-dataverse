@@ -140,6 +140,18 @@ export class AppStore {
   messagePanel = null;
   // counts the times everything was read again: a page holding more of a resource reads it again too
   refreshCount = 0;
+  // executions just started from a plan page (checkExecNew), before their page reads 'ongoing': when, by id. Their
+  // page says they are starting from its first drawing, for 8 seconds at most
+  execStartingById = {};
+
+  execStartingSet(id) {
+    this.execStartingById = { ...this.execStartingById, [id]: Date.now() };
+  }
+
+  execStartingAt(id) {
+    const at = this.execStartingById[id];
+    return at && Date.now() - at < 8000 ? at : false;
+  }
 
   constructor() {
     makeAutoObservable(this, { graph: observable.ref, graphByTool: observable.ref, messageList: observable.ref }, { autoBind: true });

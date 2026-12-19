@@ -311,6 +311,28 @@ impl PlanDocument {
         self.version_list(store).into_iter().find(|one| text_at(one, "versionId") == version_id).ok_or_else(|| not_found(format!("no version {version_id}")))
     }
 
+    /// a version removed for good (never the one read now, never a locked one, never the only one): its id
+    pub fn version_remove(&self, store: &mut Store, version: &str) -> Result<String> {
+        let name = self.name();
+        if store.workspace.is_external(&self.id) {
+            return Err(invalid(format!("{name} is kept in a file, which holds one version")));
+        }
+        let version_id = self.version_id_of(store, version)?;
+        let found = self.version_list(store);
+        if found.len() <= 1 {
+            return Err(invalid(format!("the only version of {name} cannot be removed")));
+        }
+        let one = found.iter().find(|one| text_at(one, "versionId") == version_id).ok_or_else(|| not_found(format!("no version {version_id}")))?;
+        if truthy(one.get("isHead")) {
+            return Err(conflict("the version read now cannot be removed: check out another version first"));
+        }
+        if truthy(one.get("isLocked")) {
+            return Err(conflict(format!("version {} of {name} is kept as it was, {LOCK_WHY}", text_of(&one["number"]))));
+        }
+        store.workspace.version_remove(&self.id, &version_id)?;
+        Ok(version_id)
+    }
+
     /// a version kept as it was from now on: an execution was made from it
     pub fn version_lock(&self, store: &mut Store, version_id: &str) -> Result<()> {
         if store.workspace.is_external(&self.id) {

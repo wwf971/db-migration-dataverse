@@ -6,7 +6,9 @@
 //   ResourceExportButton                 'Export…' on the page of a resource ({ kind, resourceKey, name, path }), or of
 //                                        a kind (resourceList: every one of it chosen to start with)
 //   ResourceImportButton                 'Import…' on the page of a kind, of a tool (the file says what it is)
-//   resourceExportOpen({ kind, key, name, path })   what Export does for that resource
+//   resourceExportOpen({ kind, key, name, path })   what Export does for that resource (resourceListExportOpen(list): for a kind),
+//                                        where a page hands its thing on in more than one way and Export is a menu of them
+//                                        (CheckHandOnMenu of view/CheckRunFolder.jsx)
 //   exportOpenerRegister(opener)         a tool preparing packs of its own ({ isShown, open }): Migration check input
 //                                        opens its panel (its tree: its own resources too). Any other tool shown:
 //                                        the main mode's panel (file/pack-act.js)
@@ -31,6 +33,8 @@ const exportOpen = (list, name) => {
 export function resourceExportOpen({ kind, key, name, path }) {
   exportOpen([{ kind, key, name, path }], name);
 }
+// and what it does for every resource of a kind
+export const resourceListExportOpen = (list) => exportOpen(list, '');
 
 // Export… of the resource a page shows: written as a pack, to keep, to send, to take in elsewhere.
 // resourceList ([{ kind, key, name, path }]): Export… of the page of a kind, every resource of it chosen to start with

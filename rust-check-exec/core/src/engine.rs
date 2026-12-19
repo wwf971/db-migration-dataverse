@@ -45,6 +45,7 @@ use crate::output::{
     cut_read, cut_write, file_hash, file_write, folder_state, id_new, json_write, rows_merge, time_now, yaml_file_read, yaml_write,
 };
 use crate::plan::PlanFile;
+use dmt_check::pipeline::record_key;
 use crate::throughput::{WorkerPlan, rows_per_request};
 use crate::value::{list_at, text_at};
 
@@ -774,6 +775,12 @@ impl Run {
         let mut table = TableSet { source: table_ref("source", &spec.source, &live_source, &mut note_list)?, target: table_ref("target", &spec.target, &live_target, &mut note_list)?, referred: Default::default() };
         // the tables lookups compared by their records refer to
         for column in spec.column_list.iter().filter(|column| column.is_judged) {
+            // the tables the steps of a column compared through them read records of
+            for one in &column.record_read {
+                let live = ask(if one.side == "source" { source } else { target }, one.side, &one.key)?;
+                check(one.side, &one.key, &one.column_list, &live)?;
+                table.referred.insert((record_key(&column.id, &one.key), one.side), table_ref(one.side, &one.table, &live, &mut note_list)?);
+            }
             let Some(record) = column.lookup.as_ref().and_then(|lookup| lookup.record.as_ref()) else { continue };
             for (side, driver, plan, read) in [("source", source, &record.source_table, &record.source_read), ("target", target, &record.target_table, &record.target_read)] {
                 let live = ask(driver, side, &plan.logical)?;

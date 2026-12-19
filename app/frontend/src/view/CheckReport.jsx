@@ -85,6 +85,7 @@ function ReportBody({ report, execId, reportKey }) {
       <Section title={t('Batches')} lead={isRowRead ? t('A block per batch, by action, in its state: a block opens the rows of its batch.')
         : t('A block per batch, by action, in its state. The file was written without the execution, so the rows of a batch are not in it: a receipt carries the first rows of each outcome.')}>
         <Card><CardContent>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{t('Status counts: checked (same / with differences or issues) / total source rows')}</Typography>
           <BlockMap stateList={BATCH_STATE_LIST} sectionList={checkBlockMap(receiptList.filter((one) => !shownSet || shownSet.has(one.id)), t)}
             onBlockClick={isRowRead ? (block, group) => store.dialogOpen('check-exec-batch', dialogOf({ action: group.id, batch: Number(block.id), name: group.label })) : undefined} />
         </CardContent></Card>

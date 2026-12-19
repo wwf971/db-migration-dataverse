@@ -91,6 +91,14 @@ def api_check_plan_version_alias_set(ctx, id: str, version: str, alias: str = ''
     return {'version': plan.version_alias_set(version, alias), 'versionList': list(reversed(plan.version_list()))}
 
 
+@api('check/plan/version/remove', 'a version of a check plan removed (never the one read now, never a locked one, never the only one)')
+def api_check_plan_version_remove(ctx, id: str, version: str):
+    from dmt.check.check_plan import CheckPlan
+    plan = CheckPlan(ctx.project, id)
+    removed = plan.version_remove(version)
+    return {'removed': removed, 'versionList': list(reversed(plan.version_list())), 'version': plan.version_info()}
+
+
 @api('check/plan/version/compare', 'two versions of a check plan compared: as lines of their text (git style), and its actions matched one to one (the same id, else the same kind of two tables, else alike), each pair compared key by key; a difference of spacing alone said apart (isSpacing). before, after: an id, v{number}, an alias, or unsaved (the plan as read now); after not said: the version read (its changes not saved, when it has some), before: the version before it. context: lines kept around a change (null: every line)')
 def api_check_plan_version_compare(ctx, id: str, before: str = '', after: str = '', context: Optional[int] = 3):
     from dmt.check.check_plan import CheckPlan
@@ -126,6 +134,64 @@ def api_check_plan_depend_drop(ctx, id: str, table: str, column: str, side: str 
 def api_check_plan_create(ctx, name: str = '', description: str = '', migPlan: str = '', paramList: Optional[List[dict]] = None):
     from dmt.check.check_plan import plan_create
     return plan_create(ctx.project, name, description, migPlan, paramList)
+
+
+@api('check/plan/compose/source', 'what a migration check plan may be made of: every check plan with its actions in short (their names, the tables they read and of which databases), nothing resolved')
+def api_check_plan_compose_source(ctx):
+    from dmt.check.check_plan_compose import compose_source
+    return compose_source(ctx.project)
+
+
+@api('check/plan/compose', 'a migration check plan made of actions of others, in the order given, each under a name of its own: actionList [{ plan, action, name? }]. It holds everything they read (databases, tables, option sets, mappings) and follows none of the plans. bindingList [{ slot, database }]: what they read pointed at another database, slot as the preview says it. isPreview: what would be made (its databases, what is to be known), nothing made')
+def api_check_plan_compose(ctx, actionList: List[dict], name: str = '', description: str = '', bindingList: Optional[List[dict]] = None, isPreview: bool = False):
+    from dmt.check.check_plan_compose import plan_compose
+    return plan_compose(ctx.project, actionList, name, description, bindingList, isPreview)
+
+
+@api('check/run-folder/preview', 'what a folder for the Migration check execution tool would hold, of a check plan as it is now (plan) or of the plan an execution froze (exec): its actions (why: one that tool cannot run), and what each side may be reached through (pools, connections; why: one that tool cannot use). pair: the two databases, of a plan reading several. Nothing written')
+def api_check_run_folder_preview(ctx, plan: str = '', exec: str = '', pair: str = ''):
+    from dmt.check.check_run_folder import run_folder_preview
+    return run_folder_preview(ctx.project, plan, exec, pair)
+
+
+@api('check/run-folder/write', 'a folder for the Migration check execution tool written: the check plan and the connections of both sides (a pool: each of its connections) as the config folder that tool looks for beside its executable. through { source: { kind: pool | connection, id }, target }; actionList: the ids of the actions (none: all that can be run); isSecretTaken: the passwords and keys of the connections written into it, in clear. container folder: into the folder path, under folderName (config), never into one that holds anything; container zip: to the file path, or for a browser to download (check/run-folder/download)')
+def api_check_run_folder_write(ctx, plan: str = '', exec: str = '', pair: str = '', through: Optional[dict] = None, actionList: Optional[List[str]] = None, description: str = '',
+                               isSecretTaken: bool = True, container: str = 'folder', path: str = '', folderName: str = ''):
+    import os
+    from dmt.check.check_run_folder import CONTAINER_LIST, RUN_FOLDER_EXPORT, run_folder_build, run_folder_write_folder, run_folder_zip, zip_file_name
+    if container not in CONTAINER_LIST:
+        raise invalid(f'a folder is written as one of {", ".join(CONTAINER_LIST)}')
+    if container == 'folder' and not path:
+        raise invalid('say the folder it is written into (path)')
+    built = run_folder_build(ctx.project, plan, exec, pair, through, actionList, description, isSecretTaken)
+    said = {key: built[key] for key in ('actionCount', 'connectionCount', 'secretLackList', 'isSecretIn')}
+    said.update({'container': container, 'fileList': [name for name, _data in built['fileList']]})
+    if container == 'folder':
+        return {**said, 'path': run_folder_write_folder(built['fileList'], path, folderName)}
+    data = run_folder_zip(built['fileList'])
+    if path:
+        from dmt.file.file_pack import file_write_whole
+        target = os.path.realpath(os.path.expanduser(path if path.lower().endswith('.zip') else f'{path}.zip'))
+        file_write_whole(target, data)
+        if built['isSecretIn']:
+            os.chmod(target, 0o600)
+        return {**said, 'path': target}
+    from dmt.util.export_file import export_write
+    file_name = zip_file_name(built['name'])
+    return {**said, 'fileName': file_name, 'exportId': export_write(ctx.project, RUN_FOLDER_EXPORT, data, '.zip', {'fileName': file_name})}
+
+
+@api('check/run-folder/download', 'a zip check/run-folder/write made, to download once: { fileName, mimeType, base64 }. It may hold passwords, so it is not kept')
+def api_check_run_folder_download(ctx, exportId: str):
+    import os
+    from dmt.check.check_run_folder import RUN_FOLDER_EXPORT
+    from dmt.util.export_file import export_read
+    out = export_read(ctx.project, RUN_FOLDER_EXPORT, exportId, '.zip', 'config.zip', 'the zip was downloaded already: prepare it again')
+    for extension in ('.zip', '.json'):
+        file = os.path.join(ctx.project.path(*RUN_FOLDER_EXPORT), exportId + extension)
+        if os.path.exists(file):
+            os.remove(file)
+    return {**out, 'mimeType': 'application/zip'}
 
 
 @api('check/plan/move', 'a check plan put in another place among the check plans of its data folder: right before one (before), right after one (after), or last; its rank changes (and, the first time, those of the plans it passes), kept beside its versions: no version and no change of it')

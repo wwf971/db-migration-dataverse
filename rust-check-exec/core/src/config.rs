@@ -20,7 +20,9 @@
 //! that is wrong is never a crash: what is wrong is said (a problem each, by a code the page words), and
 //! the tool stays in the mode, running nothing. The first mode is **fixed-run**: the plan and the
 //! connections the folder names filled in and fixed, each Start written into a new folder of it (the
-//! refusals are `api.rs`'s, which holds what is read here).
+//! refusals are `api.rs`'s, which holds what is read here). **A connection file of the folder may carry its
+//! secrets** (`secret`, as the app prepares the folder: doc/chk_impl_run_folder.md): they are used, so nobody
+//! types them, and go nowhere else.
 
 use chrono::{DateTime, Local, Offset, TimeZone};
 use serde_json::{Value, json};
@@ -564,6 +566,29 @@ mod tests {
         let setup = ask(&api, "connection/secret/set", json!({ "id": id, "secret": { "password": "typed" } })).unwrap();
         assert_eq!(setup["connectionList"][0]["secretGiven"], json!(["password"]));
         assert_eq!(crate::value::list_at(&setup, "connectionList").len(), 2);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A folder the app prepared with the secrets of its connections: nobody types them; a file added by hand
+    /// keeps its secrets to itself
+    #[cfg(feature = "demo")]
+    #[test]
+    fn the_secrets_a_folder_carries_are_used_and_never_shown() {
+        let dir = folder_of_real_example();
+        let path = dir.join("source-legacy.yaml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{}\nsecret:\n  password: carried-in-the-file\n", text.trim_end())).unwrap();
+        let api = crate::api::Api::new();
+        api.config_load(launch_find(Some(&dir)));
+        let setup = ask(&api, "setup/get", json!({})).unwrap();
+        assert_eq!(text_at(&setup["config"], "state"), "fixed", "{}", setup["config"]);
+        assert_eq!((setup["connectionList"][0]["secretGiven"].clone(), text_at(&setup["connectionList"][0], "lack")), (json!(["password"]), ""));
+        assert_eq!(setup["connectionList"][1]["secretGiven"], json!([]));
+        assert!(!setup.to_string().contains("carried-in-the-file"));
+        // the same file chosen by a person in the window, with no config folder: its password is typed
+        let api = crate::api::Api::new();
+        let setup = ask(&api, "connection/add", json!({ "side": "source", "path": path.to_string_lossy() })).unwrap();
+        assert_eq!(setup["connectionList"][0]["secretGiven"], json!([]));
         std::fs::remove_dir_all(&dir).ok();
     }
 

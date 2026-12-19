@@ -22,10 +22,12 @@ import { checkPlanDependDialogs } from './CheckPlanDepend.jsx';
 import { CheckPlanTableDetail, CheckPlanTableList, checkPlanTableDialogs } from './CheckPlanTable.jsx';
 import { checkPlanVersionDialogs } from './CheckPlanVersion.jsx';
 import { checkInputImportDialogs } from './CheckInputImport.jsx';
+import { checkPlanComposeDialogs } from './CheckPlanCompose.jsx';
+import { checkRunFolderDialogs } from './CheckRunFolder.jsx';
 import { Overview } from './Overview.jsx';
 import { ScopeDetail } from '../scope/ScopeDetail.jsx';
 
-export const checkDialogs = { ...checkPlanDialogs, ...checkPlanVersionDialogs, ...checkPlanDependDialogs, ...checkPlanTableDialogs, ...checkExecDialogs, ...checkReportDialogs, ...checkRunLogDialogs, ...checkInputImportDialogs };
+export const checkDialogs = { ...checkPlanDialogs, ...checkPlanVersionDialogs, ...checkPlanDependDialogs, ...checkPlanTableDialogs, ...checkExecDialogs, ...checkReportDialogs, ...checkRunLogDialogs, ...checkInputImportDialogs, ...checkPlanComposeDialogs, ...checkRunFolderDialogs };
 
 export const CheckView = observer(function CheckView() {
   const [, kind, id, sub, subId] = pathSegmentList(store.path);
