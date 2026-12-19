@@ -189,3 +189,24 @@ test('a folder is ticked by what it holds, and things chosen keep their order an
   assert.deepEqual(pick.chosenRename(chosen, 'q3', 'Owners of accounts', 'Owners of accounts').find((one) => one.id === 'q3'), { id: 'q3' });
   assert.deepEqual(pick.chosenRemove(chosen, ['q2', 'q1']).map((one) => one.id), ['q3']);
 });
+
+test('a thing taken out and chosen again is where it was, under the name it had', async () => {
+  const { chosenAdd, chosenMove, chosenPlaceKeep, chosenRemove } = await server.ssrLoadModule('@wwf971/react-comp-misc/mui/tree-pick-data.js');
+  const idOf = (list) => list.map((one) => one.id).join('');
+  const all = [{ id: 'a' }, { id: 'b', name: 'B!' }, { id: 'c' }, { id: 'd' }];
+  const none = () => [];
+  let place = chosenPlaceKeep([], all);
+  let chosen = chosenRemove(all, ['b']);
+  assert.deepEqual(chosenAdd(chosen, ['b'], none, place), all);
+  // the first, and two side by side put back in the other order
+  assert.equal(idOf(chosenAdd(chosenRemove(all, ['a']), ['a'], none, place)), 'abcd');
+  chosen = chosenAdd(chosenRemove(all, ['b', 'c']), ['c'], none, place);
+  assert.equal(idOf(chosenAdd(chosen, ['b'], none, place)), 'abcd');
+  // all of them at once (a folder off and on): the order made by hand is kept
+  assert.deepEqual(chosenAdd([], ['d', 'c', 'b', 'a'], none, place), all);
+  // moved and added meanwhile: after the one it stood after, wherever that is now; one never chosen goes last
+  chosen = chosenAdd(chosenMove(chosenRemove(all, ['b']), 'a', { afterId: 'd' }), ['e'], none, place);
+  place = chosenPlaceKeep(place, chosen);
+  assert.equal(idOf(place), 'cdabe');
+  assert.equal(idOf(chosenAdd(chosen, ['b'], none, place)), 'cdabe');
+});

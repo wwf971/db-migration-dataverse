@@ -42,7 +42,7 @@ const BIN_NAME = 'DbMigrationTool';
 
 // the helpers of the Electron app's build, used where they are
 const { appTargetListRead, appTargetListChoose } = require(path.join(APP_DIR, 'script-build', 'app-target.js'));
-const { placeKeepingUnchanged, executableDeriveIn } = require(path.join(APP_DIR, 'script-build', 'run-build.js'));
+const { placeKeepingUnchanged, executableDeriveIn, pluginStagedCheck } = require(path.join(APP_DIR, 'script-build', 'run-build.js'));
 const { yamlRunnerBuild } = require(path.join(APP_DIR, 'script-build', 'yaml-runner-build.js'));
 
 // where the tools of the build are, beside what the shell already knows: cargo (rustup puts it in
@@ -98,6 +98,8 @@ function resourcePlace(outputDir) {
   fs.mkdirSync(path.join(stage, 'yaml-runner'), { recursive: true });
   fs.copyFileSync(path.join(APP_DIR, 'build', 'yaml-runner', 'yaml-runner.cjs'), path.join(stage, 'yaml-runner', 'yaml-runner.cjs'));
   placeKeepingUnchanged(stage, path.join(outputDir, 'resources'));
+  // a build whose plugins are not all there fails, never delivered showing none
+  pluginStagedCheck(path.join(outputDir, 'resources'));
 }
 
 // the executable of the first target asked for, then every other derived from it; an executable of a

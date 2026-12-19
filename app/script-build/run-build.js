@@ -96,10 +96,31 @@ function builderRun(name, pack, target) {
     for (const file of fs.readdirSync(from)) placeKeepingUnchanged(path.join(from, file), path.join(APP_DIR, pack.outputDir, file));
     fs.rmdirSync(from);
   }
+  pluginStagedCheck(resourceDirOf(pack, target));
   // what electron-builder leaves beside the build and nobody runs
   for (const file of fs.readdirSync(path.join(APP_DIR, pack.outputDir))) {
     if (/^builder-(debug|effective-config)\.ya?ml$/.test(file)) fs.rmSync(path.join(APP_DIR, pack.outputDir, file));
   }
+}
+
+// **A build without the plugins looks whole and shows none** (Plugins 0): every plugin of the repository, its
+// plugin.yaml with it, must lie in resources/plugins/ of what was built, or the build fails. resourceDir: the
+// resources/ of a build (the Rust version's build checks its own with it: rust-app/script-build/run-build.js)
+function pluginStagedCheck(resourceDir) {
+  const from = path.join(APP_DIR, '..', 'plugins');
+  const idList = fs.readdirSync(from).filter((id) => fs.existsSync(path.join(from, id, 'plugin.yaml')));
+  if (!idList.length) throw new Error(`no plugin in ${from}: a folder each, with its plugin.yaml`);
+  const missingList = idList.filter((id) => !fs.existsSync(path.join(resourceDir, 'plugins', id, 'plugin.yaml')));
+  if (missingList.length) throw new Error(`the build lacks plugins: ${missingList.join(', ')} not in ${path.join(resourceDir, 'plugins')}`);
+  console.log(`  • plugins in ${path.relative(path.join(APP_DIR, '..'), resourceDir)}: ${idList.join(', ')}`);
+}
+
+// the resources/ electron-builder filled for a target: of the folder build, what it leaves unpacked beside a
+// portable file, or inside an app of macOS
+function resourceDirOf(pack, target) {
+  const outputDir = path.join(APP_DIR, pack.outputDir);
+  if (pack.platformArgs.includes('--mac')) return path.join(outputDir, `${target.exeName}.app`, 'Contents', 'Resources');
+  return path.join(outputDir, ...(pack.isShared ? [] : ['win-unpacked']), 'resources');
 }
 
 // The executable of another target in the folder of the host: the host's executable (it is Electron
@@ -226,4 +247,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { argumentRead, placeKeepingUnchanged, fileIsSame, executableDeriveIn };
+module.exports = { argumentRead, placeKeepingUnchanged, fileIsSame, executableDeriveIn, pluginStagedCheck };

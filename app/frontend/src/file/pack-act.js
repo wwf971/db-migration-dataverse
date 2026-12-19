@@ -99,6 +99,9 @@ export const MAIN_PACK = {
   fileFallback: 'pack',
   namePlaceholder: 'A pack',
   isReplaceable: false,
+  // the secrets of the connections go with them unless the box is cleared (the main mode's packs alone carry them)
+  optionList: [{ key: 'includeSecret', isTicked: true, label: 'Include connection secrets',
+    title: 'The passwords, client secrets and tokens of the connections in the pack are written into it, so the connections work where it is imported. Whoever holds the file reads them: clear the box for a pack handed to others.' }],
   exportPack: packExport,
   importPack: packImport,
 };

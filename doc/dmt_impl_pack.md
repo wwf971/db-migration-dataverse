@@ -13,13 +13,13 @@
 
 | part | where |
 | --- | --- |
-| the container: written, read, locked, checked, copied unlocked | `backend/dmt/pack/pack_container.py` |
+| the container: written, read, locked, checked, copied unlocked | `backend/dmt/pack/pack_container.py`, shared with the other apps, each with its own format (`PackForm`; this tool's: `DMT_FORM`) |
 | the entries of the tools' resources and of plugins (built, read, said against a workspace, taken in) | `backend/dmt/pack/pack_entry.py` |
 | the main mode: the tree a pack is prepared from, a pack built, described, taken in | `backend/dmt/pack/pack_main.py` |
 | the input tool's resources in a pack | `backend/dmt/check_input/input_pack.py` ([chk_impl_input_format.md](chk_impl_input_format.md#a-pack)) |
 | a pack opened as External | `backend/dmt/file/file_external.py` ([dmt_impl_file.md](dmt_impl_file.md#external)) |
 | the apis | `backend/dmt/api/api_pack.py` (`pack/*`), `api_check_input.py` (`check-input/pack/*`), `api_file.py` (External) |
-| the panels | `app/frontend/src/file/PackDialog.jsx` (both modes, each through its adapter: `file/pack-act.js` the main mode's, `view/check-input-act.js` the input tool's) |
+| the panels | `PackPanel.jsx` of react-comp-misc's Material UI kit, shared with the other apps; `app/frontend/src/file/PackDialog.jsx` gives them what both modes have in common (both modes, each through its adapter: `file/pack-act.js` the main mode's, `view/check-input-act.js` the input tool's) |
 | the Migration check execution tool | `rust-common/pack/src/lib.rs`, `plan.rs` ([chk_impl_exec_tool.md](chk_impl_exec_tool.md#the-plan-file)) |
 
 ## The layout

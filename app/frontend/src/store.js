@@ -393,14 +393,21 @@ export class AppStore {
   }
 
   // **Another mode of the app** (doc/dmt_impl_ui.md#modes): its workspace, its tools, where the reader left it.
-  // Nothing of the mode left stays shown (its resources are of another workspace): everything is read again
-  modeGo(mode) {
-    if (mode === this.mode || !this.modeList.includes(mode)) return Promise.resolve();
+  // Nothing of the mode left stays shown (its resources are of another workspace): everything is read again.
+  // toolId: the tool of that mode gone to, where the reader left it (the strip at the left: view/ModeRail.jsx)
+  modeGo(mode, toolId) {
+    if (!this.modeList.includes(mode)) return Promise.resolve();
+    if (mode === this.mode) {
+      if (toolId) this.toolGo(toolId);
+      return Promise.resolve();
+    }
     return this.run('mode', async () => {
       const workspace = this.workspaceByMode[mode] ?? await apiCall(MODE[mode].workspaceApi);
       const toolList = toolListOfMode(target.toolList, mode);
+      const chosen = toolId && toolList.includes(toolId) ? toolId : null;
       runInAction(() => {
         this.modePathLast = { ...this.modePathLast, [this.mode]: this.path };
+        this.toolPathLast = { ...this.toolPathLast, [this.tool]: this.path };
         this.mode = mode;
         this.workspace = workspace;
         this.projectRoot = workspace.root;
@@ -416,8 +423,8 @@ export class AppStore {
         this.databaseList = []; this.connectionList = []; this.poolList = []; this.planList = []; this.execList = []; this.migReportList = []; this.diagramList = [];
         this.checkPlanList = []; this.checkExecList = []; this.fileList = []; this.sqlQueryList = []; this.sqlGroupList = []; this.sqlTsqlList = []; this.inputResourceList = [];
         this.messageList = [];
-        this.toolBase = toolShownOf('/database', toolList[0], toolList);
-        this.path = this.modePathLast[mode] ?? TOOL[toolList[0]].root;
+        this.toolBase = toolShownOf('/database', chosen ?? toolList[0], toolList);
+        this.path = chosen ? (this.toolPathLast[chosen] ?? TOOL[chosen].root) : (this.modePathLast[mode] ?? TOOL[toolList[0]].root);
       });
       window.location.hash = `#${this.path}`;
       await this.refresh();

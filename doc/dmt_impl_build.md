@@ -29,11 +29,11 @@ rust-app/build/win/            the Rust version: one executable per target, reso
 
 | target (`id`) | executable | tools ([The tools](dmt_impl_ui.md#the-tools)) |
 | --- | --- | --- |
-| `db-migration-tool` | `DbMigrationTool` | the migration, the migration check and SQL to FetchXML: the header line switches between them; and, in the input mode, Migration check input |
+| `db-migration-tool` | `DbMigrationTool` | the migration, the migration check and SQL to FetchXML, and, in the input mode, Migration check input: the strip at the left of the window switches between them |
 | `migration-check` | `MigrationCheck` | the migration check, with the base resources it works on (databases, connections, pools); and, in the input mode, Migration check input |
-| `sql2fetchxml` | `Sql2FetchXml` | SQL to FetchXML alone: no switch |
+| `sql2fetchxml` | `Sql2FetchXml` | SQL to FetchXML alone: no strip |
 
-A tool is of a **mode** ([Modes](dmt_impl_ui.md#modes): `main`, or `input`, a workspace of its own): a target holding tools of both has the switch between the modes in the strip at the left of the window, and opens in the one the setting `app.modeDefault` names. **Migration check input is no executable of its own** (the user, 2026-12-16; the target `migrationcheck-input` was removed): it is the input mode of `DbMigrationTool` and `MigrationCheck`; its icon stays in `app/icon/migrationcheck-input/`, the mark of the mode.
+A tool is of a **mode** ([Modes](dmt_impl_ui.md#modes): `main`, or `input`, a workspace of its own): a target holding tools of both has them all in the strip at the left of the window, a line between those of each, and opens in the one the setting `app.modeDefault` names. **Migration check input is no executable of its own** (the user, 2026-12-16; the target `migrationcheck-input` was removed): it is the input mode of `DbMigrationTool` and `MigrationCheck`; its icon stays in `app/icon/migrationcheck-input/`, the mark of the mode.
 
 The targets are declared once, in `app/app-target.yaml`:
 
@@ -128,6 +128,8 @@ build/win/
     react-doc-package/     the types of the doc page                 │
     yaml-runner/           react-doc's yaml utilities, one file     ─┘
 ```
+
+**A build without its plugins fails** (`pluginStagedCheck` of `app/script-build/run-build.js`, used by the build of the Rust version too): every folder of `plugins/` holding a `plugin.yaml` must be in `resources/plugins/` of what was built. Left out, nothing else would say so: the app would start and show no plugin.
 
 An executable of Electron is the browser itself; what the app is lies in `resources/`, which the executable reads from the folder it stands in. So a second target needs no second copy of anything but the executable: `run-build.js` copies the first one under the name of the target and writes the target's icon and names into it (`executableDerive`, with the library electron-builder itself uses to set an icon). Started, it reads the same `resources/` and finds its target by its own name. The app's own code is a plain folder (`resources/app/`, `"asar": false` in the configurations of electron-builder), not an `.asar` archive: it is a few small files, and an editor built on Electron (VS Code) opens any `.asar` it walks into as an archive and keeps it locked, so the next build could not replace it.
 

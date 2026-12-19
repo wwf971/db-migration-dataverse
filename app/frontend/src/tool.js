@@ -4,7 +4,7 @@
 // same way; which tools an executable holds is its build target's to say (target.js).
 //
 //   root          the path of its landing page; every path of its own starts with it
-//   label         on the switch of the header line
+//   label         its name, under the pointer in the strip at the left of the window (view/ModeRail.jsx)
 //   icon          a word of the icon nodes (CARD_ICON_BY_NAME)
 //   isBaseShown   it works on databases: its graph holds the base resources too (the API systems, the
 //                 connections and pools, the databases with their canvases), under its own root
@@ -21,7 +21,7 @@ export const TOOL = {
 // The modes of the app (doc/dmt_impl_ui.md#modes): **a mode is a workspace of its own, with the tools working in
 // it.** main: the tools that run something, in the workspace of the data folder. input: Migration check input, in
 // the input workspace, a folder apart; the two exchange files and nothing else. An executable holding tools of both
-// switches between them in the header line, and opens in the one the configuration names (app.modeDefault)
+// has them all in the strip at the left of the window, and opens in the one the configuration names (app.modeDefault)
 //   workspaceApi   the api answering the workspace of the mode (made the first time it is asked for)
 export const MODE = {
   main: { id: 'main', label: 'Main', what: 'The tools that run something: the migration, the migration check, SQL to FetchXML. They work in the workspace of the data folder.', workspaceApi: 'home/workspace' },

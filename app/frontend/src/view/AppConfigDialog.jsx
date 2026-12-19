@@ -87,7 +87,7 @@ function NumberCell({ value, declare, disabled, onCommit }) {
   );
 }
 
-// the mark of a tool, as the switch of the header line draws it
+// the mark of a tool, as the strip at the left of the window draws it
 function ToolIcon({ toolId }) {
   const Icon = CARD_ICON_BY_NAME[TOOL[toolId]?.icon];
   return Icon ? <Icon size={16} aria-hidden="true" /> : null;

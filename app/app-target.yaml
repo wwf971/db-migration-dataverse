@@ -8,10 +8,10 @@
 #              target by this name, so two targets never share one
 #   appId      its identity for the system (the taskbar of Windows groups windows by it)
 #   icon       the folder of its icon under icon/ (icon/README.md)
-#   toolList   the tools it holds (frontend/src/tool.js), in the order of the switch of the header
-#              line. It opens on the first; with one tool it has no switch. A tool is of a mode
+#   toolList   the tools it holds (frontend/src/tool.js), in the order of the strip at the left of the
+#              window. It opens on the first; with one tool it has no strip. A tool is of a mode
 #              (main, or input: Migration check input, in a workspace of its own): a target holding
-#              tools of both has the switch between the modes, and opens in the one the
+#              tools of both has them all in the strip, and opens in the one the
 #              configuration names (app.modeDefault)
 #
 # The first target is the host of a folder build of several: the others stand beside it and use its files.

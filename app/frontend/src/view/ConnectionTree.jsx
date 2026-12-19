@@ -43,7 +43,7 @@ const memberChosenOf = (graph) => {
 // node: the kind Connections in the graph. isFolded, onFoldedChange: its head (Accounts), folded by the
 // side panel (on the fork of its branch, or by a click on the head)
 export const AccountTree = observer(function AccountTree({ node, isFolded = false, onFoldedChange }) {
-  const { graph } = store;
+  const graph = store.graphToolShown;
   const itemList = useMemo(() => graph.childListOf(node.path).filter((one) => one.kind === 'connection' && !one.isCollection)
     .map((one) => ({ id: one.treeKey, parentId: null, name: t(one.label), path: one.path, isExample: one.isExample, method: one.text })), [graph, node.path]);
   const noteByKey = useMemo(() => sideRelationNoteOf(graph, store.path), [graph, store.path]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -75,7 +75,7 @@ export const AccountTree = observer(function AccountTree({ node, isFolded = fals
 
 // node: the kind Connection pools in the graph (under Connections)
 export const PoolTree = observer(function PoolTree({ node, isFolded = false, onFoldedChange }) {
-  const { graph } = store;
+  const graph = store.graphToolShown;
   const itemList = useMemo(() => {
     const out = [];
     for (const pool of graph.childListOf(node.path).filter((one) => one.kind === 'pool' && !one.isCollection)) {
