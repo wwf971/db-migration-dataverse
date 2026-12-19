@@ -33,18 +33,42 @@ export const typeClassOf = (type) => TYPE_CLASS_BY_TYPE[type] ?? '';
 // whether an operator (or a condition) is for a value of a type class: one saying nothing of types is for any
 export const opIsFit = (declared, typeClass) => !declared?.typeList || !typeClass || declared.typeList.includes(typeClass);
 
-// the operators a step editor offers, by group, each with whether it is for a value of the type class
-export function etlOpGroupList(typeClass) {
-  return ETL_GROUP_LIST.map((group) => ({ ...group, opList: ETL_OP_LIST.filter((one) => one.group === group.id && one.isOffered !== false).map((one) => ({ ...one, isFit: opIsFit(one, typeClass) })) }))
+// the operators a step editor offers, by group, each with whether it is for a value of the type class.
+// isComparison: the steps of a comparison of a check, which reads the records and the option sets they need, too
+export function etlOpGroupList(typeClass, { isComparison = false } = {}) {
+  return ETL_GROUP_LIST.map((group) => ({ ...group, opList: ETL_OP_LIST.filter((one) => one.group === group.id && one.isOffered !== false && (isComparison || !one.isComparison)).map((one) => ({ ...one, isFit: opIsFit(one, typeClass) })) }))
     .filter((group) => group.opList.length > 0);
 }
 
 // the type class of a value once a step is through: what the next step works on (etl_op.py step_type_class_after)
 export function typeClassAfter(step, typeClass) {
-  if (['string', 'format', 'upn', 'digits', 'date-only'].includes(step.op)) return 'text';
+  if (['string', 'format', 'upn', 'digits', 'date-only', 'option-label'].includes(step.op) || step.isLabel) return 'text';
   if (['number', 'integer', 'round'].includes(step.op)) return 'number';
-  if (['map', 'mapping', 'choice', 'const', 'default'].includes(step.op)) return '';
+  if (['map', 'mapping', 'choice', 'const', 'default', 'lookup'].includes(step.op)) return '';
   return typeClass;
+}
+
+// the steps after which a value is still the value of its column (check_pipeline.py KEEP_OP_SET)
+const KEEP_OP_LIST = ['null-if-empty', 'check-required', 'check-length'];
+
+// What a value is before each step, and after the last: [{ typeClass, column, table? }], one more than the steps.
+// column: the column whose value it still is (null: it became something else); table: the table a step reading a
+// record went to. tableOf(logical): a table a lookup refers to, as whoever asks knows it ({ name, columnList }), or null
+// typeClass: of the value at the start, when its column is not known
+export function stepWalk(stepList, column, tableOf = () => null, typeClass = '') {
+  const out = [{ typeClass: column ? typeClassOf(column.type) : typeClass, column: column ?? null }];
+  for (const step of stepList ?? []) {
+    const now = out[out.length - 1];
+    if (step.op === 'lookup') {
+      const logical = step.table || now.column?.targetList?.[0] || '';
+      const table = logical ? tableOf(logical) : null;
+      const found = (table?.columnList ?? []).find((one) => one.logical === step.column) ?? null;
+      out.push({ typeClass: typeClassOf(found?.type), column: found ?? (step.columnName ? { logical: step.column, name: step.columnName } : null), table: { logical, name: table?.name || step.tableName || logical } });
+    } else {
+      out.push({ typeClass: typeClassAfter(step, now.typeClass), column: KEEP_OP_LIST.includes(step.op) ? now.column : null });
+    }
+  }
+  return out;
 }
 
 // a value of a parameter as its field shows it, and back

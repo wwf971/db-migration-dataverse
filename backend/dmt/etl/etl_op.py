@@ -328,6 +328,11 @@ def op_choice(value, step, row):
     return _map_apply(value, step.get('map') or {}, step, 'choice')
 
 
+def op_of_comparison(value, step, row):
+    """a step only a comparison of a check runs, with the records and the option sets it reads (dmt/check/check_pipeline.py)"""
+    raise RowError(f'{step.get("op")} is a step of a comparison of a check')
+
+
 def op_abandon(value, step, row):
     return None
 
@@ -359,6 +364,8 @@ OP_BY_NAME: Dict[str, Callable] = {
     'upn': op_upn,
     'mapping': op_mapping,
     'choice': op_choice,
+    'lookup': op_of_comparison,
+    'option-label': op_of_comparison,
     'abandon': op_abandon,
 }
 
@@ -370,11 +377,14 @@ OP_ABANDON = 'abandon'
 
 # ---------- checking a pipeline as it is written
 
-def step_check(step: dict) -> Optional[str]:
-    """what is wrong with a step as it is written (an error of whoever holds it); None when nothing"""
+def step_check(step: dict, is_comparison: bool = False) -> Optional[str]:
+    """what is wrong with a step as it is written (an error of whoever holds it); None when nothing.
+    is_comparison: it is of a comparison of a check, which runs the steps reading records and labels too"""
     op = step.get('op')
     if op not in OP_BY_NAME:
         return f'unknown operator {op}'
+    if not is_comparison and (OP_DECLARE_BY_ID.get(op) or {}).get('isComparison'):
+        return f'{op} is a step of a comparison of a check (a column compared through steps), and of nothing else'
     if op == 'upn' and not (step.get('domainMap') or step.get('domain')):
         return 'upn names no domain (domainMap or domain)'
     for param in (OP_DECLARE_BY_ID.get(op) or {}).get('paramList') or []:
@@ -410,11 +420,11 @@ def step_type_problem(step: dict, type_class: str) -> Optional[str]:
 def step_type_class_after(step: dict, type_class: str) -> str:
     """the type class of a value once a step is through: what the next step works on"""
     op = step.get('op')
-    if op in ('string', 'format', 'upn', 'digits', 'date-only'):
+    if op in ('string', 'format', 'upn', 'digits', 'date-only', 'option-label'):
         return 'text'
     if op in ('number', 'integer', 'round'):
         return 'number'
-    if op in ('map', 'mapping', 'choice', 'const', 'default'):
+    if op in ('map', 'mapping', 'choice', 'const', 'default', 'lookup'):
         return ''
     return type_class
 

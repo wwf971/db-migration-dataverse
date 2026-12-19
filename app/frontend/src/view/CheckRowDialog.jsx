@@ -15,10 +15,18 @@ import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { DetailDialog, KeyValue } from '@wwf971/react-comp-misc/mui';
-import { t } from '../i18n.js';
+import { language, t } from '../i18n.js';
 import { PairedTables } from '../shared/PairedTables.jsx';
 import { NOT_JUDGED_CAUSE_LABEL, OUTCOME_COLOR, OUTCOME_LABEL } from './check-data.js';
-import { candidateSaidOf, rowNowColor, rowNowText, rowReadWhyText, rowWholeTablesOf, rowWholeTarget } from './check-row.js';
+import { SidewaysScroll } from '@wwf971/react-comp-misc/mui/SidewaysScroll.jsx';
+import { DiagramStill } from '../diagram/DiagramHost.jsx';
+import { diffWhyText } from './check-pipeline.js';
+import { candidateSaidOf, rowNowColor, rowNowText, rowReadWhyText, rowWholeTablesOf, rowWholeTarget, stepPairDiagram, stepPairListOf } from './check-row.js';
+
+// the widest drawing of a column compared through steps still drawn whole
+const STEP_FIT_WIDTH = 1700;
+const STEP_PAIR_STATE = { differ: { mark: '≠', color: 'error.main', label: 'Not the same' }, 'not-judged': { mark: '?', color: 'warning.main', label: 'Not judged' },
+  same: { mark: '＝', color: 'success.main', label: 'Same' }, unknown: { mark: '–', color: 'text.disabled', label: 'Not known: the run recorded nothing of it' } };
 
 // the rows of the target an ambiguous row found: one chosen to be shown at the right, each saying what it would be
 const CandidateChoice = observer(function CandidateChoice({ whole, chosenId, onChoose }) {
@@ -49,9 +57,40 @@ const CandidateChoice = observer(function CandidateChoice({ whole, chosenId, onC
   );
 });
 
+// The columns compared through steps, as they were judged: one chosen among them (those that are not the same first), its
+// comparisons drawn with every value of the row on its line, down to the answer
+const StepPairs = observer(function StepPairs({ whole, chosenId, pairId, onChoose }) {
+  const list = stepPairListOf(whole, chosenId);
+  const shown = list.find((one) => one.pair.id === pairId) ?? list[0];
+  const diagram = shown ? stepPairDiagram(whole, shown, t) : null;
+  if (!shown) return null;
+  const width = diagram ? diagram.nodes.reduce((right, node) => Math.max(right, node.position.x + (node.size?.width ?? 90)), 0) : 0;
+  return (
+    <Stack spacing={0.75} sx={{ flex: 'none' }}>
+      <Typography variant="subtitle2">{t('Compared through steps: how each was judged')}</Typography>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+        {list.map(({ pair, judge, name }) => {
+          const said = STEP_PAIR_STATE[judge.state] ?? STEP_PAIR_STATE.unknown;
+          const isChosen = pair.id === shown.pair.id;
+          return <Chip key={pair.id} size="small" clickable aria-pressed={isChosen} onClick={() => onChoose(pair.id)} variant={isChosen ? 'filled' : 'outlined'} title={judge.state === 'differ' ? diffWhyText(judge, t) : judge.reason || t(said.label)}
+            sx={{ height: 26, borderColor: isChosen ? 'text.primary' : 'divider', bgcolor: isChosen ? 'action.selected' : 'transparent' }}
+            label={<Box component="span" sx={{ display: 'inline-flex', gap: 0.75 }}><Box component="span" sx={{ color: said.color, fontWeight: 700 }}>{said.mark}</Box>{name}</Box>} />;
+        })}
+      </Box>
+      {diagram ? (
+        <SidewaysScroll isOff={width <= STEP_FIT_WIDTH} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.default' }} scrollSx={{ px: 1.5, py: 1.25, minHeight: 92 }}>
+          <DiagramStill key={`${shown.pair.id}:${chosenId}:${language.code}`} diagram={diagram} padding={2} isFit={width <= STEP_FIT_WIDTH} />
+        </SidewaysScroll>
+      ) : <Typography variant="body2" color="text.secondary">{t('What the run recorded of the row does not say how each comparison went: the rows read again would.')}</Typography>}
+    </Stack>
+  );
+});
+
 export const CheckRowDialog = observer(function CheckRowDialog({ rowRead, rowId, title, onClose }) {
   const [whole, setWhole] = useState(null);
   const [chosenId, setChosenId] = useState(null);
+  // the pair compared through steps that is drawn: chosen by its chip, or by its line in the tables
+  const [pairId, setPairId] = useState(null);
   useEffect(() => {
     let isCurrent = true;
     setWhole(null);
@@ -86,10 +125,11 @@ export const CheckRowDialog = observer(function CheckRowDialog({ rowRead, rowId,
           )}
           {whole.readNote && <Alert severity="info" sx={{ flex: 'none' }}>{t('Only the columns the action reads could be read now.')}<Box sx={{ mt: 0.5, fontSize: 12.5, color: 'text.secondary' }}>{whole.readNote}</Box></Alert>}
           {row.outcome === 'ambiguous' && <CandidateChoice whole={whole} chosenId={chosenId} onChoose={setChosenId} />}
+          <StepPairs whole={whole} chosenId={chosenId} pairId={pairId} onChoose={setPairId} />
           <Typography variant="caption" color="text.secondary" sx={{ flex: 'none' }}>
             {t('Each pair of columns joined by a line, labelled by how it is compared; the thick amber line is how the row is found. Red: not the same (what a value became after its steps under it). Amber: not judged. Dimmed: not compared.')}
           </Typography>
-          <Box sx={{ flex: 'none' }}><PairedTables {...tables} /></Box>
+          <Box sx={{ flex: 'none' }}><PairedTables {...tables} chosenId={pairId ? `pair:${pairId}` : undefined} onGroupClick={(group) => { const id = String(group.id).replace(/^pair:/, ''); if (stepPairListOf(whole, chosenId).some((one) => one.pair.id === id)) setPairId(id); }} /></Box>
         </>
       )}
     </DetailDialog>

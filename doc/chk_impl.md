@@ -44,6 +44,7 @@ a report read again (External or imported): read only, says where it came from, 
 | --- | --- | --- |
 | the ETL operators: pipelines, values compared, row filters | `dmt/etl/` | [dmt_impl_etl_ops.md](dmt_impl_etl_ops.md) |
 | the actions and their rules; a set of rows an action reads | `dmt/check/check_action.py`, `check_rule.py`; `check_row_set.py` | [chk_impl_action.md](chk_impl_action.md) |
+| a column compared through steps: an expression of comparisons, values of two types, the records a lookup refers to | `dmt/check/check_pipeline.py` | [chk_impl_pipeline.md](chk_impl_pipeline.md) |
 | what every plan shares: one document in versions, its tables, what it depends on, resolving, option set mappings | `dmt/plan/` | [dmt_core_plan.md](dmt_core_plan.md) |
 | the plan: its document (a `PlanDocument`), resolving its actions | `dmt/check/check_plan.py` | [below](#the-check-plan) |
 | what its actions name, and what a migration plan gives them | `dmt/check/check_depend.py` (on `dmt/plan/plan_depend.py`) | [below](#dependencies) |

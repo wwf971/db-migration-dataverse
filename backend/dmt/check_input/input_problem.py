@@ -89,6 +89,11 @@ def action_problem_list(action: dict, resource_find: Optional[Callable[[str, str
         elif has_table['target'] and column_by['target'] and rule['target'] not in column_by['target']:
             out.append(_problem('error', 'rule-column-missing', f'a rule names {rule["target"]}, which the target table does not have', side='target', column=rule['target']))
         source_column, target_column = column_by['source'].get(rule.get('source') or ''), column_by['target'].get(rule.get('target') or '')
+        if rule.get('compare') == 'pipeline' and rule.get('match'):
+            for leaf in _match_leaf_list(rule['match']):
+                for side in SIDE_LIST:
+                    if leaf.get(side) and leaf[side] != rule.get(side) and has_table[side] and column_by[side] and leaf[side] not in column_by[side]:
+                        out.append(_problem('error', 'rule-column-missing', f'a comparison of the rule of {label} names {leaf[side]}, which the {SIDE_WORD[side]} table does not have', side=side, column=leaf[side]))
         if rule.get('compare') == 'lookup':
             if source_column and target_column and not (source_column.get('type') in LOOKUP_TYPE_SET and target_column.get('type') in LOOKUP_TYPE_SET):
                 out.append(_problem('warning', 'rule-lookup-type', f'{label} is compared as a lookup, and is not a lookup on both sides', column=label))

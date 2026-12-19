@@ -43,6 +43,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from dmt.driver.base import lookup_name_key
 from dmt.etl import RowError, filter_eval, filter_is_empty, is_empty, step_list_apply, step_list_column_list, value_equal  # noqa: F401 (step_list_column_list: what others import of here)
 from dmt.logic import logic_is_empty, logic_is_group, logic_leaf_list, logic_set_eval, logic_trace
+from dmt.check.check_pipeline import pipeline_judge, pipeline_record_read
 from dmt.check.check_row_set import row_set_count, row_set_text
 from dmt.run.id_range import SCAN_PAGE_SIZE, id_list_cut, range_list_scan
 from dmt.util.ids import time_now
@@ -87,12 +88,18 @@ def _shown_value(value: Any) -> Any:
     return value[:300] + '…' if isinstance(value, str) and len(value) > 300 else value
 
 
-def steps_apply(value: Any, step_list: List[dict], row: dict, column: str, side: str = 'source') -> Any:
+def steps_apply(value: Any, step_list: List[dict], row: dict, column: str, side: str = 'source', record_get: Optional[Callable[[dict, Any], Any]] = None, trace: Optional[list] = None) -> Any:
     """step_list_apply, saying which step refused which value (RowNotJudged: column, side, the value the
-    step was given, the step)"""
+    step was given, the step). record_get(step, value): what the record a lookup refers to holds (a step of a
+    comparison, dmt/check/check_pipeline.py); trace: the value after each step is added to it"""
     for index, step in enumerate(step_list or []):
         try:
-            value = step_list_apply(value, [step], row)
+            if step.get('op') == 'lookup' and record_get:
+                value = None if is_empty(value) else record_get(step, value)
+            else:
+                value = step_list_apply(value, [step], row)
+            if trace is not None:
+                trace.append(value)
         except RowNotJudged:
             raise
         except RowError as error:
@@ -116,12 +123,15 @@ def count_add(total: Dict[str, int], more: Optional[Dict[str, int]]) -> Dict[str
 
 def column_judge(column: dict, source_row: dict, target_row: dict, record_by: Optional[Dict[Tuple[str, str], Dict[str, dict]]] = None) -> Optional[dict]:
     """one column of a pair of rows: None when it is the same (or not compared), else what differs:
-    { column, source, expected?, target, actual?, part? }. A step refusing a value, or a record a lookup
+    { column, source, expected?, target, actual?, part?, why?, as?, testList? } (the last three of a column
+    compared by an expression: dmt/check/check_pipeline.py). A step refusing a value, or a record a lookup
     refers to not there, raises RowNotJudged (what says why).
     record_by: for a lookup compared by the records it refers to, those records read, by (column id,
     side) and id"""
     if column.get('judge') == 'ignore':
         return None
+    if column.get('match'):
+        return pipeline_judge(column, source_row, target_row, record_by or {})
     lookup = column.get('lookup') or {}
     name = column.get('target') or column.get('source')
     if lookup.get('by') == 'record':
@@ -183,6 +193,9 @@ def record_by_read(spec: dict, source, target, pair_list: List[Tuple[dict, dict]
     out: Dict[Tuple[str, str], Dict[str, dict]] = {}
     for column in spec['columnList']:
         lookup = column.get('lookup') or {}
+        if column.get('judge') != 'ignore' and column.get('recordRead'):
+            pipeline_record_read(column, pair_list, out, lambda side, table, id_list, column_list: _row_get_many(source if side == 'source' else target, table, id_list, column_list, cancel_check))
+            continue
         if column.get('judge') == 'ignore' or lookup.get('by') != 'record':
             continue
         for side, driver, at in (('source', source, 0), ('target', target, 1)):
@@ -203,6 +216,9 @@ def row_judge(spec: dict, source_row: dict, target_row: dict, record_by: Optiona
             name = column.get('target') or column.get('source')
             raise RowNotJudged(str(error), cause=CAUSE_STEP_REFUSED, column=name, side='source', value=_shown_value(source_row.get(column.get('source')))) from error
         if found:
+            # two rules of one column of the target: which of them it is
+            if sum(1 for one in spec['columnList'] if (one.get('target') or one.get('source')) == found['column']) > 1:
+                found['rule'] = column['id']
             out.append(found)
     return out
 

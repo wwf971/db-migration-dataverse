@@ -11,6 +11,9 @@
 // (ambiguous: each judged against it), none (missing: its place said empty, dashed). A cell: a value that
 // differs, red, what it became after its steps under it; a value a step refused, or a record not there,
 // amber; ＝ where it is known the same; nothing where nothing is known.
+import { logicLeafList } from '@wwf971/react-comp-misc/mui/logic-expr.js';
+import { diffWhyText } from '@dmt-shared/diff-why.js';
+import { visibleWhitespace } from '@dmt-shared/visible-whitespace.js';
 import { said, t } from '../i18n.js';
 import { OUTCOME_BY_ID } from './words.js';
 
@@ -20,7 +23,7 @@ const COLUMN_WIDTH = 150;
 function valueText(value) {
   if (value === null || value === undefined || value === '') return t('(empty)');
   if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
+  return visibleWhitespace(value);
 }
 
 function cellOf(cell) {
@@ -32,7 +35,7 @@ function cellOf(cell) {
       return { text: '＝', isDim: true, title: t('The same as the other side') };
     case 'differ': {
       const sub = cell.after !== undefined ? `→ ${valueText(cell.after)}` : cell.part === 'name' ? t('Its name') : cell.part === 'record' ? t('The record it refers to') : undefined;
-      return { text: valueText(cell.value), sub, tone: 'error' };
+      return { text: valueText(cell.value), sub, tone: 'error', ...(cell.why ? { title: [valueText(cell.value), sub, diffWhyText(cell, t)].filter(Boolean).join('\n') } : {}) };
     }
     case 'refused':
       return { text: valueText(cell.value), sub: cell.step ? t('Refused by step {index}: {op}', { index: (cell.step.index ?? 0) + 1, op: cell.step.name || said(cell.step.op || '') }) : t('A step refused it'), tone: 'warning' };
@@ -146,6 +149,11 @@ export function pairWayText(pair) {
     if (map) return t('via {name}', { name: map === 'its own map' ? t('its own map') : map });
     return t('same option value');
   }
+  // compared through steps: what is tested, of one comparison; how many, of several
+  const { match } = pair;
+  if (Array.isArray(match?.itemList)) return t('{count} comparisons, {joined}', { count: logicLeafList(match).length, joined: match.op.toUpperCase() });
+  if (match?.test === 'contains') return t('the source contains the target');
+  if (match?.test === 'contained') return t('the target contains the source');
   if (pair.compare === 'pipeline' || pair.isStepped) return t('same value, after steps');
   return t('same value');
 }
@@ -184,8 +192,8 @@ function wholeValueCell(side, logical, column, valueBy, judge, isRead) {
     const value = side in judge ? judge[side] : valueBy?.[logical];
     const after = side === 'source' ? judge.expected : judge.actual;
     const hasAfter = side === 'source' ? 'expected' in judge : 'actual' in judge;
-    const sub = judge.part === 'name' ? t('Its name') : judge.part === 'record' && hasAfter ? String(after ?? '') : hasAfter ? `→ ${valueText(after)}` : undefined;
-    return { text: valueText(value), sub, tone: 'error' };
+    const sub = judge.part === 'name' ? t('Its name') : ['record', 'expression'].includes(judge.part) && hasAfter ? String(after ?? '') : hasAfter ? `→ ${valueText(after)}` : undefined;
+    return { text: valueText(value), sub, tone: 'error', title: [valueText(value), sub, diffWhyText(judge, t)].filter(Boolean).join('\n') };
   }
   if (judge?.state === 'not-judged' && (judge.side ?? 'source') === side) {
     const value = 'value' in judge ? judge.value : valueBy?.[logical];
@@ -243,7 +251,7 @@ export function rowWholeTablesOf(whole, chosenId) {
     const rightList = target && pair.target && !target.isGone ? [wholeColumnRow('target', pair.target, targetBy, targetValue, judge, isRead, !isCompared)] : [];
     const state = judge?.state;
     const tone = !isCompared ? 'muted' : state === 'differ' ? 'error' : state === 'not-judged' ? 'warning.main' : isIdentify ? IDENTIFY_TONE : state === 'unknown' || !state ? 'muted' : undefined;
-    const titleList = [pairWayText(pair), pair.reason ? said(pair.reason) : '', state === 'differ' ? t('Not the same') : state === 'not-judged' ? said(judge.reason ?? '') : state === 'unknown' ? t('Not known: the run recorded nothing of it') : ''].filter(Boolean);
+    const titleList = [pairWayText(pair), pair.reason ? said(pair.reason) : '', state === 'differ' ? diffWhyText(judge, t) : state === 'not-judged' ? said(judge.reason ?? '') : state === 'unknown' ? t('Not known: the run recorded nothing of it') : ''].filter(Boolean);
     return {
       id: `pair:${pair.id}`,
       link: isCompared ? 'pair' : 'none',

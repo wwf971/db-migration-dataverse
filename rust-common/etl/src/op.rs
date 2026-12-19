@@ -25,7 +25,7 @@ pub struct RowError(pub String);
 
 /// the operators a file of the format may name (doc/chk_impl_input_format.md), each with the
 /// parameters it may carry (! one it needs)
-pub const STEP_PARAM_BY_OP: [(&str, &[&str]); 22] = [
+pub const STEP_PARAM_BY_OP: [(&str, &[&str]); 24] = [
     ("trim", &[]),
     ("collapse-space", &[]),
     ("lower", &[]),
@@ -48,7 +48,13 @@ pub const STEP_PARAM_BY_OP: [(&str, &[&str]); 22] = [
     ("const", &["value!"]),
     ("check-length", &["max!"]),
     ("check-required", &[]),
+    ("lookup", &["column!", "table"]),
+    ("option-label", &[]),
 ];
+
+/// the steps only a comparison of a check runs, with the records and the option sets it reads
+/// (rust-common/check/src/pipeline.rs)
+pub const STEP_OF_COMPARISON: [&str; 2] = ["lookup", "option-label"];
 
 /// the operators a compiled pipeline may hold beside those: written by the tool, never by a file
 // map: an option set mapping resolved; abandon: a value let go; text: a step described, never executed
@@ -473,6 +479,15 @@ fn map_apply(value: Value, step: &Value) -> Result<Value, RowError> {
 /// what is wrong with a step as it is written; None when nothing
 pub fn step_check(step: &Value) -> Option<String> {
     let op = op_of(step);
+    if STEP_OF_COMPARISON.contains(&op) {
+        return Some(format!("{op} is a step of a comparison of a check (a column compared through steps), and of nothing else"));
+    }
+    step_check_comparison(step)
+}
+
+/// the same, of a comparison of a check, which runs the steps reading records and labels too
+pub fn step_check_comparison(step: &Value) -> Option<String> {
+    let op = op_of(step);
     if !op_is_known(op) {
         return Some(format!("unknown operator {op}"));
     }
@@ -524,9 +539,9 @@ pub fn step_type_problem(step: &Value, type_class: &str) -> Option<String> {
 /// the type class of a value once a step is through: what the next step works on
 pub fn step_type_class_after<'a>(step: &Value, type_class: &'a str) -> &'a str {
     match op_of(step) {
-        "string" | "format" | "upn" | "digits" | "date-only" => "text",
+        "string" | "format" | "upn" | "digits" | "date-only" | "option-label" => "text",
         "number" | "integer" | "round" => "number",
-        "map" | "const" | "default" => "",
+        "map" | "const" | "default" | "lookup" => "",
         _ => type_class,
     }
 }
@@ -536,7 +551,7 @@ pub fn step_list_is_abandoned(step_list: &[Value]) -> bool {
     step_list.iter().any(|step| op_of(step) == "abandon")
 }
 
-const OP_LABEL: [(&str, &str); 24] = [
+const OP_LABEL: [(&str, &str); 26] = [
     ("trim", "Trim spaces"),
     ("collapse-space", "Collapse spaces"),
     ("lower", "Lower case"),
@@ -559,6 +574,8 @@ const OP_LABEL: [(&str, &str); 24] = [
     ("const", "Always a value"),
     ("check-length", "Refuse a longer text"),
     ("check-required", "Refuse an empty value"),
+    ("lookup", "A column of its record"),
+    ("option-label", "The label of the option"),
     ("map", "Map values"),
     ("abandon", "Abandon"),
 ];

@@ -26,6 +26,39 @@ const JSON_ROW_MAX_DEFAULT: usize = 100_000;
 const PAGE: usize = 5000;
 
 /// the words of the workbook, in the language it is written in
+/// the kind of a difference, as the pages say it whichever way its column is compared (app/frontend/src/shared/diff-why.js):
+/// what was said of a column compared through steps, else by the values kept
+fn diff_why(diff: &Value) -> &'static str {
+    let is_nothing = |value: &Value| value.is_null() || value.as_str() == Some("");
+    match (text_at(diff, "why"), text_at(diff, "as")) {
+        ("source-unread", "time") => return "The source value is not a date or time",
+        ("source-unread", "boolean") => return "The source value is not a yes or no",
+        ("source-unread", _) => return "The source value is not a number",
+        ("target-unread", "time") => return "The target value is not a date or time",
+        ("target-unread", "boolean") => return "The target value is not a yes or no",
+        ("target-unread", _) => return "The target value is not a number",
+        ("source-empty", _) => return "Empty in the source",
+        ("target-empty", _) => return "Empty in the target",
+        ("not-contains", _) => return "The source does not contain the target",
+        ("not-contained", _) => return "The target does not contain the source",
+        _ => {}
+    }
+    let part = text_at(diff, "part");
+    if part == "expression" {
+        return "Its conditions do not hold";
+    }
+    if part == "name" {
+        return "The names differ";
+    }
+    let came = |key: &str, raw: &str| if part == "record" { is_nothing(&diff[raw]) } else { is_nothing(diff.get(key).unwrap_or(&diff[raw])) };
+    match (came("expected", "source"), came("actual", "target")) {
+        (true, false) => "Empty in the source",
+        (false, true) => "Empty in the target",
+        _ if part == "record" => "The records referred to differ",
+        _ => "The values differ",
+    }
+}
+
 fn word<'a>(language: &str, english: &'a str) -> &'a str {
     if language != "ja" {
         return english;
@@ -118,6 +151,21 @@ fn word<'a>(language: &str, english: &'a str) -> &'a str {
         "What the plan was told" => "計画についての指摘",
         "name" => "名前",
         "record" => "レコード",
+        "expression" => "条件式",
+        "The values differ" => "値が異なる",
+        "Empty in the source" => "移行元が空",
+        "Empty in the target" => "移行先が空",
+        "The source does not contain the target" => "移行元が移行先を含まない",
+        "The target does not contain the source" => "移行先が移行元を含まない",
+        "The names differ" => "名前が異なる",
+        "The records referred to differ" => "参照先レコードが異なる",
+        "Its conditions do not hold" => "条件が成立しない",
+        "The source value is not a number" => "移行元の値が数値ではない",
+        "The source value is not a date or time" => "移行元の値が日時ではない",
+        "The source value is not a yes or no" => "移行元の値がはい／いいえではない",
+        "The target value is not a number" => "移行先の値が数値ではない",
+        "The target value is not a date or time" => "移行先の値が日時ではない",
+        "The target value is not a yes or no" => "移行先の値がはい／いいえではない",
         other => other,
     }
 }
@@ -393,7 +441,7 @@ fn export_xlsx(out_dir: &Path, view: &Value, path: &Path, language: &str) -> Res
                         .map(|diff| {
                             let part = text_at(diff, "part");
                             let name = column_name(text_at(diff, "column"));
-                            vec![diff["column"].clone(), if name.is_empty() { Value::Null } else { json!(name) }, if part.is_empty() { Value::Null } else { json!(word(language, part)) }, diff["source"].clone(), diff["expected"].clone(), diff["target"].clone(), diff["actual"].clone(), Value::Null, Value::Null]
+                            vec![diff["column"].clone(), if name.is_empty() { Value::Null } else { json!(name) }, if part.is_empty() { Value::Null } else { json!(word(language, part)) }, diff["source"].clone(), diff["expected"].clone(), diff["target"].clone(), diff["actual"].clone(), json!(word(language, diff_why(diff))), Value::Null]
                         })
                         .collect()
                 };

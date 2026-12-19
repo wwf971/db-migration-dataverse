@@ -227,7 +227,7 @@ export const CheckPlanTableDetail = observer(function CheckPlanTableDetail({ id,
             { key: 'name', title: isMap ? 'Table map' : 'Action', render: (row) => row.name },
             { key: 'side', title: 'As its', isNoWrap: true, render: (row) => t(row.side === 'source' ? 'source table' : 'target table') },
             { key: 'version', title: 'Version read', isNoWrap: true, isNum: true, render: (row) => (row.version === data.version ? t('{number} (latest)', { number: row.version }) : String(row.version)) },
-            { key: 'state', title: '', isNoWrap: true, render: (row) => (row.isLeftOut ? <StatusChip status="warning" label={t('left out')} /> : '') },
+            { key: 'state', title: '', isNoWrap: true, render: (row) => (row.isLeftOut ? <StatusChip status="warning" label={t(isMap ? 'left out' : 'cannot run')} /> : '') },
           ]} />
       </Section>
     </Page>

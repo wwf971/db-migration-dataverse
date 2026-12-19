@@ -9,9 +9,10 @@ use dmt_core::plan::table::python_str;
 use dmt_base::value::{list_at, text_at, text_of, truthy};
 use dmt_core::ids::id_new;
 use dmt_core::plan::document::PlanDocument;
-use dmt_core::plan::table::{choice_used_of, table_new, version_get};
+use dmt_core::plan::table::{choice_used_of, table_new, version_get, version_latest};
 use dmt_core::plan::take::{choice_take, read_table, side_check, side_definition, sides_take, table_put};
 use dmt_core::resource::Store;
+use dmt_check::pipeline::pipeline_table_list;
 use dmt_etl::filter::filter_check;
 use dmt_logic as logic;
 
@@ -92,10 +93,46 @@ pub fn action_check(action: &Value) -> Result<Value> {
     Ok(Value::Object(out))
 }
 
+/// a table a lookup refers to, copied into the plan from its database as read, when the plan has it not
+fn referred_put(data: &mut Value, resolver: &mut PlanResolver, param: &str, named: &str) {
+    if resolver.base.tables.find(param, named).is_some() {
+        return;
+    }
+    let Ok((read, read_from)) = read_table(&mut resolver.base, param, "", named) else { return };
+    let Ok(made) = table_new(param, &read, Some(&read_from), "a lookup refers to it", "") else { return };
+    if table_put(data, &mut resolver.base, made, "", "").is_ok() {
+        choice_take(data, &mut resolver.base, param, &choice_used_of(Some(&read)), "", "");
+    }
+}
+
 /// the tables the lookups of an action compared by their records refer to, copied into the plan from the
 /// databases as read when it has them not
 fn referred_take(data: &mut Value, resolver: &mut PlanResolver, action: &Value) {
     for rule in action.get("column").map(|one| list_at(one, "columnList").to_vec()).unwrap_or_default() {
+        if text_at(&rule, "compare") == "pipeline" {
+            // the tables its steps read records of, one after another: which table the second lookup refers to is known
+            // once the first is there
+            for side in ["source", "target"] {
+                let reference = action.get(side).cloned().unwrap_or_else(|| json!({}));
+                let Some(table) = resolver.base.tables.get(&reference.get("table").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default()).cloned() else { continue };
+                let param = text_at(&table, "param").to_string();
+                let own = version_get(&table, reference.get("version")).cloned().unwrap_or_else(|| version_latest(&table).clone());
+                let named_list = pipeline_table_list(&rule, side, &mut |named, logical| {
+                    let version = match named {
+                        None => own.clone(),
+                        Some(named) => {
+                            referred_put(data, resolver, &param, named);
+                            resolver.base.tables.find(&param, named).map(|table| version_latest(table).clone()).unwrap_or(Value::Null)
+                        }
+                    };
+                    version.get("definition").and_then(|definition| list_at(definition, "columnList").iter().find(|one| text_at(one, "logical") == logical).cloned())
+                });
+                for named in named_list {
+                    referred_put(data, resolver, &param, &named);
+                }
+            }
+            continue;
+        }
         let lookup = rule.get("lookup").cloned().unwrap_or_else(|| json!({}));
         if text_at(&lookup, "by") != "record" {
             continue;
@@ -114,13 +151,8 @@ fn referred_take(data: &mut Value, resolver: &mut PlanResolver, action: &Value) 
                 .unwrap_or_default();
             let Some(table) = table else { continue };
             let param = text_at(&table, "param").to_string();
-            if named.is_empty() || resolver.base.tables.find(&param, &named).is_some() {
-                continue;
-            }
-            let Ok((read, read_from)) = read_table(&mut resolver.base, &param, "", &named) else { continue };
-            let Ok(made) = table_new(&param, &read, Some(&read_from), "a lookup refers to it", "") else { continue };
-            if table_put(data, &mut resolver.base, made, "", "").is_ok() {
-                choice_take(data, &mut resolver.base, &param, &choice_used_of(Some(&read)), "", "");
+            if !named.is_empty() {
+                referred_put(data, resolver, &param, &named);
             }
         }
     }

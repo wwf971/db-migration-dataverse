@@ -23,7 +23,7 @@ class TestOperator(unittest.TestCase):
         group = {one['id'] for one in OP_GROUP_DECLARE_LIST}
         type_class = {one['id'] for one in TYPE_CLASS_DECLARE_LIST}
         for one in OP_DECLARE_LIST:
-            self.assertLessEqual(set(one), {'id', 'label', 'group', 'typeList', 'paramList', 'does', 'example', 'isOffered'}, one['id'])
+            self.assertLessEqual(set(one), {'id', 'label', 'group', 'typeList', 'paramList', 'does', 'example', 'isOffered', 'isComparison'}, one['id'])
             self.assertIn(one['group'], group, one['id'])
             self.assertLessEqual(set(one.get('typeList') or []), type_class, one['id'])
             for param in one.get('paramList') or []:

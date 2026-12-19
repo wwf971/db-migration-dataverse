@@ -14,6 +14,10 @@
 // rows are found); a pair that differs red (its line, its label, both cells, the value after its steps under it);
 // a pair not judged amber on the side that refused; a pair not compared dimmed, no line; the columns no pair
 // names alone on their side. Of a row with no row of the target, the right of how it is found says why, dashed.
+import { visibleWhitespace } from '../shared/visible-whitespace.js';
+import { LOGIC_WORD, logicIsGroup, logicLeafList } from '@wwf971/react-comp-misc/mui/logic-expr.js';
+import { pipelineLanesBuild } from '../graph/check-pipeline-lanes.js';
+import { TEST_HEAD, diffWhyOf, diffWhyText, stepKeyOf } from './check-pipeline.js';
 import { NOT_JUDGED_CAUSE_LABEL, OUTCOME_COLOR, OUTCOME_LABEL } from './check-data.js';
 import { sidesValueText } from './check-sides.js';
 
@@ -49,8 +53,53 @@ export function pairWayText(pair, word = (text) => text) {
     if (map) return word('via {name}', { name: map === 'its own map' ? word('its own map') : map });
     return word('same option value');
   }
+  // compared through steps: what is tested, of one comparison; how many, of several
+  if (pair.match) {
+    const count = logicLeafList(pair.match).length;
+    if (count > 1) return word('{count} comparisons, {joined}', { count, joined: word(LOGIC_WORD[pair.match.op]) });
+    if ((pair.match.test ?? 'same') !== 'same') return word(TEST_HEAD[pair.match.test]);
+  }
   if (pair.compare === 'pipeline' || pair.isStepped) return word('same value, after steps');
   return word('same value');
+}
+
+// ---------- a column compared through steps, as it was judged (doc/chk_impl_ui.md#how-a-pair-was-judged)
+
+const STEP_PAIR_RANK = { differ: 0, 'not-judged': 1, unknown: 2, same: 3 };
+// the pairs of a row compared through steps, those that are not the same first: [{ pair, judge, name }]
+export function stepPairListOf(whole, chosenId) {
+  const target = rowWholeTarget(whole, chosenId);
+  if (!target || target.isGone) return [];
+  const nameOf = (side, logical) => (whole?.[side]?.columnList ?? []).find((one) => one.logical === logical)?.name || logical || '';
+  return (whole?.pairList ?? []).filter((pair) => pair.match).map((pair, index) => ({ pair, index, judge: target.judgeBy?.[pair.id] ?? { state: 'unknown' }, name: [...new Set([pair.source ? nameOf('source', pair.source) : '', nameOf('target', pair.target)].filter(Boolean))].join(' → ') }))
+    .sort((a, b) => (STEP_PAIR_RANK[a.judge.state] ?? 2) - (STEP_PAIR_RANK[b.judge.state] ?? 2) || a.index - b.index);
+}
+
+// how a pair was judged: every value on its way, read again now; else what the run recorded of it, the value each side
+// began with and what it came to
+function traceRecorded(pair, judge) {
+  if (judge.trace) return judge.trace;
+  if (judge.state !== 'differ') return null;
+  // a side of a comparison: undefined, a value on the way the run did not keep
+  const valueListOf = (leaf, side, said) => {
+    const count = (leaf[stepKeyOf(side)] ?? []).length;
+    const after = side === 'source' ? 'expected' : 'actual';
+    return count ? [said[side], ...Array(count - 1).fill(undefined), after in said ? said[after] : undefined] : [said[side]];
+  };
+  const leafOf = (leaf, said) => (said.isSame === null ? { isSame: null, source: [undefined], target: [undefined], reason: said.reason }
+    : { isSame: said.isSame ?? false, source: valueListOf(leaf, 'source', said), target: valueListOf(leaf, 'target', said), why: said.why ?? diffWhyOf(said) });
+  if (!logicIsGroup(pair.match)) return { isSame: false, leafList: [leafOf(pair.match, judge)] };
+  const leafList = logicLeafList(pair.match);
+  return judge.testList?.length === leafList.length ? { isSame: false, leafList: leafList.map((leaf, index) => leafOf(leaf, judge.testList[index])) } : null;
+}
+
+// the comparisons of a pair drawn with the values of the row on their lines; null when nothing of them is known
+export function stepPairDiagram(whole, { pair, judge }, word = (text) => text) {
+  const trace = traceRecorded(pair, judge);
+  if (!trace) return null;
+  return pipelineLanesBuild({ tree: pair.match, trace, word,
+    columnOf: (side, logical) => (whole?.[side]?.columnList ?? []).find((one) => one.logical === logical) ?? null,
+    tableNameOf: (side) => whole?.[side]?.tableName || whole?.[side]?.table || '' });
 }
 
 export function rowWholeTarget(whole, chosenId) {
@@ -96,8 +145,8 @@ function valueCell(side, logical, column, valueBy, judge, isRead, word) {
     const value = side in judge ? judge[side] : valueBy?.[logical];
     const after = side === 'source' ? judge.expected : judge.actual;
     const hasAfter = side === 'source' ? 'expected' in judge : 'actual' in judge;
-    const sub = judge.part === 'name' ? word('Its name') : judge.part === 'record' && hasAfter ? String(after ?? '') : hasAfter ? `→ ${shown(after)}` : undefined;
-    return { text: shown(value), sub, tone: 'error' };
+    const sub = judge.part === 'name' ? word('Its name') : ['record', 'expression'].includes(judge.part) && hasAfter ? visibleWhitespace(after ?? '') : hasAfter ? `→ ${shown(after)}` : undefined;
+    return { text: shown(value), sub, tone: 'error', title: [shown(value), sub, diffWhyText(judge, word)].filter(Boolean).join('\n') };
   }
   if (judge?.state === 'not-judged' && (judge.side ?? 'source') === side) {
     const value = 'value' in judge ? judge.value : valueBy?.[logical];
@@ -108,7 +157,7 @@ function valueCell(side, logical, column, valueBy, judge, isRead, word) {
   }
   if (has) {
     const name = valueBy[`${logical}@name`];
-    return { text: shown(valueBy[logical]), sub: name ? String(name) : undefined };
+    return { text: shown(valueBy[logical]), sub: name ? visibleWhitespace(name) : undefined };
   }
   if (column?.readWhy) return { text: '—', isDim: true, title: word('Not read: {why}', { why: word(column.readWhy) }) };
   return { text: '—', isDim: true, title: isRead ? word('Not read') : word('Not read now: what the run recorded of the row is shown') };
@@ -161,7 +210,7 @@ export function rowWholeTablesOf(whole, chosenId, word = (text) => text) {
     const rightList = target && pair.target && !target.isGone ? [columnRow('target', pair.target, targetBy, targetValue, judge, isRead, word, !isCompared)] : [];
     const state = judge?.state;
     const tone = !isCompared ? 'muted' : state === 'differ' ? 'error' : state === 'not-judged' ? 'warning.main' : isIdentify ? IDENTIFY_TONE : state === 'unknown' || !state ? 'muted' : undefined;
-    const titleList = [pairWayText(pair, word), pair.reason, state === 'differ' ? word('Not the same') : state === 'not-judged' ? judge.reason : state === 'unknown' ? word('Not known: the run recorded nothing of it') : ''].filter(Boolean);
+    const titleList = [pairWayText(pair, word), pair.reason, state === 'differ' ? diffWhyText(judge, word) : state === 'not-judged' ? judge.reason : state === 'unknown' ? word('Not known: the run recorded nothing of it') : ''].filter(Boolean);
     return {
       id: `pair:${pair.id}`,
       link: isCompared ? 'pair' : 'none',

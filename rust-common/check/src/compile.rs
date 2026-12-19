@@ -25,6 +25,7 @@ use dmt_etl::filter::{filter_check, filter_column_list, filter_text};
 use dmt_etl::op::{step_check, step_list_column_list, step_list_is_abandoned, step_list_text, step_type_class_after, step_type_problem};
 use crate::format::{CHECK_ROW_COMPARE, CHECK_ROW_COUNT, action_name_default};
 use dmt_logic as logic;
+use crate::pipeline::{PipelineHost, RecordRead, pipeline_column_list, pipeline_compile, record_read_of};
 use crate::plan::action_hash;
 use dmt_base::value::{list_at, text_at, text_of, truthy};
 
@@ -208,6 +209,10 @@ pub struct ColumnRule {
     /// the type the two values are held together by
     pub kind: String,
     pub lookup: Option<LookupSpec>,
+    /// compared through steps, by more than a plain pipeline: its comparisons joined (crate::pipeline); null: none
+    pub match_tree: Value,
+    /// the records its steps read
+    pub record_read: Vec<RecordRead>,
     pub label: String,
     pub reason: String,
 }
@@ -347,6 +352,11 @@ pub struct SideRegistry {
 impl SideRegistry {
     fn table_position(&self, logical: &str) -> Option<usize> {
         self.table_list.iter().position(|table| text_at(table, "logical") == logical)
+    }
+
+    /// a table as the plan describes it, whole
+    pub fn table_said(&self, logical: &str) -> Option<&Value> {
+        self.table_position(logical).map(|position| &self.table_list[position])
     }
 
     pub fn table(&self, logical: &str) -> Option<TableDef> {
@@ -723,11 +733,15 @@ fn read_list_of(spec: &ActionSpec, source_table: &TableDef, target_table: &Table
         let is_name = column.lookup.as_ref().is_some_and(|lookup| lookup.by == "name" || lookup.is_name_checked);
         add(0, column.source.as_deref().unwrap_or(""), is_name);
         add(1, column.target.as_deref().unwrap_or(""), is_name);
-        for logical in step_list_column_list(&column.step_list) {
-            add(0, &logical, false);
-        }
-        for logical in step_list_column_list(&column.target_step_list) {
-            add(1, &logical, false);
+        let named = if column.match_tree.is_null() {
+            [step_list_column_list(&column.step_list), step_list_column_list(&column.target_step_list)]
+        } else {
+            pipeline_column_list(&json!({ "match": column.match_tree }))
+        };
+        for (side, list) in named.iter().enumerate() {
+            for logical in list {
+                add(side, logical, false);
+            }
         }
     }
     for pair in spec.identify.pair_list() {
@@ -932,6 +946,45 @@ fn choice_map_of(reference: &Value, plan_run: &Value) -> Option<(String, Vec<Val
     None
 }
 
+/// what a rule compared through steps is compiled against: the tables and the option sets the plan describes
+struct RulePipeline<'a, 'b> {
+    source_table: &'a TableDef,
+    target_table: &'a TableDef,
+    registry: &'a Registry,
+    column: &'a str,
+    ctx: &'a mut Context<'b>,
+}
+
+impl PipelineHost for RulePipeline<'_, '_> {
+    fn column_get(&self, side: &str, logical: &str) -> Option<Value> {
+        let table = if side == "source" { self.source_table } else { self.target_table };
+        table.column(logical).and_then(|column| serde_json::to_value(column).ok())
+    }
+
+    fn table_get(&mut self, side: &str, logical: &str) -> Option<Value> {
+        self.registry.side(side).table_said(logical).cloned()
+    }
+
+    fn choice_get(&self, side: &str, name: &str) -> Option<Value> {
+        self.registry.side(side).choice_by.get(name).cloned()
+    }
+
+    fn problem_add(&mut self, level: &str, message: String) {
+        self.ctx.problem(level, self.column, message);
+    }
+
+    fn missing_add(&mut self, kind: &str, message: String, detail: Vec<(&str, Value)>) {
+        // a plan file is not the place to copy a table into: what it lacks is said
+        let message = if kind == "table-missing" {
+            let said = |key: &str| detail.iter().find(|(one, _)| *one == key).map(|(_, value)| text_of(value)).unwrap_or_default();
+            format!("the table {} a {} lookup refers to is not described in the plan (referredList of the action)", said("table"), said("side"))
+        } else {
+            message
+        };
+        self.ctx.missing(self.column, message);
+    }
+}
+
 /// a rule as a batch runs it; None when it cannot be compiled (the problem is said)
 fn rule_compile(rule: &Value, index: usize, source_table: &TableDef, target_table: &TableDef, registry: &Registry, plan_run: &Value, ctx: &mut Context) -> Option<ColumnRule> {
     let compare = Some(text_at(rule, "compare")).filter(|said| !said.is_empty()).unwrap_or("same").to_string();
@@ -954,6 +1007,8 @@ fn rule_compile(rule: &Value, index: usize, source_table: &TableDef, target_tabl
         target_step_list: Vec::new(),
         kind: target_column.map(|one| one.kind.clone()).unwrap_or_default(),
         lookup: None,
+        match_tree: Value::Null,
+        record_read: Vec::new(),
         label: String::new(),
         reason: reason.clone(),
     };
@@ -1000,16 +1055,20 @@ fn rule_compile(rule: &Value, index: usize, source_table: &TableDef, target_tabl
         return Some(out);
     }
     if compare == "pipeline" {
-        out.step_list = step_list_compile(list_at(rule, "stepList"), source_column.map(|one| one.kind.as_str()).unwrap_or(""), &column, ctx);
-        out.target_step_list = step_list_compile(list_at(rule, "targetStepList"), &target_column.kind, &column, ctx);
-        if step_list_is_abandoned(&out.step_list) {
+        if step_list_is_abandoned(list_at(rule, "stepList")) {
+            out.step_list = step_list_compile(list_at(rule, "stepList"), source_column.map(|one| one.kind.as_str()).unwrap_or(""), &column, ctx);
             out.is_judged = false;
             out.label = "not compared".into();
             return Some(out);
         }
-        if source_column.is_none() && !out.step_list.iter().any(|step| text_at(step, "op") == "const") {
-            ctx.problem("error", &column, "a pipeline with no source column starts with a constant");
-            return None;
+        let compiled = pipeline_compile(rule, &mut RulePipeline { source_table, target_table, registry, column: &column, ctx })?;
+        out.step_list = compiled.step_list.as_array().cloned().unwrap_or_default();
+        out.target_step_list = compiled.target_step_list.as_array().cloned().unwrap_or_default();
+        if let Some((match_tree, record_read, label)) = compiled.expression {
+            out.match_tree = match_tree;
+            out.record_read = record_read_of(&record_read);
+            out.label = label;
+            return Some(out);
         }
         let mut label = step_list_text(&out.step_list);
         if label.is_empty() {

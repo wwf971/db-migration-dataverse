@@ -9,6 +9,7 @@
 //   rowCellOf(row, column), rowIsDiff(row, column)
 //   rowDetailList(result, row)              a row read whole: every column read of either side, a line each
 //   resultSummaryText(result, word), progressText(result, word)
+import { diffWhyText } from '../../shared/diff-why.js';
 export const COMPARE_KIND = { plugin: 'plugin.table-compare', comparison: 'plugin.table-compare.comparison', result: 'plugin.table-compare.result' };
 export const SIDE_LIST = ['source', 'target'];
 export const SIDE_LABEL = { source: 'Source', target: 'Target' };
@@ -135,7 +136,7 @@ export function rowDetailList(result, row) {
   const out = pairList.map((pair) => {
     const diff = pairDiffOf(row, pair);
     return { key: `${pair.source ?? ''}>${pair.target ?? ''}`, source: pair.source, target: pair.target, sourceText: sideValueText(row?.source, pair.source, true), targetText: sideValueText(row?.target, pair.target, true),
-      isCompared: !pair.isName, isDiff: Boolean(diff), part: diff?.part ?? '', expected: diff && diff.expected !== undefined ? valueText(diff.expected) : '', actual: diff && diff.actual !== undefined ? valueText(diff.actual) : '' };
+      isCompared: !pair.isName, isDiff: Boolean(diff), part: diff?.part ?? '', why: diff ? diffWhyText(diff) : '', expected: diff && diff.expected !== undefined ? valueText(diff.expected) : '', actual: diff && diff.actual !== undefined ? valueText(diff.actual) : '' };
   });
   const seen = { source: new Set(pairList.map((pair) => pair.source).filter(Boolean)), target: new Set(pairList.map((pair) => pair.target).filter(Boolean)) };
   for (const side of SIDE_LIST) {

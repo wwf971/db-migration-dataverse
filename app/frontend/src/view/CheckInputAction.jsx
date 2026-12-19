@@ -57,6 +57,8 @@ import {
   CHECK_LABEL, CHECK_WHAT, SIDE_LIST, actionDetailOf, inputIdentifyText, inputNameOf, inputPath, inputRuleText, problemListOfPart, ruleToFormat, ruleToTool, tableLabel,
 } from './check-input-data.js';
 import { filterWords, rowSetText } from './check-data.js';
+import { logicLeafList } from '@wwf971/react-comp-misc/mui/logic-expr.js';
+import { pipelineTreeOf, stepKeyOf } from './check-pipeline.js';
 
 const CHECK_ICON = { 'row-compare': <CompareArrowsOutlined />, 'row-count': <NumbersOutlined /> };
 // no database: the table is written by hand
@@ -567,6 +569,32 @@ const ActionRule = observer(function ActionRule({ index = null, source = '', isC
   // A lookup compared by the records it refers to: the tables referred to go with the action (referredList of
   // each side, copied once like its own table), so whoever reads the action reads them with it
   const referredOf = async (rule) => {
+    if (rule.compare === 'pipeline') {
+      // the tables the steps read records of, one after another: which the second lookup refers to is known once the
+      // first is there
+      const out = {};
+      for (const side of SIDE_LIST) {
+        const held = [...(action[side]?.referredList ?? [])];
+        const count = held.length;
+        for (const leaf of logicLeafList(pipelineTreeOf(rule))) {
+          let column = columnOf(side, leaf[side]);
+          for (const step of leaf[stepKeyOf(side)] ?? []) {
+            if (step.op !== 'lookup') continue;
+            const logical = step.table || column?.targetList?.[0];
+            if (!logical) break;
+            let table = held.find((one) => one.logical === logical) ?? (action[side]?.table?.logical === logical ? action[side].table : null);
+            if (!table) {
+              table = (await recordTableRead(side, logical).catch(() => null))?.table ?? null;
+              if (!table) break;
+              held.push(table);
+            }
+            column = (table.columnList ?? []).find((one) => one.logical === step.column) ?? null;
+          }
+        }
+        if (held.length > count) out[side] = { ...action[side], referredList: held };
+      }
+      return out;
+    }
     if (rule.compare !== 'lookup' || rule.lookup?.by !== 'record') return {};
     const out = {};
     for (const side of SIDE_LIST) {

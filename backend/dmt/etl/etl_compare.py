@@ -5,11 +5,14 @@ or a conflict), a column judged by a check action, a condition of a row filter.
 
     type_class_of     the type class of a column type: what the operators and the filters are declared for
     value_equal       the same value: empty is empty, a time as a time, a number as a number, an id without case
+    value_same_as     the same value, both read as one type class first: values of different types held together
+    value_contains    a text contained in another
     value_order       a value as something that can be ordered with the others of its type class
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+import re
+from typing import Any, Optional, Tuple
 
 from dmt.etl.etl_op import TYPE_CLASS_DECLARE_LIST, time_parse
 from dmt.schema.snapshot_format import LOOKUP_TYPE_SET
@@ -47,6 +50,64 @@ def value_equal(expected: Any, actual: Any, kind: str = '') -> bool:
     if isinstance(expected, str) and isinstance(actual, str):
         return expected.lower() == actual.lower() if kind in ({'Uniqueidentifier'} | LOOKUP_TYPE_SET) else expected == actual
     return expected == actual
+
+
+# ---------- values of different types
+
+NUMBER_REGEX = re.compile(r'^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$')
+YES_SET, NO_SET = {'true', '1', 'yes'}, {'false', '0', 'no'}
+
+
+def value_text(value: Any) -> str:
+    """a value as a text another is held against: a whole number without a fraction, a yes-or-no as true or false"""
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+        return str(int(value))
+    return str(value)
+
+
+def _value_read(value: Any, as_class: str) -> Any:
+    """a value read as a type class; None when it is none of it (a text that is no number)"""
+    if as_class == 'number':
+        if isinstance(value, (int, float)):
+            return float(value)
+        text = str(value).strip()
+        return float(text) if NUMBER_REGEX.match(text) else None
+    if as_class == 'time':
+        return time_parse(value) if isinstance(value, str) else None
+    if as_class == 'boolean':
+        text = value_text(value).strip().lower()
+        return True if text in YES_SET else False if text in NO_SET else None
+    if as_class == 'id':
+        return str(value).strip().strip('{}').lower()
+    return value_text(value)
+
+
+def value_same_as(expected: Any, actual: Any, as_class: str) -> Tuple[bool, str]:
+    """(the same value, the side that could not be read): the two read as a type class first (text, number, time,
+    boolean, id), so a text holding 10.0 is the number 10. '' as value_equal holds two values no type is known of.
+    Nothing and an empty text are one. A value that is none of the class is never the same as one that is: 'source' or
+    'target' says which (the source first)"""
+    if is_empty(expected) or is_empty(actual):
+        return is_empty(expected) and is_empty(actual), ''
+    if not as_class:
+        return value_equal(expected, actual), ''
+    a, b = _value_read(expected, as_class), _value_read(actual, as_class)
+    if a is None or b is None:
+        return (True, '') if value_text(expected) == value_text(actual) else (False, 'source' if a is None else 'target')
+    if as_class == 'time':
+        return value_equal(expected, actual, 'DateTime'), ''
+    if as_class == 'number':
+        return abs(a - b) < 1e-9, ''
+    return a == b, ''
+
+
+def value_contains(value: Any, part: Any) -> bool:
+    """whether a value, as a text, holds another; nothing holds nothing, and only that"""
+    if is_empty(value) or is_empty(part):
+        return is_empty(value) and is_empty(part)
+    return value_text(part) in value_text(value)
 
 
 def value_order(value: Any, type_class: str):

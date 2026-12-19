@@ -181,6 +181,90 @@ pub fn value_order(value: &Value, type_class: &str) -> Option<Ordered> {
     }
 }
 
+// ---------- values of different types
+
+fn number_regex() -> &'static Regex {
+    static REGEX: OnceLock<Regex> = OnceLock::new();
+    REGEX.get_or_init(|| Regex::new(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$").unwrap())
+}
+
+/// a value as a text another is held against: a whole number without a fraction, a yes-or-no as true or false
+pub fn value_text(value: &Value) -> String {
+    match value {
+        Value::Bool(flag) => if *flag { "true" } else { "false" }.into(),
+        Value::Number(number) if number.is_f64() => match number.as_f64() {
+            Some(float) if float.fract() == 0.0 && float.abs() < 1e15 => format!("{}", float as i64),
+            _ => text_of(value),
+        },
+        other => text_of(other),
+    }
+}
+
+/// a value read as a number: a number, or a text writing one
+fn number_read(value: &Value) -> Option<f64> {
+    match value {
+        Value::Bool(flag) => Some(if *flag { 1.0 } else { 0.0 }),
+        Value::Number(number) => number.as_f64(),
+        other => {
+            let text = text_of(other);
+            let text = strip(&text);
+            if number_regex().is_match(text) { text.parse().ok() } else { None }
+        }
+    }
+}
+
+fn boolean_read(value: &Value) -> Option<bool> {
+    match strip(&value_text(value)).to_lowercase().as_str() {
+        "true" | "1" | "yes" => Some(true),
+        "false" | "0" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// (the same value, the side that could not be read): the two read as a type class first (text, number, time, boolean,
+/// id), so a text holding 10.0 is the number 10. "": as value_equal holds two values no type is known of. Nothing and
+/// an empty text are one. A value that is none of the class is never the same as one that is (the source said first)
+pub fn value_same_as(expected: &Value, actual: &Value, as_class: &str) -> (bool, &'static str) {
+    if is_empty(expected) || is_empty(actual) {
+        return (is_empty(expected) && is_empty(actual), "");
+    }
+    let judged = |source: bool, target: bool, is_same: bool| {
+        if source && target {
+            (is_same, "")
+        } else if value_text(expected) == value_text(actual) {
+            (true, "")
+        } else {
+            (false, if source { "target" } else { "source" })
+        }
+    };
+    let id = |value: &Value| strip(&text_of(value)).trim_matches(|one| one == '{' || one == '}').to_lowercase();
+    match as_class {
+        "" => (value_equal(expected, actual, ""), ""),
+        "number" => {
+            let (a, b) = (number_read(expected), number_read(actual));
+            judged(a.is_some(), b.is_some(), (a.unwrap_or(0.0) - b.unwrap_or(0.0)).abs() < 1e-9)
+        }
+        "time" => {
+            let is_time = |value: &Value| value.is_string() && time_parse(value).is_some();
+            judged(is_time(expected), is_time(actual), value_equal(expected, actual, "DateTime"))
+        }
+        "boolean" => {
+            let (a, b) = (boolean_read(expected), boolean_read(actual));
+            judged(a.is_some(), b.is_some(), a == b)
+        }
+        "id" => (id(expected) == id(actual), ""),
+        _ => (value_text(expected) == value_text(actual), ""),
+    }
+}
+
+/// whether a value, as a text, holds another; nothing holds nothing, and only that
+pub fn value_contains(value: &Value, part: &Value) -> bool {
+    if is_empty(value) || is_empty(part) {
+        return is_empty(value) && is_empty(part);
+    }
+    value_text(value).contains(&value_text(part))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,5 +306,26 @@ mod tests {
         assert_eq!(value_order(&json!("x"), "number"), None);
         assert!(value_order(&json!("2026-01-01T00:00:00Z"), "time") < value_order(&json!("2026-01-01T00:00:00-01:00"), "time"));
         assert_eq!(value_order(&json!("Yes"), "boolean"), Some(Ordered::Flag(true)));
+    }
+
+    // the same table as backend/tests/test_check_pipeline.py
+    #[test]
+    fn values_of_two_types_are_read_as_one() {
+        use serde_json::json;
+        for (a, b, as_class, is_same) in [
+            (json!("10"), json!(10), "number", true), (json!(" 10.0 "), json!(10), "number", true), (json!("1e3"), json!(1000.0), "number", true), (json!("010"), json!(10), "number", true),
+            (json!("11"), json!(10), "number", false), (json!(true), json!(1), "number", true), (json!("2026-01-01"), json!("2026-01-01T00:00:00Z"), "time", true),
+            (json!("2026-01-01T09:00:00+09:00"), json!("2026-01-01T00:00:00Z"), "time", true), (json!("2026-01-02"), json!("2026-01-01T00:00:00Z"), "time", false),
+            (json!("Yes"), json!(true), "boolean", true), (json!("0"), json!(false), "boolean", true), (json!("no"), json!(true), "boolean", false), (json!("{AB01}"), json!("ab01"), "id", true),
+            (json!(10.0), json!("10"), "text", true), (json!(10.5), json!("10.5"), "text", true), (json!(true), json!("true"), "text", true), (json!("A"), json!("a"), "text", false),
+            (json!(""), Value::Null, "number", true), (Value::Null, json!(0), "number", false), (json!("a"), json!("a"), "", true), (json!("1"), json!(1), "", false), (json!("n/a"), json!("n/a"), "number", true),
+        ] {
+            assert_eq!(value_same_as(&a, &b, as_class), (is_same, ""), "{a} {b} {as_class}");
+        }
+        assert_eq!(value_same_as(&json!("1,000"), &json!(1000), "number"), (false, "source"));
+        assert_eq!(value_same_as(&json!("1_000"), &json!(1000), "number"), (false, "source"));
+        assert_eq!(value_same_as(&json!(1), &json!("one"), "number"), (false, "target"));
+        assert!(value_contains(&json!("A-101"), &json!(101)) && value_contains(&json!(""), &Value::Null));
+        assert!(!value_contains(&json!("A-101"), &json!("")) && !value_contains(&Value::Null, &json!("A")));
     }
 }

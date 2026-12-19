@@ -17,7 +17,8 @@ use serde_json::{Map, Value, json};
 use std::sync::OnceLock;
 
 use dmt_base::error::{Result, invalid};
-use dmt_etl::op::STEP_PARAM_BY_OP;
+use crate::pipeline::{AS_LIST, MATCH_WHAT, TEST_LIST};
+use dmt_etl::op::{STEP_OF_COMPARISON, STEP_PARAM_BY_OP};
 use dmt_base::value::{py_str, strip, text_of, truthy};
 
 pub const FORMAT_PREFIX: &str = "dmt.check-input/";
@@ -330,13 +331,16 @@ fn side_check(side: Option<&Value>, name: &str) -> Result<Value> {
 
 // ---------- a filter, steps, rules
 
-fn step_check(step: &Value) -> Result<Value> {
+fn step_check(step: &Value, is_comparison: bool) -> Result<Value> {
     let step = mapping(Some(step), "a step")?;
     let op = step.get("op").and_then(Value::as_str).unwrap_or("");
     let Some((_, param_list)) = STEP_PARAM_BY_OP.iter().find(|(id, _)| *id == op) else {
         let known: Vec<&str> = STEP_PARAM_BY_OP.iter().map(|(id, _)| *id).collect();
         return Err(invalid(format!("a step is one of {}, not {}", known.join(", "), step.get("op").map(py_str).unwrap_or_else(|| "None".into()))));
     };
+    if STEP_OF_COMPARISON.contains(&op) && !is_comparison {
+        return Err(invalid(format!("the step {op} is of a column compared through steps, and of nothing else")));
+    }
     let mut out = Map::new();
     out.insert("op".into(), json!(op));
     for said in param_list.iter() {
@@ -365,7 +369,58 @@ fn step_check(step: &Value) -> Result<Value> {
 }
 
 fn step_list_check(step_list: Option<&Value>, what: &str) -> Result<Vec<Value>> {
-    list(step_list, what)?.iter().map(step_check).collect()
+    list(step_list, what)?.iter().map(|step| step_check(step, false)).collect()
+}
+
+/// one comparison of a column compared through steps, beside its columns: { stepList?, test?, as?, targetStepList? }
+fn comparison_check(said: &Map<String, Value>) -> Result<Map<String, Value>> {
+    let mut out = Map::new();
+    for key in ["stepList", "targetStepList"] {
+        let step_list: Vec<Value> = list(said.get(key), &format!("{key} of a rule"))?.iter().map(|step| step_check(step, true)).collect::<Result<_>>()?;
+        if !step_list.is_empty() {
+            out.insert(key.into(), Value::Array(step_list));
+        }
+    }
+    let test = one_of(said.get("test"), &TEST_LIST, "the way two values are held together", "same")?;
+    if test != "same" {
+        out.insert("test".into(), json!(test));
+    }
+    if !is_unsaid(said.get("as")) {
+        out.insert("as".into(), json!(one_of(said.get("as"), &AS_LIST, "what two values are read as", "text")?));
+    }
+    Ok(out)
+}
+
+/// the comparisons of a column, joined by and / or / not: a leaf is { source?, target, stepList?, test?, as?, targetStepList? }
+fn comparison_tree_check(node: Option<&Value>, depth: usize) -> Result<Option<Value>> {
+    if is_nothing(node) {
+        return Ok(None);
+    }
+    let what = MATCH_WHAT;
+    let node = mapping(node, what)?;
+    if let Some(op) = group_op_of(node) {
+        if depth >= LOGIC_DEPTH_MAX {
+            return Err(invalid(format!("{what} are nested no deeper than {LOGIC_DEPTH_MAX} groups")));
+        }
+        let mut item_list = Vec::new();
+        for item in list(node.get("itemList"), "the items of a group")? {
+            if let Some(one) = comparison_tree_check(Some(item), depth + 1)? {
+                item_list.push(one);
+            }
+        }
+        not_check(op, item_list.len(), what, true)?;
+        return Ok(if item_list.is_empty() { None } else { Some(json!({ "op": op, "itemList": item_list })) });
+    }
+    if !truthy(node.get("target")) {
+        return Err(invalid("a comparison names the column of the target it holds its value against"));
+    }
+    let mut out = Map::new();
+    if truthy(node.get("source")) {
+        out.insert("source".into(), json!(text(node.get("source"), "the source column of a comparison", 128)?));
+    }
+    out.insert("target".into(), json!(text(node.get("target"), "the target column of a comparison", 128)?));
+    out.extend(comparison_check(node)?);
+    Ok(Some(Value::Object(out)))
 }
 
 /// a not takes exactly one item: several would read as NOR to one and NAND to another.
@@ -499,11 +554,11 @@ pub fn rule_check(rule: &Value) -> Result<Value> {
     }
     out.insert("compare".into(), json!(compare));
     if compare == "pipeline" {
-        for key in ["stepList", "targetStepList"] {
-            let step_list = step_list_check(rule.get(key), &format!("{key} of a rule"))?;
-            if !step_list.is_empty() {
-                out.insert(key.into(), Value::Array(step_list));
+        match comparison_tree_check(rule.get("match"), 0)? {
+            Some(tree) => {
+                out.insert("match".into(), tree);
             }
+            None => out.extend(comparison_check(rule)?),
         }
     }
     if compare == "lookup" {

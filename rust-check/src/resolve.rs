@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use dmt_base::error::Result;
 use dmt_base::value::{list_at, text_at, text_of, truthy};
+use dmt_check::pipeline::pipeline_column_list;
 use dmt_core::plan::depend::SIDE_LIST;
 use dmt_core::plan::resolve::TableResolver;
 use dmt_core::plan::table::{python_list, table_label, version_get};
@@ -566,11 +567,14 @@ fn read_list_of(spec: &Map<String, Value>, source_table: &Value, target_table: &
         let is_name = text_at(&lookup, "by") == "name" || truthy(lookup.get("isNameChecked"));
         add(0, column.get("source"), is_name);
         add(1, column.get("target"), is_name);
-        for logical in step_list_column_list(list_at(column, "stepList")) {
-            add(0, Some(&json!(logical)), false);
-        }
-        for logical in step_list_column_list(list_at(column, "targetStepList")) {
-            add(1, Some(&json!(logical)), false);
+        let named = match column.get("match") {
+            Some(_) => pipeline_column_list(column),
+            None => [step_list_column_list(list_at(column, "stepList")), step_list_column_list(list_at(column, "targetStepList"))],
+        };
+        for (side, list) in named.iter().enumerate() {
+            for logical in list {
+                add(side, Some(&json!(logical)), false);
+            }
         }
     }
     for one in spec.get("identify").map(|identify| list_at(identify, "columnList").to_vec()).unwrap_or_default() {

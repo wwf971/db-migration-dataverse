@@ -48,11 +48,12 @@ from __future__ import annotations
 
 import copy
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from dmt.check.check_action import ACTION_KIND_BY_ID, step_list_column_list
 from dmt.check.check_depend import (SIDE_LIST, abnormal, abnormality_group_list, action_column_drop, action_column_rename, action_name_list, action_table_rename,
                                     column_change_list, expect_update)
+from dmt.check.check_pipeline import compiled_column_list, pipeline_table_list
 from dmt.check.check_row_set import row_set_check, row_set_shown, row_set_spec, row_set_text
 from dmt.check.check_rule import (RuleContext, compare_count_of, identify_check, identify_compile, identify_of_table_map, rule_check, rule_compile,
                                   rule_list_of_table_map, rule_list_propose)
@@ -468,10 +469,10 @@ def _read_list_of(spec: dict, source_table: dict, target_table: dict) -> Tuple[L
         is_name = lookup.get('by') == 'name' or bool(lookup.get('isNameChecked'))
         add('source', column.get('source'), is_name)
         add('target', column.get('target'), is_name)
-        for logical in step_list_column_list(column.get('stepList')):
-            add('source', logical)
-        for logical in step_list_column_list(column.get('targetStepList')):
-            add('target', logical)
+        named = compiled_column_list(column) if column.get('match') else {'source': step_list_column_list(column.get('stepList')), 'target': step_list_column_list(column.get('targetStepList'))}
+        for side in SIDE_LIST:
+            for logical in named[side]:
+                add(side, logical)
     for one in (spec.get('identify') or {}).get('columnList') or []:
         add('source', one['source'])
         add('target', one['target'])
@@ -741,10 +742,51 @@ def _side_readable(resolver: PlanResolver, ref: Optional[dict]) -> Optional[dict
     return resolver.readable_of(table['param'], definition) if definition and table else definition
 
 
+def _table_referred_put(plan: 'CheckPlan', resolver: PlanResolver, param: str, named: str) -> None:
+    """a table a lookup refers to, copied into the plan from its database as read, when the plan has it not"""
+    if resolver.tables.find(param, named):
+        return
+    try:
+        read, read_from = _read_table(resolver, param_id=param, logical=named)
+    except Exception:
+        return
+    _table_put(plan, resolver, table_new(param, read, read_from, note='a lookup refers to it'))
+    _choice_take(plan, resolver, param, choice_used_of(read))
+
+
+def column_getter(resolver: PlanResolver, table: Optional[dict], version: Any, before: Optional[Callable[[str], None]] = None) -> Callable[[Optional[str], str], Optional[dict]]:
+    """a column as the plan knows it, for check_pipeline.pipeline_table_list: of the table a side reads (None), or of one
+    a lookup refers to by its name among those of its parameter. before(logical): asked first of such a table"""
+    def column_get(named: Optional[str], logical: str) -> Optional[dict]:
+        if named is None:
+            found = (version_get(table, version) or version_latest(table)) if table else None
+        else:
+            if before:
+                before(named)
+            other = resolver.tables.find(table['param'], named) if table else None
+            found = version_latest(other) if other else None
+        return next((one for one in (found or {}).get('definition', {}).get('columnList') or [] if one['logical'] == logical), None)
+    return column_get
+
+
+def _pipeline_referred_take(plan: 'CheckPlan', resolver: PlanResolver, action: dict, rule: dict) -> None:
+    """the tables the steps of a rule read records of, copied into the plan one after another: which table the
+    second lookup refers to is known once the first is there"""
+    for side in SIDE_LIST:
+        ref = action.get(side) or {}
+        table = resolver.tables.get(str(ref.get('table') or ''))
+        if table:
+            for named in pipeline_table_list(rule, side, column_getter(resolver, table, ref.get('version'), lambda logical: _table_referred_put(plan, resolver, table['param'], logical))):
+                _table_referred_put(plan, resolver, table['param'], named)
+
+
 def _referred_take(plan: 'CheckPlan', resolver: PlanResolver, action: dict) -> None:
     """the tables the lookups of an action compared by their records refer to, copied into the plan from
     the databases as read when it has them not (a lookup finds its table by name among the plan's)"""
     for rule in (action.get('column') or {}).get('columnList') or []:
+        if rule.get('compare') == 'pipeline':
+            _pipeline_referred_take(plan, resolver, action, rule)
+            continue
         lookup = rule.get('lookup') or {}
         if lookup.get('by') != 'record':
             continue
@@ -754,14 +796,8 @@ def _referred_take(plan: 'CheckPlan', resolver: PlanResolver, action: dict) -> N
             version = version_get(table, ref.get('version')) if table else None
             column = next((one for one in (version or {}).get('definition', {}).get('columnList') or [] if one['logical'] == rule.get(side)), None) if version else None
             named = ((lookup.get('table') or {}).get(side)) or ((column or {}).get('targetList') or [''])[0]
-            if not table or not named or resolver.tables.find(table['param'], named):
-                continue
-            try:
-                read, read_from = _read_table(resolver, param_id=table['param'], logical=named)
-            except Exception:
-                continue
-            _table_put(plan, resolver, table_new(table['param'], read, read_from, note='a lookup refers to it'))
-            _choice_take(plan, resolver, table['param'], choice_used_of(read))
+            if table and named:
+                _table_referred_put(plan, resolver, table['param'], named)
 
 def document_upgrade(project, data: dict) -> dict:
     """A document of the format before the plan held its tables (dmt.check-plan/2: an action naming a

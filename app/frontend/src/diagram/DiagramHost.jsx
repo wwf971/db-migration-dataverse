@@ -376,9 +376,13 @@ function switchCompOf(registry) {
 //   onEvent    what the block asks of its page (dataReplaceRequest: a bounding box adjusted); refused when absent
 //   at         { path, camera }: where it opens, the scene and its camera (where its editor left the reader)
 //   onStore    the store of its viewport, once: where the reader is (pathCurrent, viewportApi.viewportGet())
-export function DiagramScenesDoc({ source, viewKey, registry = powerPlatformNodeRegistry, services, height = 620, onEvent, at, onStore, assetHome }) {
+//   commandListGet   (path, target) -> what a reader can do with a thing of a scene, offered at a right-click
+//              (@react-doc/package/cloud-dev-vis/doc/card-diagram-flexible-switch.md#commands): the app's
+//   linkOpen   (link) -> true when the app took a link of a card that names no scene (a card the app wrote
+//              with a link of its own: a row of a table of the page chosen; card-diagram-flexible-switch.md#links-that-leave-the-viewport)
+export function DiagramScenesDoc({ source, viewKey, registry = powerPlatformNodeRegistry, services, height = 620, onEvent, at, onStore, assetHome, commandListGet, linkOpen }) {
   const Comp = switchCompOf(registry);
-  const config = useMemo(() => ({ sourcePath: viewKey, blockIndex: 0, instanceId: viewKey, height, at, onSwitchStore: onStore, ...(assetHome ? { assetHome } : {}) }), [viewKey, height, at, onStore, assetHome]);
+  const config = useMemo(() => ({ sourcePath: viewKey, blockIndex: 0, instanceId: viewKey, height, at, onSwitchStore: onStore, ...(assetHome ? { assetHome } : {}), ...(commandListGet ? { commandListGet } : {}), ...(linkOpen ? { linkOpen } : {}) }), [viewKey, height, at, onStore, assetHome, commandListGet, linkOpen]);
   const onEventBlock = useCallback(async (name, payload) => (onEvent ? onEvent(name, payload) : { code: -1, message: t('This drawing is changed in its editor.') }), [onEvent]);
   return (
     <DiagramHost className="is-fill is-scenes-doc" services={services}>

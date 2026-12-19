@@ -305,6 +305,15 @@ class TestCheckExecution(TestConnectionsAndPools):
                     pair('new_propertymaster', 'new_propertymaster', identify={'from': 'inline', 'by': 'expression', 'expression': {'op': 'and', 'itemList': [code, name]}}, column=same_name),
                     pair('new_unit', 'new_room', filter={'column': 'new_layout', 'op': 'in', 'value': [1, 2]}),
                     pair('new_unit', 'new_room', rowSet={'idList': [one['new_unitid'] for one in unit_list[:5]] + ['00000000-0000-0000-0000-0000000000aa']}, batchSize=2),
+                    # compared through steps, as an expression: a lookup after a lookup, two types, a label, several joined
+                    pair('new_unit', 'new_room', column={'from': 'inline', 'columnList': [
+                        {'source': 'new_number', 'target': 'new_estateid', 'compare': 'pipeline', 'match': {'op': 'or', 'itemList': [
+                            {'source': 'new_number', 'target': 'new_estateid', 'targetStepList': [{'op': 'lookup', 'column': 'new_thirdareaid'}, {'op': 'lookup', 'column': 'new_name'}]},
+                            {'source': 'new_number', 'target': 'new_number', 'as': 'number'}]}},
+                        {'source': 'new_propertyid', 'target': 'new_number', 'compare': 'pipeline', 'stepList': [{'op': 'lookup', 'column': 'new_name'}, {'op': 'digits'}], 'test': 'contains'},
+                        {'source': 'new_number', 'target': 'new_layout', 'compare': 'pipeline'},
+                        {'source': 'new_layout', 'target': 'new_layout', 'compare': 'pipeline', 'stepList': [{'op': 'option-label'}], 'targetStepList': [{'op': 'option-label'}]},
+                        {'source': 'createdon', 'target': 'new_estateid', 'compare': 'pipeline', 'targetStepList': [{'op': 'lookup', 'column': 'new_nothing'}]}]}),
                     pair('new_area', 'new_area', column=same_name, targetFilter={'column': 'new_name', 'op': 'contains', 'value': '改称'}),
                     {'action': {'kind': 'row-count', 'source': {'param': 'source', 'table': 'new_unit'}, 'target': {'param': 'target', 'table': 'new_room'}, 'filter': {'column': 'new_layout', 'op': 'eq', 'value': 1}}}):
             plan_action_add(project, pid, add)

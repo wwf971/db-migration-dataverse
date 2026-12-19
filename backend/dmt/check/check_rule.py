@@ -11,11 +11,13 @@ row in the target (identify), and how each column of the pair is judged the same
                                                               holds of the target rows holding the source
                                                               value (through its steps) in their target column
 
-    rule       { source?, target?, compare, stepList?, targetStepList?, lookup?, choice?, reason?, note? }
+    rule       { source?, target?, compare, stepList?, targetStepList?, test?, as?, match?, lookup?, choice?, reason?, note? }
       same       the same value, as the type of the column means it (the default)
       pipeline   the target holds what the source value becomes through stepList (dmt/etl); with
                  targetStepList, the value of the target goes through steps too before the two are held
-                 together. With no source column, a pipeline starts from nothing (a constant)
+                 together. With no source column, a pipeline starts from nothing (a constant). More than that
+                 (values of two types, the records a lookup refers to, several comparisons joined by AND, OR
+                 and NOT): an expression, dmt/check/check_pipeline.py
       lookup     lookup { by: id, isNameChecked? } the same record: the same id, and with isNameChecked
                  the same primary name; { by: name } the same primary name, the ids left alone;
                  { by: record, table?: { source?, target? }, match } the records the two refer to,
@@ -39,6 +41,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from dmt.core.error import invalid
 from dmt.logic import logic_check, logic_is_empty, logic_leaf_list, logic_map, logic_text
 from dmt.etl import OP_DESCRIPTIVE, step_check, step_list_is_abandoned, step_list_text, step_type_class_after, step_type_problem, type_class_of
+from dmt.check.check_pipeline import pipeline_check, pipeline_compile
 from dmt.plan.plan_choice import ON_MISSING_LIST
 from dmt.schema.snapshot_format import CHOICE_TYPE_SET, LOOKUP_TYPE_SET, SYSTEM_COLUMN_REASON, column_unreadable_reason, type_compatible
 from dmt.suggest import EXCLUDE_DEFAULT, column_match
@@ -66,16 +69,7 @@ def rule_check(rule: dict) -> dict:
         if rule.get(key):
             out[key] = str(rule[key])
     if compare == 'pipeline':
-        for key in ('stepList', 'targetStepList'):
-            step_list = rule.get(key) or []
-            if not isinstance(step_list, list):
-                raise invalid(f'{key} is a list of steps')
-            for step in step_list:
-                problem = step_check(step)
-                if problem:
-                    raise invalid(problem)
-            if step_list:
-                out[key] = step_list
+        out.update(pipeline_check(rule))
     if compare == 'lookup':
         lookup = rule.get('lookup') or {}
         if lookup.get('by', 'id') not in LOOKUP_BY_LIST:
@@ -384,13 +378,14 @@ def rule_compile(rule: dict, index: int, ctx: RuleContext) -> Optional[dict]:
             ctx.problem_add('warning', where, f'{scol.get("type")} against {tcol.get("type")}: the values may never be the same')
         return {**out, 'label': 'the same value'}
     if compare == 'pipeline':
-        out['stepList'] = _step_list_compile(rule.get('stepList') or [], (scol or {}).get('type'), where, ctx)
-        out['targetStepList'] = _step_list_compile(rule.get('targetStepList') or [], tcol.get('type'), where, ctx)
-        if step_list_is_abandoned(out['stepList']):
-            return {**out, 'judge': 'ignore', 'label': 'not compared'}
-        if not scol and not any(step.get('op') == 'const' for step in out['stepList']):
-            ctx.problem_add('error', where, 'a pipeline with no source column starts with a constant')
+        if step_list_is_abandoned(rule.get('stepList')):
+            return {**out, 'judge': 'ignore', 'stepList': _step_list_compile(rule.get('stepList') or [], (scol or {}).get('type'), where, ctx), 'label': 'not compared'}
+        compiled = pipeline_compile(rule, where, ctx)
+        if not compiled:
             return None
+        out.update(compiled)
+        if 'match' in compiled:
+            return out
         label = step_list_text(out['stepList']) or 'the same value'
         if out['targetStepList']:
             label += f' = {step_list_text(out["targetStepList"])} of the target'

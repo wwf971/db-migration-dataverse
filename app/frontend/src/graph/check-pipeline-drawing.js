@@ -18,7 +18,7 @@
 //     partBy     Map id -> a card (renderer, size, data, handles 'left' / 'right') and its band: top | bottom
 //     tree       a logic expression whose leaves are leafList: { title, text?, tone?, topPath, bottomPath },
 //                a path the ids of the parts a value goes through, its first a column; or null (parts alone)
-//     result     { title, text?, tone? }: what the expression judges
+//     result     { title, text?, tone? }: what the expression judges; otherwise: what it is when it does not hold
 //     pathList   the paths drawn when there is no expression (a column not compared)
 //     branchList [{ path, fromHandle?, leafIndex? }]: a way some values take off a path (the values a mapping
 //                lacks): its path starts on the parts of another and goes on through parts of its own, in a row
@@ -65,6 +65,33 @@ function heightOf(node) {
 
 // a group of the drawing of a logic expression: a label of its operator (AND, OR, NOT)
 const isGroupNode = (node) => node.renderer?.type === 'card-label';
+// the height a card is drawn with, close to what its words take (a card of a lane stands by its middle, so the line
+// through the cards of a row is straight): a title, then its lines
+const LINE_HEIGHT = 12.5;
+const textLinesOf = (text, width) => Math.max(1, Math.ceil([...String(text ?? '')].reduce((sum, letter) => sum + (letter.charCodeAt(0) > 0x2e7f ? 9.5 : 5.2), 0) / (width - 18)));
+export function pipeCardHeightOf(node) {
+  const width = node.size?.width ?? PIPE_PART_WIDTH;
+  if (node.renderer.type === 'card-note') return 26 + (textLinesOf(`${node.data.title ?? ''} ${node.data.tag ?? ''}`, width) - 1) * LINE_HEIGHT + (node.data.text ? textLinesOf(node.data.text, width) * LINE_HEIGHT : 0);
+  if (node.renderer.type === 'operator-text') return 41 + (node.data.description ? textLinesOf(node.data.description, width) * LINE_HEIGHT : 0);
+  return heightOf(node);
+}
+
+// the lines of a drawing routed between its columns of cards, passing no card; the two ends of an expression (Yes, No)
+// keep the way they are drawn with
+const pipeLinesRoute = (diagram) => (diagram.connections.length ? diagramArrangeApply(diagram, diagramArrangerLanesAcross, { registry: powerPlatformNodeRegistry, laneMargin: LANE_MARGIN }).diagram : diagram);
+
+// a drawing from its cards and its lines: the handles unmarked (nothing is drawn from here), the notes under everything
+export function pipeDiagramOf({ nodes, connections, noteList = [], bottom = 0 }) {
+  let y = bottom + BAND_GAP;
+  const noteNodeList = noteList.map((note, index) => {
+    const node = { id: `note:${index}`, renderer: { type: 'card-note' }, size: { width: NOTE_WIDTH, height: 'auto' }, handles: [], isPositionLocked: true,
+      data: { title: note.head, text: note.text, tone: note.tone ?? 'slate', variant: 'bar' }, position: { x: 0, y } };
+    y += heightOf(node) + STACK_GAP;
+    return node;
+  });
+  return { defaults: DEFAULTS, nodes: [...nodes.map((node) => ({ ...node, isPositionLocked: true, handles: (node.handles ?? []).map((handle) => ({ ...handle, isMarkerHidden: true })) })), ...noteNodeList], connections };
+}
+
 const withoutBand = ({ band, ...node }) => node; // eslint-disable-line no-unused-vars
 const pathsOfLeaf = (leaf) => [leaf.topPath, leaf.bottomPath].filter((path) => path?.length);
 
@@ -73,7 +100,7 @@ const pathsOfLeaf = (leaf) => [leaf.topPath, leaf.bottomPath].filter((path) => p
 // beside the id) in a row of its own, so a line skipping a depth passes no card; the drawing of the
 // expression right of the parts, between the bands; the notes under everything, out of the routing (no
 // line reaches a note, and one as wide as two columns of parts would make them one column to the router)
-export function pipelineDrawingBuild({ partBy, leafList = [], tree = null, result = null, pathList: pathListGiven = null, branchList = [], noteList = [], word = (text) => text }) {
+export function pipelineDrawingBuild({ partBy, leafList = [], tree = null, result = null, otherwise = null, pathList: pathListGiven = null, branchList = [], noteList = [], word = (text) => text }) {
   const mainPathList = pathListGiven ?? leafList.flatMap(pathsOfLeaf);
   const pathList = [...mainPathList, ...branchList.map((branch) => branch.path).filter((path) => path?.length)];
   const depthOf = new Map();
@@ -118,9 +145,9 @@ export function pipelineDrawingBuild({ partBy, leafList = [], tree = null, resul
   }
   let bottom = bandPlace(BAND_LIST[0], 0);
   if (tree) {
-    const logic = logicDiagramBuild(tree, { leafCardOf: (leaf) => ({ title: leaf.title, text: leaf.text ?? '', tone: leaf.tone ?? 'amber' }), result, word });
+    const logic = logicDiagramBuild(tree, { leafCardOf: (leaf) => ({ title: leaf.title, text: leaf.text ?? '', tone: leaf.tone ?? 'amber' }), result, otherwise, word });
     // the leaves of the drawing, in the order of the expression (as logicLeafList lists them)
-    const leafNodeList = logic.nodes.filter((node) => node.id !== 'result' && !isGroupNode(node));
+    const leafNodeList = logic.nodes.filter((node) => !['result', 'otherwise'].includes(node.id) && !isGroupNode(node));
     const top = (rowCountBy.top ? bottom : -BAND_GAP) + BAND_GAP;
     const left = depthOf.size ? xAt(depthMax) + widthAt[depthMax] + GAP_X * 1.5 : 0;
     const idOf = (id) => `logic:${id}`;
@@ -145,18 +172,11 @@ export function pipelineDrawingBuild({ partBy, leafList = [], tree = null, resul
       if (!leaf || !leafNodeList[branch.leafIndex] || !branch.path?.length) continue;
       join(branch.path[branch.path.length - 1], 'right', idOf(leafNodeList[branch.leafIndex].id), inHandleOf(leaf, partBy.get(branch.path[0])?.band ?? 'top'));
     }
-    bottom = top + Math.max(1, leafList.length) * LEAF_ROW + 12;
+    bottom = top + Math.max(otherwise ? 1.8 : 1, leafList.length) * LEAF_ROW + 12;
     if (rowCountBy.bottom) bottom = bandPlace('bottom', bottom + BAND_GAP);
   }
   // nothing is drawn from here: the handles stand where the lines are, unmarked
-  const diagram = { defaults: DEFAULTS, nodes: nodes.map((node) => ({ ...node, isPositionLocked: true, handles: (node.handles ?? []).map((handle) => ({ ...handle, isMarkerHidden: true })) })), connections };
-  const routed = connections.length ? diagramArrangeApply(diagram, diagramArrangerLanesAcross, { registry: powerPlatformNodeRegistry, laneMargin: LANE_MARGIN }).diagram : diagram;
-  let y = bottom + BAND_GAP;
-  const noteNodeList = noteList.map((note, index) => {
-    const node = { id: `note:${index}`, renderer: { type: 'card-note' }, size: { width: NOTE_WIDTH, height: 'auto' }, handles: [], isPositionLocked: true,
-      data: { title: note.head, text: note.text, tone: note.tone ?? 'slate', variant: 'bar' }, position: { x: 0, y } };
-    y += heightOf(node) + STACK_GAP;
-    return node;
-  });
-  return { ...routed, nodes: [...routed.nodes, ...noteNodeList] };
+  const diagram = pipeDiagramOf({ nodes, connections });
+  const routed = pipeLinesRoute(diagram);
+  return { ...routed, nodes: [...routed.nodes, ...pipeDiagramOf({ nodes: [], connections: [], noteList, bottom }).nodes] };
 }

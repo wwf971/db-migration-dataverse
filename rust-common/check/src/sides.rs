@@ -190,7 +190,8 @@ impl Builder {
     }
 
     fn diff_cell(&mut self, cell_by_source: &mut Map<String, Value>, cell_by_target: &mut Map<String, Value>, one: &Value, source_state: &str) -> String {
-        let cid = self.column_id(&text(one, "column"));
+        let rule = text(one, "rule");
+        let cid = if !rule.is_empty() && self.column_list.iter().any(|column| text(column, "id") == rule) { rule } else { self.column_id(&text(one, "column")) };
         let mut source = cell(source_state, vec![("value", said(one, "source")), ("part", said(one, "part"))]);
         let mut target = cell("differ", vec![("value", said(one, "target")), ("part", said(one, "part"))]);
         // what a value became after its steps, said whenever it had steps (empty is something it became)
@@ -199,6 +200,13 @@ impl Builder {
         }
         if let Some(after) = one.get("actual") {
             target["after"] = after.clone();
+        }
+        // of a column compared through steps: the kind of the difference, and what the two values were read as
+        for key in ["why", "as"] {
+            if let Some(one) = one.get(key).filter(|one| one.as_str().is_some_and(|one| !one.is_empty())) {
+                source[key] = one.clone();
+                target[key] = one.clone();
+            }
         }
         cell_by_source.insert(cid.clone(), source);
         cell_by_target.insert(cid.clone(), target);

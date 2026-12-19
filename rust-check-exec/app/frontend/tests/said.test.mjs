@@ -11,6 +11,9 @@ test('the label of a compiled rule is said in Japanese', () => {
   assert.equal(patternSay('not compared: the same value'), '比較しない：同じ値');
   assert.equal(patternSay('Trim spaces → Cut to a length (20) = Trim spaces of the target'), '前後の空白を除く → 長さで切る（20） = 移行先の値に 前後の空白を除く');
   assert.equal(patternSay('Full-width to half-width (Katakana too)'), '全角→半角（カタカナも）');
+  // compared through steps by comparisons of columns
+  assert.equal(patternSay('new_name (Trim spaces) contains new_unitid.new_name (Cut to a length (1))'), 'new_name (前後の空白を除く) が次を含む：new_unitid.new_name (長さで切る (1))');
+  assert.equal(patternSay('a = b.c or (d = e and not (f is contained in g))'), 'a ＝ b.c または (d ＝ e かつ （f が次に含まれる：g）ではない)');
   // what has no form is left as the core said it
   assert.equal(patternSay('a sentence of no known form'), undefined);
 });

@@ -22,6 +22,8 @@ import { JA_WHY } from './i18n-ja-why.js';
 import { JA_FILE, JA_FILE_PATTERN_LIST } from './i18n-ja-file.js';
 import { JA_CHECK_INPUT, JA_CHECK_INPUT_PATTERN_LIST } from './i18n-ja-check-input.js';
 import { JA_VERSION } from './i18n-ja-version.js';
+import { JA_CHECK_MAKE } from './i18n-ja-check-make.js';
+import { JA_CHECK_PIPELINE } from './i18n-ja-check-pipeline.js';
 import { JA_PLUGIN, JA_PLUGIN_PATTERN_LIST } from './plugins/i18n-ja.js';
 
 const JA_BASE = {
@@ -1272,7 +1274,7 @@ const JA_BASE = {
   'The tables the migration plans of the workspace hold of this database, and those their lookups refer to.': 'ワークスペースの移行計画がこのデータベースについて持つテーブルと、それらのルックアップが参照するテーブル。',
 };
 
-export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_PLAN, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_WHY, ...JA_FILE, ...JA_CHECK_INPUT, ...JA_VERSION, ...JA_PLUGIN };
+export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_PLAN, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_WHY, ...JA_FILE, ...JA_CHECK_INPUT, ...JA_VERSION, ...JA_CHECK_MAKE, ...JA_CHECK_PIPELINE, ...JA_PLUGIN };
 
 export const JA_PATTERN_LIST = [
   [/^(\d+) connections?$/, '接続 $1 件'],

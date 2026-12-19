@@ -10,6 +10,7 @@ import tempfile
 import uuid
 from unittest import mock
 
+from tests.backend_http import in_process
 from tests.test_check import CheckCase, reading_marked, run_to_end
 
 from dmt.api.registry import api_call
@@ -91,6 +92,7 @@ class TestRowWhole(CheckCase):
         missing = self.row(done.id, action, line['missing']['id'])
         self.assertEqual((missing['now'], missing['targetList'], missing['isChanged']), (None, [], False))
 
+    @in_process
     def test_what_cannot_be_read_now_is_the_line_and_why(self):
         cloud = self.store('cloud')
         renamed = self.areas()[1]
@@ -119,6 +121,7 @@ class TestRowWhole(CheckCase):
         # a row the action does not have, a row count: errors of the call
         self.assertNotEqual(api_call('check/exec/row', {'id': done.id, 'action': action, 'row': 'nothing'}, self.ctx)['code'], 0)
 
+    @in_process
     def test_a_column_no_row_answers_is_never_read(self):
         done = run_to_end(self.project, self.plan_of_pair('new_area', 'new_area', column=SAME_NAME))
         action = done.frozen()['actionList'][0]['id']

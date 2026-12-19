@@ -30,6 +30,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 
+use crate::pipeline::{pipeline_judge, pipeline_record_read, record_key};
 use crate::compile::{ActionSpec, ColumnRule, ExprNode, Identify, IdentifyPair, ReadColumn};
 use dmt_driver::webapi::{Driver, TableRef, lookup_name_key};
 use dmt_driver::{DriverError, Stop};
@@ -731,10 +732,14 @@ fn record_judge(column: &ColumnRule, source_row: &Row, target_row: &Row, record_
 }
 
 /// one column of a pair of rows: None when it is the same (or not compared), else what differs:
-/// { column, source, expected?, target, actual?, part? }
+/// { column, source, expected?, target, actual?, part?, why?, as?, testList? } (the last three of a column compared by an
+/// expression: crate::pipeline)
 pub(crate) fn column_judge(column: &ColumnRule, source_row: &Row, target_row: &Row, record_by: &RecordBy) -> Result<Option<Value>, NotJudged> {
     if !column.is_judged {
         return Ok(None);
+    }
+    if !column.match_tree.is_null() {
+        return pipeline_judge(column, source_row, target_row, record_by);
     }
     let name = column.name();
     let lookup = column.lookup.as_ref();
@@ -777,7 +782,11 @@ pub(crate) fn column_judge(column: &ColumnRule, source_row: &Row, target_row: &R
 fn row_judge(spec: &ActionSpec, source_row: &Row, target_row: &Row, record_by: &RecordBy) -> Result<Vec<Value>, NotJudged> {
     let mut out = Vec::new();
     for column in &spec.column_list {
-        if let Some(found) = column_judge(column, source_row, target_row, record_by)? {
+        if let Some(mut found) = column_judge(column, source_row, target_row, record_by)? {
+            // two rules of one column of the target: which of them it is
+            if spec.column_list.iter().filter(|one| one.name() == column.name()).count() > 1 {
+                found["rule"] = json!(column.id);
+            }
             out.push(found);
         }
     }
@@ -789,6 +798,13 @@ fn row_judge(spec: &ActionSpec, source_row: &Row, target_row: &Row, record_by: &
 pub(crate) fn record_by_read(spec: &ActionSpec, env: &BatchEnv, pair_list: &[(&Row, &Row)]) -> Result<RecordBy, DriverError> {
     let mut out: RecordBy = HashMap::new();
     for column in spec.column_list.iter().filter(|column| column.is_judged) {
+        if !column.record_read.is_empty() {
+            pipeline_record_read(column, pair_list, &mut out, &mut |side, table, id_list, read| {
+                let Some(table) = env.table.referred.get(&(record_key(&column.id, table), side)) else { return Ok(HashMap::new()) };
+                row_get_many(if side == "source" { env.source } else { env.target }, table, id_list, read, env.stop)
+            })?;
+            continue;
+        }
         let Some(record) = column.lookup.as_ref().and_then(|lookup| lookup.record.as_ref()) else { continue };
         for (side, driver, logical, read) in [("source", env.source, &column.source, &record.source_read), ("target", env.target, &column.target, &record.target_read)] {
             let logical = logical.as_deref().unwrap_or("");

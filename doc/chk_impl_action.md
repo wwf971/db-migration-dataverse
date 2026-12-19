@@ -12,6 +12,7 @@
 ```text
 dmt/check/check_action.py   the kinds: prepare (batches, the index of the target), batch_run (rows found and judged), the receipt
 dmt/check/check_rule.py     how a row is found and how a column is judged, as written and as compiled
+dmt/check/check_pipeline.py a column compared through steps: an expression of comparisons (chk_impl_pipeline.md)
 dmt/etl/                    the pipelines, the comparison of values, the row filters (dmt_impl_etl_ops.md)
 ```
 
@@ -104,7 +105,7 @@ So `checked` = `read` − `filtered` − `filteredTarget` (`read`, of a set: the
 | `compare` | the pair is the same when | written as |
 | --- | --- | --- |
 | `same` (the default) | the two values are the same **as the type of the column means it** ([Comparing values](dmt_impl_etl_ops.md#comparing-values)): nothing and an empty text are one, times are moments, ids without case | |
-| `pipeline` | the target holds **what the source value becomes through `stepList`**, a pipeline of the ETL operators ([dmt_impl_etl_ops.md](dmt_impl_etl_ops.md)): 全角→半角, digits only, a length. With `targetStepList` the target value goes through steps too before the two are held together (both trimmed and lowered). With no source column the pipeline starts from nothing: a constant expected in the target | `stepList`, `targetStepList?` |
+| `pipeline` | the target holds **what the source value becomes through `stepList`**, a pipeline of the ETL operators ([dmt_impl_etl_ops.md](dmt_impl_etl_ops.md)): 全角→半角, digits only, a length. With `targetStepList` the target value goes through steps too before the two are held together (both trimmed and lowered). With no source column the pipeline starts from nothing: a constant expected in the target. **It is an expression**: values of two types, a column of the record a lookup refers to, the label of an option, *contains*, several comparisons joined by AND, OR and NOT: [chk_impl_pipeline.md](chk_impl_pipeline.md) | `stepList?`, `targetStepList?`, `test?`, `as?`, or `match` |
 | `lookup` | the two refer to **the same record**: by its id (`by: id`, the default), and with `isNameChecked` by its primary name too; or by its **primary name alone** (`by: name`), when the ids differ on purpose; or **by the records they refer to** (`by: record`): the record of each, in the table its lookup refers to, holds the same values in columns paired by a [logic expression](dmt_impl_logic.md) (`match`: a pair of columns, several all the same, any of them, not one of them or a group, nested) | `lookup: { by, isNameChecked? }`; `by: record`: `table?: { source?, target? }` (one table of a lookup of several), `match` |
 | `choice` | the two hold **the same option**: the same value (`by: value`, the default), the same label (`by: label`), or the value the source option is written as by an **option set mapping** (`by: map`) | `choice: { by, map? }` |
 | `ignore` | never: the column is not compared, with the reason kept. It is the operator **Abandon (廃棄)**: a pipeline ending in `abandon` is the same thing, and both are drawn as that card | `reason?` |
@@ -174,7 +175,7 @@ They are written into the action when it is made (unless the columns are not to 
 | outcome | |
 | --- | --- |
 | `same` | its row was found, every compared column the same |
-| `different` | its row was found, and a compared column differs: `diff: [{ column, source, expected?, target, actual?, part? }]` (`expected`, `actual`: the values after their steps; `part: name`: the primary names of a lookup; `part: record`: the two lookups, with the columns of their records that are not the same as `expected` and `actual`) |
+| `different` | its row was found, and a compared column differs: `diff: [{ column, source, expected?, target, actual?, part?, why?, as?, testList?, rule? }]` (the last four: [A difference](chk_impl_pipeline.md#a-difference); `expected`, `actual`: the values after their steps; `part: name`: the primary names of a lookup; `part: record`: the two lookups, with the columns of their records that are not the same as `expected` and `actual`) |
 | `missing` | no row of the target is its row (`key`: the values it was looked for with, of a key or an expression) |
 | `ambiguous` | several rows of the target are found by its key or its expression (`key`, `targetIdList`: the first 20, `targetCount`); **each of those first rows judged against it as if it were its row** (`candidateList: [{ targetId, outcome: same \| different \| failed \| missing, diff?, reason?, cause?, …, isFilteredTarget? }]`: what it would be, `missing` when it was not there as it was read, `isFilteredTarget` when the conditions of the target leave it out; counted nowhere), so a person tells which of them it should be |
 | `failed` | it could not be judged (判定不可): its row could not be looked for, or a column could not be compared; why and what of it are in the row (`reason`, `cause`, …: [below](#a-row-not-judged)) |
@@ -208,7 +209,7 @@ A value kept in a row is cut after 300 characters. An outcome written before cau
       a key: its columns compiled { source, target, stepList, isSourceLookup, isTargetLookup }; an expression:
       its tree with every pair so compiled, and columnList its pairs in the order they are met
   ruleList: the rules as written (those a table map means, when taken from one),
-  columnList: [{ id, source, target, compare, judge: equal | ignore, kind, stepList, targetStepList?, lookup?, choice?, label }],
+  columnList: [{ id, source, target, compare, judge: equal | ignore, kind, stepList, targetStepList?, match?, recordRead?, lookup?, choice?, label }],
       a lookup by record: lookup { by: record, match (each pair with its kind), matchText, sourceTable, targetTable, sourceRead, targetRead }
   readSource, readTarget: the columns asked of each side,
   leftOutList: [{ index, source, target, compare, why, kind }]: the rules left out, what they need not found,

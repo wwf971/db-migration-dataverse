@@ -221,9 +221,9 @@ test('a right-click on a card offers what is done with it, greyed with why where
   const offered = (asked) => target.createActionListForTarget(list, asked, editor);
   // the empty space: a step of either value, a mapping imported (greyed: no option set column), the rule removed
   const canvas = offered({ kind: 'canvas' });
-  assert.deepEqual(canvas.map((one) => one.id), ['step-add-source', 'step-add-target', 'map-import', 'rule-remove']);
+  assert.deepEqual(canvas.map((one) => one.id), ['step-add-source', 'step-add-target', 'comparison-add-and', 'comparison-add-or', 'map-import', 'rule-remove']);
   assert.match(canvas.find((one) => one.id === 'map-import').reason, /Not an option set column/);
-  assert.deepEqual(target.createActionListMadeFor(list, { kind: 'canvas' }, editor).map((one) => one.id), ['step-add-source', 'step-add-target', 'map-import', 'rule-remove'], 'each opens the menu of a right-click there');
+  assert.deepEqual(target.createActionListMadeFor(list, { kind: 'canvas' }, editor).map((one) => one.id), ['step-add-source', 'step-add-target', 'comparison-add-and', 'comparison-add-or', 'map-import', 'rule-remove'], 'each opens the menu of a right-click there');
   // a step added from there: the operator chosen, the step drawn, its card opened
   const state = canvas[0].start({ editor });
   assert.equal(state.id, 'op');

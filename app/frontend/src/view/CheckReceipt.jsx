@@ -22,12 +22,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
+import Divider from '@mui/material/Divider';
+import IconButton from '@mui/material/IconButton';
+import ListItemText from '@mui/material/ListItemText';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import ViewColumnOutlined from '@mui/icons-material/ViewColumnOutlined';
 import ViewListOutlined from '@mui/icons-material/ViewListOutlined';
 import VerticalSplitOutlined from '@mui/icons-material/VerticalSplitOutlined';
-import { DataTable, Empty, FilterChipSet, KeyValue, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
+import ZoomInOutlined from '@mui/icons-material/ZoomInOutlined';
+import ZoomOutOutlined from '@mui/icons-material/ZoomOutOutlined';
+import { BarChip, DataTable, Empty, FilterChipSet, KeyValue, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
 import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
 import { PagerBar } from '@wwf971/react-comp-misc/mui/PagerBar.jsx';
 import { t } from '../i18n.js';
@@ -91,13 +103,22 @@ function NotJudged({ row }) {
 function DiffList({ diff }) {
   return (
     <Stack spacing={0.25}>
-      {diffLineList(diff, t).map((one) => (
-        <Typography key={one.column} variant="body2" component="div" sx={{ fontSize: 12.5, overflowWrap: 'anywhere' }}>
+      {diffLineList(diff, t).map((one, at) => (
+        <Typography key={at} variant="body2" component="div" sx={{ fontSize: 12.5, overflowWrap: 'anywhere' }}>
           <Box component="span" sx={{ fontWeight: 600 }}>{one.column}</Box>
           <Box component="span" sx={{ color: 'text.secondary', mx: 0.75 }}>·</Box>
           {one.source}
           <Box component="span" sx={{ color: 'text.disabled', mx: 0.75 }}>/</Box>
           <Box component="span" sx={{ color: 'warning.main' }}>{one.target}</Box>
+          {/* the kind of the difference, said alike whichever way the column is compared */}
+          <Box component="span" sx={{ ml: 1, px: 0.75, borderRadius: 0.75, bgcolor: 'action.hover', color: 'text.secondary', fontSize: 11.5, whiteSpace: 'nowrap' }}>{one.why}</Box>
+          {/* several comparisons: each, held or not */}
+          {(one.testList ?? []).map((test, index) => (
+            <Box key={index} sx={{ pl: 1.5, color: test.isSame === false ? 'text.primary' : 'text.secondary' }}>
+              <Box component="span" sx={{ display: 'inline-block', width: 16, fontWeight: 700, color: test.isSame === null || test.isSame === undefined ? 'warning.main' : test.isSame ? 'success.main' : 'error.main' }}>{test.isSame === null || test.isSame === undefined ? '?' : test.isSame ? '＝' : '≠'}</Box>
+              {test.text}<Box component="span" sx={{ color: 'text.disabled', mx: 0.75 }}>·</Box>{test.detail}{test.why ? ` (${test.why})` : ''}
+            </Box>
+          ))}
         </Typography>
       ))}
     </Stack>
@@ -138,12 +159,59 @@ const rowViewListOf = (isKept) => [
     disabledWhy: isKept ? undefined : 'Only an execution keeps every row: an action tried, or a report written without its execution, lists the first rows of each outcome' },
 ];
 
+// the widths of the columns of the two tables, all at once
+const SCALE_STEP = 0.15;
+const SCALE_MIN = 0.55;
+const SCALE_MAX = 1.3;
+
+// the columns shown, chosen among those of the page read: none ticked, every one. A column chosen that has nothing
+// wrong in the page read is not there, and stays chosen for the pages where it is
+function ColumnFilterChip({ columnList, selectedIds, onChange }) {
+  const [anchor, setAnchor] = useState(null);
+  const [search, setSearch] = useState('');
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return columnList;
+    return columnList.filter((col) => [col.left?.title, col.left?.sub, col.right?.title, col.right?.sub, col.id].some((s) => String(s || '').toLowerCase().includes(q)));
+  }, [columnList, search]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const count = columnList.filter((col) => selectedSet.has(col.id)).length;
+  const isFiltered = count > 0 && count < columnList.length;
+  const toggle = (id) => {
+    if (selectedSet.has(id)) onChange(selectedIds.filter((x) => x !== id));
+    else onChange([...selectedIds, id]);
+  };
+  return (
+    <>
+      <BarChip icon={<ViewColumnOutlined sx={{ fontSize: 15 }} />} isActive={isFiltered}
+        label={isFiltered ? t('Columns ({count}/{total})', { count, total: columnList.length }) : t('Columns ({total})', { total: columnList.length })}
+        title={t('Filter columns shown')} onClick={(e) => setAnchor(e.currentTarget)} />
+      <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} slotProps={{ paper: { sx: { width: 320, maxHeight: 420 } } }}>
+        <Box sx={{ px: 1.5, pt: 1, pb: 0.75 }} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}>
+          <TextField size="small" fullWidth placeholder={t('Search columns…')} value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
+          <Button size="small" onClick={() => onChange([])} sx={{ mt: 0.75 }}>{t('Show all')}</Button>
+        </Box>
+        <Divider />
+        {filtered.map((col) => (
+          <MenuItem key={col.id} dense onClick={() => toggle(col.id)}>
+            <Checkbox size="small" checked={selectedSet.has(col.id)} sx={{ p: 0.25, mr: 1 }} />
+            <ListItemText primary={col.left?.title || col.right?.title || col.id} secondary={[col.left?.sub, col.right?.sub].filter(Boolean).join(' ↔ ')}
+              slotProps={{ primary: { noWrap: true, sx: { fontSize: 13 } }, secondary: { noWrap: true, sx: { fontSize: 11 } } }} />
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
+  );
+}
+
 // the rows that are not the same of the outcomes chosen, side by side, a page at a time
 const RowSides = observer(function RowSides({ rowLoad, chosenList, reloadKey, openId, onOpen }) {
   const outcomeList = chosenList.length ? chosenList.filter((one) => OUTCOME_PROBLEM_LIST.includes(one)) : OUTCOME_PROBLEM_LIST;
   const isSameChosen = chosenList.includes('same');
   const [page, setPage] = useState({ offset: 0, limit: 50 });
   const [loaded, setLoaded] = useState(null);
+  const [columnScale, setColumnScale] = useState(1);
+  const [selectedColumns, setSelectedColumns] = useState([]);
   const outcomeKey = outcomeList.join(',');
   useEffect(() => { setPage((before) => ({ ...before, offset: 0 })); }, [outcomeKey, reloadKey]);
   useEffect(() => {
@@ -155,19 +223,33 @@ const RowSides = observer(function RowSides({ rowLoad, chosenList, reloadKey, op
       .catch((error) => { if (isCurrent) setLoaded({ error: error.message }); });
     return () => { isCurrent = false; };
   }, [outcomeKey, reloadKey, page.offset, page.limit]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tables = loaded?.sideBySide ? sidesTablesOf(loaded.sideBySide, t) : null;
+  const rawTables = loaded?.sideBySide ? sidesTablesOf(loaded.sideBySide, t) : null;
+  const columnShownList = rawTables?.columnList.filter((column) => selectedColumns.includes(column.id)) ?? [];
+  const tables = columnShownList.length ? { ...rawTables, columnList: columnShownList } : rawTables;
   return (
     <Stack spacing={1}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
         <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 240 }}>
-          {t('Red: a value that differs (what it became after its steps under it). Amber: a value a step refused, a record not there. ＝: the same.')}
+          {t('Red: a value that differs (what it became after its steps under it). Amber: a value a step refused, a record not there. ＝: the same. ␣: space.')}
           {isSameChosen ? ` ${t('The rows that are the same are not shown side by side.')}` : ''}
         </Typography>
+        {rawTables?.columnList?.length > 0 && (
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+            <ColumnFilterChip columnList={rawTables.columnList} selectedIds={selectedColumns} onChange={setSelectedColumns} />
+            <Tooltip title={t('Narrower columns')} disableInteractive>
+              <span><IconButton size="small" aria-label={t('Narrower columns')} disabled={columnScale <= SCALE_MIN + 0.01} onClick={() => setColumnScale((s) => Math.max(SCALE_MIN, +(s - SCALE_STEP).toFixed(2)))}><ZoomOutOutlined fontSize="small" /></IconButton></span>
+            </Tooltip>
+            <Button size="small" variant="text" onClick={() => setColumnScale(1)} sx={{ minWidth: 44, px: 0.5, fontSize: 12, color: 'text.secondary' }}>{Math.round(columnScale * 100)}%</Button>
+            <Tooltip title={t('Wider columns')} disableInteractive>
+              <span><IconButton size="small" aria-label={t('Wider columns')} disabled={columnScale >= SCALE_MAX - 0.01} onClick={() => setColumnScale((s) => Math.min(SCALE_MAX, +(s + SCALE_STEP).toFixed(2)))}><ZoomInOutlined fontSize="small" /></IconButton></span>
+            </Tooltip>
+          </Stack>
+        )}
         <PagerBar offset={page.offset} limit={page.limit} total={loaded?.total ?? null} isBusy={!loaded} limitList={[20, 50, 100]} onChange={setPage} label={t('Rows that are not the same')} />
       </Box>
       {loaded?.error && <Typography variant="body2" color="error.main">{loaded.error}</Typography>}
       {!loaded ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography>
-        : tables?.groupList.length ? <PairedTables {...tables} chosenId={openId} onGroupClick={onOpen ? (group) => onOpen(group.id) : undefined} /> : <Empty>{t('No row of the outcomes chosen.')}</Empty>}
+        : tables?.groupList.length ? <PairedTables {...tables} columnScale={columnScale} chosenId={openId} onGroupClick={onOpen ? (group) => onOpen(group.id) : undefined} /> : <Empty>{t('No row of the outcomes chosen.')}</Empty>}
     </Stack>
   );
 });

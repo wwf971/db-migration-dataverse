@@ -17,20 +17,24 @@
 //                           the plan's changes not saved; Cancel: nothing
 //
 // Pure but for what the commands ask of the page (act, as the scenes of a plan are given it).
-import { etlOpGroupList, stepProblem, stepText, typeClassAfter, typeClassOf } from '../etl/etl-op.js';
-import { logicIsEmpty, logicLeafList } from '@wwf971/react-comp-misc/mui/logic-expr.js';
-import { tableOf } from '../view/check-data.js';
+import { etlOpGroupList, stepText, stepWalk } from '../etl/etl-op.js';
+import { logicIsEmpty, logicLeafList, logicMap } from '@wwf971/react-comp-misc/mui/logic-expr.js';
+import { sideOf, tableOf } from '../view/check-data.js';
+import { pipelineProblem, pipelineRuleOf, pipelineTreeOf, stepKeyOf } from '../view/check-pipeline.js';
 import { COLUMN_WAY_ID, columnRuleOfDraft, columnSegmentOf, ruleIsSame } from './check-column-scene.js';
 
 const SIDE_LIST = ['source', 'target'];
-export const stepKeyOf = (side) => (side === 'target' ? 'targetStepList' : 'stepList');
+export { stepKeyOf };
+// the card of a step in the scene
+const stepIdOf = (side, index, leaf) => `${side}:step:${index}${leaf === undefined || leaf === null ? '' : `:${leaf}`}`;
 const isRecordLookup = (rule) => rule?.compare === 'lookup' && rule.lookup?.by === 'record';
 
 // What a card of the scene stands for, by its id and the rule drawn: { kind, side?, index? }, or null (a
 // note, the title)
 //   way       how the column is compared: the label of the way, a leaf, what it judges, a primary name
 //   column    a column of a side: the source's steps, the column of the target it is held against
-//   step      a step a value of a side goes through (index: its place among the steps of that side)
+//   step      a step a value of a side goes through (index: its place among the steps of that side; leaf: of several
+//             comparisons, which one)
 //   choice    the mapping an option goes through, its labels, a value the mapping lacks
 //   record    the records a lookup refers to, the pairs of their columns and how they are joined
 //   reason    廃棄: why it is not compared
@@ -39,9 +43,12 @@ export function columnPartOf(rule, nodeId) {
   if (!rule) return null;
   if (id === COLUMN_WAY_ID) return { kind: 'way' };
   if (id === 'abandon') return { kind: 'reason' };
-  const sideMatch = id.match(/^(source|target):(column|step|name|record|missing)(?::(\d+))?$/);
+  // of several comparisons, which one it is of: {side}:column:{n}, {side}:step:{i}:{n}
+  const columnMatch = id.match(/^(source|target):column:(\d+)$/);
+  if (columnMatch) return { kind: 'column', side: columnMatch[1], leaf: Number(columnMatch[2]) };
+  const sideMatch = id.match(/^(source|target):(column|step|name|record|missing)(?::(\d+))?(?::(\d+))?$/);
   if (sideMatch) {
-    const [, side, what, index] = sideMatch;
+    const [, side, what, index, leaf] = sideMatch;
     if (what === 'column') return { kind: 'column', side };
     if (what === 'record') return { kind: 'record', side };
     if (what === 'missing') return { kind: 'choice', side };
@@ -49,7 +56,7 @@ export function columnPartOf(rule, nodeId) {
     // a step: of a pipeline, a step of its own; of an option set, the mapping or the labels
     if (rule.compare === 'choice') return { kind: 'choice', side };
     if (rule.compare === 'ignore') return { kind: 'reason' };
-    return { kind: 'step', side, index: Number(index) };
+    return { kind: 'step', side, index: Number(index), ...(leaf === undefined ? {} : { leaf: Number(leaf) }) };
   }
   if (id.startsWith('logic:')) return isRecordLookup(rule) && id !== 'logic:result' ? { kind: 'record' } : { kind: 'way' };
   return null;
@@ -84,12 +91,22 @@ export function ruleStepWhy(rule, side = 'source', word = (text) => text) {
   return '';
 }
 
+// the steps of a side: of the rule, or of one of its comparisons (leaf: its place in the expression)
+export function ruleStepListOf(rule, side, leaf) {
+  const said = leaf === undefined || leaf === null ? rule : logicLeafList(rule?.match)[leaf];
+  return said?.[stepKeyOf(side)] ?? [];
+}
+
 // the rule with the steps of a side as given: the same value with steps is a pipeline, a pipeline left with
 // no step (and a column of the source) the same value again
-function ruleWithSteps(rule, side, stepList) {
+function ruleWithSteps(rule, side, stepList, leaf) {
+  if (leaf !== undefined && leaf !== null) {
+    let at = -1;
+    return pipelineRuleOf(rule, logicMap(rule.match, (one) => { at += 1; return at === leaf ? { ...one, [stepKeyOf(side)]: stepList } : one; }));
+  }
   const next = { ...rule, compare: rule.compare === 'same' || !rule.compare ? 'pipeline' : rule.compare, [stepKeyOf(side)]: stepList };
   if (!next[stepKeyOf(side)].length) delete next[stepKeyOf(side)];
-  if (next.compare === 'pipeline' && next.source && !(next.stepList ?? []).length && !(next.targetStepList ?? []).length) {
+  if (next.compare === 'pipeline' && next.source && !next.match && !next.as && !next.test && !(next.stepList ?? []).length && !(next.targetStepList ?? []).length) {
     const { stepList: _s, targetStepList: _t, ...same } = next; // eslint-disable-line no-unused-vars
     return { ...same, compare: 'same' };
   }
@@ -97,38 +114,51 @@ function ruleWithSteps(rule, side, stepList) {
 }
 
 // a step put at a place among those of a side (index: where it goes; none: last)
-export function ruleStepAdd(rule, side, index, step) {
-  const list = [...(rule[stepKeyOf(side)] ?? [])];
+export function ruleStepAdd(rule, side, index, step, leaf) {
+  const list = [...ruleStepListOf(rule, side, leaf)];
   const at = index === undefined || index === null ? list.length : Math.max(0, Math.min(list.length, index));
   list.splice(at, 0, step);
-  return ruleWithSteps(rule, side, list);
+  return ruleWithSteps(rule, side, list, leaf);
 }
 
-export function ruleStepRemove(rule, side, index) {
-  return ruleWithSteps(rule, side, (rule[stepKeyOf(side)] ?? []).filter((_, at) => at !== index));
+export function ruleStepRemove(rule, side, index, leaf) {
+  return ruleWithSteps(rule, side, ruleStepListOf(rule, side, leaf).filter((_, at) => at !== index), leaf);
 }
 
 // a step one place earlier (delta -1) or later (1); '' when it can, else why not
-export function ruleStepMoveWhy(rule, side, index, delta, word = (text) => text) {
-  const list = rule?.[stepKeyOf(side)] ?? [];
+export function ruleStepMoveWhy(rule, side, index, delta, word = (text) => text, leaf) {
+  const list = ruleStepListOf(rule, side, leaf);
   if (index + delta < 0) return word('It is the first step already.');
   if (index + delta >= list.length) return word('It is the last step already.');
   return '';
 }
-export function ruleStepMove(rule, side, index, delta) {
-  const list = [...(rule[stepKeyOf(side)] ?? [])];
+export function ruleStepMove(rule, side, index, delta, leaf) {
+  const list = [...ruleStepListOf(rule, side, leaf)];
   if (index + delta < 0 || index + delta >= list.length) return rule;
   const [one] = list.splice(index, 1);
   list.splice(index + delta, 0, one);
-  return ruleWithSteps(rule, side, list);
+  return ruleWithSteps(rule, side, list, leaf);
 }
 
 // the type class of the value a step at a place of a side works on: that of its column, then what the steps
 // before make of it
-export function stepTypeClassAt(plan, action, rule, side, index) {
-  const logical = rule?.[side];
-  const type = (tableOf(plan, action, side)?.columnList ?? []).find((one) => one.logical === logical)?.type;
-  return (rule?.[stepKeyOf(side)] ?? []).slice(0, Math.max(0, index)).reduce((typeClass, step) => typeClassAfter(step, typeClass), typeClassOf(type));
+export const stepTypeClassAt = (plan, action, rule, side, index, leaf) => stepPlaceAt(plan, action, rule, side, index, leaf).typeClass;
+// the same, with the column the value still is there (a lookup a step may read the record of)
+export function stepPlaceAt(plan, action, rule, side, index, leaf) {
+  const said = leaf === undefined || leaf === null ? rule : logicLeafList(rule?.match)[leaf];
+  const column = (tableOf(plan, action, side)?.columnList ?? []).find((one) => one.logical === said?.[side]);
+  const walk = stepWalk(ruleStepListOf(rule, side, leaf).slice(0, Math.max(0, index)), column, (logical) => tableReferredOf(plan, action, side, logical));
+  return walk[walk.length - 1];
+}
+// a table a lookup of a side refers to, as the plan holds it
+export const tableReferredOf = (plan, action, side, logical) => plan.tableByParam?.[sideOf(action, side).param]?.[logical] ?? null;
+
+// a step as it is put there: one reading the record a lookup refers to starts from the name people know it by
+function stepNewOf(plan, action, rule, side, index, op, leaf) {
+  if (op !== 'lookup') return { op };
+  const { column } = stepPlaceAt(plan, action, rule, side, index, leaf);
+  const table = column?.targetList?.[0] ? tableReferredOf(plan, action, side, column.targetList[0]) : null;
+  return { op, column: table?.primaryName ?? '' };
 }
 
 // ---------- what keeps the draft from being saved
@@ -139,8 +169,7 @@ export function columnRuleProblem(rule) {
   if (!rule?.compare) return 'Choose how the column is compared.';
   const isCompared = rule.compare !== 'ignore';
   if ((isCompared || !rule.source) && !rule.target) return 'Choose the column of the target.';
-  if (rule.compare === 'pipeline' && [...(rule.stepList ?? []), ...(rule.targetStepList ?? [])].some((step) => stepProblem(step))) return 'A step lacks a value.';
-  if (rule.compare === 'pipeline' && !rule.source && !(rule.stepList ?? []).some((step) => step.op === 'const')) return 'A constant starts with its value: a step Constant.';
+  if (rule.compare === 'pipeline' && pipelineProblem(rule)) return pipelineProblem(rule);
   if (rule.compare === 'choice' && rule.choice?.by === 'map' && !rule.choice?.map?.from) return 'Choose the option set mapping.';
   if (isRecordLookup(rule) && (logicIsEmpty(rule.lookup?.match) || logicLeafList(rule.lookup.match).some((leaf) => !leaf.source || !leaf.target))) return 'Name both columns of every pair of the records referred to.';
   return '';
@@ -206,24 +235,37 @@ export function columnCommandListOf({ plan, action, segment, word = (text) => te
   const partAt = (target, editor) => (target?.kind === 'node' ? columnPartOf(draftRuleOf(editor), target.nodeId) : null);
   // which operator a step is: a search of those of etl_op.yaml, those for the value there first; the step
   // added opens its card, for its parameters
-  const stepAddState = (editor, side, index) => ({
+  const stepAddState = (editor, side, index, leaf) => ({
     id: 'op', label: word('An operator'), placeholder: word('What the value goes through'),
     search: (text) => {
-      const entryList = etlOpGroupList(stepTypeClassAt(plan, action, draftRuleOf(editor), side, index)).flatMap((group) => group.opList.map((one) => ({ id: one.id, label: word(one.label), icon: icon.step,
+      const entryList = etlOpGroupList(stepTypeClassAt(plan, action, draftRuleOf(editor), side, index, leaf), { isComparison: true }).flatMap((group) => group.opList.map((one) => ({ id: one.id, label: word(one.label), icon: icon.step,
         description: [word(group.label), word(one.does ?? '')].filter(Boolean).join(' · '), isFit: one.isFit })));
       return { entryList: [...entryList.filter((one) => one.isFit), ...entryList.filter((one) => !one.isFit)].filter(matchOf(text)) };
     },
     choose: (entry, api) => {
       const editorNow = api?.editor ?? editor;
-      draftRuleSet(editorNow, ruleStepAdd(draftRuleOf(editorNow), side, index, { op: entry.id }), `${side}:step:${index}`);
+      const rule = draftRuleOf(editorNow);
+      draftRuleSet(editorNow, ruleStepAdd(rule, side, index, stepNewOf(plan, action, rule, side, index, entry.id, leaf), leaf), stepIdOf(side, index, leaf));
     },
   });
   // ---- in the column: a step of either value, a mapping imported, the rule removed
   const stepAddList = SIDE_LIST.map((side) => ({
     id: `step-add-${side}`, label: word(side === 'source' ? 'A step of the source value…' : 'A step of the target value…'), icon: icon.add, targetKindList: ['canvas'], keywordList: ['step', 'operator', 'add'],
     description: word(side === 'source' ? 'The value of the source goes through it, after its other steps' : 'The value of the target goes through it before the two are held together'),
-    reasonGet: (target, editor) => ruleStepWhy(draftRuleOf(editor), side, word),
+    reasonGet: (target, editor) => (draftRuleOf(editor)?.match ? word('It has several comparisons: right-click the column or the step of the one meant.') : ruleStepWhy(draftRuleOf(editor), side, word)),
     start: ({ editor }) => stepAddState(editor, side, (draftRuleOf(editor)?.[stepKeyOf(side)] ?? []).length),
+  }));
+  // another comparison, joined to those there: both to hold, or any of them
+  const comparisonAddList = [['and', 'Another comparison, both to hold (AND)'], ['or', 'Another comparison, either enough (OR)']].map(([op, label]) => ({
+    id: `comparison-add-${op}`, label: word(label), icon: icon.add, targetKindList: ['canvas'], keywordList: ['comparison', 'condition', op],
+    description: word('A comparison of its own, of two columns and their steps, joined to what is there'),
+    reasonGet: (target, editor) => (draftRuleOf(editor)?.source || draftRuleOf(editor)?.match ? ruleStepWhy(draftRuleOf(editor), 'target', word) : word('A constant is one comparison.')),
+    start: ({ editor }) => {
+      const rule = draftRuleOf(editor);
+      const tree = pipelineTreeOf(rule);
+      const more = { source: rule.source, target: rule.target };
+      draftRuleSet(editor, pipelineRuleOf(rule, tree.op === op ? { ...tree, itemList: [...tree.itemList, more] } : { op, itemList: [tree, more] }), COLUMN_WAY_ID);
+    },
   }));
   const importEntry = {
     id: 'map-import', label: word('Import an option set mapping…'), icon: icon.import, targetKindList: ['canvas', 'node'], keywordList: ['mapping', 'option set', 'import'],
@@ -280,17 +322,17 @@ export function columnCommandListOf({ plan, action, segment, word = (text) => te
     },
   });
   const moveRun = (delta) => (rule, part, editor) => {
-    if (ruleStepMoveWhy(rule, part.side, part.index, delta, word)) return undefined;
-    draftRuleSet(editor, ruleStepMove(rule, part.side, part.index, delta), `${part.side}:step:${part.index + delta}`);
+    if (ruleStepMoveWhy(rule, part.side, part.index, delta, word, part.leaf)) return undefined;
+    draftRuleSet(editor, ruleStepMove(rule, part.side, part.index, delta, part.leaf), stepIdOf(part.side, part.index + delta, part.leaf));
     return undefined;
   };
-  const moveWhy = (delta) => (rule, part) => ruleStepMoveWhy(rule, part.side, part.index, delta, word);
+  const moveWhy = (delta) => (rule, part) => ruleStepMoveWhy(rule, part.side, part.index, delta, word, part.leaf);
   const stepList = [
     stepEntry('step-earlier', 'Earlier', 'One place up: the value goes through it before the step above', moveRun(-1), { icon: icon.up, whyOf: moveWhy(-1) }),
     stepEntry('step-later', 'Later', 'One place down: the value goes through it after the step under it', moveRun(1), { icon: icon.down, whyOf: moveWhy(1) }),
-    stepEntry('step-before', 'A step before it…', 'An operator the value goes through before this one', (rule, part, editor) => stepAddState(editor, part.side, part.index), { icon: icon.add }),
-    stepEntry('step-after', 'A step after it…', 'An operator the value goes through after this one', (rule, part, editor) => stepAddState(editor, part.side, part.index + 1), { icon: icon.add }),
-    stepEntry('step-remove', 'Remove the step', 'The value no longer goes through it', (rule, part, editor) => { draftRuleSet(editor, ruleStepRemove(rule, part.side, part.index)); }, { icon: icon.remove, kind: 'danger' }),
+    stepEntry('step-before', 'A step before it…', 'An operator the value goes through before this one', (rule, part, editor) => stepAddState(editor, part.side, part.index, part.leaf), { icon: icon.add }),
+    stepEntry('step-after', 'A step after it…', 'An operator the value goes through after this one', (rule, part, editor) => stepAddState(editor, part.side, part.index + 1, part.leaf), { icon: icon.add }),
+    stepEntry('step-remove', 'Remove the step', 'The value no longer goes through it', (rule, part, editor) => { draftRuleSet(editor, ruleStepRemove(rule, part.side, part.index, part.leaf)); }, { icon: icon.remove, kind: 'danger' }),
   ];
   // ---- on a column: a step its value goes through first
   const columnStep = {
@@ -299,10 +341,10 @@ export function columnCommandListOf({ plan, action, segment, word = (text) => te
     reasonGet: (target, editor) => ruleStepWhy(draftRuleOf(editor), partAt(target, editor)?.side, word),
     start: ({ editor }) => {
       const part = columnPartOf(draftRuleOf(editor), nodeIdAsked(editor));
-      return part?.kind === 'column' && !ruleStepWhy(draftRuleOf(editor), part.side, word) ? stepAddState(editor, part.side, 0) : undefined;
+      return part?.kind === 'column' && !ruleStepWhy(draftRuleOf(editor), part.side, word) ? stepAddState(editor, part.side, 0, part.leaf) : undefined;
     },
   };
-  return [...stepAddList, importEntry, ...stepList, columnStep, removeEntry];
+  return [...stepAddList, ...comparisonAddList, importEntry, ...stepList, columnStep, removeEntry];
 }
 
 // the words of the panel of a right-click (createWordsGet of the edit): what it is about
@@ -312,12 +354,13 @@ export function columnPanelWordsOf(target, editor, { plan, action, word = (text)
   const rule = draftRuleOf(editor);
   const part = columnPartOf(rule, target.nodeId);
   if (part?.kind === 'step') {
-    const step = (rule?.[stepKeyOf(part.side)] ?? [])[part.index];
+    const step = ruleStepListOf(rule, part.side, part.leaf)[part.index];
     return { heading: step ? stepText(step, word) : word('A step'), placeholder };
   }
   if (part?.kind === 'column') {
-    const column = (tableOf(plan, action, part.side)?.columnList ?? []).find((one) => one.logical === rule?.[part.side]);
-    return { heading: column?.name || rule?.[part.side] || word('Column'), placeholder };
+    const logical = (part.leaf === undefined ? rule : logicLeafList(rule?.match)[part.leaf])?.[part.side];
+    const column = (tableOf(plan, action, part.side)?.columnList ?? []).find((one) => one.logical === logical);
+    return { heading: column?.name || logical || word('Column'), placeholder };
   }
   return { heading: word('In this column'), placeholder };
 }

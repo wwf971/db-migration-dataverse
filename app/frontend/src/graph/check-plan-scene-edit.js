@@ -37,7 +37,8 @@ import { labelBandWidthOf } from '@react-doc/package/cloud-dev-vis/comp-mdx/card
 import { powerPlatformNodeRegistry } from '@react-doc/package/cloud-dev-vis/comp-mdx/power-platform/power-platform-node-registry.js';
 import { SWITCH_TITLE_EDIT_ID } from '@react-doc/package/cloud-dev-vis/comp-mdx/card-diagram-switch/SwitchData.js';
 import { stepListIsAbandoned, stepListText } from '../etl/etl-op.js';
-import { logicText } from '@wwf971/react-comp-misc/mui/logic-expr.js';
+import { LOGIC_WORD, logicLeafList, logicText } from '@wwf971/react-comp-misc/mui/logic-expr.js';
+import { leafText, pipelineIsPlain, pipelineTreeOf } from '../view/check-pipeline.js';
 
 export const SCENE_DEFAULTS = { connection: { renderer: { type: 'smoothstep' }, markerEnd: 'none' } };
 export const SETTINGS_ID = 'settings';
@@ -168,6 +169,12 @@ export function compareShortOf(column, word = (text) => text) {
       return shorten(word('via {name}', { name: isOwn ? word('its own map') : column.choice.name ?? column.choice.map?.key ?? '' }));
     }
     return word('same option value');
+  }
+  // more than one value held against another of its kind: its comparison in words, or how many there are
+  if (!pipelineIsPlain(column)) {
+    const tree = pipelineTreeOf(column);
+    const count = logicLeafList(tree).length;
+    return count > 1 ? word('{count} comparisons, {joined}', { count, joined: word(LOGIC_WORD[tree.op]) }) : shorten(leafText({ ...tree, sourceName: tree.sourceName || column.sourceName, targetName: tree.targetName || column.targetName }, word), 40);
   }
   const source = stepListText(column.stepList, word);
   const target = stepListText(column.targetStepList, word);

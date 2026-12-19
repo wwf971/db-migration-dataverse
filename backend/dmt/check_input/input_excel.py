@@ -91,6 +91,9 @@ WORD_JA = {
         '※ 移行元の条件で外れた行・移行先の条件で外れた行は、比べないで数える。移行先に行がなければ、条件によらず欠落',
     '※ A row count compares no column': '※ 件数比較は列を比べない', '※ No column is compared yet': '※ 比べる列はまだない', '(none)': '（なし）',
     'The same value': '同じ値', 'Through steps': '変換して比べる', 'The same record': '同じレコード', 'Option set': '選択肢', 'Not compared (abandoned)': '比べない（廃棄）',
+    'Judged the same when': '一致とする条件', 'Tested as': '判定方法', 'Values read': '値の読み取り方', 'is the same as': '＝', 'contains': 'が次を含む：', 'is contained in': 'が次に含まれる：',
+    'as texts': 'テキストとして', 'as numbers': '数値として', 'as moments': '日時として', 'as yes or no': 'はい／いいえとして', 'as ids': 'ID として',
+    'The record it refers to: {column}': '参照先レコードの {column}', 'The record it refers to ({table}): {column}': '参照先レコード（{table}）の {column}', 'The label of the option': '選択肢のラベル',
     'Step {number}': '変換 {number}', 'Target step {number}': '移行先の変換 {number}', 'Lookup': 'ルックアップ', 'ID and name': 'ID と名前', 'Columns of the records referred to': '参照先の列',
     'Tables referred to': '参照先のテーブル', 'Label': 'ラベル', '(a mapping of this column alone)': '（この列だけの対応）', '  Pair {number}': '　対応 {number}',
     ' and ': ' かつ ', ' or ': ' または ', 'not ({item})': '（{item}）ではない',
@@ -244,9 +247,18 @@ def column_text(action: dict, side: str, logical: Optional[str], word: Callable[
     return name_logical_text(found.get('name') or '', logical, word), type_text(found.get('type'), word)
 
 
+# how two values are held together, what they are read as first
+TEST_LABEL = {'same': 'is the same as', 'contains': 'contains', 'contained': 'is contained in'}
+AS_LABEL = {'text': 'as texts', 'number': 'as numbers', 'time': 'as moments', 'boolean': 'as yes or no', 'id': 'as ids'}
+
+
 def step_text(step: dict, word: Callable[..., str]) -> str:
     """a step of a pipeline in words, with what it was given"""
     op = step.get('op')
+    if op == 'lookup':
+        return word('The record it refers to ({table}): {column}', table=step['table'], column=step.get('column') or '') if step.get('table') else word('The record it refers to: {column}', column=step.get('column') or '')
+    if op == 'option-label':
+        return word('The label of the option')
     if op == 'trim':
         return word('Trim spaces')
     if op == 'collapse-space':
@@ -442,13 +454,43 @@ def rows_read_word(action: dict, word: Callable[..., str], is_counted: bool = Fa
     return word('Narrowed by conditions' if action.get('filter') or action.get('targetFilter') else 'Every row')
 
 
+def _joined_text(node: dict, leaf_text: Callable[[dict], str], word: Callable[..., str], is_top: bool = True) -> str:
+    """comparisons joined by AND, OR and NOT, each as leaf_text says it"""
+    if node.get('op') not in LOGIC_OP_LIST:
+        return leaf_text(node)
+    part_list = [_joined_text(item, leaf_text, word, node['op'] == 'not') for item in node.get('itemList') or []]
+    if node['op'] == 'not':
+        return word('not ({item})', item=word(', ').join(part_list))
+    text = word(' and ' if node['op'] == 'and' else ' or ').join(part_list)
+    return text if is_top or len(part_list) < 2 else f'（{text}）'
+
+
+def _comparison_setting_list(said: dict, word: Callable[..., str]) -> List[Tuple[str, str]]:
+    """the steps of each side of one comparison, how its two values are held together when it is not as the same value"""
+    out = [(word('Step {number}', number=index + 1), step_text(step, word)) for index, step in enumerate(said.get('stepList') or [])]
+    out += [(word('Target step {number}', number=index + 1), step_text(step, word)) for index, step in enumerate(said.get('targetStepList') or [])]
+    if said.get('test'):
+        out.append((word('Tested as'), word(TEST_LABEL[said['test']])))
+    if said.get('as'):
+        out.append((word('Values read'), word(AS_LABEL[said['as']])))
+    return out
+
+
 def rule_setting_list(rule: dict, map_name_of: Callable[[dict], str], word: Callable[..., str]) -> List[Tuple[str, str]]:
     """what a rule's way of comparing was given, a line each: [(setting, its value)]"""
     compare = rule.get('compare')
     out: List[Tuple[str, str]] = []
     if compare == 'pipeline':
-        out += [(word('Step {number}', number=index + 1), step_text(step, word)) for index, step in enumerate(rule.get('stepList') or [])]
-        out += [(word('Target step {number}', number=index + 1), step_text(step, word)) for index, step in enumerate(rule.get('targetStepList') or [])]
+        if rule.get('match'):
+            # several comparisons: how they are joined, then each with its columns and its steps
+            leaf_list = match_leaf_list(rule['match'])
+            number_by = {id(leaf): index for index, leaf in enumerate(leaf_list, 1)}
+            out.append((word('Judged the same when'), _joined_text(rule['match'], lambda leaf: f'({number_by[id(leaf)]})', word)))
+            for index, leaf in enumerate(leaf_list, 1):
+                out.append((f'({index})', f'{leaf.get("source") or "—"} {word(TEST_LABEL[leaf.get("test") or "same"])} {leaf.get("target") or "—"}'))
+                out += _comparison_setting_list(leaf, word)
+        else:
+            out += _comparison_setting_list(rule, word)
     if compare == 'lookup':
         lookup = rule.get('lookup') or {}
         by = lookup.get('by') or 'id'

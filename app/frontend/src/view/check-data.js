@@ -2,9 +2,11 @@
 // the ways a column is compared and the outcomes of a row with their words and tones, a rule and a
 // key in words, the state of an execution, its batches as blocks. Pure: the views (CheckPlan.jsx,
 // CheckExec.jsx, CheckPlanDialog.jsx) and the tests use it alike.
+import { diffWhyText, pipelineIsPlain, pipelineText, testText } from './check-pipeline.js';
 import { ETL_OP_BY, filterEditEnd, filterText, stepListIsAbandoned, stepListText } from '../etl/etl-op.js';
 import { wordListOf } from '@wwf971/react-comp-misc/mui/name-match.js';
 import { logicText } from '@wwf971/react-comp-misc/mui/logic-expr.js';
+import { visibleWhitespace } from '../shared/visible-whitespace.js';
 
 export const CHECK_ROOT = '/check';
 export const ACTION_KIND_LIST = ['row-compare', 'row-count'];
@@ -87,6 +89,8 @@ export function ruleText(rule, word = (text) => text, choiceMapName = () => '') 
   if (compare === 'same') return word('The same value');
   if (compare === 'pipeline') {
     if (stepListIsAbandoned(rule.stepList)) return word('Not compared');
+    // values of two types, records referred to, several comparisons: the expression in words
+    if (!pipelineIsPlain(rule)) return pipelineText(rule, word);
     const source = stepListText(rule.stepList, word) || word('The same value');
     return rule.targetStepList?.length ? `${source}  ＝  ${stepListText(rule.targetStepList, word)} (${word('target')})` : source;
   }
@@ -242,7 +246,7 @@ export function planRunWhy(plan, word = (text, param) => (param ? text.replace(/
   // left out: what they need is not found as expected (doc/chk_impl.md#dependencies)
   else if (!errorList.length && actionList.some((one) => one.leftOutWhy)) {
     out.push(word('No action can run: what they need is not found as expected. See What it depends on.'));
-    out.push(`・${actionList.find((one) => one.leftOutWhy).leftOutWhy}`);
+    out.push(`・${actionBlockedText(plan, actionList.find((one) => one.leftOutWhy), word)}`);
   }
   if (errorList.length) {
     out.push(word('{count} errors keep it from running:', { count: errorList.length }));
@@ -390,13 +394,18 @@ export function checkBlockMap(actionList, word = (text) => text, workerList = []
   }];
 }
 
-// what differs in a row, one line per column: [{ column, text }]
+// what differs in a row, one line per column: { column, source, target (each what it was → what it came to), why (the kind
+// of the difference, said alike for every way of comparing), testList? (of several comparisons: each, held or not) }
 export function diffLineList(diff, word = (text) => text) {
   return (diff ?? []).map((one) => {
-    const shown = (value) => (value === null || value === undefined || value === '' ? '–' : String(value));
-    const source = one.expected !== undefined ? `${shown(one.source)} → ${shown(one.expected)}` : shown(one.source);
-    const target = one.actual !== undefined ? `${shown(one.target)} → ${shown(one.actual)}` : shown(one.target);
-    return { column: one.part === 'name' ? `${one.column} (${word('name')})` : one.column, source, target };
+    const shown = (value) => (value === null || value === undefined || value === '' ? '–' : visibleWhitespace(String(value)));
+    // of several comparisons, what each came to is said with it, under the two values
+    const isEach = Boolean(one.testList?.length);
+    const source = one.expected !== undefined && !isEach ? `${shown(one.source)} → ${shown(one.expected)}` : shown(one.source);
+    const target = one.actual !== undefined && !isEach ? `${shown(one.target)} → ${shown(one.actual)}` : shown(one.target);
+    const testList = (one.testList ?? []).map((test) => ({ text: testText(test.test, test.sourceText || word('constant'), test.targetText, word), isSame: test.isSame,
+      detail: test.isSame === null || test.isSame === undefined ? test.reason ?? '' : `${shown(test.expected)} / ${shown(test.actual)}`, why: test.isSame === false ? diffWhyText(test, word) : '' }));
+    return { column: one.part === 'name' ? `${one.column} (${word('name')})` : one.column, source, target, why: diffWhyText(one, word), ...(testList.length ? { testList } : {}) };
   });
 }
 
@@ -616,6 +625,17 @@ export function dependFixListOf(one, kind = 'check-plan') {
   }
 }
 
+// why an action cannot run, in the words of the app: what it needs that is not there (its tables' parameters first, then
+// what it names itself); the backend's own words when the plan says nothing of it
+export function actionBlockedText(plan, action, word) {
+  if (!action?.leftOutWhy) return '';
+  const say = wordOf(word);
+  const paramSet = new Set(['source', 'target'].map((side) => sideOf(action, side).param));
+  const found = (plan?.dependList ?? []).filter((one) => (one.effect === 'run' && paramSet.has(one.param)) || (one.actionList ?? []).some((each) => each.id === action.id && (each.effect ?? one.effect) === 'action'));
+  if (!found.length) return action.leftOutWhy;
+  return found.map((one) => `${one.effect === 'run' ? paramShown(one.param, word) : dependWhatOf(one)}: ${say(DEPEND_KIND_LABEL[one.kind] ?? one.kind)}`).join(say(', '));
+}
+
 // the side a dependency is met on, when every action meets it on one side ('' when on both or none)
 export const dependSideOf = (one) => ((one.sideList ?? []).length === 1 ? one.sideList[0] : '');
 
@@ -703,4 +723,92 @@ export function reportHeldWhy(report, part, word) {
   if (part === 'plan') return report?.hasPlan ? '' : say('The file was written without the plan: export the report again with it, from the execution.');
   if (part === 'exec') return report?.hasExec ? '' : say('The file was written without the execution: export the report again with it, from the execution.');
   return '';
+}
+
+// ---------- a plan made of other plans (CheckPlanCompose.jsx; check/plan/compose/source)
+
+// the plans as the tree actions are chosen from: a plan a folder, its actions under it in their order. An action is
+// found by its name and by its two tables (tableText, said after the name of one called otherwise)
+export function composeItemListOf(planList) {
+  return (planList ?? []).flatMap((plan) => [
+    { id: `plan:${plan.id}`, parentId: null, isFolder: true, name: plan.name, partition: plan.partition, isExample: plan.isExample, count: plan.actionList.length },
+    ...plan.actionList.map((one) => ({ id: `action:${plan.id}:${one.id}`, parentId: `plan:${plan.id}`, name: one.name, plan: plan.id, action: one.id, partition: plan.partition, kind: one.kind,
+      isDisabled: one.isDisabled, isNamed: one.isNamed, tableText: `${one.source.name || one.source.logical} → ${one.target.name || one.target.logical}` })),
+  ]);
+}
+
+// what was chosen, as the api takes it
+export const composeActionListOf = (chosenList) => chosenList.map((one) => {
+  const [, plan, ...rest] = one.id.split(':');
+  return { plan, action: rest.join(':'), ...(one.name ? { name: one.name } : {}) };
+});
+
+// why an action of one data folder cannot be joined with those chosen of another ('' when it can): an example
+// instance relates to nothing outside it (doc/dmt_core.md#example-data-is-isolated)
+export function composeFolderWhy(partition, folder, word) {
+  const isExample = (one) => String(one ?? '').startsWith('example/');
+  if (!folder || partition === folder || (!isExample(partition) && !isExample(folder))) return '';
+  return wordOf(word)('Example data is kept apart: the actions of an example are joined only with those of the same example.');
+}
+
+// ---------- a folder for the execution tool (CheckRunFolder.jsx; check/run-folder/preview)
+
+export const throughKeyOf = (one) => `${one.kind}:${one.id}`;
+
+// why the tool cannot use a connection or a pool, in words: of a pool, the connection it is about named before it
+export function throughWhyText(one, word) {
+  const say = wordOf(word);
+  const bad = one?.kind === 'pool' ? one.connectionList.find((each) => each.why) : null;
+  return bad ? `${bad.name}: ${say(bad.why)}` : one?.why ? say(one.why) : '';
+}
+
+// a connection or a pool by its name, as the field shows the one chosen: what keeps the tool from using it is under it
+export const throughNameText = (one, word) => (one.kind === 'pool' ? wordOf(word)('the pool {name}: {count} connections', { name: one.name, count: one.connectionList.length }) : wordOf(word)('the connection {name}', { name: one.name }));
+
+// the connections and pools a side may be reached through, as a select shows them: those of its database first; one the
+// tool cannot use greyed, saying why
+export function runFolderThroughOptionList(throughList, word) {
+  const say = wordOf(word);
+  return (throughList ?? []).map((one) => ({
+    value: throughKeyOf(one), disabled: Boolean(one.why),
+    label: [throughNameText(one, word), one.isOther ? say('of another database') : '', throughWhyText(one, word)].filter(Boolean).join(' · '),
+  }));
+}
+
+// what a side is to be reached through as chosen: ready when there is one and the tool can use it
+export const isThroughUsable = (side, value) => { const one = side.throughList.find((each) => throughKeyOf(each) === value); return Boolean(one && !one.why); };
+
+// the sign-ins of the connections chosen: how many are kept here (and may go with them), which are typed in the tool
+// whatever is chosen (lackList), which are when none goes with them (askedList). An account of both sides is said once
+export function runFolderSecretOf(sideList, throughBy) {
+  const by = new Map();
+  for (const side of sideList ?? []) {
+    for (const one of side.throughList.find((each) => throughKeyOf(each) === throughBy[side.side])?.connectionList ?? []) by.set(one.id, one);
+  }
+  const askedList = [...by.values()].filter((one) => one.secret !== 'none');
+  return { keptCount: askedList.filter((one) => one.secret === 'kept').length, lackList: askedList.filter((one) => one.secret !== 'kept'), askedList };
+}
+
+// ---------- a plan read as a document (CheckPlanDocument.jsx)
+
+// the pairs of tables a plan checks, from its actions: [{ key, source, target, actionList: [{ id, number, name, kind,
+// isDisabled }] }], a pair once however many actions check it, in the order the actions run. A side: { param,
+// table (its logical name), name }. A table is one whatever version of it an action reads
+export function tablePairListOf(plan) {
+  const by = new Map();
+  (plan?.actionList ?? []).forEach((action, index) => {
+    const [source, target] = ['source', 'target'].map((side) => { const one = sideOf(action, side); return { param: one.param, table: one.table, name: one.name || one.table || '?' }; });
+    const key = JSON.stringify([source.param, source.table, target.param, target.table]);
+    if (!by.has(key)) by.set(key, { key, source, target, actionList: [] });
+    by.get(key).actionList.push({ id: action.id, number: index + 1, name: action.name || '', kind: action.kind ?? 'row-compare', isDisabled: Boolean(action.isDisabled) });
+  });
+  return [...by.values()];
+}
+
+// the files a folder for the execution tool will hold, with what each is, for whoever confirms it: [{ file, kind: config |
+// plan | connection, side?, name?, url?, user?, secret? }], as check/run-folder/write names them
+export function runFolderFileListOf(sideList, throughBy) {
+  const connectionList = (sideList ?? []).flatMap((side) => (side.throughList.find((one) => throughKeyOf(one) === throughBy[side.side])?.connectionList ?? [])
+    .map((one, index) => ({ file: `connection/${side.side}-${index + 1}.yaml`, kind: 'connection', side: side.side, name: one.name, url: one.url, user: one.user, secret: one.secret })));
+  return [{ file: 'config.yaml', kind: 'config' }, { file: 'check-plan.zip', kind: 'plan' }, ...connectionList];
 }

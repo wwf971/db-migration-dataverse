@@ -55,7 +55,6 @@ export const CheckRuleCard = observer(function CheckRuleCard({ plan, action, col
   const line = editStore.connectionGet(connectionId);
   const cell = (editStore.nodeGet(SOURCE_ID)?.data?.columns ?? []).find((one) => one.id === columnId);
   const at = line ? lineColumnOf(line) : null;
-  const [isTargetStepShown, setIsTargetStepShown] = useState(() => Boolean(line?.data?.rule?.targetStepList?.length));
   // a way of comparing chosen while the target has no column of the same name: held here until one is chosen
   const [pending, setPending] = useState(null);
   if (!detail) return <Typography variant="body2" color="text.secondary" sx={{ p: 1.5 }}>{t('Reading…')}</Typography>;
@@ -76,7 +75,7 @@ export const CheckRuleCard = observer(function CheckRuleCard({ plan, action, col
   const sourceColumn = (detail.table.source?.columnList ?? []).find((one) => one.logical === columnId) ?? null;
   const isAbandonDrawn = Boolean(editStore.nodeGet(ABANDON_ID));
   const ruleSet = (next, { isTyped = false } = {}) => {
-    const written = ruleClean({ ...next, source: columnId }, { isTargetStepShown });
+    const written = ruleClean({ ...next, source: columnId });
     if (written.compare && written.compare !== 'ignore' && !written.target) { setPending({ ...next, source: columnId }); return; }
     setPending(null);
     editor.change(() => {
@@ -92,8 +91,7 @@ export const CheckRuleCard = observer(function CheckRuleCard({ plan, action, col
         {`${detail.table.source?.logical ?? sideOf(action, 'source').table}.${columnId}`}{target ? ` → ${detail.table.target?.logical ?? sideOf(action, 'target').table}.${target}` : isAbandonId(at.end) ? ` → ${t('Not compared')}` : ''}
       </Typography>
       {pending && <Alert severity="info" sx={{ py: 0 }}>{t('Choose the column of the target it is held against: the line is drawn to it.')}</Alert>}
-      <RuleFields plan={plan} detail={detail} row={{ rule, sourceColumn, isImplicit: way === WAY_NONE }} rule={rule} onRuleChange={ruleSet} isCompact
-        isTargetStepShown={isTargetStepShown} onTargetStepShow={() => setIsTargetStepShown(true)} />
+      <RuleFields plan={plan} detail={detail} row={{ rule, sourceColumn, isImplicit: way === WAY_NONE }} rule={rule} onRuleChange={ruleSet} isCompact />
       {!isAbandonDrawn && rule.compare !== 'ignore' && <Typography variant="caption" color="text.secondary">{t('Not compared takes the line away here: the view And what is not draws it to 廃棄.')}</Typography>}
       <Box>
         <Button size="small" color="error" startIcon={<LinkOffOutlined />} onClick={lineRemove}>{t('Take the line away')}</Button>
@@ -120,14 +118,13 @@ export const ColumnPartCard = observer(function ColumnPartCard({ plan, action, s
   const editStore = editor.store;
   const rule = editStore.nodeGet(COLUMN_WAY_ID)?.data?.rule ?? null;
   const part = columnPartOf(rule, nodeId) ?? partGiven;
-  const [isTargetStepShown, setIsTargetStepShown] = useState(() => Boolean(rule?.targetStepList?.length) || part?.side === 'target');
   if (!detail) return <Typography variant="body2" color="text.secondary" sx={{ p: 1.5 }}>{t('Reading…')}</Typography>;
   if (detail.error) return <Alert severity="error" sx={{ m: 1.5 }}>{detail.error}</Alert>;
   if (!rule || !part) return <Typography variant="body2" color="text.secondary" sx={{ p: 1.5 }}>{t('It is not there any more.')}</Typography>;
   const partList = columnPartFieldListOf(part) ?? [];
   const sourceColumn = (detail.table.source?.columnList ?? []).find((one) => one.logical === rule.source) ?? null;
   const ruleSet = (next, { isTyped = false } = {}) => {
-    const written = ruleClean({ ...next, ...(rule.source ? { source: rule.source } : {}) }, { isTargetStepShown: true });
+    const written = ruleClean({ ...next, ...(rule.source ? { source: rule.source } : {}) });
     editor.change(() => editStore.nodeDataSet(COLUMN_WAY_ID, ['rule'], written, { groupKey: isTyped ? `column-rule:${segment}` : null }));
   };
   // a mapping of a migration plan: copied into the plan when the scene is saved, or followed where it is
@@ -143,7 +140,7 @@ export const ColumnPartCard = observer(function ColumnPartCard({ plan, action, s
       </Typography>
       {problem && <Alert severity="info" sx={{ py: 0 }}>{t('Not complete yet: {what}', { what: t(problem) })}</Alert>}
       <RuleFields plan={plan} detail={detail} row={{ rule, sourceColumn, isConst: !rule.source, isImplicit: !rule.compare }} rule={rule} onRuleChange={ruleSet} isCompact
-        isTargetStepShown={isTargetStepShown} onTargetStepShow={() => setIsTargetStepShown(true)} partList={partList} stepMark={part.kind === 'step' ? { side: part.side, index: part.index } : null} />
+        partList={partList} stepOnly={part.kind === 'step' || part.kind === 'column' ? { side: part.side, index: part.index, leaf: part.leaf } : null} />
       {isMapOfMigPlan && (
         <Box>
           <FormControlLabel control={<Switch size="small" checked={map.importAs !== undefined} onChange={(event) => importSet(event.target.checked ? '' : undefined)} />}

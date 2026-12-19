@@ -10,6 +10,8 @@
 // with its row), several (ambiguous: each judged against it, said under its id), none (missing: its place
 // said empty, dashed). A cell: a value that differs, red, what it became after its steps under it; a value a
 // step refused, or a record not there, amber; ＝ where it is known the same; nothing where nothing is known.
+import { visibleWhitespace } from '../shared/visible-whitespace.js';
+import { diffWhyText } from './check-pipeline.js';
 import { NOT_JUDGED_CAUSE_LABEL, OUTCOME_COLOR, OUTCOME_SHORT } from './check-data.js';
 
 const KEY_WIDTH = 130;
@@ -18,7 +20,7 @@ const COLUMN_WIDTH = 150;
 export function sidesValueText(value, word) {
   if (value === null || value === undefined || value === '') return word('(empty)');
   if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
+  return visibleWhitespace(String(value));
 }
 
 function cellOf(cell, word) {
@@ -31,7 +33,8 @@ function cellOf(cell, word) {
       return { text: '＝', isDim: true, title: word('The same as the other side') };
     case 'differ': {
       const sub = cell.after !== undefined ? `→ ${shown(cell.after)}` : cell.part === 'name' ? word('Its name') : cell.part === 'record' ? word('The record it refers to') : undefined;
-      return { text: shown(cell.value), sub, tone: 'error' };
+      // the kind of the difference, whichever way the column is compared: under the pointer
+      return { text: shown(cell.value), sub, tone: 'error', ...(cell.why ? { title: [shown(cell.value), sub, diffWhyText(cell, word)].filter(Boolean).join('\n') } : {}) };
     }
     case 'refused':
       return { text: shown(cell.value), sub: cell.step ? word('Refused by step {index}: {op}', { index: (cell.step.index ?? 0) + 1, op: cell.step.name || cell.step.op || '' }) : word('A step refused it'), tone: 'warning' };

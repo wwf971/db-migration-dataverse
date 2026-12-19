@@ -25,12 +25,15 @@ typeClassList:
 #   does        one sentence: what it does to the value
 #   example     { in, out } of the usual case, for the document and the tests
 #   isOffered   false: never chosen by hand in a step editor (written by the tool, or an older form)
+#   isComparison  true: of a comparison of a check alone (doc/chk_impl_pipeline.md), which reads the records and
+#               the option sets it needs; refused and not offered anywhere else
 groupList:
   - { id: text, label: Text }
   - { id: number, label: Number }
   - { id: time, label: Date and time }
   - { id: value, label: Any value }
   - { id: check, label: Refuse a value }
+  - { id: refer, label: What the value stands for }
   - { id: map, label: Map values }
   - { id: sink, label: Carry nothing over }
   - { id: note, label: Note }
@@ -185,6 +188,22 @@ opList:
     label: Refuse an empty value
     group: check
     does: no value is refused (the row fails, with the reason)
+
+  - id: lookup
+    label: A column of its record
+    group: refer
+    typeList: [id]
+    isComparison: true
+    paramList:
+      - { key: column, label: Column, type: text, isRequired: true }
+      - { key: table, label: Table it refers to, type: text }
+    does: 'what the record the lookup refers to holds in that column; of another lookup, one more such step goes on to its record'
+  - id: option-label
+    label: The label of the option
+    group: refer
+    typeList: [choice]
+    isComparison: true
+    does: 'the label of an option instead of its value, as its option set was read'
 
   - id: map
     label: Map values

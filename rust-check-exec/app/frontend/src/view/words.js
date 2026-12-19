@@ -97,7 +97,7 @@ const OP_LABEL = {
   trim: 'Trim spaces', 'collapse-space': 'Collapse spaces', lower: 'Lower case', upper: 'Upper case', 'half-width': 'Full-width to half-width', 'full-width': 'Half-width to full-width',
   nfkc: 'Unify compatible characters', digits: 'Digits only', replace: 'Replace', truncate: 'Cut to a length', format: 'Format', upn: 'DOMAIN\\user as user@domain', round: 'Round',
   'date-only': 'Date only', string: 'As text', number: 'As a number', integer: 'As a whole number', 'null-if-empty': 'Empty as nothing', default: 'A value when empty', const: 'Always a value',
-  'check-length': 'Refuse a longer text', 'check-required': 'Refuse an empty value', map: 'Map values',
+  'check-length': 'Refuse a longer text', 'check-required': 'Refuse an empty value', map: 'Map values', lookup: 'A column of its record', 'option-label': 'The label of the option',
 };
 
 const valueShown = (value) => (value === null || value === undefined ? '–' : typeof value === 'object' ? JSON.stringify(value) : String(value));

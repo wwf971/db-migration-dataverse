@@ -71,7 +71,7 @@ import { actionListFind, filterPresetAdd, filterPresetListOf, filterShownOf, ide
 import { typeLabelOf } from './mig-map-scenes.js';
 import { BOARD_LINE, blockBoardBuild } from './block-board.js';
 import { COLUMN_WAY_ID, columnDraftReact, columnRuleListOf, columnRuleOf, columnRuleOfDraft, columnSceneBuild, columnSegmentOf, ruleIsSame } from './check-column-scene.js';
-import { columnCommandListOf, columnDraftRead, columnDraftRuleOf, columnPanelWordsOf, columnPartOf, columnRuleImport, columnRuleProblem, stepKeyOf } from './check-column-edit.js';
+import { columnCommandListOf, columnDraftRead, columnDraftRuleOf, columnPanelWordsOf, columnPartOf, columnRuleImport, columnRuleProblem, ruleStepListOf } from './check-column-edit.js';
 import { identifyTreeOf, rowsSceneBuild, rowsSegmentListOf, rowsSegmentOf } from './check-rows-scene.js';
 import {
   ABANDON_HANDLE, ABANDON_ID, abandonIdOf, abandonNodeOf, abandonStackOf, actionLegendOf, CONST_COLOR, FILTER_COLOR, FILTER_ID, FILTER_LINE_STYLE, FILTER_TARGET_ID, IDENTIFY_AND_ID, IDENTIFY_COLOR, IDENTIFY_ID, IDENTIFY_LINE_STYLE, LABEL_ID_LIST, LEGEND_KEY, LINE_LABEL_POSITION, PAIR_COLOR,
@@ -142,7 +142,8 @@ const levelToneOf = (problemList) => ((problemList ?? []).some((one) => one.leve
 
 // ---------- the plan: a block board
 
-// isReadOnly: drawn for reading alone (a version, a frozen plan): no dashed row making something
+// isReadOnly: drawn for reading alone (a version, a frozen plan): no dashed row making something, nor how the plan
+// stands today (a parameter bound to nothing, an action that cannot run)
 function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
   const paramList = plan.paramList ?? [];
   // narrowed by a scope (checkPlanShownOf): the actions and mappings drawn, each numbered by its place in the whole plan
@@ -156,7 +157,7 @@ function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
       rowList: paramList.map((param) => ({ id: `param:${param.id}`,
         data: { title: param.name || param.id, text: param.type === 'database' ? [paramShown(param.id, word), param.throughName ?? '', param.concern?.tableScope ? word('{count} of {total} tables', { count: param.concern.tableCount, total: param.concern.tableTotal }) : ''].filter(Boolean).join(' · ') : `${paramShown(param.id, word)} · ${word('migration plan')}`,
           icon: KIND[param.type === 'database' ? 'database' : 'mig-plan']?.icon, tone: KIND[param.type === 'database' ? 'database' : 'mig-plan']?.tone,
-          badge: param.planTable?.tableCount ? word('{count} tables', { count: param.planTable.tableCount }) : undefined, statusTone: param.isMissing || param.binding === 'none' ? 'amber' : undefined } })),
+          badge: param.planTable?.tableCount ? word('{count} tables', { count: param.planTable.tableCount }) : undefined, statusTone: !isReadOnly && (param.isMissing || param.binding === 'none') ? 'amber' : undefined } })),
       ghostList: isReadOnly ? [] : [{ id: 'ghost:param', title: word('Add a database parameter'), link: 'command:param-database' }] },
     // the tables of the plan's own (doc/chk_impl.md#the-tables-of-a-plan): where each is assumed to be, the
     // version its actions read, what it is against its database as read; a row opens its page
@@ -169,7 +170,7 @@ function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
       head: head('check-plan', word('Actions'), shown ? word('{count} of {total} in the scope chosen, run in this order', { count: actionList.length, total: shown.actionTotal }) : word('{count}, run in this order', { count: actionList.length }), 'list-checks', 'teal', ACTIONS),
       rowList: [...(shown && !actionList.length ? [{ id: 'action:none', data: { title: word('None of its actions is in the scope chosen'), icon: 'filter', tone: 'slate' } }] : []), ...actionList.map((action) => ({ id: `action:${action.id}`, link: actionPathOf(action.id),
         data: { title: `${numberOf(action)}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? 'hash' : 'arrow-right-left', tone: 'teal',
-          badge: action.isDisabled ? word('off') : action.isLeftOut ? word('left out') : undefined,
+          badge: action.isDisabled ? word('off') : !isReadOnly && action.isLeftOut ? word('cannot run') : undefined,
           text: [action.kind === 'row-count' ? word('row count') : word('{count} columns', { count: (action.resolved?.columnList ?? []).filter((one) => ruleWayOf(one, plan) !== WAY_IGNORE).length }),
             databaseParamCount > 2 ? `${paramShown(sideOf(action, 'source').param, word)} → ${paramShown(sideOf(action, 'target').param, word)}` : ''].filter(Boolean).join(' · '),
           statusTone: levelToneOf(action.problemList) } }))],
@@ -1200,7 +1201,7 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
       const rule = columnDraftRuleOf(editor);
       const part = columnPartOf(rule, node.id);
       if (!part) return null;
-      const step = part.kind === 'step' ? (rule?.[stepKeyOf(part.side)] ?? [])[part.index] : null;
+      const step = part.kind === 'step' ? ruleStepListOf(rule, part.side, part.leaf)[part.index] : null;
       const title = step ? stepListText([step], word) : part.kind === 'column' ? node.data?.title ?? word('Column') : word(COLUMN_PART_TITLE[part.kind]);
       return { title, kindLabel: built.label, width: 560, render: () => act.columnCard({ plan, action, segment, nodeId: node.id, part, editor, word }) };
     },

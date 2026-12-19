@@ -65,13 +65,15 @@ stepList:
 | `default`, `const` | any | `value` | a value in the place of none; always one value |
 | `check-length` | text | `max` | a longer text is refused; a shorter one goes on unchanged |
 | `check-required` | any | | no value is refused |
+| `lookup` | id | `column`, `table?` | **of a comparison of a check alone** (`isComparison`): what the record a lookup refers to holds in a column ([chk_impl_pipeline.md](chk_impl_pipeline.md)) |
+| `option-label` | choice | | the same: the label of an option instead of its value |
 | `map` (`mapping`, `choice`: the same, in the forms the diagrams of a migration write) | any | `map { from: to }`, `onMissing` (`fail`, `null`, `keep`) | a value written as another by a table: what an option set map becomes, inlined |
 | `abandon` | any | | the value goes nowhere (廃棄) |
 | `text` | any | `name`, `description` | describes a step, changes nothing |
 
 **A type class says what an operator is for** (`typeClassList`: `text`, `number`, `time`, `boolean`, `choice`, `id`). It is not a column type of Dataverse: several column types are of one class (`String`, `Memo` are `text`), and a column type of no class takes the operators that say nothing of types. An operator used on a value of another class is a warning where the pipeline is checked (`step_type_problem`), never refused: a number written as a text and trimmed is a decision a person may take. `step_type_class_after` says the class of the value after a step (`string` makes a text), so the next step is checked against what it really gets.
 
-**A new operator** is a block of `etl_op.yaml` and a function `op_{id}` in `etl_op.py`; the step editor offers it, the documents of the app translate its label (`i18n-ja.js`), and nothing else changes. `isOffered: false` keeps one out of the editor (what only the tool writes).
+**A new operator** is a block of `etl_op.yaml` and a function `op_{id}` in `etl_op.py`; the step editor offers it, the documents of the app translate its label (`i18n-ja.js`), and nothing else changes. `isOffered: false` keeps one out of the editor (what only the tool writes); `isComparison: true` keeps one to the comparisons of a check, which read the records and the option sets it needs: `step_check` refuses it anywhere else, and the step editor offers it where it is told so.
 
 ## Comparing values
 

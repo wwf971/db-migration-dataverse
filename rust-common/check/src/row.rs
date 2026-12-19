@@ -20,6 +20,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
 use crate::action::{BatchEnv, NotJudged, RecordBy, TableSet, TargetIndex, column_judge, key_text_of, record_by_read, row_get_many, shown_value, steps_apply};
+use crate::pipeline::{match_drawn, trace_of};
 use crate::compile::{ActionSpec, ColumnDef, Identify, IdentifyPair, ReadColumn, column_unreadable_reason};
 use dmt_base::value::{Row, is_empty, text_at, text_of};
 use dmt_driver::webapi::Driver;
@@ -96,8 +97,12 @@ pub fn pair_list_of(spec: &ActionSpec) -> Vec<Value> {
             }
             pair.insert("lookup".into(), Value::Object(said));
         }
-        if column.is_judged && (!column.step_list.is_empty() || !column.target_step_list.is_empty()) {
+        if column.is_judged && (!column.step_list.is_empty() || !column.target_step_list.is_empty() || !column.match_tree.is_null()) {
             pair.insert("isStepped".into(), json!(true));
+        }
+        // through steps: the comparisons of its expression, drawn with the values of the row (trace)
+        if column.is_judged && column.compare == "pipeline" {
+            pair.insert("match".into(), match_drawn(column));
         }
         if !column.reason.is_empty() {
             pair.insert("reason".into(), json!(column.reason));
@@ -218,7 +223,7 @@ pub fn pair_judge(spec: &ActionSpec, pair_list: &[Value], source_row: &Row, targ
             continue;
         }
         let Some(column) = spec.column_list.iter().find(|column| column.id == id) else { continue };
-        let judged = match column_judge(column, source_row, target_row, record_by) {
+        let mut judged = match column_judge(column, source_row, target_row, record_by) {
             Err(error) => not_judged(&error),
             Ok(Some(found)) => {
                 let mut said = object(vec![("state", json!("differ"))]);
@@ -231,6 +236,10 @@ pub fn pair_judge(spec: &ActionSpec, pair_list: &[Value], source_row: &Row, targ
             }
             Ok(None) => json!({ "state": "same" }),
         };
+        // every value on its way, for a column compared through steps: how the pair was judged, drawn
+        if pair.get("match").is_some() {
+            judged["trace"] = trace_of(column, source_row, target_row, record_by);
+        }
         out.insert(id, judged);
     }
     out
@@ -247,7 +256,7 @@ fn outcome_of_judge(pair_list: &[Value], judge_by: &Map<String, Value>) -> Map<S
             let column = Some(said_text(said, "column")).filter(|one| !one.is_empty()).unwrap_or_else(|| pair_name(pair));
             let mut out = object(vec![("outcome", json!("failed")), ("reason", json!(format!("{column}: {}", said_text(said, "reason"))))]);
             for (key, value) in said.as_object().cloned().unwrap_or_default() {
-                if key != "state" && key != "reason" {
+                if key != "state" && key != "reason" && key != "trace" {
                     out.insert(key, value);
                 }
             }
@@ -330,11 +339,11 @@ fn recorded_judge(spec: &ActionSpec, pair_list: &[Value], said: &Value) -> Map<S
         let diff_list = said.get("diff").and_then(Value::as_array).cloned().unwrap_or_default();
         for pair in &compared {
             let name = pair_name(pair);
-            let judged = match diff_list.iter().find(|one| said_text(one, "column") == name) {
+            let judged = match diff_list.iter().find(|one| said_text(one, "rule") == text_at(pair, "id")).or_else(|| diff_list.iter().find(|one| said_text(one, "rule").is_empty() && said_text(one, "column") == name)) {
                 Some(found) => {
                     let mut out = object(vec![("state", json!("differ"))]);
                     for (key, value) in found.as_object().cloned().unwrap_or_default() {
-                        if key != "column" {
+                        if key != "column" && key != "rule" {
                             out.insert(key, value);
                         }
                     }
@@ -708,7 +717,9 @@ mod tests {
     fn rule(id: &str, source: &str, target: Option<&str>, compare: &str, is_judged: bool, label: &str) -> ColumnRule {
         ColumnRule {
             id: id.into(), source: Some(source.into()), target: target.map(str::to_string), source_name: String::new(), target_name: String::new(), compare: compare.into(), is_judged,
-            step_list: if is_judged { Vec::new() } else { vec![json!({ "op": "abandon" })] }, target_step_list: Vec::new(), kind: String::new(), lookup: None, label: label.into(), reason: String::new(),
+            step_list: if is_judged { Vec::new() } else { vec![json!({ "op": "abandon" })] }, target_step_list: Vec::new(), kind: String::new(), match_tree: Value::Null,
+            record_read: Vec::new(),
+            lookup: None, label: label.into(), reason: String::new(),
         }
     }
 

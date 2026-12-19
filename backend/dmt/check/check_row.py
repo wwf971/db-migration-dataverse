@@ -18,7 +18,7 @@ What it answers:
     { action: { id, name }, by: guid | key | expression, isIndexed,
       source, target: { table, tableName, primaryId, columnList: [{ logical, name, type, readWhy? }] },
       pairList: [{ id, kind: identify | compare, source, target, by?, compare?, judge: equal | ignore |
-                   left-out, label?, lookup?: { by, isNameChecked? }, isStepped?, reason? }],
+                   left-out, label?, lookup?: { by, isNameChecked? }, isStepped?, match?, reason? }],
       row: the line as the run recorded it,
       isRead, readWhy?, readNote?,
       sourceRow: { id, valueBy: { logical: value }, judgeBy: { pair: judged }, isGone? },
@@ -35,7 +35,9 @@ What it answers:
                                      primary names compared; record: the records referred to)
       { state: not-judged, reason, cause, column?, side?, value?, step?, record?, table? }   as a batch says it
       { state: unknown }             not read, and the line does not say
-    A pair not compared (judge ignore, left-out) is judged nowhere.
+    A pair not compared (judge ignore, left-out) is judged nowhere. One compared through steps (match: its
+    comparisons, dmt/check/check_pipeline.py) says, judged now, every value on its way: trace { isSame,
+    leafList: [{ isSame, source: [value, after each step...], target, why?, reason? }] }.
 
 Rows found by the same id are found again as a batch finds them. Rows found by a key or an expression are
 found through an index of the whole target, read by a run alone: the rows of the target read again are
@@ -48,6 +50,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from dmt.check.check_action import (CAUSE_KEY_EMPTY, CAUSE_KEY_NOT_MADE, CAUSE_ROW_GONE, CAUSE_STEP_REFUSED, IDENTIFY_BY_INDEX, RowNotJudged, _row_get_many,
                                    _shown_value, column_judge, record_by_read, steps_apply, value_text_of)
+from dmt.check.check_pipeline import match_drawn, trace_of
 from dmt.etl import RowError, filter_eval, is_empty
 from dmt.logic import logic_leaf_list
 from dmt.schema.snapshot_format import LOOKUP_TYPE_SET, column_unreadable_reason
@@ -85,8 +88,11 @@ def pair_list_of(spec: dict) -> List[dict]:
         lookup = column.get('lookup') or {}
         if lookup.get('by'):
             pair['lookup'] = {'by': lookup['by'], **({'isNameChecked': True} if lookup.get('isNameChecked') else {})}
-        if judge == 'equal' and (column.get('stepList') or column.get('targetStepList')):
+        if judge == 'equal' and (column.get('stepList') or column.get('targetStepList') or column.get('match')):
             pair['isStepped'] = True
+        # through steps: the comparisons of its expression, drawn with the values of the row (trace)
+        if judge == 'equal' and pair['compare'] == 'pipeline':
+            pair['match'] = match_drawn(column)
         if column.get('reason'):
             pair['reason'] = column['reason']
         out.append(pair)
@@ -174,15 +180,17 @@ def pair_judge(spec: dict, pair_list: List[dict], source_row: dict, target_row: 
         if pair['judge'] != 'equal':
             continue
         column = column_by[pair['id']]
+        # every value on its way, for a column compared through steps: how the pair was judged, drawn
+        traced = {'trace': trace_of(column, source_row, target_row, record_by)} if pair.get('match') else {}
         try:
             found = column_judge(column, source_row, target_row, record_by)
         except RowNotJudged as error:
-            out[pair['id']] = _not_judged(error)
+            out[pair['id']] = {**_not_judged(error), **traced}
             continue
         except RowError as error:
             out[pair['id']] = {'state': 'not-judged', 'reason': str(error), 'cause': CAUSE_STEP_REFUSED, 'column': _pair_name(pair), 'side': 'source', 'value': _shown_value(source_row.get(column.get('source')))}
             continue
-        out[pair['id']] = {'state': 'differ', **{key: value for key, value in found.items() if key != 'column'}} if found else {'state': 'same'}
+        out[pair['id']] = {**({'state': 'differ', **{key: value for key, value in found.items() if key != 'column'}} if found else {'state': 'same'}), **traced}
     return out
 
 
@@ -195,7 +203,7 @@ def _outcome_of_judge(pair_list: List[dict], judge_by: Dict[str, dict]) -> dict:
         if said.get('state') == 'not-judged':
             # as a batch says it: the column the refusal says (a step of the source: its source column)
             column = said.get('column') or _pair_name(pair)
-            detail = {key: value for key, value in said.items() if key not in ('state', 'reason')}
+            detail = {key: value for key, value in said.items() if key not in ('state', 'reason', 'trace')}
             return {'outcome': 'failed', 'reason': f'{column}: {said.get("reason") or ""}', **detail, 'column': column}
     if any((judge_by.get(pair['id']) or {}).get('state') == 'differ' for pair in compared):
         return {'outcome': 'different'}
@@ -250,10 +258,11 @@ def _recorded_judge(spec: dict, pair_list: List[dict], said: dict) -> Dict[str, 
     if outcome in ('same', 'different'):
         diff_by = {}
         for one in said.get('diff') or []:
-            diff_by.setdefault(one.get('column'), one)
+            diff_by.setdefault(one.get('rule') or one.get('column'), one)
         for pair in compared:
-            found = diff_by.get(_pair_name(pair))
-            out[pair['id']] = {'state': 'differ', **{key: value for key, value in found.items() if key != 'column'}} if found else {'state': 'same'}
+            # by its rule when the line says it (several rules of one column), else by its column
+            found = diff_by.get(pair['id']) or diff_by.get(_pair_name(pair))
+            out[pair['id']] = {'state': 'differ', **{key: value for key, value in found.items() if key not in ('column', 'rule')}} if found else {'state': 'same'}
     elif outcome == 'failed':
         for pair in compared:
             out[pair['id']] = {'state': 'unknown'}

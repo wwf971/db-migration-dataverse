@@ -18,7 +18,7 @@ What it answers:
                     source: { id, keyBy, cellBy, isGone? },
                     targetList: [{ id, keyBy, cellBy, outcome?, reason?, cause?, isFilteredTarget? }] }] }
 
-    a cell: { state, value?, after?, part?, step?, table? }
+    a cell: { state, value?, after?, part?, why?, as?, step?, table? }
       state   value      a value as the row holds it (a key; a column of an ambiguous row, held against
                          the rows it found)
               same       the same as the other side (a key a row was found by; a column a row found is
@@ -119,7 +119,7 @@ class _Builder:
         return {key['id']: _cell('same') for key in self.key_list}
 
     def diff_cell(self, cell_by_source: dict, cell_by_target: dict, one: dict, source_state: str = 'differ') -> str:
-        cid = self.column_id(one.get('column') or '')
+        cid = one['rule'] if one.get('rule') and any(column['id'] == one['rule'] for column in self.column_list) else self.column_id(one.get('column') or '')
         cell_by_source[cid] = _cell(source_state, value=one.get('source'), part=one.get('part'))
         cell_by_target[cid] = _cell('differ', value=one.get('target'), part=one.get('part'))
         # what a value became after its steps, said whenever it had steps (empty is something it became)
@@ -127,6 +127,9 @@ class _Builder:
             cell_by_source[cid]['after'] = one['expected']
         if 'actual' in one:
             cell_by_target[cid]['after'] = one['actual']
+        # of a column compared through steps: the kind of the difference, and what the two values were read as
+        for cell in (cell_by_source[cid], cell_by_target[cid]):
+            cell.update({key: one[key] for key in ('why', 'as') if one.get(key)})
         return cid
 
     def not_judged_cell(self, said: dict, source_key: dict, source_cell: dict, target_cell: dict) -> Optional[str]:

@@ -9,7 +9,7 @@ from a table to another, or holds the values of one against those of another.
 Nothing here knows a migration or a check: the migration plan (what it compiles to) and the check
 actions of a migration check plan are its users.
 """
-from dmt.etl.etl_compare import TYPE_CLASS_LIST, is_empty, type_class_of, value_equal, value_order  # noqa: F401
+from dmt.etl.etl_compare import TYPE_CLASS_LIST, is_empty, type_class_of, value_contains, value_equal, value_order, value_same_as  # noqa: F401
 from dmt.etl.etl_filter import (FILTER_OP_BY_ID, LOGIC_OP_LIST, filter_check, filter_column_list, filter_eval, filter_is_empty,  # noqa: F401
                                 filter_text)
 from dmt.etl.etl_op import (OP_ABANDON, OP_BY_NAME, OP_DECLARE_BY_ID, OP_DECLARE_LIST, OP_DESCRIPTIVE, RowError, op_declare_list,  # noqa: F401

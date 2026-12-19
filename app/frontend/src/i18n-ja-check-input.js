@@ -1,15 +1,14 @@
 // The Japanese of the tool Migration check input (view/CheckInput*.jsx, check-input-data.js, check-input-act.js),
-// of the modes of the app (tool.js MODE, view/Header.jsx) and of a pack of the input tool read by the Migration
+// of the modes of the app (tool.js MODE, view/AppConfigDialog.jsx) and of a pack of the input tool read by the Migration
 // check (view/CheckInputImport.jsx), by the English wording: a part of JA (i18n-ja.js).
 //   Migration check input 移行検証入力 · mode モード（メイン / 入力）· pack パック · resource リソース
 //   check action アクション · scope スコープ · option set mapping 選択肢セットの対応 · pair 組
 //   to put right 要修正 · to look at 要確認 · not named yet 名前未設定 · written by hand 手入力
 export const JA_CHECK_INPUT = {
-  // the modes (tool.js MODE, the header line)
+  // the modes (tool.js MODE, the setting of the one the app opens in)
   Mode: 'モード',
   Main: 'メイン',
   Input: '入力',
-  '{mode} mode': '{mode}モード',
   'The tools that run something: the migration, the migration check, SQL to FetchXML. They work in the workspace of the data folder.': '実行するためのツール（移行、移行検証、SQL → FetchXML）。データフォルダーのワークスペースで作業します。',
   'Migration check input: what a check runs is written here and sent as a pack. Its data is a folder of its own, apart from the main tools.': '移行検証入力：検証で実行する内容をここで書き、パックとして渡します。データはメインのツールとは別の専用フォルダーに保存します。',
   'Migration check input keeps everything in its own folder: another workspace is opened in the main mode.': '移行検証入力はすべてを専用フォルダーに保存します。別のワークスペースはメインモードで開いてください。',

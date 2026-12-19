@@ -53,6 +53,7 @@ import re
 from typing import Any, Dict, Iterable, List, Optional, Set
 
 from dmt.check.check_action import step_list_column_list
+from dmt.check.check_pipeline import pipeline_column_list
 from dmt.check.check_rule import identify_pair_list
 from dmt.etl import filter_column_list
 from dmt.logic.logic_expr import logic_is_empty, logic_leaf_list, logic_map
@@ -67,6 +68,11 @@ def _rule_columns(rule: dict) -> Dict[str, List[str]]:
         out['source'].append(rule['source'])
     if rule.get('target'):
         out['target'].append(rule['target'])
+    if rule.get('match'):
+        # the columns its comparisons name, each its own
+        for side, names in pipeline_column_list(rule).items():
+            out[side].extend(names)
+        return out
     out['source'].extend(step_list_column_list(rule.get('stepList')))
     out['target'].extend(step_list_column_list(rule.get('targetStepList')))
     return out
@@ -141,6 +147,12 @@ def action_column_rename(action: dict, side: str, before: str, after: str) -> di
             key = 'stepList' if side == 'source' else 'targetStepList'
             if rule.get(key):
                 rule[key] = _step_list_rename(rule[key], before, after)
+            for leaf in logic_leaf_list(rule.get('match')):
+                # the comparisons of its expression (the leaves of the copy, changed in place)
+                if leaf.get(side) == before:
+                    leaf[side] = after
+                if leaf.get(key):
+                    leaf[key] = _step_list_rename(leaf[key], before, after)
     identify = out.get('identify') or {}
     if identify.get('from') != 'table-map':
         # a column of its key, or a pair of its expression (the leaves of the copy, changed in place)

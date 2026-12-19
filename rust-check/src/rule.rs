@@ -7,7 +7,7 @@
 //! ```text
 //! identify   { by: guid } | { by: key, columnList: [{ source, target, stepList? }] } | { by: expression, expression }
 //! rule       { source?, target?, compare: same | pipeline | lookup | choice | ignore, stepList?, targetStepList?,
-//!              lookup?, choice?, reason?, note? }
+//!              test?, as?, match?, lookup?, choice?, reason?, note? }
 //! ```
 //!
 //! The Migration check execution tool compiles the rules of its input format by rust-common/check
@@ -17,11 +17,12 @@ use serde_json::{Map, Value, json};
 
 use dmt_base::error::{Result, invalid};
 use dmt_base::value::{list_at, text_at, text_of, truthy};
+use dmt_check::pipeline::{AS_LIST, MATCH_WHAT, PipelineHost, TEST_LIST, pipeline_compile};
 use dmt_core::plan::choice::{ON_MISSING_LIST, python_equal};
 use dmt_core::plan::table::python_list;
 use dmt_core::schema::{SYSTEM_COLUMN_REASON, column_unreadable_reason, is_lookup_type};
 use dmt_etl::compare::{type_class_of, type_compatible};
-use dmt_etl::op::{step_check, step_list_is_abandoned, step_list_text, step_type_class_after, step_type_problem};
+use dmt_etl::op::{step_check, step_check_comparison, step_list_is_abandoned, step_list_text, step_type_class_after, step_type_problem};
 use dmt_logic as logic;
 
 pub const COMPARE_LIST: [&str; 5] = ["same", "pipeline", "lookup", "choice", "ignore"];
@@ -69,18 +70,7 @@ pub fn rule_check(rule: &Value) -> Result<Value> {
         }
     }
     if compare == "pipeline" {
-        for key in ["stepList", "targetStepList"] {
-            let step_list = match rule.get(key) {
-                None | Some(Value::Null) => Vec::new(),
-                Some(Value::Array(list)) => list.clone(),
-                Some(one) if !truthy(Some(one)) => Vec::new(),
-                Some(_) => return Err(invalid(format!("{key} is a list of steps"))),
-            };
-            step_list_check(&step_list)?;
-            if !step_list.is_empty() {
-                out.insert(key.into(), json!(step_list));
-            }
-        }
+        out.extend(pipeline_check(rule)?);
     }
     if compare == "lookup" {
         let lookup = rule.get("lookup").filter(|one| truthy(Some(one))).cloned().unwrap_or_else(|| json!({}));
@@ -113,6 +103,71 @@ pub fn rule_check(rule: &Value) -> Result<Value> {
         out.insert("choice".into(), Value::Object(said));
     }
     Ok(Value::Object(out))
+}
+
+/// what one comparison of a column compared through steps says beside its columns: its steps, its test, how its values
+/// are read
+fn comparison_check(said: &Value) -> Result<Map<String, Value>> {
+    let mut out = Map::new();
+    for key in ["stepList", "targetStepList"] {
+        let step_list = match said.get(key) {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(list)) => list.clone(),
+            Some(one) if !truthy(Some(one)) => Vec::new(),
+            Some(_) => return Err(invalid(format!("{key} is a list of steps"))),
+        };
+        if let Some(problem) = step_list.iter().find_map(step_check_comparison) {
+            return Err(invalid(problem));
+        }
+        if !step_list.is_empty() {
+            out.insert(key.into(), json!(step_list));
+        }
+    }
+    for (key, allowed, what) in [("test", &TEST_LIST[..], "held together by"), ("as", &AS_LIST[..], "read as")] {
+        let Some(one) = said.get(key).filter(|one| truthy(Some(one))) else { continue };
+        if !one.as_str().is_some_and(|one| allowed.contains(&one)) {
+            return Err(invalid(format!("two values are {what} one of {}", python_list(allowed))));
+        }
+        if one != "same" {
+            out.insert(key.into(), one.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// what a rule compared through steps says, as it may be written: one comparison, or with match several joined
+fn pipeline_check(rule: &Value) -> Result<Map<String, Value>> {
+    let tree = rule.get("match").cloned().unwrap_or(Value::Null);
+    if logic::is_empty(&tree) {
+        return comparison_check(rule);
+    }
+    if let Some(problem) = logic_problem_first(&tree, MATCH_WHAT) {
+        return Err(invalid(problem));
+    }
+    let mut failed: Option<dmt_base::error::Error> = None;
+    let made = logic::map(&tree, &mut |leaf| {
+        if !truthy(leaf.get("target")) {
+            failed.get_or_insert_with(|| invalid("a comparison names the column of the target it holds its value against"));
+            return leaf.clone();
+        }
+        let mut out = Map::new();
+        for key in ["source", "target"] {
+            if let Some(one) = leaf.get(key).filter(|one| truthy(Some(one))) {
+                out.insert(key.into(), json!(text_of(one)));
+            }
+        }
+        match comparison_check(leaf) {
+            Ok(more) => out.extend(more),
+            Err(error) => {
+                failed.get_or_insert(error);
+            }
+        }
+        Value::Object(out)
+    });
+    match failed {
+        Some(error) => Err(error),
+        None => Ok(Map::from_iter([("match".to_string(), made)])),
+    }
 }
 
 /// what a lookup compared by the records it refers to says: the tables (for a lookup of several) and the
@@ -369,6 +424,35 @@ fn detail(pair_list: Vec<(&str, Value)>) -> Map<String, Value> {
     pair_list.into_iter().map(|(key, value)| (key.to_string(), value)).collect()
 }
 
+/// what a rule compared through steps is compiled against (dmt_check::pipeline): the tables and the option sets of the
+/// rule, its problems said at its column
+struct RulePipeline<'a, 'b> {
+    context: &'a mut RuleContext<'b>,
+    at: &'a str,
+}
+
+impl PipelineHost for RulePipeline<'_, '_> {
+    fn column_get(&self, side: &str, logical: &str) -> Option<Value> {
+        if side == "source" { &self.context.source_column_by } else { &self.context.target_column_by }.get(logical).cloned()
+    }
+
+    fn table_get(&mut self, side: &str, logical: &str) -> Option<Value> {
+        self.context.host.table_get(side, logical)
+    }
+
+    fn choice_get(&self, side: &str, name: &str) -> Option<Value> {
+        if side == "source" { self.context.source_choice_by } else { self.context.target_choice_by }.get(name).cloned()
+    }
+
+    fn problem_add(&mut self, level: &str, message: String) {
+        self.context.host.problem_add(level, self.at, &message);
+    }
+
+    fn missing_add(&mut self, kind: &str, message: String, said: Vec<(&str, Value)>) {
+        self.context.host.missing_add(kind, self.at, &message, detail(said));
+    }
+}
+
 impl<'a> RuleContext<'a> {
     pub fn new(source_table: &'a Value, target_table: &'a Value, source_choice_by: &'a Map<String, Value>, target_choice_by: &'a Map<String, Value>, host: &'a mut dyn RuleHost) -> RuleContext<'a> {
         let column_by = |table: &Value| list_at(table, "columnList").iter().map(|column| (text_at(column, "logical").to_string(), column.clone())).collect();
@@ -487,17 +571,17 @@ impl<'a> RuleContext<'a> {
             return with(out, vec![("label", json!("the same value"))]);
         }
         if compare == "pipeline" {
-            let step_list = self.step_list_compile(list_at(rule, "stepList"), &type_of(&scol), &at);
-            let target_step_list = self.step_list_compile(list_at(rule, "targetStepList"), &tcol_type, &at);
-            out.insert("stepList".into(), json!(step_list));
-            out.insert("targetStepList".into(), json!(target_step_list));
-            if step_list_is_abandoned(&step_list) {
-                return with(out, vec![("judge", json!("ignore")), ("label", json!("not compared"))]);
+            if step_list_is_abandoned(list_at(rule, "stepList")) {
+                let step_list = self.step_list_compile(list_at(rule, "stepList"), &type_of(&scol), &at);
+                return with(out, vec![("judge", json!("ignore")), ("stepList", json!(step_list)), ("label", json!("not compared"))]);
             }
-            if scol.is_none() && !step_list.iter().any(|step| text_at(step, "op") == "const") {
-                self.host.problem_add("error", &at, "a pipeline with no source column starts with a constant");
-                return None;
+            let compiled = pipeline_compile(rule, &mut RulePipeline { context: self, at: &at })?;
+            out.insert("stepList".into(), compiled.step_list.clone());
+            out.insert("targetStepList".into(), compiled.target_step_list.clone());
+            if let Some((tree, record_read, label)) = compiled.expression {
+                return with(out, vec![("match", tree), ("recordRead", json!(record_read)), ("label", json!(label))]);
             }
+            let (step_list, target_step_list) = (compiled.step_list.as_array().cloned().unwrap_or_default(), compiled.target_step_list.as_array().cloned().unwrap_or_default());
             let mut label = Some(step_list_text(&step_list)).filter(|one| !one.is_empty()).unwrap_or_else(|| "the same value".into());
             if !target_step_list.is_empty() {
                 label.push_str(&format!(" = {} of the target", step_list_text(&target_step_list)));

@@ -40,7 +40,9 @@ import { logicLeafList, logicMap } from '@wwf971/react-comp-misc/mui/logic-expr.
 import { etlStepNodeBuild } from '../etl/etl-diagram.js';
 import { stepListIsAbandoned, typeClassOf } from '../etl/etl-op.js';
 import { CHOICE_ON_MISSING_LABEL, OUTCOME_TONE, sideOf, tableOf } from '../view/check-data.js';
+import { pipelineLanesBuild } from './check-pipeline-lanes.js';
 import { PIPE_MAP_ROW_MAX, PIPE_PART_WIDTH, pipeColumnCardOf, pipeHandleListOf, pipelineDrawingBuild } from './check-pipeline-drawing.js';
+import { pipelineTreeOf } from '../view/check-pipeline.js';
 import { compareShortOf, ruleWayOf, wayToneOf } from './check-plan-scene-edit.js';
 import { typeLabelOf } from './mig-map-scenes.js';
 
@@ -80,7 +82,7 @@ export function columnRuleOf(action, segment) {
 
 // a rule as written, from one compiled with nothing written beside it
 function ruleWrittenOf(compiled) {
-  const keyList = ['source', 'target', 'compare', 'stepList', 'targetStepList', 'lookup', 'choice', 'reason', 'note'];
+  const keyList = ['source', 'target', 'compare', 'stepList', 'targetStepList', 'test', 'as', 'match', 'lookup', 'choice', 'reason', 'note'];
   const out = Object.fromEntries(keyList.filter((key) => compiled[key] !== undefined && !(Array.isArray(compiled[key]) && !compiled[key].length)).map((key) => [key, compiled[key]]));
   if (compiled.judge === 'ignore' || stepListIsAbandoned(compiled.stepList)) return { ...(out.source ? { source: out.source } : {}), compare: 'ignore', ...(out.reason ? { reason: out.reason } : {}), ...(out.note ? { note: out.note } : {}) };
   return out;
@@ -120,7 +122,7 @@ export function ruleDrawnOf(plan, action, rule, { written = null, compiled = nul
   if (compare === 'ignore') return { ...out, judge: 'ignore', stepList: [{ op: 'abandon' }] };
   if (compare === 'pipeline') {
     const stepList = rule.stepList ?? [];
-    return { ...out, stepList, targetStepList: rule.targetStepList ?? [], ...(stepListIsAbandoned(stepList) ? { judge: 'ignore' } : {}) };
+    return { ...out, stepList, targetStepList: rule.targetStepList ?? [], ...Object.fromEntries(['test', 'as', 'match'].filter((key) => rule[key]).map((key) => [key, rule[key]])), ...(stepListIsAbandoned(stepList) ? { judge: 'ignore' } : {}) };
   }
   if (compare === 'lookup') {
     const by = rule.lookup?.by ?? 'id';
@@ -170,10 +172,18 @@ export function columnSceneBuild(plan, action, segment, { word = (text) => text,
   const built = columnDrawingBuild(plan, action, rule, written, { word, mappingPathOf, isProblemSaid: isAsWritten });
   // the label of the way, over the drawing: what it holds is the rule as written
   const way = ruleWayOf(written, plan);
-  const short = !written.compare ? word('No rule') : way === 'ignore' ? word('not compared') : compareShortOf(written, word) || word('same value');
+  const short = !written.compare ? word('No rule') : way === 'ignore' ? word('not compared') : compareShortOf(compareWayOf(written, isAsWritten ? rule : null, plan, action), word) || word('same value');
   const wayLabel = { id: COLUMN_WAY_ID, renderer: { type: 'card-label' }, position: { x: 0, y: WAY_LABEL_Y }, isPositionLocked: true, handles: [],
     data: { title: `${word('How it is compared')}: ${short}`, icon: 'arrow-right-left', tone: wayToneOf(way), rule: written } };
   return { ...built, written, diagram: { ...built.diagram, nodes: [wayLabel, ...built.diagram.nodes] } };
+}
+
+// a rule as its label says it: compared through steps, with the names of its columns (as compiled, when it says the same)
+function compareWayOf(written, compiled, plan, action) {
+  if (written.compare !== 'pipeline') return written;
+  if (compiled) return compiled;
+  const nameOf = (side) => (tableOf(plan, action, side)?.columnList ?? []).find((one) => one.logical === written[side])?.name || undefined;
+  return { ...written, sourceName: nameOf('source'), targetName: nameOf('target') };
 }
 
 // the drawing of a rule (compiled: rule; written: where its map is from, its note, why it is not compared)
@@ -229,9 +239,16 @@ function columnDrawingBuild(plan, action, rule, written, { word, mappingPathOf, 
   const nameCard = (side) => operatorPart(`${side}:name`, side, word('Its primary name'), word('the name of the record it refers to, read with the row'));
   const lookup = rule.lookup ?? {};
   const choice = rule.choice ?? {};
+  // through steps: each comparison a lane of its own, joined into the answer (graph/check-pipeline-lanes.js)
+  if (compare === 'pipeline') {
+    return { label, title, diagram: pipelineLanesBuild({ tree: pipelineTreeOf(rule.match && !rule.source && !rule.target ? written : rule), columnOf,
+      tableOf: (side, logical) => plan.tableByParam?.[sideOf(action, side).param]?.[logical] ?? null,
+      tableNameOf: (side) => tableBy[side]?.name || tableBy[side]?.logical || sideOf(action, side).table || '',
+      choiceOf: (side, name) => plan.choiceByParam?.[sideOf(action, side).param]?.[name] ?? null, noteList, word }) };
+  }
   let tree;
   let branchList = [];
-  let resultTitle = word('The column is judged the same');
+  let resultTitle = word('the column is the same');
   if (compare === 'lookup' && lookup.by === 'record') {
     const recordCard = (side) => {
       const table = lookup[`${side}Table`] ?? null;
@@ -285,14 +302,12 @@ function columnDrawingBuild(plan, action, rule, written, { word, mappingPathOf, 
   } else if (compare === 'choice') {
     tree = leafOf(sourceStart, targetStart, word('the same option value'), word('The values of the two options'));
   } else {
-    // the same value, or through steps (a constant: steps from nothing)
-    const isStepped = Boolean((rule.stepList ?? []).length || (rule.targetStepList ?? []).length);
-    tree = leafOf([...sourceStart, ...stepPartList('source', rule.stepList)], [...targetStart, ...stepPartList('target', rule.targetStepList)],
-      word(isStepped ? 'the same value, after steps' : 'the same value'), valueEqualText(rule.kind || column.target?.type, word));
+    tree = leafOf(sourceStart, targetStart, word('the same value'), valueEqualText(rule.kind || column.target?.type, word));
   }
   const leafList = tree ? logicLeafList(tree) : [];
-  const result = { title: resultTitle, text: word('Not the same: the row is different, this column said.'), tone: 'green' };
-  return { label, title, diagram: pipelineDrawingBuild({ partBy, leafList, tree, result, branchList, noteList, word }) };
+  const result = { title: word('Same'), text: resultTitle, tone: 'green' };
+  const otherwise = { title: word('Different'), text: word('the row is different; this column said, and how'), tone: 'red' };
+  return { label, title, diagram: pipelineDrawingBuild({ partBy, leafList, tree, result, otherwise, branchList, noteList, word }) };
 }
 
 // ---------- the scene as a draft (graph/check-column-edit.js)
@@ -330,4 +345,4 @@ export function columnDraftReact(value, before, { plan, action, segment, word = 
 }
 
 // a node the drawing makes (its parts, its expression, its notes, the label of the way)
-const isDrawnId = (id) => id === COLUMN_WAY_ID || id === 'abandon' || /^(source|target|logic|note):/.test(String(id ?? ''));
+const isDrawnId = (id) => id === COLUMN_WAY_ID || id === 'abandon' || /^(source|target|logic|note|lane):/.test(String(id ?? ''));

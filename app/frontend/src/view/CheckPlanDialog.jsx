@@ -56,6 +56,11 @@ import LibraryAddOutlined from '@mui/icons-material/LibraryAddOutlined';
 import LooksOneOutlined from '@mui/icons-material/LooksOneOutlined';
 import NumbersOutlined from '@mui/icons-material/NumbersOutlined';
 import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
+import { pipelineLanesBuild } from '../graph/check-pipeline-lanes.js';
+import { DiagramStill } from '../diagram/DiagramHost.jsx';
+import { SidewaysScroll } from '@wwf971/react-comp-misc/mui/SidewaysScroll.jsx';
+import { pipelineProblem, pipelineRuleOf, pipelineTargetSet, pipelineTreeOf } from './check-pipeline.js';
+import { PipelineFields } from './PipelineFields.jsx';
 import { EtlFilterEditor } from '../etl/EtlFilterEditor.jsx';
 import { EtlPipelineDiagram } from '../etl/EtlPipelineDiagram.jsx';
 import { EtlStepEditor } from '../etl/EtlStepEditor.jsx';
@@ -1062,15 +1067,16 @@ const detailSideOf = (detail, side) => {
 };
 
 // the rule as written: what its way of comparing does not use is left out
-export function ruleClean(rule, { isTargetStepShown = false } = {}) {
+export function ruleClean(rule) {
   const isCompared = rule.compare && rule.compare !== 'ignore';
   const choiceBy = rule.choice?.by ?? 'value';
   const out = { compare: rule.compare };
   if (rule.source) out.source = rule.source;
   if (isCompared && rule.target) out.target = rule.target;
   if (rule.compare === 'pipeline') {
-    if (rule.stepList?.length) out.stepList = rule.stepList;
-    if (isTargetStepShown && rule.targetStepList?.length) out.targetStepList = rule.targetStepList;
+    // one comparison, or several joined (check-pipeline.js): written as short as it says the same
+    const { compare: _compare, source: _source, target: _target, note: _note, reason: _reason, lookup: _lookup, choice: _choice, ...said } = pipelineRuleOf(rule, pipelineTreeOf(rule)); // eslint-disable-line no-unused-vars
+    Object.assign(out, said);
   }
   if (rule.compare === 'lookup') {
     const by = rule.lookup?.by ?? 'id';
@@ -1094,8 +1100,8 @@ export function ruleClean(rule, { isTargetStepShown = false } = {}) {
 // isCompact: the ways of comparing in a narrower row (the card of a line)
 // partList: the parts shown, the card of one thing of the scene of a column (view/CheckRuleCard.jsx
 // ColumnPartCard): way, target, same, steps, targetSteps, lookup, choice, reason, none, diagram, note; every
-// one when absent. stepMark: { side, index }, the step that card is of, marked among its steps
-export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStepShown, onTargetStepShow, isTargetChosen = true, isCompact = false, partList = null, stepMark = null }) {
+// one when absent. stepOnly: { side, index?, leaf? }, the steps that card is of alone, the one it stands for marked
+export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetChosen = true, isCompact = false, partList = null, stepOnly = null }) {
   const setRule = (next, isTyped = false) => onRuleChange(next, { isTyped });
   const isShown = (part) => !partList || partList.includes(part);
   const [migPlanMapList, setMigPlanMapList] = useState([]);
@@ -1135,6 +1141,9 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
       : { from: 'inline', optionList: rule.choice?.map?.optionList ?? optionPairPropose(sourceChoice, targetChoice), onMissing: rule.choice?.map?.onMissing ?? 'fail' };
     setRule({ ...rule, choice: { by: 'map', map } });
   };
+  // the tables the lookups of a side refer to, read when a step of the form asks for them
+  const tableOf = useRecordTableSet(plan, detail);
+  const columnOf = (side, logical) => (detail.table[side]?.columnList ?? []).find((one) => one.logical === logical) ?? null;
   const columnSide = (column, logical) => (column ? { title: column.name || column.logical, text: `${column.logical} · ${t(typeLabelOf(column.type))}` } : logical ? { title: logical, text: '' } : null);
   return (
     <>
@@ -1146,27 +1155,12 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
           </ToggleButtonGroup>
         </Box>
       )}
-      {isCompared && isTargetChosen && isShown('target') && <SelectField label={t('Column of the target')} value={rule.target ?? ''} onChange={(target) => setRule({ ...rule, target })} emptyLabel={t('choose one')}
+      {isCompared && isTargetChosen && isShown('target') && <SelectField label={t('Column of the target')} value={rule.target ?? ''} onChange={(target) => setRule(rule.compare === 'pipeline' ? pipelineTargetSet(rule, target) : { ...rule, target })} emptyLabel={t('choose one')}
         optionList={columnOptionListRanked(targetTable?.columnList ?? [], rankList, columnOptionLabel, t)} />}
       {isCompared && targetColumn && isShown('target') && <Typography variant="caption" color="text.secondary">{t('Target')}: {columnInfo(targetColumn)}</Typography>}
       {rule.compare === 'same' && isShown('same') && <Typography variant="body2" color="text.secondary">{t('The two values are the same as their type means it: nothing and an empty text are one, two times are held as moments, two numbers as numbers, two ids without case.')}</Typography>}
       {rule.compare === 'pipeline' && (isShown('steps') || isShown('targetSteps')) && (
-        <Stack spacing={1.25}>
-          {isShown('steps') && (
-            <Box>
-              <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{rule.source ? t('Steps of the source value, in order') : t('The value the target must hold')}</Typography>
-              <EtlStepEditor value={rule.stepList ?? []} onChange={(stepList) => setRule({ ...rule, stepList }, true)} typeClass={typeClassOf(sourceColumn?.type)} empty="No step: the value of the source as it is."
-                markIndex={stepMark?.side === 'source' ? stepMark.index : -1} />
-            </Box>
-          )}
-          {!isShown('targetSteps') ? null : isTargetStepShown ? (
-            <Box>
-              <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{t('Steps of the target value, before the two are held together')}</Typography>
-              <EtlStepEditor value={rule.targetStepList ?? []} onChange={(targetStepList) => setRule({ ...rule, targetStepList }, true)} typeClass={typeClassOf(targetColumn?.type)} empty="No step: the value of the target as it is."
-                markIndex={stepMark?.side === 'target' ? stepMark.index : -1} />
-            </Box>
-          ) : <Box><Button size="small" startIcon={<AddOutlined />} onClick={onTargetStepShow}>{t('Steps on the target value too')}</Button></Box>}
-        </Stack>
+        <PipelineFields rule={rule} onChange={setRule} only={stepOnly} columnOf={columnOf} columnListOf={(side) => detail.table[side]?.columnList ?? []} tableOf={tableOf} />
       )}
       {rule.compare === 'lookup' && isShown('lookup') && (
         <Stack spacing={0.5}>
@@ -1208,9 +1202,9 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
       {rule.compare === 'ignore' && isShown('reason') && <TextField label={t('Why it is not compared')} value={rule.reason ?? ''} onChange={(event) => setRule({ ...rule, reason: event.target.value }, true)} multiline minRows={2} />}
       {!rule.compare && isShown('none') && <Typography variant="body2" color="text.secondary">{t('The column has no rule yet: it is not compared until a way is chosen.')}</Typography>}
       {/* the rule as a pipeline: the source value through its steps, held against the target (or ended on the card Not compared) */}
-      {['same', 'pipeline', 'ignore'].includes(rule.compare) && isShown('diagram') && (
-        <EtlPipelineDiagram source={columnSide(sourceColumn, rule.source)} target={columnSide(targetColumn, rule.target)} stepList={rule.compare === 'pipeline' ? rule.stepList ?? [] : []}
-          targetStepList={rule.compare === 'pipeline' && isTargetStepShown ? rule.targetStepList ?? [] : []} isJudged isAbandoned={rule.compare === 'ignore'} abandonLabel="Not compared" judgeLabel="the same?" />
+      {rule.compare === 'pipeline' && isShown('diagram') && <PipelineDrawing rule={rule} columnOf={columnOf} tableOf={tableOf} tableNameOf={(side) => detail.table[side]?.name || detail.table[side]?.logical || ''} choiceOf={(side, name) => detail.choice[side]?.find((one) => one.name === name) ?? null} />}
+      {['same', 'ignore'].includes(rule.compare) && isShown('diagram') && (
+        <EtlPipelineDiagram source={columnSide(sourceColumn, rule.source)} target={columnSide(targetColumn, rule.target)} stepList={[]} isJudged isAbandoned={rule.compare === 'ignore'} abandonLabel="Not compared" judgeLabel="the same?" />
       )}
       {isShown('note') && <TextField label={t('Note')} value={rule.note ?? ''} onChange={(event) => setRule({ ...rule, note: event.target.value }, true)} slotProps={{ inputLabel: { shrink: true } }} placeholder={t('What is worth knowing of this rule')} />}
     </>
@@ -1220,6 +1214,48 @@ export function RuleFields({ plan, detail, row, rule, onRuleChange, isTargetStep
 // what a pair of columns of the records referred to lacks before it can be kept
 const recordPairProblem = (leaf) => (leaf.source && leaf.target ? '' : 'a pair names a column of each record');
 export const lookupRecordProblem = (lookup) => (logicIsEmpty(lookup?.match) ? 'no pair of columns yet' : logicProblem(lookup.match, recordPairProblem));
+
+// The tables the lookups of each side refer to: tableOf(side, logical) answers one of them ({ name, primaryName,
+// columnList }), null while it is read (asked for then), { error } when it is not there. What the plan holds is known
+// at once; a rule written outside a plan reads it where it reads the side from (detail.recordTableRead)
+function useRecordTableSet(plan, detail) {
+  const [foundBy, setFoundBy] = useState({});
+  const askedRef = useRef(new Set());
+  const wanted = useRef([]);
+  const tableOf = (side, logical) => {
+    if (!logical) return null;
+    const param = detailSideOf(detail, side).param;
+    const held = plan.tableByParam?.[param]?.[logical];
+    if (held) return held;
+    const key = `${param}:${logical}`;
+    if (!askedRef.current.has(key)) { askedRef.current.add(key); wanted.current.push({ key, param, logical }); }
+    return foundBy[key] ?? null;
+  };
+  // asked after the form is drawn: the drawing said which are needed
+  useEffect(() => {
+    const list = wanted.current;
+    wanted.current = [];
+    for (const { key, param, logical } of list) {
+      (detail.recordTableRead ? detail.recordTableRead(param, logical) : store.call('check/plan/table/get', { id: plan.id, param, table: logical }))
+        .then((out) => setFoundBy((before) => ({ ...before, [key]: out.table }))).catch((error) => setFoundBy((before) => ({ ...before, [key]: { error: error.message } })));
+    }
+  });
+  return tableOf;
+}
+
+// the rule drawn while it is edited, as its scene draws it: scaled down when it is a little wider, else scrolled
+const PIPELINE_FIT_WIDTH = 1500;
+function PipelineDrawing({ rule, columnOf, tableOf, tableNameOf, choiceOf }) {
+  const diagram = pipelineLanesBuild({ tree: pipelineTreeOf(rule), columnOf, tableOf, tableNameOf, choiceOf, word: t });
+  const key = JSON.stringify([diagram.nodes, language.code]);
+  const width = diagram.nodes.reduce((right, node) => Math.max(right, node.position.x + (node.size?.width ?? 90)), 0);
+  const isFit = width <= PIPELINE_FIT_WIDTH;
+  return (
+    <SidewaysScroll isOff={isFit} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.default' }} scrollSx={{ px: 1.5, py: 1.25, minHeight: 92 }}>
+      <DiagramStill key={key} diagram={diagram} padding={2} isFit={isFit} />
+    </SidewaysScroll>
+  );
+}
 
 // The table of the records a lookup refers to, read when it is needed (it may be out of the tables of
 // concern): { [logical]: table | null while it is read | { error } }. read(param, logical): how whoever
@@ -1296,23 +1332,22 @@ function LookupRecordFields({ plan, detail, rule, sourceColumn, targetColumn, on
 // the form of one rule, in the action dialog. row: { index, rule, sourceColumn, targetColumn, isConst }
 export function RuleEditor({ plan, detail, row, onSave, onRemove, onClose }) {
   const [rule, setRule] = useState(() => ({ ...row.rule, compare: row.isImplicit ? '' : row.rule.compare ?? 'same' }));
-  const [isTargetStepShown, setIsTargetStepShown] = useState(Boolean(row.rule.targetStepList?.length));
   const sourceTable = detail.table.source;
   const targetTable = detail.table.target;
   const sourceColumn = row.sourceColumn;
   const isCompared = rule.compare && rule.compare !== 'ignore';
   const choiceBy = rule.choice?.by ?? 'value';
-  const isStepOpen = [...(rule.stepList ?? []), ...(isTargetStepShown ? rule.targetStepList ?? [] : [])].some(stepProblem);
-  const isDisabled = !rule.compare || (isCompared && !rule.target) || isStepOpen || (rule.compare === 'choice' && choiceBy === 'map' && !rule.choice?.map?.from) || (row.isConst && !rule.target)
+  const pipelineWhy = rule.compare === 'pipeline' ? pipelineProblem(rule) : '';
+  const isDisabled = !rule.compare || (isCompared && !rule.target) || Boolean(pipelineWhy) || (rule.compare === 'choice' && choiceBy === 'map' && !rule.choice?.map?.from) || (row.isConst && !rule.target)
     || (rule.compare === 'lookup' && rule.lookup?.by === 'record' && Boolean(lookupRecordProblem(rule.lookup)));
   // what the rule still lacks, said on its greyed-out Save
-  const ruleWhy = t(!rule.compare ? 'Choose how the column is compared.' : (isCompared || row.isConst) && !rule.target ? 'Choose the column of the target.' : isStepOpen ? 'A step lacks a value.'
+  const ruleWhy = t(!rule.compare ? 'Choose how the column is compared.' : (isCompared || row.isConst) && !rule.target ? 'Choose the column of the target.' : pipelineWhy ? pipelineWhy
     : rule.compare === 'choice' ? 'Choose the option set mapping.' : 'Name both columns of every pair of the records referred to.');
   const title = row.isConst || !rule.source ? t('A target column held against a constant') : `${sourceColumn?.name || rule.source}`;
   return (
-    <FormDialog title={title} width="md" busyKey="check-plan-action-set" actionLabel={t('Save')} isDisabled={isDisabled} actionWhy={ruleWhy} onAction={() => onSave(ruleClean(rule, { isTargetStepShown }))} onClose={onClose}
+    <FormDialog title={title} width="md" busyKey="check-plan-action-set" actionLabel={t('Save')} isDisabled={isDisabled} actionWhy={ruleWhy} onAction={() => onSave(ruleClean(rule))} onClose={onClose}
       lead={rule.source ? `${sourceTable?.logical} · ${sourceColumn ? columnInfo(sourceColumn) : rule.source}` : t('{table}: a column of the target that must hold a value of its own.', { table: targetTable?.logical })}>
-      <RuleFields plan={plan} detail={detail} row={row} rule={rule} onRuleChange={setRule} isTargetStepShown={isTargetStepShown} onTargetStepShow={() => setIsTargetStepShown(true)} />
+      <RuleFields plan={plan} detail={detail} row={row} rule={rule} onRuleChange={setRule} />
       {onRemove && <Box><Button color="error" startIcon={<DeleteOutline />} onClick={onRemove}>{t('Remove the rule')}</Button></Box>}
     </FormDialog>
   );

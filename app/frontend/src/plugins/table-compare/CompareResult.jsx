@@ -211,7 +211,7 @@ function RowDetail({ result, set, row, index, onClose }) {
         ...(row.source ? [{ key: 'sourceText', title: 'In the source', render: (line) => valueOf(line.sourceText, line.isDiff) }] : []),
         ...(row.target ? [{ key: 'targetText', title: 'In the target', render: (line) => valueOf(line.targetText, line.isDiff) }] : []),
         ...(hasBoth ? [{ key: 'said', title: 'Outcome', isNoWrap: true, render: (line) => (!line.isCompared ? <Typography component="span" variant="body2" color="text.disabled">{t('not compared')}</Typography>
-          : line.isDiff ? <TwoLine main={<StatusChip status="warning" label="Differs" />} sub={line.expected || line.actual ? t('held together as {expected} and {actual}', { expected: line.expected || '—', actual: line.actual || '—' }) : line.part === 'name' ? t('the names of the records differ') : line.part === 'record' ? t('the records referred to differ') : ''} />
+          : line.isDiff ? <TwoLine main={<StatusChip status="warning" label="Differs" />} sub={line.part === 'expression' ? t(line.why) : line.expected || line.actual ? t('held together as {expected} and {actual}', { expected: line.expected || '—', actual: line.actual || '—' }) : line.part === 'name' ? t('the names of the records differ') : line.part === 'record' ? t('the records referred to differ') : ''} />
             : set === 'failed' ? '' : <StatusChip status="completed" label="The same" />) }] : []),
       ]} />
     </DetailDialog>

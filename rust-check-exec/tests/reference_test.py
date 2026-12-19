@@ -243,6 +243,24 @@ def plan_build(bench: Bench, plan: dict, source_port: int) -> dict:
                         {'source': 'gendercode', 'target': 'gendercode', 'compare': 'choice', 'choice': {'by': 'map', 'map': {'optionList': [{'source': 1, 'target': 1}, {'source': 2, 'target': 2}], 'onMissing': 'null'}}},
                         {'source': 'parentcustomerid', 'target': 'parentcustomerid', 'compare': 'lookup', 'lookup': {'by': 'name'}},
                         {'source': 'ownerid', 'target': 'ownerid', 'compare': 'ignore', 'reason': 'users are found by their sign-in name'}]},
+        # a column compared through steps, as an expression (doc/chk_impl_pipeline.md): values of two types, the records a
+        # lookup refers to and those these refer to, labels, several comparisons joined, one that cannot be judged among them
+        {'id': 'x8', 'name': 'Leases: through steps, with the records referred to', 'check': 'row-compare', 'batchSize': 90,
+         'source': side('source', 'new_lease', ['new_unit', 'new_floor', 'new_building', 'systemuser', 'account']), 'target': side('target', 'new_contract', ['new_unit', 'new_floor', 'new_building', 'systemuser', 'account']),
+         'identify': {'by': 'guid'},
+         'columnList': [
+             {'source': 'new_unitid', 'target': 'new_unitid', 'compare': 'pipeline', 'stepList': [{'op': 'lookup', 'column': 'new_floorid'}, {'op': 'lookup', 'column': 'new_buildingid'}, {'op': 'lookup', 'column': 'new_name'}],
+              'targetStepList': [{'op': 'lookup', 'column': 'new_floorid'}, {'op': 'lookup', 'column': 'new_buildingid'}, {'op': 'lookup', 'column': 'new_name'}]},
+             {'source': 'new_name', 'target': 'new_unitid', 'compare': 'pipeline', 'targetStepList': [{'op': 'lookup', 'column': 'new_name'}, {'op': 'truncate', 'length': 1}], 'test': 'contains'},
+             {'source': 'new_tenantid', 'target': 'new_tenantid', 'compare': 'pipeline', 'match': {'op': 'or', 'itemList': [
+                 {'source': 'new_tenantid', 'target': 'new_tenantid', 'stepList': [{'op': 'lookup', 'column': 'name'}, {'op': 'nfkc'}], 'targetStepList': [{'op': 'lookup', 'column': 'name'}]},
+                 {'op': 'and', 'itemList': [{'source': 'new_monthlyrent', 'target': 'new_rentamount', 'stepList': [{'op': 'string'}]}, {'op': 'not', 'itemList': [{'source': 'new_name', 'target': 'new_name', 'stepList': [{'op': 'check-length', 'max': 8}]}]}]}]}},
+             {'source': 'ownerid', 'target': 'ownerid', 'compare': 'pipeline', 'match': {'op': 'and', 'itemList': [
+                 {'source': 'ownerid', 'target': 'ownerid', 'stepList': [{'op': 'lookup', 'column': 'fullname'}], 'targetStepList': [{'op': 'lookup', 'column': 'fullname'}]},
+                 {'source': 'ownerid', 'target': 'ownerid', 'stepList': [{'op': 'lookup', 'column': 'internalemailaddress'}], 'test': 'contained', 'targetStepList': [{'op': 'lookup', 'column': 'internalemailaddress'}]}]}},
+             {'source': 'new_leasetype', 'target': 'new_leasetype', 'compare': 'pipeline', 'stepList': [{'op': 'option-label'}], 'targetStepList': [{'op': 'option-label'}]},
+             {'source': 'new_startdate', 'target': 'new_startdate', 'compare': 'pipeline', 'stepList': [{'op': 'date-only', 'zone': '+09'}]},
+             {'source': 'new_deposit', 'target': 'new_name', 'compare': 'pipeline', 'as': 'number'}]},
         {'id': 'x6', 'name': 'Switched off', 'check': 'row-count', 'isDisabled': True, 'source': side('source', 'account'), 'target': side('target', 'account')},
         {'id': 'x7', 'name': 'A key naming a column that is gone', 'check': 'row-compare', 'source': side('source', 'account'), 'target': side('target', 'account'),
          'identify': {'by': 'key', 'columnList': [{'source': 'nowhere', 'target': 'name'}]}, 'columnList': [{'source': 'name', 'target': 'name', 'compare': 'same'}]},

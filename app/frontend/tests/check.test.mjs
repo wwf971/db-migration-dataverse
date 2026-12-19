@@ -198,7 +198,7 @@ test('the batches of an execution become blocks by action; a row that differs is
   // where an action is stands in its status, not under its name
   assert.deepEqual([section.groupList[1].status, section.groupList[1].note], [{ label: 'waiting', tone: 'slate' }, undefined]);
   assert.deepEqual(data.diffLineList([{ column: 'name', source: 'A', target: 'B' }, { column: 'phone', source: '03-1', expected: '031', target: '0312', actual: '0312' }, { column: 'owner', part: 'name', source: null, target: 'X' }]),
-    [{ column: 'name', source: 'A', target: 'B' }, { column: 'phone', source: '03-1 → 031', target: '0312 → 0312' }, { column: 'owner (name)', source: '–', target: 'X' }]);
+    [{ column: 'name', source: 'A', target: 'B', why: 'The values differ' }, { column: 'phone', source: '03-1 → 031', target: '0312 → 0312', why: 'The values differ' }, { column: 'owner (name)', source: '–', target: 'X', why: 'The names differ' }]);
   assert.equal(data.outcomeDetailText({ outcome: 'different', diff: [{ column: 'name', source: 'A', target: 'B' }] }), 'name: A / B');
   assert.equal(data.outcomeDetailText({ outcome: 'failed', reason: 'key is empty' }), 'key is empty');
 });
@@ -1046,8 +1046,9 @@ test('a column compared is a scene of its own under its action: the pipeline its
   assert.deepEqual(nodeOf(town, 'way').data.rule, { source: 'town', target: 'town', compare: 'pipeline' });
   assert.match(nodeOf(town, 'way').data.title, /^How it is compared: /);
   assert.deepEqual(['source:column', 'source:step:0', 'target:column', 'target:step:0'].map((id) => nodeOf(town, id)?.renderer.type), ['card-note', 'operator-text', 'card-note', 'operator-text']);
-  assert.deepEqual(lineIdList(town), ['logic:n0>result', 'source:column>source:step:0', 'source:step:0>logic:n0:in-s', 'target:column>target:step:0', 'target:step:0>logic:n0:in-t']);
-  assert.match(nodeOf(town, 'logic:n0').data.title, /same value, after steps/);
+  assert.deepEqual(lineIdList(town), ['logic:n0>otherwise', 'logic:n0>result', 'source:column>source:step:0', 'source:step:0>logic:n0:in-s', 'target:column>target:step:0', 'target:step:0>logic:n0:in-t']);
+  assert.match(nodeOf(town, 'logic:n0').data.title, /the same value/);
+  assert.deepEqual(['logic:result', 'logic:otherwise'].map((id) => nodeOf(town, id).data.title), ['Same', 'Different'], 'the answer: one of the two');
   assert.ok(nodeOf(town, 'source:column').position.y < nodeOf(town, 'logic:n0').position.y && nodeOf(town, 'logic:n0').position.y < nodeOf(town, 'target:column').position.y, 'the source over the leaf, the target under it');
   assert.ok(town.diagram.nodes.some((one) => one.id.startsWith('note:') && one.data.text === 'town is long'), 'what the plan says wrongly of the column, beside it');
   linesAreDrawable(town.diagram);
@@ -1082,9 +1083,9 @@ test('a column compared is a scene of its own under its action: the pipeline its
   // a lookup by the records referred to: the record of each side, a leaf per pair of columns, the groups of its expression
   const web = sceneOf('web');
   assert.deepEqual(web.diagram.nodes.filter((one) => one.renderer.type === 'card-label' && one.id !== 'way').map((one) => one.data.title).sort(), ['AND', 'OR']);
-  assert.equal(web.diagram.nodes.filter((one) => one.id.startsWith('logic:') && one.renderer.type === 'card-note' && one.id !== 'logic:result').length, 3);
+  assert.equal(web.diagram.nodes.filter((one) => one.id.startsWith('logic:') && one.renderer.type === 'card-note' && !['logic:result', 'logic:otherwise'].includes(one.id)).length, 3);
   assert.equal(lineIdList(web).filter((id) => id.startsWith('source:record>')).length, 3);
-  assert.equal(nodeOf(web, 'logic:result').data.title, 'The same record');
+  assert.deepEqual([nodeOf(web, 'logic:result').data.title, nodeOf(web, 'logic:result').data.text], ['Same', 'The same record']);
   linesAreDrawable(web.diagram);
   // a constant: from nothing, its steps the source
   const origin = sceneOf('target:origin');
@@ -1282,6 +1283,13 @@ test('what is not found as expected says what it names, what was expected, and w
   const why = data.planRunWhy({ isRunnable: false, actionList: [{ isLeftOut: true, leftOutWhy: 'the source table gone is not defined' }], problemList: [] });
   assert.match(why[0], /not found as expected/);
   assert.equal(why[1], '・the source table gone is not defined');
+  // why an action cannot run, in the words of the app: the parameter its table is read through, or what it names itself
+  const action = { id: 'a1', source: { param: 'source' }, target: { param: 'target' }, tableBySide: { source: { param: 'source', logical: 'x' }, target: { param: 'target', logical: 'y' } }, leftOutWhy: 'raw' };
+  const blocked = (...dependList) => data.actionBlockedText({ dependList }, action);
+  assert.equal(blocked(), 'raw');
+  assert.match(blocked({ kind: 'binding-missing', effect: 'run', param: 'source' }, { kind: 'binding-none', effect: 'run', param: 'other' }), /^source: Bound to what is gone$/i);
+  assert.equal(blocked({ kind: 'table-missing', effect: 'action', param: 'target', table: 'y', actionList: [{ id: 'a1' }] }), 'target.y: Table not found');
+  assert.equal(data.actionBlockedText({}, { id: 'a1' }), '');
 });
 
 test('the board of a plan holds no execution, marks an action left out and a parameter bound to nothing', () => {
@@ -1292,7 +1300,7 @@ test('the board of a plan holds no execution, marks an action left out and a par
   const board = scenes.checkPlanProviderBuild(variant, { act: actBuild() }).sceneGet('/plan').viewList[0].diagram;
   const at = (id) => board.nodes.find((node) => node.id === id);
   assert.ok(!at('block:exec'));
-  assert.equal(at('action:a3').data.badge, 'left out');
+  assert.equal(at('action:a3').data.badge, 'cannot run');
   // the tables of the plan assumed to be in it, counted on its row
   assert.equal(at('param:source').data.badge, '2 tables');
   assert.equal(at('param:source').data.statusTone, 'amber');
@@ -1301,13 +1309,16 @@ test('the board of a plan holds no execution, marks an action left out and a par
   assert.deepEqual(read.commandListGet('/plan', { kind: 'canvas' }), []);
   assert.ok(!read.sceneGet('/plan').viewList[0].diagram.nodes.some((node) => node.id.startsWith('ghost:')));
   assert.equal(read.sceneGet('/plan/actions/a1').edit, undefined);
+  // nor how the plan stands today: that is said where it is changed
+  const readAt = (id) => read.sceneGet('/plan').viewList[0].diagram.nodes.find((node) => node.id === id);
+  assert.deepEqual([readAt('action:a3').data.badge, readAt('param:source').data.statusTone], [undefined, undefined]);
 });
 
 test('every word of a plan as a document and of what it depends on has its Japanese', () => {
   const wordList = [...Object.values(data.DEPEND_KIND_LABEL), ...Object.values(data.DEPEND_EFFECT_LABEL), 'Version {number} of {count}', '{name}, version {number}',
     '{name}, version {number} with changes not saved', 'Nothing changed since it was saved.', 'Nothing changed since version {number}: there is nothing to save as a new version.',
     'Version {number} is kept as it was: an execution was made from it. Save the changes as a new version.', '{key} {expected} → {found}', 'type', 'choice', 'targetList', 'none',
-    'No action can run: what they need is not found as expected. See What it depends on.', 'left out', 'local', 'Icons', 'List'];
+    'No action can run: what they need is not found as expected. See What it depends on.', 'left out', 'cannot run', 'local', 'Icons', 'List'];
   assert.deepEqual([...new Set(wordList)].filter((text) => !(text in ja.JA)), []);
 });
 
@@ -1416,8 +1427,8 @@ test('a row whole: a row of each table per column, how it is found first and thi
   const [identify, name, memo, alone, code] = tables.groupList;
   assert.deepEqual([identify.link, identify.tone, identify.lineWidth, identify.label], ['pair', 'warning.main', 3, 'Rows found by: the same id']);
   assert.deepEqual([name.tone, name.label], ['error', 'same value, after steps']);
-  assert.deepEqual(name.leftList[0].cellBy.value, { text: ' 本町 ', sub: '→ 本町', tone: 'error' });
-  assert.deepEqual(name.rightList[0].cellBy.value, { text: '本町（改称）', sub: undefined, tone: 'error' });
+  assert.deepEqual(name.leftList[0].cellBy.value, { text: '␣本町␣', sub: '→ 本町', tone: 'error', title: '␣本町␣\n→ 本町\nThe values differ' });
+  assert.deepEqual(name.rightList[0].cellBy.value, { text: '本町（改称）', sub: undefined, tone: 'error', title: '本町（改称）\nThe values differ' });
   assert.deepEqual([memo.link, memo.tone, memo.label, memo.leftList[0].isDim, memo.rightList.length], ['none', 'muted', 'not compared', true, 0]);
   assert.deepEqual([alone.leftList[0].cellBy.value.text, alone.leftList[0].cellBy.value.isDim, alone.rightList.length], ['—', true, 0]);
   assert.deepEqual([code.leftList.length, code.rightList[0].cellBy.value.text], [0, 'X']);
@@ -1434,4 +1445,56 @@ test('a row whole: a row of each table per column, how it is found first and thi
   // every word of it has its Japanese
   for (const key of ['A row whole', 'When it was checked', 'Row of the target shown', 'Not there now', 'same records referred to', '{now}: otherwise than when it was checked', 'Not read: {why}', 'not in its database as read'])
     assert.ok(key in ja.JA, key);
+});
+
+test('white space a reader would not see is drawn: at either end of a value, tabs and new lines', async () => {
+  const { visibleWhitespace } = await server.ssrLoadModule('/src/shared/visible-whitespace.js');
+  assert.deepEqual(['331', '331  ', ' a b ', '  ', 'a\tb', 'a\r\nb', 12].map(visibleWhitespace), ['331', '331␣␣', '␣a b␣', '␣␣', 'a⇥b', 'a⏎↵b', '12']);
+});
+
+test('a plan made of other plans: the plans as a tree, what was chosen as the api takes it, examples kept apart', () => {
+  const side = (name) => ({ name, logical: 'x' });
+  const planList = [{ id: 'p1', name: 'A', partition: 'real', actionList: [{ id: 'a:1', name: 'Members', isNamed: true, kind: 'row-compare', source: side('Old'), target: side('New') }] },
+    { id: 'p2', name: 'B', partition: 'example/small-1', isExample: true, actionList: [] }];
+  const itemList = data.composeItemListOf(planList);
+  assert.deepEqual(itemList.map((one) => [one.id, one.parentId, Boolean(one.isFolder)]), [['plan:p1', null, true], ['action:p1:a:1', 'plan:p1', false], ['plan:p2', null, true]]);
+  assert.equal(itemList[1].tableText, 'Old → New');
+  assert.deepEqual(data.composeActionListOf([{ id: 'action:p1:a:1', name: 'Renamed' }, { id: 'action:p2:b' }]), [{ plan: 'p1', action: 'a:1', name: 'Renamed' }, { plan: 'p2', action: 'b' }]);
+  assert.deepEqual([data.composeFolderWhy('real', ''), data.composeFolderWhy('real', 'real'), data.composeFolderWhy('external/x', 'real')], ['', '', '']);
+  assert.ok(data.composeFolderWhy('example/small-1', 'real') && data.composeFolderWhy('example/small-1', 'example/medium-1'));
+});
+
+test('a folder for the execution tool: what a side is reached through, whose password goes with it', () => {
+  const account = (id, secret) => ({ id, name: id, secret });
+  const sideList = [{ side: 'source', throughList: [{ kind: 'connection', id: 'a', name: 'A', why: '', connectionList: [account('a', 'kept')] }, { kind: 'connection', id: 'local', name: 'L', why: 'it holds no connection', isOther: true, connectionList: [account('local', 'none')] }] },
+    { side: 'target', throughList: [{ kind: 'pool', id: 'p', name: 'P', why: '', connectionList: [account('a', 'kept'), account('b', 'lacking'), account('c', 'none')] }] }];
+  assert.deepEqual(data.runFolderThroughOptionList(sideList[0].throughList).map((one) => [one.value, one.disabled]), [['connection:a', false], ['connection:local', true]]);
+  // ready when one is chosen and the tool can use it: what the plan uses may be neither
+  assert.deepEqual(['connection:a', 'connection:local', ''].map((value) => data.isThroughUsable(sideList[0], value)), [true, false, false]);
+  const pool = { kind: 'pool', name: 'P', why: 'A: no url', connectionList: [{ name: 'A', why: 'no url' }] };
+  assert.equal(data.throughWhyText(pool, (text) => `<${text}>`), 'A: <no url>');
+  const found = data.runFolderSecretOf(sideList, { source: 'connection:a', target: 'pool:p' });
+  // an account of both sides is said once; one that needs no sign-in is not asked
+  assert.deepEqual([found.keptCount, found.lackList.map((one) => one.id), found.askedList.map((one) => one.id)], [1, ['b'], ['a', 'b']]);
+  assert.deepEqual(data.runFolderSecretOf(sideList, {}), { keptCount: 0, lackList: [], askedList: [] });
+});
+
+test('the pairs of tables a plan checks, read off its actions: each once, with the actions checking it by their numbers', () => {
+  const side = (logical, name, version) => ({ id: logical, param: logical.startsWith('s') ? 'source' : 'target', logical, name, version });
+  const action = (id, source, target, more = {}) => ({ id, kind: 'row-compare', tableBySide: { source, target }, ...more });
+  const pairList = data.tablePairListOf({ actionList: [
+    action('a', side('s_unit', '部屋', 1), side('t_room', '部屋')), action('b', side('s_area', 'エリア'), side('t_area', 'エリア')),
+    // the same pair again, its table read in another version: one pair
+    action('c', side('s_unit', '部屋', 2), side('t_room', '部屋'), { kind: 'row-count', isDisabled: true, name: 'Counted' }), { id: 'd', source: {}, target: {}, isLeftOut: true }] });
+  assert.deepEqual(pairList.map((one) => [one.source.table, one.target.table, one.actionList.map((each) => each.number)]), [['s_unit', 't_room', [1, 3]], ['s_area', 't_area', [2]], [undefined, undefined, [4]]]);
+  assert.deepEqual(pairList[0].actionList[1], { id: 'c', number: 3, name: 'Counted', kind: 'row-count', isDisabled: true });
+  assert.equal(pairList[2].source.name, '?');
+  assert.deepEqual(data.tablePairListOf(null), []);
+});
+
+test('the files a folder for the execution tool will hold, named as they are written', () => {
+  const sideList = [{ side: 'source', throughList: [{ kind: 'connection', id: 'a', connectionList: [{ name: 'A', url: 'https://a', user: 'u', secret: 'kept' }] }] },
+    { side: 'target', throughList: [{ kind: 'pool', id: 'p', connectionList: [{ name: 'B', secret: 'none' }, { name: 'C', secret: 'lacking' }] }] }];
+  assert.deepEqual(data.runFolderFileListOf(sideList, { source: 'connection:a', target: 'pool:p' }).map((one) => one.file), ['config.yaml', 'check-plan.zip', 'connection/source-1.yaml', 'connection/target-1.yaml', 'connection/target-2.yaml']);
+  assert.deepEqual(data.runFolderFileListOf(sideList, { source: 'connection:a' }).length, 3);
 });

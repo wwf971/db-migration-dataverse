@@ -20,6 +20,7 @@ import { timeShort } from '@wwf971/react-comp-misc/mui/time-text.js';
 import { t } from '../i18n.js';
 import { rowsRead, store } from '../store.js';
 import { sidesTablesOf } from './sides.js';
+import { diffWhyText } from '@dmt-shared/diff-why.js';
 import { BATCH_STATE_LIST, KIND_LABEL, OUTCOME_BY_ID, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, PHASE_LABEL, STATE_LABEL, batchStateOf, columnNameOf, columnText, notJudgedSaid, numberText } from './words.js';
 
 const STATE_COLOR = { pending: 'default', running: 'info', done: 'success', failed: 'error', stopped: 'default' };
@@ -72,7 +73,7 @@ const SpecLines = observer(function SpecLines({ spec }) {
 
 // what a row that is not the same says of itself, in one line
 function rowSaid(row, action) {
-  if (row.outcome === 'different') return (row.diff ?? []).map((one) => columnText(action, one.column) + (one.part ? ` (${t(one.part)})` : '')).join(', ');
+  if (row.outcome === 'different') return (row.diff ?? []).map((one) => `${columnText(action, one.column)} (${diffWhyText(one, t)})`).join(', ');
   if (row.outcome === 'missing') return row.key ? t('No row of the target for the key {key}', { key: row.key }) : t('No row of the target has this id');
   if (row.outcome === 'ambiguous') return t('{count} rows of the target for the key {key}', { count: row.targetCount, key: row.key });
   return notJudgedSaid(row, action);

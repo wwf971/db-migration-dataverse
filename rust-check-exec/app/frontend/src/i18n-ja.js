@@ -247,6 +247,24 @@ export const JA = {
   'the same id': '同じ GUID',
   'same value': '同じ値',
   'same value, after steps': '同じ値（ステップ後）',
+  // a column compared through steps: what is tested, and the kind of a difference (@dmt-shared/diff-why.js)
+  '{count} comparisons, {joined}': '比較 {count} 件（{joined}）',
+  'the source contains the target': '移行元が移行先を含む',
+  'the target contains the source': '移行先が移行元を含む',
+  'The values differ': '値が異なる',
+  'Empty in the source': '移行元が空',
+  'Empty in the target': '移行先が空',
+  'The source does not contain the target': '移行元が移行先を含まない',
+  'The target does not contain the source': '移行先が移行元を含まない',
+  'The names differ': '名前が異なる',
+  'The records referred to differ': '参照先レコードが異なる',
+  'Its conditions do not hold': '条件が成立しない',
+  'The source value is not a number': '移行元の値が数値ではない',
+  'The source value is not a date or time': '移行元の値が日時ではない',
+  'The source value is not a yes or no': '移行元の値がはい／いいえではない',
+  'The target value is not a number': '移行先の値が数値ではない',
+  'The target value is not a date or time': '移行先の値が日時ではない',
+  'The target value is not a yes or no': '移行先の値がはい／いいえではない',
   'same name': '同じ名前',
   'same record': '同じレコード',
   'same id and name': '同じ ID と名前',
@@ -485,6 +503,7 @@ const STEP_JA = {
   Replace: '置換', 'Cut to a length': '長さで切る', Format: '書式', 'DOMAIN\\user as user@domain': 'DOMAIN\\user を user@domain に', Round: '四捨五入', 'Date only': '日付のみ',
   'As text': '文字列にする', 'As a number': '数値にする', 'As a whole number': '整数にする', 'Empty as nothing': '空文字を空にする', 'A value when empty': '空のときの値',
   'Always a value': '常に同じ値', 'Refuse a longer text': '長い文字列を拒否', 'Refuse an empty value': '空の値を拒否', 'Map values': '値の対応', Abandon: '廃棄',
+  'A column of its record': '参照先レコードの列', 'The label of the option': '選択肢のラベル',
   'Katakana too': 'カタカナも', 'Letters and digits too': '英数字も', 'Regular expression': '正規表現',
 };
 
@@ -517,6 +536,10 @@ export const JA_PATTERN_LIST = [
   [/^not compared$/, () => '比較しない'],
   [/^not compared: (.+)$/, (found, say) => `比較しない：${say(found[1])}`],
   [/^the same values in the records referred to: (.+)$/, (found) => `参照先レコードの値が同じ：${found[1]}`],
+  // a column compared through steps, by comparisons of columns: code (Trim spaces) contains areaid.name and not (…)
+  [/^\(?(?:not \()?[a-z_][\w.]*(?: \(.*\))? (?:=|contains|is contained in) [a-z_][\w.]*(?: \(.*\))?/, (found, say, text) => Object.entries({ ...STEP_JA, 'its label': 'ラベル' })
+    .reduce((said, [step, ja]) => said.replaceAll(`(${step}`, `(${ja}`).replaceAll(`→ ${step}`, `→ ${ja}`), text)
+    .replaceAll(' is contained in ', ' が次に含まれる：').replaceAll(' contains ', ' が次を含む：').replaceAll(' = ', ' ＝ ').replaceAll(' and ', ' かつ ').replaceAll(' or ', ' または ').replace(/not \(([^()]*(?:\([^()]*\)[^()]*)*)\)/g, '（$1）ではない')],
   // a pipeline: the steps of the source value, then those of the target value
   [/^(.+) = (.+) of the target$/, (found, say) => `${say(found[1])} = 移行先の値に ${say(found[2])}`],
   [/^(.+? → .+)$/, (found, say) => found[1].split(' → ').map((part) => say(part)).join(' → ')],
@@ -532,7 +555,7 @@ export const JA_PATTERN_LIST = [
 export function patternSay(text, dictionary = JA) {
   for (const [regex, say] of JA_PATTERN_LIST) {
     const found = regex.exec(text);
-    const said = found ? say(found, (part) => dictionary[part] ?? patternSay(part, dictionary) ?? part) : undefined;
+    const said = found ? say(found, (part) => dictionary[part] ?? patternSay(part, dictionary) ?? part, text) : undefined;
     if (said !== undefined) return said;
   }
   return undefined;

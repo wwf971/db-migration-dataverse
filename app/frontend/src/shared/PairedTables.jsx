@@ -54,19 +54,20 @@ function toneColor(theme, tone) {
 
 // a cell: its words cut to its width, a smaller line under them; a tone as its ground (no edge of its own: the user, 2026-12-16)
 // isHead: a cell of the row's own (its id) or a head of a column: its words a little heavier, no edge of a tone
-function Cell({ cell, theme, isHead = false, weight = 400 }) {
+function Cell({ cell, theme, isHead = false, weight = 400, columnScale = 1 }) {
   if (!cell) return <Box sx={{ borderRight: 1, borderColor: 'divider' }} />;
   const color = toneColor(theme, cell.tone);
+  const compact = columnScale < 0.8;
   const inner = (
     <Box sx={{
-      minWidth: 0, height: '100%', px: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', borderRight: 1, borderColor: 'divider',
+      minWidth: 0, height: '100%', px: compact ? 0.5 : 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', borderRight: 1, borderColor: 'divider',
       bgcolor: color ? alpha(color, theme.palette.mode === 'dark' ? 0.22 : 0.1) : undefined,
     }}>
-      <Box sx={{ fontSize: 13, lineHeight: '18px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: cell.isDim ? 'text.disabled' : 'text.primary', fontWeight: weight }}>
+      <Box sx={{ fontSize: columnScale < 0.75 ? 12 : 13, lineHeight: '18px', whiteSpace: 'pre', overflow: 'hidden', textOverflow: 'ellipsis', color: cell.isDim ? 'text.disabled' : 'text.primary', fontWeight: weight }}>
         {cell.text}
       </Box>
       {cell.sub && (
-        <Box sx={{ fontSize: 11, lineHeight: '15px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: color && !cell.isDim ? color : 'text.secondary' }}>{cell.sub}</Box>
+        <Box sx={{ fontSize: 11, lineHeight: '15px', whiteSpace: 'pre', overflow: 'hidden', textOverflow: 'ellipsis', color: color && !cell.isDim ? color : 'text.secondary' }}>{cell.sub}</Box>
       )}
     </Box>
   );
@@ -75,9 +76,11 @@ function Cell({ cell, theme, isHead = false, weight = 400 }) {
 }
 
 // one of the two tables: its title, the heads of its columns, then its rows group by group
-function Side({ side, title, headTitle, columnList, groupList, layout, rowHeight, groupGap, headWidth, theme, chosenId, hoverId, onHover, onGroupClick }) {
-  const template = `${headWidth}px ${columnList.map((column) => `${column.width ?? 160}px`).join(' ')}`;
-  const width = headWidth + columnList.reduce((sum, column) => sum + (column.width ?? 160), 0);
+function Side({ side, title, headTitle, columnList, groupList, layout, rowHeight, groupGap, headWidth, columnScale = 1, theme, chosenId, hoverId, onHover, onGroupClick }) {
+  const scaledHead = Math.max(48, Math.round(headWidth * columnScale));
+  const colWidth = (column) => Math.max(48, Math.round((column.width ?? 160) * columnScale));
+  const template = `${scaledHead}px ${columnList.map((column) => `${colWidth(column)}px`).join(' ')}`;
+  const width = scaledHead + columnList.reduce((sum, column) => sum + colWidth(column), 0);
   const ground = side === 'left' ? theme.palette.info.main : theme.palette.warning.main;
   return (
     <Box sx={{ width, flex: 'none' }} aria-label={typeof title === 'string' ? title : undefined}>
@@ -85,8 +88,8 @@ function Side({ side, title, headTitle, columnList, groupList, layout, rowHeight
         {title}
       </Box>
       <Box sx={{ height: COLUMN_H, display: 'grid', gridTemplateColumns: template, border: 1, borderColor: 'divider', bgcolor: 'action.hover' }}>
-        <Cell cell={{ text: headTitle }} theme={theme} isHead weight={500} />
-        {columnList.map((column) => <Cell key={column.id} cell={{ text: column[side]?.title, sub: column[side]?.sub }} theme={theme} isHead weight={500} />)}
+        <Cell cell={{ text: headTitle }} theme={theme} isHead weight={500} columnScale={columnScale} />
+        {columnList.map((column) => <Cell key={column.id} cell={{ text: column[side]?.title, sub: column[side]?.sub }} theme={theme} isHead weight={500} columnScale={columnScale} />)}
       </Box>
       {groupList.map((group, index) => {
         const place = layout.groupList[index];
@@ -103,8 +106,8 @@ function Side({ side, title, headTitle, columnList, groupList, layout, rowHeight
             }}>
             {rowList.map((row, rowIndex) => (
               <Box key={row.id ?? rowIndex} sx={{ display: 'contents', '& > *': { borderBottom: rowIndex < place.rowCount - 1 ? 1 : 0, borderBottomColor: 'divider', opacity: row.isDim ? 0.6 : 1 } }}>
-                <Cell cell={{ text: row.head, sub: row.headSub, tone: row.tone, title: row.title }} theme={theme} isHead weight={500} />
-                {columnList.map((column) => <Cell key={column.id} cell={row.cellBy?.[column.id]} theme={theme} />)}
+                <Cell cell={{ text: row.head, sub: row.headSub, tone: row.tone, title: row.title }} theme={theme} isHead weight={500} columnScale={columnScale} />
+                {columnList.map((column) => <Cell key={column.id} cell={row.cellBy?.[column.id]} theme={theme} columnScale={columnScale} />)}
               </Box>
             ))}
             {side === 'right' && !rowList.length && group.rightEmpty && (
@@ -122,11 +125,11 @@ function Side({ side, title, headTitle, columnList, groupList, layout, rowHeight
   );
 }
 
-export function PairedTables({ leftTitle, rightTitle, headTitle = {}, columnList = [], groupList = [], rowHeight = 40, groupGap = 0, gutterWidth = 120, headWidth = 140, chosenId, onGroupClick }) {
+export function PairedTables({ leftTitle, rightTitle, headTitle = {}, columnList = [], groupList = [], rowHeight = 40, groupGap = 0, gutterWidth = 120, headWidth = 140, columnScale = 1, chosenId, onGroupClick }) {
   const theme = useTheme();
   const [hoverId, setHoverId] = useState(null);
   const layout = useMemo(() => pairedLayout(groupList, { rowHeight, groupGap }), [groupList, rowHeight, groupGap]);
-  const common = { columnList, groupList, layout, rowHeight, groupGap, headWidth, theme, chosenId, hoverId, onHover: setHoverId, onGroupClick };
+  const common = { columnList, groupList, layout, rowHeight, groupGap, headWidth, columnScale, theme, chosenId, hoverId, onHover: setHoverId, onGroupClick };
   return (
     <SidewaysScroll>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', width: 'max-content', pb: 0.5 }}>

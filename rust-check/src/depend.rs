@@ -12,6 +12,7 @@ use dmt_etl::op::step_list_column_list;
 use dmt_logic as logic;
 
 use crate::rule::identify_pair_list;
+use dmt_check::pipeline::pipeline_column_list;
 
 pub type Names = BTreeMap<String, BTreeMap<String, Vec<String>>>;
 
@@ -23,6 +24,13 @@ fn rule_columns(rule: &Value) -> [Vec<String>; 2] {
     }
     if let Some(one) = rule.get("target").filter(|one| truthy(Some(one))) {
         target.push(text_of(one));
+    }
+    if !logic::is_empty(rule.get("match").unwrap_or(&Value::Null)) {
+        // the columns its comparisons name, each its own
+        let [more_source, more_target] = pipeline_column_list(rule);
+        source.extend(more_source);
+        target.extend(more_target);
+        return [source, target];
     }
     source.extend(step_list_column_list(list_at(rule, "stepList")));
     target.extend(step_list_column_list(list_at(rule, "targetStepList")));
@@ -106,6 +114,19 @@ pub fn action_column_rename(action: &Value, side: &str, before: &str, after: &st
                 if truthy(rule.get(step_key)) {
                     let renamed = step_list_rename(list_at(rule, step_key), before, after);
                     rule[step_key] = json!(renamed);
+                }
+                // the comparisons of its expression
+                if let Some(tree) = rule.get("match").filter(|one| !logic::is_empty(one)).cloned() {
+                    rule["match"] = logic::map(&tree, &mut |leaf| {
+                        let mut leaf = leaf.clone();
+                        if leaf.get(side).and_then(Value::as_str) == Some(before) {
+                            leaf[side] = json!(after);
+                        }
+                        if truthy(leaf.get(step_key)) {
+                            leaf[step_key] = json!(step_list_rename(list_at(&leaf, step_key), before, after));
+                        }
+                        leaf
+                    });
                 }
             }
         }

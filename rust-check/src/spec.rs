@@ -10,7 +10,7 @@
 //!             readSource, readTarget, batchSize, leftOutList, noteList }
 //! rule      { id, source, target, sourceName, targetName, compare, judge, stepList, targetStepList, kind,
 //!             lookup?: { by: id | name | record, isNameChecked, match?, sourceTable?, targetTable?,
-//!             sourceRead?, targetRead? }, label, reason? }
+//!             sourceRead?, targetRead? }, match?, recordRead? (compared through steps: pipeline.rs), label, reason? }
 //! ```
 
 use serde_json::Value;
@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use dmt_base::value::{list_at, text_at, text_of, truthy};
 use dmt_check::action::TableSet;
 use dmt_check::compile::{ActionSpec, ColumnRule, ExprNode, Identify, IdentifyPair, LookupSpec, RecordSpec, TableDef};
+use dmt_check::pipeline::{record_key, record_read_of};
 use dmt_driver::ReadColumn;
 use dmt_driver::webapi::TableRef;
 use dmt_logic as logic;
@@ -104,6 +105,8 @@ fn rule_of(column: &Value) -> ColumnRule {
         target_step_list: list_at(column, "targetStepList").to_vec(),
         kind: text_at(column, "kind").to_string(),
         lookup,
+        match_tree: column.get("match").cloned().unwrap_or(Value::Null),
+        record_read: record_read_of(list_at(column, "recordRead")),
         label: text_at(column, "label").to_string(),
         reason: text_at(column, "reason").to_string(),
     }
@@ -155,6 +158,11 @@ pub fn table_set_of(spec: &Value) -> TableSet {
     let side_table = |side: &str| table_ref_of(spec.get(side).and_then(|one| one.get("table")).unwrap_or(&Value::Null));
     let mut referred = HashMap::new();
     for column in list_at(spec, "columnList") {
+        // the tables the steps of a column compared through them read records of
+        for read in list_at(column, "recordRead") {
+            let side = if text_at(read, "side") == "source" { "source" } else { "target" };
+            referred.insert((record_key(text_at(column, "id"), text_at(read, "key")), side), table_ref_of(read.get("table").unwrap_or(&Value::Null)));
+        }
         let Some(lookup) = column.get("lookup").filter(|lookup| text_at(lookup, "by") == "record") else { continue };
         for (side, key) in [("source", "sourceTable"), ("target", "targetTable")] {
             referred.insert((text_at(column, "id").to_string(), side), table_ref_of(lookup.get(key).unwrap_or(&Value::Null)));

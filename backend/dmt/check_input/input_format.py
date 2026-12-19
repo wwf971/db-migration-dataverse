@@ -80,7 +80,14 @@ STEP_PARAM_BY_OP: Dict[str, List[str]] = {
     'replace': ['pattern!', 'with', 'isRegex'], 'truncate': ['length!'], 'format': ['template'], 'upn': ['domain', 'domainMap'],
     'round': ['digits'], 'date-only': ['zone'], 'string': [], 'number': [], 'integer': [], 'null-if-empty': [], 'default': ['value!'], 'const': ['value!'],
     'check-length': ['max!'], 'check-required': [],
+    'lookup': ['column!', 'table'], 'option-label': [],
 }
+# the steps only a column compared through steps goes through (an addition of /1): they read the records a lookup
+# refers to and the option sets, which nothing else of an action does
+STEP_OF_COMPARISON = {'lookup', 'option-label'}
+# one comparison of a column compared through steps: how its two values are held together, how they are read first
+TEST_LIST = ['same', 'contains', 'contained']
+AS_LIST = ['text', 'number', 'time', 'boolean', 'id']
 STEP_OP_LIST = list(STEP_PARAM_BY_OP)
 # the types of a column, as Dataverse names its attribute types
 COLUMN_TYPE_LIST = ['Uniqueidentifier', 'String', 'Memo', 'Integer', 'BigInt', 'Decimal', 'Double', 'Money', 'Boolean', 'DateTime', 'Picklist', 'MultiSelectPicklist',
@@ -261,12 +268,14 @@ def side_check(side: Any, name: str) -> dict:
 
 # ---------- a filter, steps, rules
 
-def step_check(step: Any) -> dict:
+def step_check(step: Any, is_comparison: bool = False) -> dict:
     """a step of a pipeline: { op, ...the parameters of its operator }"""
     step = _mapping(step, 'a step')
     op = step.get('op')
     if op not in STEP_PARAM_BY_OP:
         raise invalid(f'a step is one of {", ".join(STEP_OP_LIST)}, not {op}')
+    if op in STEP_OF_COMPARISON and not is_comparison:
+        raise invalid(f'the step {op} is of a column compared through steps, and of nothing else')
     out: Dict[str, Any] = {'op': op}
     for said in STEP_PARAM_BY_OP[op]:
         key = said.rstrip('!')
@@ -285,8 +294,8 @@ def step_check(step: Any) -> dict:
     return out
 
 
-def step_list_check(step_list: Any, what: str) -> List[dict]:
-    return [step_check(one) for one in _list(step_list, what)]
+def step_list_check(step_list: Any, what: str, is_comparison: bool = False) -> List[dict]:
+    return [step_check(one, is_comparison) for one in _list(step_list, what)]
 
 
 def _not_check(op: Any, item_list: list, what: str, is_none_wrong: bool = True) -> None:
@@ -362,6 +371,39 @@ def option_pair_list_check(pair_list: Any) -> List[dict]:
     return out
 
 
+def _comparison_check(said: dict) -> dict:
+    """one comparison of a column compared through steps, beside its columns: { stepList?, test?, as?, targetStepList? }"""
+    out: Dict[str, Any] = {}
+    for key in ('stepList', 'targetStepList'):
+        step_list = step_list_check(said.get(key), f'{key} of a rule', is_comparison=True)
+        if step_list:
+            out[key] = step_list
+    test = _one_of(said.get('test'), TEST_LIST, 'the way two values are held together', 'same')
+    if test != 'same':
+        out['test'] = test
+    if said.get('as') not in (None, ''):
+        out['as'] = _one_of(said['as'], AS_LIST, 'what two values are read as', 'text')
+    return out
+
+
+def _comparison_tree_check(node: Any, depth: int = 0) -> Optional[dict]:
+    """the comparisons of a column, joined by and / or / not: a leaf is { source?, target, stepList?, test?, as?, targetStepList? }"""
+    what = 'the comparisons of a column'
+    if node in (None, {}, ''):
+        return None
+    node = _mapping(node, what)
+    if node.get('op') in LOGIC_OP_LIST:
+        if depth >= LOGIC_DEPTH_MAX:
+            raise invalid(f'{what} are nested no deeper than {LOGIC_DEPTH_MAX} groups')
+        item_list = [one for one in (_comparison_tree_check(item, depth + 1) for item in _list(node.get('itemList'), 'the items of a group')) if one]
+        _not_check(node['op'], item_list, what)
+        return {'op': node['op'], 'itemList': item_list} if item_list else None
+    if not node.get('target'):
+        raise invalid('a comparison names the column of the target it holds its value against')
+    return {**({'source': _text(node['source'], 'the source column of a comparison', 128)} if node.get('source') else {}),
+            'target': _text(node['target'], 'the target column of a comparison', 128), **_comparison_check(node)}
+
+
 def rule_check(rule: Any) -> dict:
     """how one column of the pair is judged the same: { source?, target?, compare, ... }"""
     rule = _mapping(rule, 'a column rule')
@@ -374,10 +416,8 @@ def rule_check(rule: Any) -> dict:
         raise invalid('a column rule names a source column, a target column, or both')
     out['compare'] = compare
     if compare == 'pipeline':
-        for key in ('stepList', 'targetStepList'):
-            step_list = step_list_check(rule.get(key), f'{key} of a rule')
-            if step_list:
-                out[key] = step_list
+        match = _comparison_tree_check(rule.get('match'))
+        out.update({'match': match} if match else _comparison_check(rule))
     if compare == 'lookup':
         lookup = _mapping(rule.get('lookup'), 'the lookup of a rule')
         by = _one_of(lookup.get('by'), LOOKUP_BY_LIST, 'the way a lookup is compared', 'id')

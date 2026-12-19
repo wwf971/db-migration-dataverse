@@ -61,9 +61,9 @@ export function versionLabel(version) {
 const KEY_WORD = {
   name: 'name', description: 'description', note: 'note', source: 'source', target: 'target', option: 'options', scope: 'scopes', check: 'what it checks', kind: 'what it checks',
   table: 'table', columnList: 'columns', referredList: 'tables its lookups refer to', choiceList: 'option sets', from: 'where it was copied from', rowSet: 'rows given',
-  filter: 'rows of the source', targetFilter: 'rows of the target', identify: 'how a row finds its row', compare: 'compared', stepList: 'steps', targetStepList: 'steps of the target value',
+  filter: 'rows of the source', targetFilter: 'rows of the target', identify: 'how a row finds its row', compare: 'compared', stepList: 'steps', targetStepList: 'steps of the target value', test: 'tested as', as: 'read as',
   lookup: 'lookup', choice: 'option set', map: 'mapping', optionList: 'values', onMissing: 'a value the mapping lacks', reason: 'why it is not compared', batchSize: 'rows per batch',
-  isDisabled: 'switched off', itemList: 'the conditions', op: 'condition', value: 'value', column: 'column', expression: 'expression', match: 'columns of the records', logical: 'logical name',
+  isDisabled: 'switched off', itemList: 'the conditions', op: 'condition', value: 'value', column: 'column', expression: 'expression', match: 'comparisons', logical: 'logical name',
   type: 'type', paramList: 'parameters', tableList: 'tables of the plan', versionList: 'versions', definition: 'definition', expect: 'what it expects', choiceMapList: 'option set mappings',
   manualList: 'steps done by hand', tableMapList: 'table maps', idList: 'ids', by: 'by', entitySet: 'entity set', primaryId: 'primary id', primaryName: 'primary name', groupList: 'groups',
   tableScope: 'tables of concern', choiceScope: 'option sets of concern', database: 'database', connection: 'connection', pool: 'pool', label: 'label', param: 'parameter',
