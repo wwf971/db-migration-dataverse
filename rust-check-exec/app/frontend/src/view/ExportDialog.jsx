@@ -16,7 +16,7 @@ import Typography from '@mui/material/Typography';
 import { ActionButton, FormDialog, WhyDisabled } from '@wwf971/react-comp-misc/mui';
 import { folderPick, isWindow, pathReveal, savePick } from '../api.js';
 import { LANGUAGE_LIST, language, t } from '../i18n.js';
-import { act, exportWrite, store } from '../store.js';
+import { act, exportWrite, orderShownOf, store } from '../store.js';
 import { numberText } from './words.js';
 
 const FORMAT_LIST = [
@@ -41,7 +41,7 @@ const ItemRow = observer(function ItemRow({ action, isTicked, onToggle }) {
     <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 0.25, pr: 1, minHeight: 32, cursor: isDone ? 'pointer' : 'default', opacity: isDone ? 1 : 0.5,
       '&:not(:last-child)': { borderBottom: 1, borderColor: 'divider' } }}>
       <Checkbox size="small" checked={isDone && isTicked} disabled={!isDone} onChange={onToggle} sx={{ p: 0.5 }} />
-      <Typography component="span" color="text.secondary" sx={{ fontSize: 12.5, flex: 'none', minWidth: 20, textAlign: 'right' }}>{action.order}</Typography>
+      <Typography component="span" color="text.secondary" sx={{ fontSize: 12.5, flex: 'none', minWidth: 20, textAlign: 'right' }}>{orderShownOf(action)}</Typography>
       <Typography component="span" noWrap title={action.name} sx={{ fontSize: 13.5, minWidth: 0, flex: 1 }}>{action.name}</Typography>
       <Typography component="span" noWrap sx={{ fontSize: 12, flex: 'none', color: !isDone ? 'text.secondary' : action.isClean ? 'success.main' : 'warning.main' }}>
         {isDone ? t(action.isClean ? 'clean' : 'with differences') : t(action.state === 'running' ? 'running' : 'not run yet')}

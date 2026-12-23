@@ -139,15 +139,17 @@ function ConnectionFields({ form, setForm, secret, setSecret, isMethodFixed = fa
       {info.isSignin
         ? <EnvironmentField value={form.url || ''} onChange={(url) => setForm({ ...form, url })} />
         : <TextField label={t(info.url?.label || 'Url')} required={Boolean(info.url?.isRequired)} value={form.url || ''} helperText={t(info.url?.hint)} onChange={(e) => setForm({ ...form, url: e.target.value })} />}
-      <Box>
-        <Button variant="text" size="small" onClick={() => setIsMore(!isMore)} startIcon={<ChevronRight sx={{ transform: isMore ? 'rotate(90deg)' : 'none' }} />} sx={{ color: 'text.secondary', ml: -0.75 }}>{t('More options')}</Button>
-      </Box>
-      {isMore && (
-        <>
-          {(info.advancedList || []).map(field)}
-          <TextField label={t('Api version')} value={form.apiVersion || ''} placeholder="9.2" slotProps={{ inputLabel: { shrink: true } }} onChange={(e) => setForm({ ...form, apiVersion: e.target.value })} />
-        </>
+      {/* the version of the Web API its database is asked in: with the rest, as a database on premises often answers an earlier one */}
+      <TextField label={t('Api version')} value={form.apiVersion || ''} placeholder="9.2" slotProps={{ inputLabel: { shrink: true }, htmlInput: { list: 'dmt-api-version-list' } }}
+        helperText={t('9.2 for Dataverse online. On premises, as its server has it: often 9.1, 9.0 or 8.2. A test that fails says which one the database answers.')}
+        onChange={(e) => setForm({ ...form, apiVersion: e.target.value })} />
+      <datalist id="dmt-api-version-list">{['9.2', '9.1', '9.0', '8.2'].map((one) => <option key={one} value={one} />)}</datalist>
+      {(info.advancedList || []).length > 0 && (
+        <Box>
+          <Button variant="text" size="small" onClick={() => setIsMore(!isMore)} startIcon={<ChevronRight sx={{ transform: isMore ? 'rotate(90deg)' : 'none' }} />} sx={{ color: 'text.secondary', ml: -0.75 }}>{t('More options')}</Button>
+        </Box>
       )}
+      {isMore && (info.advancedList || []).map(field)}
     </>
   );
 }

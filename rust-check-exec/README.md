@@ -5,8 +5,8 @@ Runs a migration check plan where the check is run (production), one action at a
 A person sets three things and starts:
 
 1. **the check plan**: chosen from the list of the plan files (YAML, `dmt.check-input/1`: a plan kept in versions, written by the app's *Export › For the execution tool…* or by Migration check input; or a check plan exported from the app as it is, *Export… › YAML files*: `dmt.resource/1`, what its file alone cannot say left out and said), or a file from elsewhere (a pack is still read; a locked one is checked against its lock);
-2. **the database connections**: the connection files listed (YAML, `dmt.resource/1`), those of each side ticked; several of a side are accounts of one environment, a pool made for the run. A connection is also made in the tool and saved as such a file;
-3. **the output folder**: each run is a new folder under it, `{folder of the plan}/{time of the run}`. As each check item ends, an Excel workbook of its rows with problems is written by itself (the window locked meanwhile), into the folder the check item names in the plan file, else into `export/` of the run; unticked on the first page, or `autoExcel: false` in `config.yaml`, none is.
+2. **the database connections**: the connection files listed once (YAML, `dmt.resource/1`), each put under the side it is of (and renamed, changed, copied or deleted from its row); several of a side are accounts of one environment, a pool made for the run. A connection is also made in the tool and saved as such a file;
+3. **the output folder**: each run is a new folder under it, `{folder of the plan}/{time of the run}`. **One check item can be run alone** (*What is run › One check item*, under the plan chosen): its run and its workbook then go into a folder of its own, the one it names in the plan file, else `{folder of the plan}/{its place}.{its name}`. As each check item ends, an Excel workbook of its rows with problems is written by itself (the window locked meanwhile), into the folder the check item names in the plan file, else into `export/` of the run; unticked on the first page, or `autoExcel: false` in `config.yaml`, none is.
 
 **What there is to choose from is what the folders of `config.yaml` hold**, a file beside the exe naming a folder of connections, a folder of plans and a folder of results ([The config file](../doc/chk_impl_exec_tool.md#the-config-file)): plain YAML files under any names, told by what they hold, changed by hand when needed. *Prepare a folder for the tool…* (the menu of the head) makes such a folder step by step; `chkexec folder-sample DIR` writes one with examples in it. With no `config.yaml`, every file is chosen through the system's dialogs.
 
@@ -29,7 +29,7 @@ It is a member of the Cargo workspace at the root of the repository (`../Cargo.t
 
 ## Running it from the source
 
-Needs Rust (rustup, stable), node, and a checkout of react-comp-misc (`CHK_REACT_COMP_MISC`, else `{workspace}/2025/react-comp-misc`).
+Needs Rust (rustup, stable), node, a checkout of react-comp-misc (`CHK_REACT_COMP_MISC`, else `{workspace}/2025/react-comp-misc`) and, for the plan read (drawn with the views of the Migration check on the card diagram framework), a checkout of react-doc (`CHK_REACT_DOC`, else `{workspace}/2026/react-doc`) and the renderer of the app in this repository (`../app/frontend/src`).
 
 ```sh
 cd app && npm install

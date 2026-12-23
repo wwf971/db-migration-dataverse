@@ -276,7 +276,12 @@ def api_connection_test(ctx, id: str):
     try:
         who = driver.who_am_i()
     except DriverError as error:
-        raise external(f'the connection {id} failed: {error.message}')
+        # a database that does not answer the version of the Web API the connection says is asked the others:
+        # the one it answers is said with the refusal
+        from dmt.driver.registry import api_version_hint, api_version_probe
+        found = api_version_probe(ctx.project, id, error)
+        said = str(ConnectionStore(ctx.project).raw(id).get('apiVersion') or '9.2')
+        raise external(f'the connection {id} failed: {error.message}{api_version_hint(said, found) if found else ""}')
     finally:
         driver.close()
     return {**who, 'elapsedMs': int((time.monotonic() - start) * 1000)}

@@ -17,6 +17,10 @@ export const store = makeAutoObservable({
   outDir: '',
   // the workbook of a check item written as it ends: as ticked on the first page (null: as the config file says, on when it says nothing)
   autoExcelSaid: null,
+  // what a run started now runs: every check item of the plan in turn (all), or one of them alone, into a folder
+  // of its own (one), and which one (the id of its action)
+  runWhat: 'all',
+  runActionId: '',
   outState: null,
   // run/state while a run is open; examine/open while a folder is examined
   run: null,
@@ -68,6 +72,15 @@ export const store = makeAutoObservable({
   get isGoing() {
     return Boolean(this.run?.going);
   },
+  // the check item a run started now would run alone; null: none chosen, or every check item is run
+  get runAction() {
+    if (this.runWhat !== 'one') return null;
+    return (this.setup?.plan?.chosen?.actionList ?? []).find((one) => one.id === this.runActionId) ?? null;
+  },
+  // of the run or the folder shown, one check item run alone: which one of its plan ({ id, order, count, name }); else null
+  get only() {
+    return this.view?.only ?? null;
+  },
   // the action the panel shows: the one chosen, else the one going, else the next, else the last
   get shownAction() {
     const view = this.view;
@@ -76,6 +89,11 @@ export const store = makeAutoObservable({
     return view.actionList[order - 1] ?? view.actionList[0] ?? null;
   },
 });
+
+// The number a check item is shown under, and of how many: its place in its plan. In a run of every check item
+// that is its place in the run; one run alone is the first and only of its run, and still the third of its plan
+export const orderShownOf = (action) => store.only?.order ?? action?.order ?? null;
+export const countShown = () => store.only?.count ?? store.view?.actionList.length ?? 0;
 
 // something done that may be refused: busy while it goes (busyKey), what it refused said as a notice.
 // Answers what fn answers, undefined when it was refused
@@ -122,7 +140,12 @@ export const appStart = () => act('start', async () => {
 // ---------- what there is to choose from
 
 // the folders of the config file read again: a file put there by hand since is listed
-export const libraryScan = () => act('library', async () => setupTake(await call('library/scan')));
+export const libraryScan = () => act('library', async () => {
+  const answer = await call('library/scan');
+  setupTake(answer);
+  // a connection under a side whose file is gone was taken out: said, as it changes what a run would use
+  if (answer.goneList?.length) store.noticeSet('warning', t('Taken out, as its file is no longer there: {names}', { names: answer.goneList.join(', ') }));
+});
 
 // another folder of the tool followed from now on (its config.yaml): what was chosen is let go
 export const configOpen = (path) => act('config', async () => {
@@ -165,6 +188,27 @@ export const connectionSecretSet = (id, secret) => act(null, async () => setupTa
 // how much a run asks of a connection's database: answers true once it is kept
 export const connectionOptionSet = (id, option) => act(`connection-option-${id}`, async () => { setupTake(await call('connection/option/set', { id, ...option })); return true; });
 export const connectionTest = (id) => act(`connection-test-${id}`, async () => setupTake(await call('connection/test', { id })));
+// a connection file from elsewhere listed with the others, to be put under the side a person chooses
+export const connectionListAdd = (path) => act('connection-list-add', async () => setupTake(await call('connection/list/add', { path })));
+// a connection file read to be changed: { path, file, connection, secretKept } (never a secret)
+export const connectionFileGet = (path) => act(null, async () => call('connection/file/get', { path }));
+// its file written again (its name, its database, the version of the Web API, how it signs in; fileName: renamed)
+export const connectionFileUpdate = (param) => act('connection-file', async () => {
+  const done = await call('connection/file/update', param);
+  setupTake(done.setup);
+  return done;
+});
+export const connectionFileCopy = (param) => act('connection-file', async () => {
+  const done = await call('connection/file/copy', param);
+  setupTake(done.setup);
+  return done;
+});
+export const connectionFileDelete = (param) => act('connection-file', async () => {
+  setupTake(await call('connection/file/delete', param));
+  return true;
+});
+// the environments the Microsoft account of a connection being made sees: answers { environmentList }
+export const draftEnvironmentList = (param) => act('connection-environment', async () => call('connection/draft/environment/list', param));
 // a connection being made, tried before it is written: answers { who } (refused: said as a notice)
 export const connectionDraftTest = (param) => act('connection-draft-test', async () => call('connection/draft/test', param));
 // a connection made here written as a connection file: answers { path, file, isSecretKept, isOfFolder }
@@ -180,16 +224,32 @@ export const connectionCreate = (param) => act('connection-create', async () => 
 export async function outDirCheck() {
   const path = store.outDir.trim();
   const asked = store.outputField === 'shown' ? path : '';
+  // a check item of another plan is no longer the one chosen
+  if (store.runActionId && !(store.setup?.plan?.chosen?.actionList ?? []).some((one) => one.id === store.runActionId)) runInAction(() => { store.runActionId = ''; });
   if (store.outputField === 'shown' && !path) {
     runInAction(() => { store.outState = null; });
     return;
   }
+  // of one check item run alone: its own folder
+  const actionId = store.runAction?.id ?? '';
+  const isStill = () => store.outDir.trim() === path && (store.runAction?.id ?? '') === actionId;
   try {
-    const state = await call('output/check', asked ? { path: asked } : {});
-    runInAction(() => { if (store.outDir.trim() === path) store.outState = state; });
+    const state = await call('output/check', { ...(asked ? { path: asked } : {}), ...(actionId ? { actionId } : {}) });
+    runInAction(() => { if (isStill()) store.outState = state; });
   } catch (error) {
-    runInAction(() => { if (store.outDir.trim() === path) store.outState = { error: said(error.message) }; });
+    runInAction(() => { if (isStill()) store.outState = { error: said(error.message) }; });
   }
+}
+
+// what a run started now runs: every check item (all) or one alone (one); which one
+export function runWhatSet(what) {
+  store.runWhat = what;
+  return outDirCheck();
+}
+
+export function runActionSet(id) {
+  store.runActionId = id ?? '';
+  return outDirCheck();
 }
 
 export function outDirSet(path) {
@@ -207,6 +267,7 @@ export function startWhyList() {
   else if (!chosen) out.push(t('Choose which plan of the file is run.'));
   else if (chosen.errorCount > 0) out.push(t('The plan has errors: it does not run until it has none.'));
   else if (!chosen.actionList.length) out.push(t('The plan has no action that runs.'));
+  else if (store.runWhat === 'one' && !store.runAction) out.push(t('Choose the check item to run.'));
   for (const side of ['source', 'target']) {
     const list = (store.setup?.connectionList ?? []).filter((one) => one.side === side);
     if (!list.length) out.push(t(side === 'source' ? 'Choose the connection of the source database.' : 'Choose the connection of the target database.'));
@@ -235,13 +296,24 @@ export function startWhyList() {
 export const runStart = (runDir) => act('run-start', async () => {
   // the workbooks written as the check items end are in the language the page is shown in now
   const said = { autoExcel: store.isAutoExcel, language: language.id };
-  const run = await call('run/start', runDir ? { ...said, runDir } : store.outputField === 'shown' ? { ...said, outDir: store.outDir.trim() } : said);
+  // one check item alone: a run of it and no other, in its own folder (a run gone on with says itself what it is of)
+  const actionId = runDir ? '' : store.runAction?.id ?? '';
+  if (actionId) said.actionId = actionId;
+  let run = await call('run/start', runDir ? { ...said, runDir } : store.outputField === 'shown' ? { ...said, outDir: store.outDir.trim() } : said);
   runInAction(() => {
     store.run = run;
     store.shownOrder = null;
     store.mode = 'run';
   });
   call('setup/get').then(setupTake).catch(() => {});
+  // the check item chosen was asked for by choosing it: it runs at once
+  if (actionId && run.nextOrder) {
+    run = await call('run/action/start', { order: run.nextOrder });
+    runInAction(() => {
+      store.run = run;
+      store.shownOrder = run.going?.order ?? null;
+    });
+  }
 });
 
 // where the run stands, read again (while an action goes: every few hundred milliseconds)

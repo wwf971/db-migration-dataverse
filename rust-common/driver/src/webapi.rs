@@ -811,6 +811,28 @@ pub fn lookup_name_key(logical: &str) -> String {
     format!("{logical}@name")
 }
 
+/// the versions of the Web API asked when the one a connection says does not answer, the newest first
+pub const API_VERSION_LIST: [&str; 6] = ["9.2", "9.1", "9.0", "8.2", "8.1", "8.0"];
+
+/// A version of the Web API the database of a connection answers, when the one it says does not
+/// (doc/dmt_impl_connection.md#the-version-of-the-web-api): asked only when the refusal is none of the
+/// sign-in and none of the network (a database that knows no such version answers 400, 404 or 501), each
+/// other version in turn (WhoAmI), the newest first. None: no other answers
+pub fn api_version_probe(connection: &Arc<Connection>, error: &DriverError) -> Option<String> {
+    if error.is_transient || matches!(error.status, 0 | 401 | 403 | 407) {
+        return None;
+    }
+    API_VERSION_LIST.iter().filter(|version| **version != connection.config.api_version).find_map(|version| {
+        let other = Arc::new(connection.with_api_version(version));
+        Driver::new(other, Stop::new()).and_then(|driver| driver.who_am_i()).ok().map(|_| version.to_string())
+    })
+}
+
+/// what is said after a refusal when another version of the Web API answers: which, and what to do
+pub fn api_version_hint(said: &str, found: &str) -> String {
+    format!(" Its database answers version {found} of the Web API, not {said}: set the Api version of the connection to {found}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

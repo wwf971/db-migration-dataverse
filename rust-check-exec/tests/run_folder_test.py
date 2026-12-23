@@ -12,6 +12,10 @@ and held against the Migration check: every row judged the same.
     5  every row held together; no token anywhere in what the run wrote
     6  the same of the plan the execution froze, as a zip extracted, the plan changed since; then the plan added
        to the first folder under another name: listed beside the first
+    7  one check item run alone (run/start actionId): a run of that one and no other, into a folder of its own
+       ({folder of the plan}/{its place}.{its name}/{time}; of one that names a folder in the plan file, that
+       folder), its workbook beside the folder of its run, what it found the same as in the run of them all;
+       left before it ran, the tool started again finds it as the last run of that check item and goes on with it
 
     python3 tests/run_folder_test.py [--work DIR] [--keep] [--chkexec PATH]
 
@@ -56,9 +60,11 @@ class FolderBench(Bench):
                 time.sleep(0.1)
         raise SystemExit(f'the mock Web API of {folder} did not start')
 
-    def run_in_folder(self, folder: str, written: dict, plan_folder: str) -> str:
+    def run_in_folder(self, folder: str, written: dict, plan_folder: str, only: int = 0, is_left: bool = False, go_on: str = '') -> str:
         """the tool started in a folder prepared for it, as its window is: the plan chosen from its list, the
-        connections of each side ticked, Start, then every action. The folder of the run"""
+        connections of each side ticked, Start, then every action. The folder of the run.
+        only: the check item of that place alone (is_left: its run left before it runs; go_on: the run found
+        as the last of that check item gone on with, which must be this folder)"""
         port = port_free()
         server = subprocess.Popen([self.chkexec, 'serve', '--port', str(port), '--config', folder], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
@@ -92,6 +98,8 @@ class FolderBench(Bench):
             assert not any(setup['environmentProblem'].values()), setup['environmentProblem']
             assert TOKEN not in json.dumps(setup), 'the setup shows a token'
             print('     its setup: ' + ', '.join(f'{one["side"]} {one["name"]}' for one in setup['connectionList']) + f'; {len(setup["plan"]["chosen"]["actionList"])} actions, {setup["plan"]["chosen"]["errorCount"]} errors')
+            if only:
+                return self.only_run(ask, setup, folder, written, plan_folder, only, is_left, go_on)
             state = ask('run/start')
             out_dir = state['outDir']
             # under the output folder of the config file, in the folder of its plan, named by the time it started
@@ -107,6 +115,60 @@ class FolderBench(Bench):
         finally:
             server.terminate()
             server.wait()
+
+
+    def only_run(self, ask, setup: dict, folder: str, written: dict, plan_folder: str, only: int, is_left: bool, go_on: str) -> str:
+        action = setup['plan']['chosen']['actionList'][only - 1]
+        count = len(setup['plan']['chosen']['actionList'])
+        plan_dir = os.path.join(os.path.realpath(folder), written['folder']['output'], *plan_folder.split('/'))
+        # where it would go, said before it is started: the folder the check item names, else one of its place and name
+        seen = ask('output/check', {'actionId': action['id']})
+        item_dir = os.path.realpath(seen['planDir'])
+        if action.get('outputFolder'):
+            assert item_dir == os.path.join(os.path.realpath(folder), written['folder']['output'], *action['outputFolder'].split('/')), (item_dir, action['outputFolder'])
+        else:
+            assert os.path.dirname(item_dir) == plan_dir and os.path.basename(item_dir).startswith(f'{only:02}.'), (item_dir, plan_dir)
+        if go_on:
+            last = seen['lastRun']
+            assert last and os.path.realpath(last['path']) == os.path.realpath(go_on) and last['isSamePlan'] and not last['isComplete'] and last['actionCount'] == 1, last
+            state = ask('run/start', {'runDir': last['path']})
+        else:
+            state = ask('run/start', {'actionId': action['id']})
+        out_dir = state['outDir']
+        assert os.path.realpath(os.path.dirname(out_dir)) == item_dir, (out_dir, item_dir)
+        # a run of that one and no other: the first of its run, saying which one of its plan it is
+        assert [one['name'] for one in state['actionList']] == [action['name']] and state['nextOrder'] == 1, state['actionList']
+        assert (state['only']['id'], state['only']['order'], state['only']['count']) == (action['id'], only, count), state['only']
+        if is_left:
+            ask('run/close')
+            return out_dir
+        ask('run/action/start', {'order': 1})
+        state = ask('run/state')
+        while state['going']:
+            time.sleep(0.05)
+            state = ask('run/state')
+        assert state['isComplete'] and state['actionDoneCount'] == 1, state
+        # its workbook beside the folder of its run, named by its place in the plan
+        book_list = [name for name in os.listdir(item_dir) if name.endswith('.xlsx')]
+        assert len(book_list) == 1 and re.fullmatch(rf'\d{{8}}_\d{{8}}[+-]\d{{2}}(\d{{2}})?_{only:02}_.+\.xlsx', book_list[0]), book_list
+        ask('run/close')
+        # the folder examined: every result of it came from the plan it holds
+        examined = ask('examine/open', {'path': out_dir})
+        assert examined['integrity']['isSound'] and examined['only']['order'] == only, examined['integrity']
+        ask('examine/close')
+        return out_dir
+
+
+def count_of(out_dir: str, name: str) -> dict:
+    """what the check item of that name found in a run: the counts of its result"""
+    import yaml
+    with open(os.path.join(out_dir, 'check-exec.yaml'), encoding='utf-8') as stream:
+        manifest = yaml.safe_load(stream)
+    said = next(one for one in manifest['actionList'] if one['name'] == name)
+    with open(os.path.join(out_dir, said['folder'], 'result.yaml'), encoding='utf-8') as stream:
+        result = yaml.safe_load(stream)
+    # (a count of two tables says the two counts, a check of rows what was found of them; with what it says in a line)
+    return {key: result.get(key) for key in ('state', 'isClean', 'summary', 'count', 'countOfTables', 'rowCount', 'columnDiffList')}
 
 
 def secret_free_check(folder: str) -> None:
@@ -199,6 +261,32 @@ def main() -> int:
         added = bench.call('check/run-folder/write', {'exec': exec_id, 'container': 'into', 'path': written['path'], 'planFileName': 'as the execution froze it'})
         assert (added['fileList'], len(added['keptList'])) == ([f'{folder["plan"]}/as the execution froze it.yaml'], 3), added
         problem += compare(bench, exec_id, bench.run_in_folder(written['path'], added, plan_name), 'added to the folder: ')
+
+        print('7  one check item run alone, into a folder of its own')
+        with open(os.path.join(out_dir, 'check-exec.yaml'), encoding='utf-8') as stream:
+            import yaml
+            name_list = [one['name'] for one in yaml.safe_load(stream)['actionList']]
+        for place in (1, 30, len(name_list)):
+            left = bench.run_in_folder(written['path'], written, '01.reference/all ways', only=place, is_left=True)
+            alone = bench.run_in_folder(written['path'], written, '01.reference/all ways', only=place, go_on=left)
+            assert alone == left, (alone, left)
+            found, whole = count_of(alone, name_list[place - 1]), count_of(out_dir, name_list[place - 1])
+            if found != whole:
+                problem += 1
+                print(f'     DIFFERENT: {name_list[place - 1]} alone found {found}, among them all {whole}')
+            else:
+                print(f'     {place:02} {name_list[place - 1]}: {os.path.relpath(alone, written["path"])}; found the same as among them all')
+            secret_free_check(os.path.dirname(alone))
+        # a check item that names a folder in its plan file (here: every one of the plan, by its place): into that one
+        named = bench.call('check/run-folder/write', {'exec': exec_id, 'container': 'into', 'path': written['path'], 'planFileName': 'with folders', 'isConnectionTaken': False,
+                                                      'actionOutputFolderDefault': 'by item/${index:02}'})
+        alone = bench.run_in_folder(written['path'], {**written, 'planFile': named['fileList'][0].split('/')[-1]}, plan_name, only=2)
+        assert os.path.relpath(alone, written['path']).split(os.sep)[1:3] == ['by item', '02'], alone
+        if count_of(alone, name_list[1]) != count_of(out_dir, name_list[1]):
+            problem += 1
+            print(f'     DIFFERENT: {name_list[1]} alone, in the folder it names')
+        else:
+            print(f'     02 {name_list[1]}: {os.path.relpath(alone, written["path"])} (the folder it names); found the same as among them all')
     finally:
         bench.stop()
         if not args.keep and not args.work:

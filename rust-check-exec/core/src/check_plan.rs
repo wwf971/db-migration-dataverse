@@ -26,7 +26,7 @@ pub const SOURCE_CHECK_PLAN: &str = "check-plan";
 
 /// what a file says, when it says it is a migration check plan of the app; None: anything else (a pack,
 /// a plan of the format, no YAML)
-fn check_plan_said(bytes: &[u8]) -> Option<Value> {
+pub(crate) fn check_plan_said(bytes: &[u8]) -> Option<Value> {
     if bytes.starts_with(b"PK") {
         return None;
     }

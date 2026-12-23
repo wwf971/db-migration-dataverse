@@ -427,8 +427,14 @@ pub fn plan_describe_resolved(store: &Store, plan: &PlanDocument, resolved: &Res
         })
         .collect();
     out.insert("choiceMapList".into(), json!(choice_map_list));
-    let scopes = dmt_core::scope::ScopeStore::open(store, &plan.id)?;
-    let scope_list: Vec<Value> = scopes.list(store, None)?.iter().map(|scope| scopes.describe(scope, None, false)).collect();
+    // the scopes kept beside its versions; a plan described from a file alone (plan_input.rs store_of_nothing) is
+    // no record of a workspace, and holds none
+    let scope_list: Vec<Value> = if store.workspace.record(&plan.id).is_some() {
+        let scopes = dmt_core::scope::ScopeStore::open(store, &plan.id)?;
+        scopes.list(store, None)?.iter().map(|scope| scopes.describe(scope, None, false)).collect()
+    } else {
+        Vec::new()
+    };
     out.insert("scopeList".into(), json!(scope_list));
     out.insert("problemList".into(), json!(resolver.base.problem_list));
     out.insert("dependList".into(), json!(dmt_core::plan::depend::abnormality_group_list(&resolver.base.abnormal_list, "action")));

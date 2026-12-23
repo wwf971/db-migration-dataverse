@@ -20,7 +20,7 @@ import StopRounded from '@mui/icons-material/StopRounded';
 import { ActionButton, useInterval } from '@wwf971/react-comp-misc/mui';
 import { isWindow, pathReveal } from '../api.js';
 import { t } from '../i18n.js';
-import { actionStart, actionStop, runRefresh, store } from '../store.js';
+import { actionStart, actionStop, countShown, orderShownOf, runRefresh, store } from '../store.js';
 import { ActionPanel } from './ActionPanel.jsx';
 import { KIND_LABEL, STATE_LABEL, TONE_COLOR, actionTone, hashShort, numberText } from './words.js';
 import { PackLockAlert, PackLockLine } from './PackLock.jsx';
@@ -48,6 +48,8 @@ const RunHead = observer(function RunHead() {
           <Typography color="text.secondary" sx={{ fontSize: 12.5, flex: 'none', userSelect: 'all' }}>{hashShort(plan.hash)}</Typography>
         </Tooltip>
         <Box sx={{ flex: 1 }} />
+        {/* one check item run alone: which one of the plan */}
+        {view.only && <Chip variant="outlined" label={t('Check item {order} of {count}, run alone', { order: view.only.order, count: view.only.count })} sx={{ height: 24, flex: 'none' }} />}
         {state && <Chip label={t(state.label)} color={state.color} sx={{ height: 24, flex: 'none', fontWeight: 600 }} />}
       </Box>
       <Typography color="text.secondary" sx={{ fontSize: 12.5, display: 'flex', gap: 1, minWidth: 0 }}>
@@ -84,14 +86,14 @@ const ActionStrip = observer(function ActionStrip() {
           const isFilled = tone !== 'pending';
           return (
             <Tooltip key={action.order} disableInteractive enterDelay={150}
-              title={<Box><Box sx={{ fontWeight: 600 }}>{action.order} · {action.name}</Box><Box>{t(KIND_LABEL[action.kind])} · {t(STATE_LABEL[action.state])}{action.state === 'done' ? ` · ${t(action.isClean ? 'clean' : 'with differences')}` : ''}</Box></Box>}>
-              <ButtonBase role="tab" aria-selected={isShown} aria-label={`${action.order} ${action.name}: ${t(STATE_LABEL[action.state])}`} onClick={() => { store.shownOrder = action.order; }}
+              title={<Box><Box sx={{ fontWeight: 600 }}>{orderShownOf(action)} · {action.name}</Box><Box>{t(KIND_LABEL[action.kind])} · {t(STATE_LABEL[action.state])}{action.state === 'done' ? ` · ${t(action.isClean ? 'clean' : 'with differences')}` : ''}</Box></Box>}>
+              <ButtonBase role="tab" aria-selected={isShown} aria-label={`${orderShownOf(action)} ${action.name}: ${t(STATE_LABEL[action.state])}`} onClick={() => { store.shownOrder = action.order; }}
                 sx={{ flex: 'none', width: SEGMENT_WIDTH, height: 26, px: 0.75, gap: 0.75, justifyContent: 'flex-start', borderRadius: '4px', bgcolor: TONE_COLOR[tone], color: isFilled ? '#fff' : 'text.secondary', fontSize: 11.5,
                   ...(tone === 'running' ? { animation: 'chk-pulse 1.2s ease-in-out infinite' } : {}),
                   // the action shown: a frame exactly on its segment
                   outline: isShown ? '2px solid' : 'none', outlineColor: 'text.primary', outlineOffset: 1,
                   '&:hover': { filter: 'brightness(0.92)' } }}>
-                <Box component="span" sx={{ flex: 'none', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{action.order}</Box>
+                <Box component="span" sx={{ flex: 'none', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{orderShownOf(action)}</Box>
                 <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{action.name}</Box>
               </ButtonBase>
             </Tooltip>
@@ -149,7 +151,7 @@ const RunFoot = observer(function RunFoot() {
     <Box component="footer" sx={{ flex: 'none', px: 2, py: 1, display: 'flex', alignItems: 'center', gap: 1, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
       <ActionButton aria-label={t('The action before')} disabled={!shown || shown.order <= 1} disabledWhy={t('This is the first action.')} onClick={() => move(-1)} sx={{ minWidth: 34, px: 0 }}><ChevronLeftRounded /></ActionButton>
       <ActionButton aria-label={t('The action after')} disabled={!shown || shown.order >= count} disabledWhy={t('This is the last action.')} onClick={() => move(1)} sx={{ minWidth: 34, px: 0 }}><ChevronRightRounded /></ActionButton>
-      <Typography color="text.secondary" sx={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{shown ? t('Action {order} of {count} shown', { order: shown.order, count }) : ''}</Typography>
+      <Typography color="text.secondary" sx={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{shown ? t('Action {order} of {count} shown', { order: orderShownOf(shown), count: countShown() }) : ''}</Typography>
       <Box sx={{ flex: 1 }} />
       {/* always there, so they are found where they were: greyed out while an action runs, saying why */}
       <ActionButton icon={<FolderOpenOutlined />} disabled={isGoing} disabledWhy={goingWhy} onClick={() => folderShow(view.outDir)}>{isWindow ? 'Show the folder' : 'The folder'}</ActionButton>
@@ -157,7 +159,7 @@ const RunFoot = observer(function RunFoot() {
         disabledWhy={isGoing ? goingWhy : t('No action is done yet: there is nothing to export.')} onClick={exportOpen}>Export…</ActionButton>
       {!isExamined && going && (
         <>
-          <Typography color="text.secondary" sx={{ fontSize: 12.5, minWidth: 0 }} noWrap>{t('Action {order} is running', { order: going.order })}</Typography>
+          <Typography color="text.secondary" sx={{ fontSize: 12.5, minWidth: 0 }} noWrap>{t('Action {order} is running', { order: orderShownOf(going) })}</Typography>
           <ActionButton color="warning" icon={<StopRounded />} busyKey="action-stop" disabled={going.isStopping} disabledWhy={t('It is stopping: its batches end at their next page.')} onClick={actionStop} sx={{ minWidth: 110 }}>
             {going.isStopping ? 'Stopping…' : 'Stop'}
           </ActionButton>
@@ -165,9 +167,9 @@ const RunFoot = observer(function RunFoot() {
       )}
       {!isExamined && !going && next && (
         <>
-          <Typography color="text.secondary" sx={{ fontSize: 12.5, minWidth: 0, maxWidth: 300 }} noWrap title={next.name}>{t('Next action')}: {next.order} · {next.name}</Typography>
+          <Typography color="text.secondary" sx={{ fontSize: 12.5, minWidth: 0, maxWidth: 300 }} noWrap title={next.name}>{t('Next action')}: {orderShownOf(next)} · {next.name}</Typography>
           <ActionButton variant="contained" busyKey="action" icon={<PlayArrowRounded />} onClick={() => actionStart(next.order)} sx={{ minWidth: 170, height: 36 }}>
-            {t(next.state === 'pending' ? 'Run action {order}' : 'Run action {order} again', { order: next.order })}
+            {t(next.state === 'pending' ? 'Run action {order}' : 'Run action {order} again', { order: orderShownOf(next) })}
           </ActionButton>
         </>
       )}
@@ -187,7 +189,7 @@ const ExportLock = observer(function ExportLock() {
       role="alertdialog" aria-modal="true" aria-live="assertive" tabIndex={-1} ref={(node) => { if (node && isOpen) node.focus(); }}
       onKeyDown={(event) => { event.preventDefault(); event.stopPropagation(); }}>
       <CircularProgress color="inherit" size={34} />
-      <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{t('Writing the Excel workbook of check item {order}…', { order: going?.order ?? '' })}</Typography>
+      <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{t('Writing the Excel workbook of check item {order}…', { order: orderShownOf(going) ?? '' })}</Typography>
       <Typography sx={{ fontSize: 13, opacity: 0.85, maxWidth: 560, textAlign: 'center', px: 2 }}>{action?.name}</Typography>
       <Typography sx={{ fontSize: 12.5, opacity: 0.75 }}>{t('The window is locked until the workbook is written.')}</Typography>
     </Backdrop>
@@ -208,7 +210,7 @@ export const RunView = observer(function RunView() {
       <ActionStrip />
       <Integrity />
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain', borderTop: 1, borderColor: 'divider' }}>
-        {shown ? <ActionPanel key={`${view.runId}-${shown.order}`} action={shown} count={view.actionList.length} /> : null}
+        {shown ? <ActionPanel key={`${view.runId}-${shown.order}`} action={shown} count={countShown()} /> : null}
       </Box>
       <RunFoot />
       <ExportLock />

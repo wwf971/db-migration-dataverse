@@ -419,8 +419,12 @@ pub fn run_folder_name<Tz: TimeZone>(time: &DateTime<Tz>) -> String {
 /// The folder a run started now is written into: a new folder of the folder of its plan, named by the
 /// time; two started in one hundredth of a second, the second `_2` after it, so a run never meets another
 pub fn run_folder_new(dir: &Path) -> PathBuf {
-    let name = run_folder_name(&Local::now());
-    let mut path = dir.join(&name);
+    run_folder_at(dir, &run_folder_name(&Local::now()))
+}
+
+/// the same under a name already made (the time a run starts, said once where more than its folder is named by it)
+pub fn run_folder_at(dir: &Path, name: &str) -> PathBuf {
+    let mut path = dir.join(name);
     let mut count = 2;
     while path.exists() {
         path = dir.join(format!("{name}_{count}"));

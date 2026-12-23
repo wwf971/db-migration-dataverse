@@ -155,6 +155,10 @@ class WebApiDriver(Driver):
     # ---------- reads
     def who_am_i(self) -> dict:
         data = self.get_json('WhoAmI') or {}
+        # a place that answers no user is no database (a wrong url, a version of the Web API it does not have):
+        # said, as the Rust driver says it (rust-common driver/src/webapi.rs), never a test that passes on nobody
+        if not data.get('UserId'):
+            raise DriverError(f'{self.url} did not answer who the connection is (WhoAmI): is it the url of a Dataverse database?', 404)
         version = ''
         try:
             version = (self.get_json('RetrieveVersion') or {}).get('Version', '')

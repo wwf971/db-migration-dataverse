@@ -79,6 +79,11 @@ option: { workerCount: 4, pageSize: null, retryMax: 3,            # the batches 
 actionList:                          # the actions that run, in their order
   - { order: 1, id: hozamh6abc, name: Members, kind: row-compare, folder: action/001_data_new_memberbasic__new_member, hash: 4d25…,
       source: { table: new_memberbasic, tableName: 会員基本情報 }, target: { table: new_member, tableName: 会員情報 } }
+only: { id: hozamh6abc, order: 3, count: 12, name: Members, isInItemFolder: true }
+                                     # of a run of one check item alone (doc/chk_impl_exec_tool.md#one-check-item-alone), else absent:
+                                     # which action of the plan (actionList then holds it alone, order 1), its place among
+                                     # the actions the plan runs and how many they are; whether the run stands in the folder
+                                     # of the check item (its workbook is then written beside the folder of the run)
 leftOutList: [{ id, name, kind, why, isDisabled }]     # the actions that do not run, and why
 problemList: [{ level: error | warning | note, where, message }]   # what the plan was told when it was compiled; first, of a locked
                                      # pack changed since: { level: error, where: plan file, message: This pack was locked … }

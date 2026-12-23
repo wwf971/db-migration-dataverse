@@ -164,7 +164,7 @@ function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
     ...((plan.tableList ?? []).length ? [{ id: 'table', tone: 'slate', rowMax: 12,
       head: head('check-table', word('Tables'), word('{count} of the plan, each assumed to be in a database', { count: plan.tableList.length }), 'table', 'slate'),
       rowList: plan.tableList.map((table) => ({ id: `table:${table.id}`, link: isReadOnly || !plan.id ? '' : `go:/check/plan/${plan.id}/table/${table.id}`,
-        data: { title: table.name || table.logical, text: [table.param, table.versionList?.length > 1 ? `v${table.version}` : '', table.state?.state === 'not-read' ? word('not there yet') : ''].filter(Boolean).join(' · '),
+        data: { title: table.name || table.logical, text: [paramShown(table.param, word), table.versionList?.length > 1 ? `v${table.version}` : '', table.state?.state === 'not-read' ? word('not there yet') : ''].filter(Boolean).join(' · '),
           icon: 'table', tone: 'slate', badge: table.state?.state === 'differs' ? word('differs') : undefined, statusTone: table.state?.state === 'differs' ? 'amber' : undefined } })) }] : []),
     { id: 'action', tone: 'teal', rowMax: Infinity,
       head: head('check-plan', word('Check actions'), shown ? word('{count} of {total} in the scope chosen, run in this order', { count: actionList.length, total: shown.actionTotal }) : word('{count}, run in this order', { count: actionList.length }), 'list-checks', 'teal', ACTIONS),

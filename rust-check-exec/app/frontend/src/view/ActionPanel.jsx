@@ -21,7 +21,7 @@ import { PairedTables } from '@dmt-shared/PairedTables.jsx';
 import { timeShort } from '@wwf971/react-comp-misc/mui/time-text.js';
 import { isWindow, pathReveal } from '../api.js';
 import { said, t } from '../i18n.js';
-import { rowsRead, store } from '../store.js';
+import { orderShownOf, rowsRead, store } from '../store.js';
 import { sidesTablesOf } from './sides.js';
 import { diffWhyText } from '@dmt-shared/diff-why.js';
 import { BATCH_STATE_LIST, KIND_LABEL, OUTCOME_BY_ID, OUTCOME_LIST, OUTCOME_PROBLEM_LIST, PHASE_LABEL, STATE_LABEL, batchStateOf, columnNameOf, columnText, notJudgedSaid, numberText } from './words.js';
@@ -311,11 +311,11 @@ export const ActionPanel = observer(function ActionPanel({ action, count }) {
     <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       <Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-          <Typography color="text.secondary" sx={{ fontSize: 13, flex: 'none', whiteSpace: 'pre' }}>{countPad(action.order, count)} / {count}</Typography>
+          <Typography color="text.secondary" sx={{ fontSize: 13, flex: 'none', whiteSpace: 'pre' }}>{countPad(orderShownOf(action), count)} / {count}</Typography>
           <Chip label={t(KIND_LABEL[action.kind] ?? action.kind)} sx={{ height: 22, flex: 'none' }} />
           <Typography component="h3" sx={{ fontSize: 15.5, fontWeight: 600, minWidth: 0 }} noWrap title={action.name}>{action.name}</Typography>
           <Box sx={{ flex: 1 }} />
-          <ActionButton variant="text" isCompact onClick={() => store.dialogOpen('plan', { actionOrder: action.order })}>What it checks…</ActionButton>
+          <ActionButton variant="text" isCompact onClick={() => store.dialogOpen('plan', { actionOrder: orderShownOf(action) })}>What it checks…</ActionButton>
           <Chip label={t(STATE_LABEL[action.state])} color={STATE_COLOR[action.state]} variant={action.state === 'pending' || action.state === 'stopped' ? 'outlined' : 'filled'} sx={{ height: 22, flex: 'none' }} />
           {verdict && <Chip label={t(verdict.label)} color={verdict.color} sx={{ height: 22, flex: 'none', fontWeight: 600 }} />}
         </Box>

@@ -26,6 +26,7 @@
 //! config            the config file beside the executable: found at launch, the folders the tool works in
 //! library           what those folders hold: every YAML file read, a connection or a plan by what it says
 //! check_plan        a migration check plan as the app keeps it (a resource file), read as a plan file
+//! plan_view         a plan read as the Migration check shows a plan: what its document and its scenes draw
 //! connection_new    a connection made in the tool: tried, written as a connection file
 //! demo              the demonstration: an example plan, databases simulated inside the tool (feature demo)
 //! ```
@@ -51,3 +52,4 @@ pub mod examine;
 pub mod export;
 pub mod library;
 pub mod output;
+pub mod plan_view;

@@ -15,6 +15,9 @@
 //! bound to nothing; the tables its actions describe tables of the plan's own; the option set mappings its rules go
 //! through mappings of the plan; its scopes scopes of the plan's own. What a pack lacks, or says half, is said and
 //! the rest goes on (noteList).
+//!
+//! `plan_document_of` is that translation of one plan alone, nothing written: the document of the plan it would
+//! become, for whoever reads a plan file and shows it as the Migration check shows a plan.
 
 use std::collections::HashMap;
 
@@ -663,13 +666,21 @@ fn partition_of(store: &Store, param_list: &[Value], plan_label: &str) -> Result
 
 /// a plan of the pack written as a plan of the Migration check: (its data, the actions added)
 fn plan_translate(store: &Store, pack: &PackRead, data: &mut Value, action_list: &[Value], file_name: &str, note_list: &mut Vec<String>, table_id_given: Vec<((String, String), String)>, is_id_kept: bool) -> Result<Vec<((String, String), String)>> {
-    let resolver = dmt_check_tool::action::resolver_of(store, data)?;
     let from_said = json!({ "kind": "file", "file": from_file(file_name, pack), "time": time_now() });
+    actions_translate(store, Box::new(pack_find(pack)), from_said, data, action_list, note_list, table_id_given, is_id_kept)
+}
+
+/// actions of the format written into a plan of the Migration check (its data): the tables they describe, the
+/// option set mappings their rules go through, the actions. find: a resource kept beside them (a mapping), by its
+/// kind and id; from_said: where the tables say they were copied from
+#[allow(clippy::too_many_arguments)]
+fn actions_translate<'b>(store: &Store, find: Box<dyn Fn(&str, &str) -> Option<Value> + 'b>, from_said: Value, data: &mut Value, action_list: &[Value], note_list: &'b mut Vec<String>, table_id_given: Vec<((String, String), String)>, is_id_kept: bool) -> Result<Vec<((String, String), String)>> {
+    let resolver = dmt_check_tool::action::resolver_of(store, data)?;
     let mut working = data.clone();
     let table_id = {
         let mut translation = Translation {
             plan: Some((&mut working, resolver)),
-            find: Box::new(pack_find(pack)),
+            find,
             param_by_side: SIDE_LIST.iter().map(|side| (side.to_string(), side.to_string())).collect(),
             note_list,
             from_said,
@@ -685,6 +696,24 @@ fn plan_translate(store: &Store, pack: &PackRead, data: &mut Value, action_list:
     };
     *data = working;
     Ok(table_id)
+}
+
+/// **A plan of the format as the document of a migration check plan, nothing written** (`dmt.check-plan/3`): what
+/// whoever reads a plan file shows of it as the Migration check shows a plan of its own (the Migration check
+/// execution tool: its plan read). body: the plan as the format says it (its name, description and note, its two
+/// sides, its options, its actions whole); find: a resource kept beside it (an option set mapping), by its kind and
+/// id; from_said: where its tables say they were copied from. Its two sides are the database parameters source and
+/// target, bound to nothing and called as the plan calls them; an action keeps the id it has in the format. What is
+/// left out or decided on the way is added to note_list
+pub fn plan_document_of(store: &Store, body: &Value, find: &dyn Fn(&str, &str) -> Option<Value>, from_said: Value, note_list: &mut Vec<String>) -> Result<Value> {
+    let plan_label = Some(text_or_empty(body.get("name"))).filter(|one| !one.is_empty()).unwrap_or_else(|| text_or_empty(body.get("id")));
+    let (param_list, _, _) = plan_said(store, body, "")?;
+    let mut data = document_of(&json!({
+        "name": plan_label, "description": text_or_empty(body.get("description")), "note": text_or_empty(body.get("note")), "paramList": param_list,
+        "option": option_of(body.get("option"), note_list, &plan_label), "timeCreated": body.get("timeCreated").cloned().unwrap_or(Value::Null),
+    }));
+    actions_translate(store, Box::new(|kind: &str, rid: &str| find(kind, rid)), from_said, &mut data, list_at(body, "actionList"), note_list, Vec::new(), true)?;
+    Ok(data)
 }
 
 fn plan_make(store: &mut Store, pack: &PackRead, resource: &Value, file_name: &str, note_list: &mut Vec<String>) -> Result<Value> {

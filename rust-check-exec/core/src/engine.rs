@@ -358,6 +358,10 @@ pub struct RunSetup<'a> {
     pub option: RunOption,
     /// the workbook of a check item written as it ends; None: not written
     pub auto_excel: Option<AutoExcel>,
+    /// of a run of one check item alone: which one of its plan ({ id, order, count, name, isInItemFolder }: its
+    /// place among those that run in the plan, of how many; whether the run stands in the folder of the check
+    /// item); None: a run of every check item
+    pub only: Option<Value>,
 }
 
 /// The workbook of a check item written as the item ends (doc/chk_impl_exec_tool.md#written-as-a-check-item-ends):
@@ -478,7 +482,7 @@ impl Run {
                 problem_list.insert(0, Problem { level: "error".into(), at: "plan file".into(), message: warning });
             }
         }
-        let manifest = json!({
+        let mut manifest = json!({
             "format": OUTPUT_FORMAT,
             "id": run_id,
             "tool": { "name": TOOL_NAME, "version": TOOL_VERSION },
@@ -498,6 +502,10 @@ impl Run {
             "problemList": problem_list,
             "noteList": setup.note_list,
         });
+        // a run of one check item alone says which one of its plan (a key added: optional)
+        if let Some(only) = &setup.only {
+            manifest["only"] = only.clone();
+        }
         yaml_write(
             &out_dir.join(MANIFEST_NAME),
             &manifest,
@@ -636,6 +644,8 @@ impl Run {
             "isClean": done == state.len() && clean == state.len(),
             "count": total,
             "isAutoExcel": self.auto_excel.is_some(),
+            // of a run of one check item alone: which one of its plan
+            "only": self.manifest.get("only").cloned().unwrap_or(Value::Null),
             "actionList": action_list,
         })
     }

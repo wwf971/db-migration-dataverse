@@ -1,7 +1,9 @@
 // Every word the page draws has its Japanese (doc/chk_impl_exec_tool.md#the-window): the texts of the
 // source are gathered where they are written (t('…'), what a button says, the title of a column, the
-// label of a field, the words of words.js) and held against i18n-ja.js. A text added without its
-// Japanese fails here.
+// label of a field, the words of words.js) and held against i18n-ja.js and the parts kept in files of
+// their own beside it (i18n-ja-plan.js: the plan read). A text added without its Japanese fails here.
+// The views of the Migration check the plan read draws (plan-read/) are held to their own dictionaries
+// by the tests of that app.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,11 +40,12 @@ export function textListOf(code) {
 
 test('every word of the page has its Japanese', async () => {
   const { JA, patternSay } = await import('../src/i18n-ja.js');
+  const { JA_PLAN } = await import('../src/i18n-ja-plan.js');
   const kit = await import(path.join(process.env.CHK_REACT_COMP_MISC ?? path.join(here, '..', '..', '..', '..', '..', '..', '..', '2025', 'react-comp-misc'), 'mui', 'i18n-ja.js'));
-  const known = { ...kit.JA_COMPONENTS, ...JA };
+  const known = { ...kit.JA_COMPONENTS, ...JA, ...JA_PLAN };
   const missing = [];
   for (const file of fileList(src)) {
-    if (file.endsWith('i18n-ja.js')) continue;
+    if (/i18n-ja[\w-]*\.js$/.test(file)) continue;
     for (const text of textListOf(fs.readFileSync(file, 'utf8'))) {
       // said by an entry of its own, or by its form (what the core says: the label of an operator)
       if (known[text] === undefined && patternSay(text, known) === undefined) missing.push(`${path.relative(src, file)}: ${JSON.stringify(text)}`);

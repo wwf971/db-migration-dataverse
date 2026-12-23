@@ -125,6 +125,15 @@ impl Connection {
         }
     }
 
+    /// The same connection asking its database in another version of the Web API: what it signs in with
+    /// goes with it, in memory alone (nothing it learns is kept: it is made to ask once)
+    pub fn with_api_version(&self, version: &str) -> Connection {
+        let mut config = self.config.clone();
+        config.api_version = version.to_string();
+        let secret = crate::connection::SECRET_KEY_LIST.iter().filter_map(|key| self.secret_get(key).map(|value| (key.to_string(), value))).collect();
+        Connection::new(config, secret)
+    }
+
     pub fn secret_get(&self, key: &str) -> Option<String> {
         self.secret.lock().ok().and_then(|map| map.get(key).cloned()).filter(|value| !value.is_empty())
     }

@@ -262,6 +262,8 @@ const JA_BASE = {
   Authentication: '認証',
   'Bound to': '割り当て先',
   'Api version': 'API バージョン',
+  '9.2 for Dataverse online. On premises, as its server has it: often 9.1, 9.0 or 8.2. A test that fails says which one the database answers.':
+    'Dataverse オンラインは 9.2 です。オンプレミスはサーバーのバージョンに合わせます（9.1、9.0、8.2 など）。接続テストが失敗した場合、データベースが応答するバージョンをお知らせします。',
   Environment: '環境',
   'Choose the environment': '環境を選択',
   'not chosen yet': '未選択',
@@ -1277,6 +1279,8 @@ const JA_BASE = {
 export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_PLAN, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_WHY, ...JA_FILE, ...JA_CHECK_INPUT, ...JA_VERSION, ...JA_CHECK_MAKE, ...JA_CHECK_PIPELINE, ...JA_PLUGIN };
 
 export const JA_PATTERN_LIST = [
+  // a connection tested whose database answers another version of the Web API (backend/dmt/driver/registry.py api_version_hint)
+  [/^(.+) Its database answers version ([\d.]+) of the Web API, not ([\d.]+): set the Api version of the connection to [\d.]+$/, '$1 このデータベースは Web API $3 ではなく $2 に応答します。接続の API バージョンを $2 に変更してください'],
   // a placeholder of a folder of results the execution tool would not fill in (backend/dmt/check/check_run_folder.py placeholder_check)
   [/^(.+): a placeholder is written \$\{name\}, closed by \}$/, '$1：プレースホルダーは ${name} の形で書き、} で閉じます'],
   [/^(.+): (\$\{[^}]*\}) is no placeholder here \(there are: (.+)\)$/, '$1：$2 はここでは使えないプレースホルダーです（使えるもの：$3）'],

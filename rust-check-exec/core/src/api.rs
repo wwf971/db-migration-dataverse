@@ -19,14 +19,17 @@
 //!                                library: { planList, connectionList, otherList }, config, output, environmentProblem }
 //! library/scan                   the folders read again
 //! plan/open { path, id?, kind?, version? }   a plan file chosen (of the list, or any other)   plan/choose { kind, id, version? }   plan/close
+//! plan/view { from?: setup | run | examine }   the plan as the app's views read one (src/plan_view.rs)
+//! connection/list/add, connection/file/get | update | copy | delete, connection/draft/environment/list, connection/draft/signin/start | poll   (src/api_connection.rs)
 //! connection/add { side, path | carried }      connection/remove { id }
 //! connection/secret/set { id, secret }         connection/test { id }
 //! connection/option/set { id, workerPerConnection?, rowsPerRequest? }   (auto | a number)
 //! connection/signin/start { id }               connection/signin/poll { id, deviceCode }
 //! connection/draft/test { connection, secret? }    a connection being made, tried: { who }
 //! connection/create { connection, secret?, isSecretKept?, fileName? | path? }   written as a connection file
-//! output/check { path? }         where a run started now would be written, and the last run of the plan there
-//! run/start { outDir?, runDir?, workerCount?, autoExcel?, language? }  run/state            run/close
+//! output/check { path?, actionId? }   where a run started now would be written (actionId: of that check item alone), and the last run there
+//! run/start { outDir?, runDir?, workerCount?, autoExcel?, language?, actionId? }  run/state            run/close
+//!                                (actionId: that check item alone, into a folder of its own)
 //! run/action/start { order? }    run/action/stop
 //! run/rows { order, outcomeList?, offset?, limit? }
 //! examine/open { path }          examine/rows { order, … }          examine/close
@@ -44,7 +47,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::compile::{Compiled, Registry, plan_compile, registry_build};
-use crate::config::{Found, PathValue, Problem, base_dir, path_expand, path_of, plan_dir_of, run_folder_name, run_folder_new};
+use crate::config::{Found, PathValue, Problem, base_dir, folder_name_safe, path_expand, path_of, plan_dir_of, run_folder_at, run_folder_name, run_folder_new};
 use crate::driver::auth::Connection;
 use crate::driver::connection::{ConnectionConfig, SecretMap, connection_file_open, connection_of_resource, text_without_secret};
 use crate::engine::{Run, RunOption, RunSetup, WORKER_COUNT_MAX, who_ask};
@@ -77,6 +80,8 @@ struct Slot {
     /// who it reaches its database as, once asked
     who: Option<Value>,
     error: String,
+    /// a version of the Web API its database answers, found when the one its file says did not ("": none asked for)
+    api_version_found: String,
 }
 
 #[derive(Default)]
@@ -95,7 +100,13 @@ struct Inner {
     /// open: listed with those of the folders
     extra_plan: Vec<Value>,
     extra_connection: Vec<Value>,
+    /// the connection being made, in memory, once Microsoft was asked as its account (api_connection.rs): it
+    /// holds what a sign-in left, until the window closes
+    draft: Option<Arc<Connection>>,
 }
+
+#[path = "api_connection.rs"]
+mod connection_file;
 
 #[derive(Default)]
 pub struct Api {
@@ -256,11 +267,24 @@ impl Api {
             "folder/create" => self.folder_create(param),
             "library/scan" => {
                 self.library_read();
-                Ok(self.setup_view())
+                // a connection under a side whose file is gone, or is no connection file any more, is taken out
+                let gone = self.slot_gone_drop();
+                let mut setup = self.setup_view();
+                setup["goneList"] = json!(gone);
+                Ok(setup)
             }
+            "connection/list/add" => self.connection_list_add(param),
+            "connection/file/get" => self.connection_file_get(param),
+            "connection/file/update" => self.connection_file_update(param),
+            "connection/file/copy" => self.connection_file_copy(param),
+            "connection/file/delete" => self.connection_file_delete(param),
+            "connection/draft/environment/list" => self.connection_draft_environment_list(param),
+            "connection/draft/signin/start" => self.connection_draft_signin_start(param),
+            "connection/draft/signin/poll" => self.connection_draft_signin_poll(param),
             "plan/open" => self.plan_open(param),
             "plan/choose" => self.plan_choose(param),
             "plan/close" => self.plan_close(),
+            "plan/view" => { let inner = self.lock(); crate::plan_view::plan_view(param, inner.plan_file.as_ref().zip(inner.chosen.as_ref().map(|chosen| &chosen.plan_run)), inner.run.as_ref().map(|run| run.out_dir.as_path()), inner.examined.as_deref()) }
             "connection/add" => self.connection_add(param),
             "connection/remove" => {
                 self.run_none()?;
@@ -394,7 +418,22 @@ impl Api {
         out["secretGiven"] = json!(["password", "clientSecret", "token", "refreshToken"].iter().filter(|key| slot.connection.secret_get(key).is_some()).collect::<Vec<_>>());
         out["who"] = slot.who.clone().unwrap_or(Value::Null);
         out["error"] = json!(slot.error);
+        out["apiVersionFound"] = json!(slot.api_version_found);
         out
+    }
+
+    /// the connections under a side whose file is no longer a connection file there: taken out, their names said
+    fn slot_gone_drop(&self) -> Vec<String> {
+        let mut inner = self.lock();
+        let mut gone = Vec::new();
+        inner.slot_list.retain(|slot| {
+            let is_there = slot.path.is_empty() || connection_file_open(&slot.path).is_ok();
+            if !is_there {
+                gone.push(slot.connection.config.name.clone());
+            }
+            is_there
+        });
+        gone
     }
 
     fn plan_view(inner: &Inner) -> Value {
@@ -585,7 +624,16 @@ impl Api {
             (config, if is_of_folder { secret } else { SecretMap::new() }, Some(path))
         };
         let whole = path.as_ref().map(|path| path.to_string_lossy().to_string()).unwrap_or_default();
+        // what the sign-in of a connection just made left is its own, when it is of the same account
+        let mut secret = secret;
+        for (key, value) in self.draft_secret_for(&config.auth) {
+            secret.entry(key).or_insert_with(|| value.as_str().unwrap_or("").to_string());
+        }
         let mut inner = self.lock();
+        // a connection file stands under one side at a time: under the other, it is taken out there first
+        if let Some(other) = inner.slot_list.iter().find(|slot| !whole.is_empty() && slot.path == whole && slot.side != side) {
+            return Err(conflict(format!("the connection {} is under the {}: take it out there first (a connection is under one side at a time; a copy of its file is another connection)", config.name, other.side)));
+        }
         let is_chosen = inner.slot_list.iter().any(|slot| {
             slot.side == side && ((!whole.is_empty() && slot.path == whole) || (slot.connection.config.url == config.url && slot.connection.config.user_text() == config.user_text() && slot.connection.config.name == config.name))
         });
@@ -599,7 +647,7 @@ impl Api {
                 inner.extra_connection.push(extra_view(path));
             }
         }
-        inner.slot_list.push(Slot { id: id_new(), side, path: whole, connection: Arc::new(Connection::new(config, secret)), who: None, error: String::new() });
+        inner.slot_list.push(Slot { id: id_new(), side, path: whole, connection: Arc::new(Connection::new(config, secret)), who: None, error: String::new(), api_version_found: String::new() });
         drop(inner);
         Ok(self.setup_view())
     }
@@ -609,14 +657,26 @@ impl Api {
     /// a connection being made, tried before it is written: who it reaches its database as
     fn connection_draft_test(&self, param: &Value) -> Result<Value> {
         let data = crate::connection_new::said_check(param.get("connection").unwrap_or(&Value::Null))?;
-        let secret = crate::connection_new::secret_check(&data, param.get("secret"))?;
+        let mut secret = crate::connection_new::secret_check(&data, param.get("secret"))?;
+        // of a file of the list being changed (path): what its file keeps to sign in with stands for what is not typed
+        if !param_text(param, "path").is_empty() {
+            for (key, value) in self.connection_file_secret(param)? {
+                secret.entry(key).or_insert(value);
+            }
+        }
         let connection = Arc::new(crate::connection_new::connection_of(&data, secret)?);
         let lack = connection.lack();
         if !lack.is_empty() {
             return Err(invalid(format!("the connection cannot be asked yet: {lack}")));
         }
-        let who = who_ask(&connection).map_err(|error| external(error.message))?;
-        Ok(json!({ "who": who, "environment": environment_key(&connection.config.url) }))
+        match who_ask(&connection) {
+            Ok(who) => Ok(json!({ "who": who, "environment": environment_key(&connection.config.url) })),
+            // not answered in the version of the Web API said: when another is, it is said (not refused), to be taken
+            Err(error) => match connection_file::api_version_probe(&connection, &error) {
+                Some(found) => Ok(json!({ "who": null, "error": error.message, "apiVersionFound": found })),
+                None => Err(external(error.message)),
+            },
+        }
     }
 
     /// A connection made here written as a connection file: into the connection folder of the config file
@@ -645,7 +705,13 @@ impl Api {
         if path.exists() {
             return Err(conflict(format!("{} is there already: give the file another name", path.display())));
         }
-        let kept = if is_kept { secret.clone() } else { SecretMap::new() };
+        let mut kept = if is_kept { secret.clone() } else { SecretMap::new() };
+        if is_kept {
+            // what a sign-in on Microsoft's page left for it is kept with the rest
+            for (key, value) in self.draft_secret_for(&data["auth"]) {
+                kept.insert(key, value.as_str().unwrap_or("").to_string());
+            }
+        }
         let text = crate::connection_new::file_text(&data, &id_new(), &kept)?;
         output::file_write(&path, text.as_bytes())?;
         if !is_of_folder {
@@ -741,9 +807,20 @@ impl Api {
         let id = param_need(param, "id")?.to_string();
         let connection = self.slot_connection(&id)?;
         let lack = connection.lack();
-        let answer = if lack.is_empty() { who_ask(&connection).map_err(|error| error.message) } else { Err(format!("the connection {} cannot be asked yet: {lack}", connection.config.name)) };
+        // a database that does not answer the version of the Web API its file says is asked the others: the
+        // one it answers is said with the refusal, to be put into its file
+        let mut found = String::new();
+        let answer = if lack.is_empty() {
+            who_ask(&connection).map_err(|error| {
+                found = connection_file::api_version_probe(&connection, &error).unwrap_or_default();
+                error.message
+            })
+        } else {
+            Err(format!("the connection {} cannot be asked yet: {lack}", connection.config.name))
+        };
         let mut inner = self.lock();
         if let Some(slot) = inner.slot_list.iter_mut().find(|slot| slot.id == id) {
+            slot.api_version_found = found;
             match &answer {
                 Ok(who) => {
                     slot.who = Some(who.clone());
@@ -845,6 +922,19 @@ impl Api {
         path_expand(&said, &Self::action_var_list(inner, chosen, spec, run)).map_err(|why| invalid(format!("the folder of the results of the check item {} is not one: {why}", spec.name)))
     }
 
+    /// The folder of a check item run alone, in which each of its runs is a new folder: the one it names in
+    /// its plan file (its placeholders filled in; relative to the output folder), else a folder of its own in
+    /// the folder of its plan, named by its place in the plan and its name (`03.取引先担当者`)
+    fn only_dir(&self, file: &PlanFile, spec: &crate::compile::ActionSpec, plan_dir: &Path, root: Option<&Path>, run: &str) -> Result<PathBuf> {
+        let inner = self.lock();
+        let Some(chosen) = inner.chosen.as_ref() else { return Err(conflict("no plan is chosen")) };
+        let said = Self::action_output_dir(&inner, file, chosen, spec, run)?;
+        Ok(match (said.is_empty(), root) {
+            (false, Some(root)) => path_of(root, &said),
+            _ => plan_dir.join(format!("{:02}.{}", spec.order, Some(folder_name_safe(&spec.name)).filter(|name| !name.is_empty()).unwrap_or_else(|| spec.id.clone()))),
+        })
+    }
+
     /// the folder of the plan chosen under an output folder (none chosen: null), the placeholders of the one its
     /// file says filled in; refused when one of them is wrong
     fn plan_dir(inner: &Inner, root: &Path) -> Result<Option<PathBuf>> {
@@ -861,8 +951,25 @@ impl Api {
         if root.is_file() {
             return Err(invalid(format!("{} is a file: the results are written into a folder", root.display())));
         }
+        // of one check item run alone (actionId): the folder of that check item, in which its runs are
+        let only_id = param_text(param, "actionId").to_string();
+        let only_dir = if only_id.is_empty() {
+            None
+        } else {
+            let (file, spec, plan_dir) = {
+                let inner = self.lock();
+                let (Some(file), Some(chosen)) = (inner.plan_file.clone(), inner.chosen.as_ref()) else { return Err(conflict("no plan is chosen")) };
+                let Some(spec) = chosen.compiled.action_list.iter().find(|spec| spec.id == only_id).cloned() else { return Err(not_found(format!("the plan has no check item {only_id} that runs"))) };
+                let Some(plan_dir) = Self::plan_dir(&inner, &root)? else { return Err(conflict("no plan is chosen")) };
+                (file, spec, plan_dir)
+            };
+            Some(self.only_dir(&file, &spec, &plan_dir, Some(&root), &run_folder_name(&chrono::Local::now()))?)
+        };
         let inner = self.lock();
-        let plan_dir = Self::plan_dir(&inner, &root)?;
+        let plan_dir = match only_dir {
+            Some(dir) => Some(dir),
+            None => Self::plan_dir(&inner, &root)?,
+        };
         // the folder of every check item too: one that is no folder is said before anything is started
         if let (Some(file), Some(chosen)) = (inner.plan_file.as_ref(), inner.chosen.as_ref()) {
             for spec in &chosen.compiled.action_list {
@@ -870,6 +977,7 @@ impl Api {
             }
         }
         let mut out = json!({
+            "actionId": only_id,
             "root": root.to_string_lossy(), "rootState": if root.is_dir() { "folder" } else { "new" },
             "planDir": plan_dir.as_ref().map(|dir| dir.to_string_lossy().to_string()),
             "runFolderExample": run_folder_name(&chrono::Local::now()),
@@ -878,10 +986,10 @@ impl Api {
         if let Some(plan_dir) = plan_dir.filter(|dir| dir.is_dir()) {
             let mut run_list: Vec<PathBuf> = std::fs::read_dir(&plan_dir).into_iter().flatten().filter_map(|entry| entry.ok().map(|entry| entry.path())).filter(|path| path.join(output::MANIFEST_NAME).is_file()).collect();
             run_list.sort();
-            if let Some(last) = run_list.last() {
-                if let Ok(manifest) = output::manifest_read(last) {
-                    out["lastRun"] = Self::run_said(&inner, last, &manifest);
-                }
+            // the last run there of what would be run now: of every check item, or of this one alone
+            let last = run_list.iter().rev().filter_map(|path| output::manifest_read(path).ok().map(|manifest| (path, manifest))).find(|(_, manifest)| text_at(&manifest["only"], "id") == only_id);
+            if let Some((last, manifest)) = last {
+                out["lastRun"] = Self::run_said(&inner, last, &manifest);
             }
         }
         Ok(out)
@@ -905,7 +1013,7 @@ impl Api {
         }
         let worker_count = param.get("workerCount").and_then(Value::as_u64).map(|count| count as usize);
         // what the run is made of, taken out of what is set; nothing is held while the databases are asked
-        let (plan_file, plan_run, hash, compiled, registry, note_list, slot_list, plan_dir, is_config) = {
+        let (plan_file, plan_run, hash, mut compiled, registry, note_list, slot_list, plan_dir, is_config) = {
             let inner = self.lock();
             let (Some(file), Some(chosen)) = (&inner.plan_file, &inner.chosen) else { return Err(conflict("no plan is chosen")) };
             if chosen.compiled.error_count() > 0 {
@@ -950,6 +1058,33 @@ impl Api {
         if is_config && exact.is_some() && state != "run" {
             return Err(refused("a run is written where the config file says: only a run found in its folder is gone on with there"));
         }
+        // One check item alone (actionId; of a run gone on with: the one its manifest says): the run holds that
+        // check item and no other, the first and only of it, and says which one of its plan it is
+        let only_kept = match (&exact, state) {
+            (Some(dir), "run") => Some(output::manifest_read(dir).ok().map(|manifest| manifest["only"].clone()).unwrap_or(Value::Null)),
+            _ => None,
+        };
+        let only_said = match &only_kept {
+            Some(kept) => text_at(kept, "id").to_string(),
+            None => param_text(param, "actionId").to_string(),
+        };
+        // (in the folder of its check item: one the tool placed, not one named whole by runDir)
+        let is_in_item_folder = match &only_kept {
+            Some(kept) => kept["isInItemFolder"] == json!(true),
+            None => exact.is_none(),
+        };
+        let mut only: Option<(crate::compile::ActionSpec, Value)> = None;
+        if !only_said.is_empty() {
+            let count = compiled.action_list.len();
+            let Some(found) = compiled.action_list.iter().find(|spec| spec.id == only_said).cloned() else {
+                return Err(not_found(format!("the plan has no check item {only_said} that runs")));
+            };
+            let mut alone = found.clone();
+            alone.order = 1;
+            compiled.action_list = vec![alone];
+            let said = json!({ "id": found.id, "order": found.order, "count": count, "name": found.name, "isInItemFolder": is_in_item_folder });
+            only = Some((found, said));
+        }
         // every connection asked who it is, before anything is written
         let mut who = json!({ "source": [], "target": [] });
         for (id, side, connection) in &slot_list {
@@ -985,10 +1120,16 @@ impl Api {
                 )));
             }
         }
-        let out_dir = match (exact, plan_dir) {
-            (Some(dir), _) => dir,
-            (None, Some(plan_dir)) => run_folder_new(&plan_dir),
-            (None, None) => return Err(conflict("no plan is chosen")),
+        let out_dir = match (exact, plan_dir, &only) {
+            (Some(dir), _, _) => dir,
+            (None, Some(plan_dir), None) => run_folder_new(&plan_dir),
+            // one check item alone: into a folder of its own, a new folder a run as ever
+            (None, Some(plan_dir), Some((spec, _))) => {
+                let stamp = run_folder_name(&chrono::Local::now());
+                let item_dir = self.only_dir(&plan_file, spec, &plan_dir, root.as_deref(), &stamp)?;
+                run_folder_at(&item_dir, &stamp)
+            }
+            (None, None, _) => return Err(conflict("no plan is chosen")),
         };
         let of_side = |side: &str| -> Vec<Arc<Connection>> { slot_list.iter().filter(|(_, one, _)| one == side).map(|(_, _, connection)| Arc::clone(connection)).collect() };
         // the workbook of a check item written as it ends (autoExcel: as said, else as the config file says, else
@@ -1004,6 +1145,13 @@ impl Api {
             let mut folder_by = std::collections::HashMap::new();
             if let (true, Some(chosen)) = (is_on, inner.chosen.as_ref()) {
                 for spec in &compiled.action_list {
+                    // a check item run alone, in its own folder: its workbook beside the folder of the run there
+                    if let (Some((found, _)), true, Some(item_dir)) = (&only, is_in_item_folder, out_dir.parent()) {
+                        folder_by.insert(found.id.clone(), item_dir.to_string_lossy().to_string());
+                        continue;
+                    }
+                    // (one run alone elsewhere: as it stands in its plan, its place there)
+                    let spec = only.as_ref().map(|(found, _)| found).filter(|found| found.id == spec.id).unwrap_or(spec);
                     let folder = Self::action_output_dir(&inner, &plan_file, chosen, spec, &run_name)?;
                     if !folder.is_empty() {
                         folder_by.insert(spec.id.clone(), folder);
@@ -1026,6 +1174,7 @@ impl Api {
             who,
             option: RunOption::of_plan(&plan_run, &of_side("source"), &of_side("target"), worker_count),
             auto_excel,
+            only: only.as_ref().map(|(_, said)| said.clone()),
         };
         let run = if state == "run" { Run::resume(setup)? } else { Run::create(setup)? };
         let view = run.state();
@@ -1114,6 +1263,68 @@ mod tests {
     }
 
     const PLAN: &str = "format: dmt.check-input/1\nkind: versioned-plan\nid: p1\nname: マスタ比較\noutputFolder: 01.マスタ比較/郵便番号\nversionList:\n- plan:\n    name: マスタ比較\n    source: { name: 旧 }\n    target: { name: 新 }\n    actionList: []\n";
+
+    /// The connection files of the list, changed from the first page: one read to be changed (never its
+    /// secret), renamed, copied, removed; the connection under a side follows its file; a file stands under
+    /// one side at a time; a file removed by hand is taken out when the folders are read again
+    #[test]
+    fn connection_files_are_changed_from_the_list() {
+        let dir = std::env::temp_dir().join(format!("chkexec-test-api-files-{}", id_new()));
+        let api = Api::new();
+        ask(&api, "folder/create", json!({ "dir": dir.to_string_lossy(), "connectionFolder": "c", "planFolder": "p", "outputFolder": "o" })).unwrap();
+        ask(&api, "config/open", json!({ "path": dir.to_string_lossy() })).unwrap();
+        let made = ask(&api, "connection/create", json!({ "connection": connection_said("移行元 A", "http://crm.example/org"), "secret": { "password": "in-the-file" }, "isSecretKept": true })).unwrap();
+        let path = text_at(&made, "path").to_string();
+        // read to be changed: what its file says, which secrets it keeps, never one of them
+        let got = ask(&api, "connection/file/get", json!({ "path": path })).unwrap();
+        assert_eq!((text_at(&got["connection"], "name"), text_at(&got["connection"]["auth"], "user"), got["secretKept"].clone()), ("移行元 A", "migrator", json!(["password"])));
+        assert!(!got.to_string().contains("in-the-file"));
+        assert!(ask(&api, "connection/file/get", json!({ "path": dir.join("config.yaml").to_string_lossy() })).unwrap_err().1.contains("no connection file of the list"));
+
+        // under the source; the same file is not put under the target too, a copy of it is
+        let setup = ask(&api, "connection/add", json!({ "side": "source", "path": path })).unwrap();
+        let slot_id = text_at(&setup["connectionList"][0], "id").to_string();
+        assert!(ask(&api, "connection/add", json!({ "side": "target", "path": path })).unwrap_err().1.contains("is under the source"));
+        let copied = ask(&api, "connection/file/copy", json!({ "path": path, "name": "移行先 A" })).unwrap();
+        assert_eq!(text_at(&copied, "file"), "移行先 A.yaml");
+        let setup = ask(&api, "connection/add", json!({ "side": "target", "path": text_at(&copied, "path") })).unwrap();
+        assert_eq!(list_at(&setup, "connectionList").iter().map(|one| (text_at(one, "side"), text_at(one, "name"), one["secretGiven"].clone())).collect::<Vec<_>>(),
+            [("source", "移行元 A", json!(["password"])), ("target", "移行先 A", json!(["password"]))]);
+        assert!(ask(&api, "connection/file/copy", json!({ "path": path, "name": "移行先 A" })).unwrap_err().1.contains("is there already"));
+
+        // renamed, with the version of the Web API its database answers: its file under another name, its key and
+        // its secret kept, and the connection under the source follows it (the same place, what it is called now)
+        let updated = ask(&api, "connection/file/update", json!({ "path": path, "connection": { "name": "移行元 本番", "apiVersion": "9.1" }, "fileName": "01_移行元-本番" })).unwrap();
+        assert_eq!(text_at(&updated, "file"), "01_移行元-本番.yaml");
+        assert!(!Path::new(&path).exists());
+        let renamed = text_at(&updated, "path").to_string();
+        let source = &updated["setup"]["connectionList"][0];
+        assert_eq!((text_at(source, "id"), text_at(source, "name"), text_at(source, "apiVersion"), text_at(source, "path"), source["secretGiven"].clone()), (&*slot_id, "移行元 本番", "9.1", &*renamed, json!(["password"])));
+        let text = std::fs::read_to_string(&renamed).unwrap();
+        assert!(text.contains("apiVersion: '9.1'") || text.contains("apiVersion: \"9.1\"") || text.contains("apiVersion: 9.1"), "{text}");
+        assert!(text.contains("in-the-file") && text.contains("user: migrator"));
+        // its secret no longer kept in the file: typed again, and the one in memory stays for this window
+        let updated = ask(&api, "connection/file/update", json!({ "path": renamed, "isSecretKept": false })).unwrap();
+        assert!(!std::fs::read_to_string(&renamed).unwrap().contains("in-the-file"));
+        assert_eq!(updated["setup"]["connectionList"][0]["secretGiven"], json!(["password"]));
+        assert_eq!(updated["setup"]["library"]["connectionList"][0]["secretKept"], json!([]));
+        // a name no file takes, a url that is none: refused, nothing written
+        assert!(ask(&api, "connection/file/update", json!({ "path": renamed, "fileName": "a/b" })).unwrap_err().1.contains("file name"));
+        assert!(ask(&api, "connection/file/update", json!({ "path": renamed, "connection": { "url": "crm" } })).unwrap_err().1.contains("https://"));
+
+        // removed: its file gone, taken out of its side; one removed by hand is taken out when the folders are read again
+        let setup = ask(&api, "connection/file/delete", json!({ "path": renamed })).unwrap();
+        assert!(!Path::new(&renamed).exists());
+        assert_eq!(list_at(&setup, "connectionList").iter().map(|one| text_at(one, "side")).collect::<Vec<_>>(), ["target"]);
+        std::fs::remove_file(text_at(&copied, "path")).unwrap();
+        let setup = ask(&api, "library/scan", json!({})).unwrap();
+        assert_eq!((list_at(&setup, "connectionList").len(), setup["goneList"].clone(), list_at(&setup["library"], "connectionList").len()), (0, json!(["移行先 A"]), 0));
+
+        // the environments of an account are asked for a Microsoft account alone, and as that account
+        assert!(ask(&api, "connection/draft/environment/list", json!({ "connection": connection_said("x", "") })).unwrap_err().1.contains("listed for a Microsoft account"));
+        assert!(ask(&api, "connection/draft/environment/list", json!({ "connection": { "name": "", "url": "", "auth": { "kind": "entra-user", "user": "a@b.example" } } })).unwrap_err().1.contains("sign in, or type its user and its password"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     /// A folder prepared (folder/create), followed (config/open), filled by hand and from the tool: what
     /// its folders hold is listed, a connection made here is saved into it under a name of a person's

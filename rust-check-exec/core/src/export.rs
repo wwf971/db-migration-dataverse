@@ -144,7 +144,13 @@ fn number_cell(value: &Value) -> SummaryCell {
 /// What a run found, written. Answers { format, mode, dir, fileList: [{ path, name, order?, rowCount,
 /// isCut, size }], rowCount (the lines of rows that are not the same), isCut, isDefaultPlace }
 pub fn export(out_dir: &Path, asked: &ExportAsked) -> Result<Value> {
-    let view = folder_examine(out_dir)?;
+    let mut view = folder_examine(out_dir)?;
+    // a check item run alone is the first and only of its run: what is written for people says its place in its plan
+    if let Some(order) = view["only"]["order"].as_u64() {
+        for action in view["actionList"].as_array_mut().into_iter().flatten() {
+            action["orderShown"] = json!(order);
+        }
+    }
     // the time it is written, as the folder of a run is named: files of one run sort by when they were made
     let stamp = crate::config::run_folder_name(&chrono::Local::now());
     let default_dir = out_dir.join(EXPORT_DIR);
@@ -322,7 +328,7 @@ fn summary_row(action: &Value, sheet: Option<&str>, language: &str) -> Vec<Summa
     };
     let note = if text_at(action, "error").is_empty() { list_at(action, "noteList").iter().map(text_of).collect::<Vec<_>>().join(" / ") } else { text_at(action, "error").to_string() };
     vec![
-        number_cell(&action["order"]),
+        number_cell(action.get("orderShown").unwrap_or(&action["order"])),
         text(text_at(action, "name")),
         text(kind_label(language, text_at(action, "kind"))),
         text(word(language, text_at(action, "state"))),
@@ -398,7 +404,8 @@ fn export_xlsx(out_dir: &Path, view: &Value, asked: &ExportAsked, default_dir: &
         let mut out = Vec::new();
         for (action, sheet) in chosen.iter().zip(&sheet_list) {
             let name = crate::config::folder_name_safe(text_at(action, "name"));
-            let path = dir.join(format!("{}{:02}_{}.xlsx", asked.name_prefix, action["order"].as_u64().unwrap_or(0), if name.is_empty() { "check" } else { &name }));
+            let order = action.get("orderShown").unwrap_or(&action["order"]).as_u64().unwrap_or(0);
+            let path = dir.join(format!("{}{order:02}_{}.xlsx", asked.name_prefix, if name.is_empty() { "check" } else { &name }));
             let sheet_name = sheet.as_ref().map(|sheet| sheet_name_list(&[sheet.name.as_str()], language, true).remove(0));
             let summary = summary_of(view, language, vec![summary_row(action, sheet_name.as_deref(), language)]);
             let sheets: Vec<(&str, &SheetData)> = sheet.iter().zip(sheet_name.iter()).map(|(sheet, name)| (name.as_str(), sheet)).collect();

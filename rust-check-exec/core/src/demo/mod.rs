@@ -320,6 +320,15 @@ mod tests {
             assert_eq!(text_at(ended, "phase"), "");
         }
         assert_eq!(run["isAutoExcel"], json!(true));
+        // a connection saying a version of the Web API the database does not answer: the one it answers is found
+        // and said, of one being made and of one under a side, to be put into its file
+        let url = format!("{}/legacy", text_at(&state(), "url"));
+        let said = json!({ "name": "later", "url": url, "apiVersion": "9.5", "auth": { "kind": "none" } });
+        let tried = ask(&api, "connection/draft/test", json!({ "connection": said })).unwrap();
+        assert_eq!((tried["who"].clone(), text_at(&tried, "apiVersionFound")), (Value::Null, "9.2"), "{tried}");
+        assert!(text_at(&tried, "error").contains("did not answer"), "{tried}");
+        let fine = ask(&api, "connection/draft/test", json!({ "connection": { "name": "earlier", "url": url, "apiVersion": "9.1", "auth": { "kind": "none" } } })).unwrap();
+        assert!(fine["who"].is_object() && fine.get("apiVersionFound").is_none(), "{fine}");
 
         let manifest = manifest_read(&out).unwrap();
         // the workers: the cloud recommends 8 (x-ms-dop-hint), the legacy side says nothing (4): 4, held by the source

@@ -157,8 +157,14 @@ pub fn answer(world: &World, url: &str) -> (u16, Value, u64) {
         Some("cloud") => &world.cloud,
         _ => return error(404, "0x80040217", "no such database in the demonstration", LATENCY_META),
     };
-    if part.next() != Some("api") || part.next() != Some("data") || !part.next().is_some_and(|version| version.starts_with('v')) {
+    if part.next() != Some("api") || part.next() != Some("data") {
         return error(404, "0x80040217", "not a path of the Web API", LATENCY_META);
+    }
+    // a database answers the versions of the Web API up to its own (9.2 here), as a real one does: a later
+    // one is no path of it
+    let version = part.next().and_then(|said| said.strip_prefix('v')).and_then(|said| said.parse::<f64>().ok());
+    if !version.is_some_and(|version| version <= 9.2) {
+        return error(404, "0x8006088a", "Resource not found for the segment: this database does not answer that version of the Web API", LATENCY_META);
     }
     let rest = part.next().unwrap_or("");
     let param: HashMap<String, String> = query

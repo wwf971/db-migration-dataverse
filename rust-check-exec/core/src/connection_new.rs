@@ -29,12 +29,18 @@ fn trimmed<'a>(map: &'a Value, key: &str) -> &'a str {
 /// What a person typed of a connection, as the data of a connection file: refused when something a
 /// connection of its kind needs is missing
 pub fn said_check(said: &Value) -> Result<Value> {
+    said_check_with(said, true)
+}
+
+/// the same of a connection still being made (is_whole false): it may have no name and name no database
+/// yet, as its environment is asked for with what is typed of it so far
+pub fn said_check_with(said: &Value, is_whole: bool) -> Result<Value> {
     let name = trimmed(said, "name");
-    if name.is_empty() {
+    if is_whole && name.is_empty() {
         return Err(invalid("a connection has a name"));
     }
     let url = trimmed(said, "url").trim_end_matches('/');
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    if is_whole && !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(invalid("the url of the database begins with https:// or http:// (https://<org>.crm7.dynamics.com, http://<server>/<org>)"));
     }
     let auth_said = said.get("auth").cloned().unwrap_or_else(|| json!({}));
@@ -106,6 +112,33 @@ fn resource_of(data: &Value, key: &str) -> Value {
         "format": "dmt.resource/1", "kind": "connection", "name": name, "key": key,
         "itemList": [{ "part": "", "kind": "connection", "name": name, "lang": "yaml", "data": data }],
     })
+}
+
+/// what a connection file holds, to be written again: the data of its connection, its key, and what it
+/// signs in with when the file keeps it
+pub struct FileRead {
+    pub data: Value,
+    pub key: String,
+    pub secret: SecretMap,
+}
+
+/// A connection file read to be changed: refused when it is none
+pub fn file_read(path: &std::path::Path) -> Result<FileRead> {
+    let whole = path.to_string_lossy();
+    // held as a connection file first: what the tool would not use is not rewritten either
+    crate::driver::connection::connection_file_open(&whole)?;
+    let text = std::fs::read_to_string(path).map_err(|error| crate::error::external(format!("the connection file {whole} cannot be read: {error}")))?;
+    let raw = dmt_base::yaml::yaml_read(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|error| invalid(format!("{whole} is no connection file: {}", error.message)))?;
+    let main = raw.get("itemList").and_then(Value::as_array).into_iter().flatten().find(|item| text_at(item, "part").is_empty() && text_at(item, "kind") == "connection");
+    let Some(data) = main.and_then(|item| item.get("data")).filter(|data| data.is_object()) else {
+        return Err(invalid(format!("{whole} holds no connection")));
+    };
+    let mut data = data.clone();
+    if text_at(&data, "name").is_empty() {
+        data["name"] = json!(text_at(&raw, "name"));
+    }
+    let key = Some(text_at(&raw, "key")).filter(|key| !key.is_empty()).map(str::to_string).unwrap_or_else(crate::output::id_new);
+    Ok(FileRead { data, key, secret: crate::driver::connection::secret_of_resource(&raw) })
 }
 
 /// The connection in memory, of what a person typed: what a test asks (WhoAmI) before anything is written

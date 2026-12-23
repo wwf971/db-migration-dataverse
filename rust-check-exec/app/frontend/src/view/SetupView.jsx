@@ -4,7 +4,7 @@
 //
 // **What there is to choose from is listed** (store.library: the files of the folders the config file names,
 // read and judged by what they say, and those chosen from elsewhere): a plan is chosen by a click on its row,
-// a connection by a tick in the column of its side (several ticked on a side are accounts of one database:
+// a connection by putting it under its side from the one list of them (several under a side are accounts of one database:
 // a pool for this run). With no config file the lists start empty and each file is chosen through the
 // system's dialog. The output folder is as the config file says: shown, fixed (greyed out, saying why) or hidden.
 import { useEffect, useState } from 'react';
@@ -16,23 +16,32 @@ import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
-import Menu from '@mui/material/Menu';
-import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddOutlined from '@mui/icons-material/AddOutlined';
+import ArrowDownwardOutlined from '@mui/icons-material/ArrowDownwardOutlined';
+import CloseOutlined from '@mui/icons-material/CloseOutlined';
+import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
+import DeleteOutlineOutlined from '@mui/icons-material/DeleteOutlineOutlined';
+import DragIndicatorOutlined from '@mui/icons-material/DragIndicatorOutlined';
+import DriveFileRenameOutlineOutlined from '@mui/icons-material/DriveFileRenameOutlineOutlined';
+import EditOutlined from '@mui/icons-material/EditOutlined';
+import MoreHorizOutlined from '@mui/icons-material/MoreHorizOutlined';
 import CheckCircleOutlined from '@mui/icons-material/CheckCircleOutlined';
 import ErrorOutlineOutlined from '@mui/icons-material/ErrorOutlineOutlined';
+import LooksOneOutlined from '@mui/icons-material/LooksOneOutlined';
 import PlayArrowRounded from '@mui/icons-material/PlayArrowRounded';
+import PlaylistPlayOutlined from '@mui/icons-material/PlaylistPlayOutlined';
 import RadioButtonCheckedOutlined from '@mui/icons-material/RadioButtonCheckedOutlined';
 import RadioButtonUncheckedOutlined from '@mui/icons-material/RadioButtonUncheckedOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
-import { ActionButton, SelectField, WhyDisabled } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, ActionMenu, SelectField, WhyDisabled } from '@wwf971/react-comp-misc/mui';
+import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
 import { filePick, folderPick, isWindow } from '../api.js';
 import { said, t } from '../i18n.js';
-import { connectionAdd, connectionRemove, connectionSecretSet, connectionTest, libraryScan, outDirSet, planChoose, planOpen, runStart, startWhyList, store } from '../store.js';
+import { connectionAdd, connectionFileUpdate, connectionListAdd, connectionRemove, connectionSecretSet, connectionTest, libraryScan, outDirSet, planChoose, planOpen, runActionSet, runStart, runWhatSet, startWhyList, store } from '../store.js';
 import { hashShort, numberText, workerFromSaid } from './words.js';
 import { PackLockAlert, PackLockLine } from './PackLock.jsx';
 
@@ -130,6 +139,29 @@ const PlanRow = observer(function PlanRow({ file, plan, isChosen }) {
   );
 });
 
+// What a run started now runs of the plan chosen: every check item in turn, or one of them alone (its results
+// into a folder of its own: step 3 says which). A state of two sides, both in sight; one alone: which one
+const RUN_WHAT_LIST = [
+  { value: 'all', label: 'Every check item', icon: PlaylistPlayOutlined, tip: 'Every check item of the plan, one at a time, each when you ask for it: all into one folder of the run' },
+  { value: 'one', label: 'One check item', icon: LooksOneOutlined, tip: 'One check item chosen here, run alone: its results into a folder of its own' },
+];
+
+const RunWhat = observer(function RunWhat({ chosen }) {
+  const isOne = store.runWhat === 'one';
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', rowGap: 0.75, minHeight: 34 }}>
+      <Typography sx={{ fontSize: 13.5, flex: 'none' }}>{t('What is run')}</Typography>
+      <PageModeSwitch value={store.runWhat} onChange={runWhatSet} label="What is run" modeList={RUN_WHAT_LIST} />
+      {isOne && (
+        <SelectField label={t('Check item')} isCompact fullWidth={false} sx={{ minWidth: 300, flex: '1 1 300px', maxWidth: 460 }} value={store.runAction?.id ?? ''}
+          optionList={chosen.actionList.map((one) => ({ value: one.id, label: `${one.order} · ${one.name}` }))}
+          onChange={runActionSet} />
+      )}
+      {!isOne && <Typography color="text.secondary" sx={{ fontSize: 12.5, minWidth: 0 }}>{t('one at a time, in their order')}</Typography>}
+    </Box>
+  );
+});
+
 const PlanStep = observer(function PlanStep() {
   const plan = store.setup?.plan;
   const chosen = plan?.chosen;
@@ -201,6 +233,7 @@ const PlanStep = observer(function PlanStep() {
               {chosen.version && !chosen.version.isLocked && ` · ${t('this version is still being written in Migration check input')}`}
             </Typography>
           )}
+          {chosen && chosen.actionList.length > 0 && <RunWhat chosen={chosen} />}
           {chosen?.errorCount > 0 && (
             <Alert severity="error" sx={{ py: 0 }} action={<ActionButton variant="text" isCompact onClick={() => store.dialogOpen('plan', { tab: 'problem' })}>See them…</ActionButton>}>
               {t('The plan has errors: it does not run until it has none. Correct it in the app, and write its file again.')}
@@ -278,100 +311,226 @@ const ConnectionChosen = observer(function ConnectionChosen({ connection }) {
           <Box component="span" sx={{ overflowWrap: 'anywhere', userSelect: 'text' }}>{connection.error}</Box>
         </Typography>
       )}
-    </Box>
-  );
-});
-
-// a connection of the list in the column of a side: ticked, it is chosen for that side (its file read
-// again); unticked, taken out. slot: the connection as chosen (its id, what it lacks, who it answered as)
-const ConnectionRow = observer(function ConnectionRow({ side, item, slot }) {
-  const isChosen = Boolean(slot);
-  const toggle = () => (isChosen ? connectionRemove(slot.id) : connectionAdd(side, item.carried ? { carried: item.carried } : { path: item.path }));
-  return (
-    <Box sx={{ '&:not(:last-child)': { borderBottom: 1, borderColor: 'divider' }, bgcolor: isChosen ? 'action.selected' : 'transparent' }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 0.25, pr: 1, minHeight: 40 }}>
-        <Checkbox size="small" checked={isChosen} onChange={toggle} slotProps={{ input: { 'aria-label': t(side === 'source' ? 'Use {name} for the source' : 'Use {name} for the target', { name: item.name }) } }} sx={{ p: 0.75 }} />
-        <Box sx={{ minWidth: 0, flex: 1, py: 0.25 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
-            <Typography component="span" noWrap title={item.name} sx={{ fontSize: 13.5, fontWeight: isChosen ? 600 : 400, minWidth: 0 }}>{item.name}</Typography>
-            <Chip label={item.authKind} sx={{ height: 18, fontSize: 11, flex: 'none' }} />
-            {(item.secretKept ?? []).length > 0 && (
-              <Tooltip title={t('Its file carries what it signs in with: nothing is typed')} disableInteractive><Chip label={t('password in the file')} variant="outlined" sx={{ height: 18, fontSize: 11, flex: 'none' }} /></Tooltip>
-            )}
-          </Box>
-          {/* its file first: the name a person gave it tells two connections of one name apart */}
-          <Typography color="text.secondary" noWrap title={[item.path || item.file, item.url, item.user].filter(Boolean).join(' · ')} sx={{ fontSize: 12 }}>
-            {[item.file, item.url, item.user].filter(Boolean).join(' · ')}
+      {/* its database does not answer the version of the Web API its file says, and answers another: taken by a press */}
+      {connection.apiVersionFound && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Typography sx={{ fontSize: 12.5, color: 'warning.main', minWidth: 0, flex: 1 }}>
+            {t('Its database does not answer the Web API {said}, but answers {found}.', { said: connection.apiVersion, found: connection.apiVersionFound })}
           </Typography>
+          <ActionButton isCompact busyKey="connection-file" disabled={!connection.path} disabledWhy={t('It is carried by the plan file: it has no file of its own to change.')}
+            onClick={async () => { const done = await connectionFileUpdate({ path: connection.path, connection: { apiVersion: connection.apiVersionFound } }); if (done) connectionTest(connection.id); }} sx={{ flex: 'none' }}>
+            {t('Use {version}', { version: connection.apiVersionFound })}
+          </ActionButton>
         </Box>
-      </Box>
-      {slot && <ConnectionChosen connection={slot} />}
+      )}
     </Box>
   );
 });
 
-const SideColumn = observer(function SideColumn({ side }) {
-  const [anchor, setAnchor] = useState(null);
+// what is dragged of a connection: a file of the list ({ path } | { carried }), or one under a side ({ slotId, path, carried })
+const DRAG_TYPE = 'application/x-chk-connection';
+const dragStart = (payload) => (event) => {
+  event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(payload));
+  event.dataTransfer.effectAllowed = 'move';
+};
+const dragRead = (event) => { try { return JSON.parse(event.dataTransfer.getData(DRAG_TYPE) || 'null'); } catch { return null; } };
+const isConnectionDragged = (event) => [...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE);
+
+// a connection put under a side: one of the list, or one under the other side (taken out there first)
+async function connectionPut(side, payload) {
+  if (!payload) return;
+  if (payload.slotId) {
+    const slot = (store.setup?.connectionList ?? []).find((one) => one.id === payload.slotId);
+    if (!slot || slot.side === side) return;
+    await connectionRemove(slot.id);
+  }
+  await connectionAdd(side, payload.carried ? { carried: payload.carried } : { path: payload.path });
+}
+
+// What is done to a connection file, the same wherever the connection is shown (in the list, under a side):
+// renamed, changed, copied, removed. One a plan file carries, or one under a side with no file, has none of it
+const ConnectionMenu = observer(function ConnectionMenu({ item }) {
+  const noFileWhy = item.path ? '' : t('It is carried by the plan file: it has no file of its own to change.');
+  const runWhy = store.setup?.isRunOpen ? t('A run is open: close it first.') : '';
+  const why = noFileWhy || runWhy;
+  const said = { path: item.path, name: item.name, file: item.file ?? item.path?.split(/[\\/]/).pop(), isExtra: Boolean(item.isExtra) };
+  return (
+    <ActionMenu label={t('What can be done with {name}', { name: item.name })} icon={<MoreHorizOutlined sx={{ fontSize: 18 }} />} sx={{ flex: 'none' }}
+      itemList={[
+        { id: 'rename', label: 'Rename…', detail: t('Its name, and the name of its file'), icon: <DriveFileRenameOutlineOutlined fontSize="small" />, disabled: Boolean(why), disabledWhy: why },
+        { id: 'edit', label: 'Edit…', detail: t('Its database, the version of the Web API, how it signs in'), icon: <EditOutlined fontSize="small" />, disabled: Boolean(why), disabledWhy: why },
+        { id: 'copy', label: 'Copy…', detail: t('A second connection file of the same, under another name'), icon: <ContentCopyOutlined fontSize="small" />, disabled: Boolean(noFileWhy), disabledWhy: noFileWhy },
+        { id: 'delete', label: said.isExtra ? 'Take off the list…' : 'Delete…', detail: t(said.isExtra ? 'It was chosen from elsewhere: its file stays where it is' : 'Its file is removed from the folder'), icon: <DeleteOutlineOutlined fontSize="small" />,
+          isDividerBefore: true, disabled: Boolean(why), disabledWhy: why },
+      ]}
+      onChoose={(chosen) => store.dialogOpen(chosen.id === 'edit' ? 'connection-new' : `connection-${chosen.id}`, chosen.id === 'edit' ? { path: said.path } : said)} />
+  );
+});
+
+// what a connection is, in two lines: its name and how it signs in; its file, its database, its account
+const ConnectionSaid = observer(function ConnectionSaid({ item, isBold = false }) {
+  const file = item.file ?? (item.path ? item.path.split(/[\\/]/).pop() : t('carried by the plan file'));
+  return (
+    <Box sx={{ minWidth: 0, flex: 1, py: 0.25 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+        <Typography component="span" noWrap title={item.name} sx={{ fontSize: 13.5, fontWeight: isBold ? 600 : 400, minWidth: 0 }}>{item.name}</Typography>
+        <Chip label={item.authKind} sx={{ height: 18, fontSize: 11, flex: 'none' }} />
+        {item.apiVersion && item.apiVersion !== '9.2' && <Tooltip title={t('The version of the Web API its database is asked in')} disableInteractive><Chip label={`API ${item.apiVersion}`} variant="outlined" sx={{ height: 18, fontSize: 11, flex: 'none' }} /></Tooltip>}
+        {(item.secretKept ?? []).length > 0 && (
+          <Tooltip title={t('Its file carries what it signs in with: nothing is typed')} disableInteractive><Chip label={t('password in the file')} variant="outlined" sx={{ height: 18, fontSize: 11, flex: 'none' }} /></Tooltip>
+        )}
+        {item.isExtra && <Chip label={t('chosen from elsewhere')} variant="outlined" sx={{ height: 18, fontSize: 11, flex: 'none' }} />}
+      </Box>
+      {/* its file first: the name a person gave it tells two connections of one name apart */}
+      <Typography color="text.secondary" noWrap title={[item.path || file, item.url, item.user].filter(Boolean).join(' · ')} sx={{ fontSize: 12 }}>
+        {[file, item.url, item.user].filter(Boolean).join(' · ')}
+      </Typography>
+    </Box>
+  );
+});
+
+// A connection of the list, not under a side yet: put under one by a button of its row, or dragged there
+const ConnectionAvailable = observer(function ConnectionAvailable({ item }) {
+  const from = item.carried ? { carried: item.carried } : { path: item.path };
+  const runWhy = store.setup?.isRunOpen ? t('A run is open: close it first.') : '';
+  return (
+    <Box draggable={!runWhy} onDragStart={dragStart(from)}
+      sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1, pr: 0.5, minHeight: 42, cursor: runWhy ? 'default' : 'grab', '&:not(:last-child)': { borderBottom: 1, borderColor: 'divider' }, '&:hover': { bgcolor: 'action.hover' } }}>
+      <DragIndicatorOutlined sx={{ fontSize: 16, color: 'text.disabled', flex: 'none' }} />
+      <ConnectionSaid item={item} />
+      <ActionButton variant="text" isCompact icon={<ArrowDownwardOutlined />} busyKey="connection-add-source" disabled={Boolean(runWhy)} disabledWhy={runWhy} onClick={() => connectionPut('source', from)} sx={{ flex: 'none' }}>Source</ActionButton>
+      <ActionButton variant="text" isCompact icon={<ArrowDownwardOutlined />} busyKey="connection-add-target" disabled={Boolean(runWhy)} disabledWhy={runWhy} onClick={() => connectionPut('target', from)} sx={{ flex: 'none' }}>Target</ActionButton>
+      <ConnectionMenu item={item} />
+    </Box>
+  );
+});
+
+// A connection under a side: what it is, what it still lacks, who it answered as; taken out by its cross
+// (back into the list), or dragged out; dragged under the other side, it moves there
+const ConnectionPlaced = observer(function ConnectionPlaced({ slot, item }) {
+  const shown = { ...slot, file: item?.file, isExtra: item?.isExtra, secretKept: item?.secretKept };
+  return (
+    <Box draggable onDragStart={dragStart({ slotId: slot.id, path: slot.path, carried: slot.path ? undefined : slot.key })}
+      sx={{ '&:not(:last-child)': { borderBottom: 1, borderColor: 'divider' }, bgcolor: 'action.selected' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 1, pr: 0.5, minHeight: 42, cursor: 'grab' }}>
+        <DragIndicatorOutlined sx={{ fontSize: 16, color: 'text.disabled', flex: 'none' }} />
+        <ConnectionSaid item={shown} isBold />
+        <ConnectionMenu item={shown} />
+        <Tooltip title={t('Take it out: back into the list')} disableInteractive>
+          <IconButton size="small" aria-label={t('Take {name} out', { name: slot.name })} onClick={() => connectionRemove(slot.id)}><CloseOutlined sx={{ fontSize: 17 }} /></IconButton>
+        </Tooltip>
+      </Box>
+      <ConnectionChosen connection={slot} />
+    </Box>
+  );
+});
+
+// a place a connection is dropped into: marked while one is dragged over it
+function useDrop(onDrop) {
+  const [isOver, setIsOver] = useState(false);
+  return {
+    isOver,
+    dropProps: {
+      onDragOver: (event) => { if (isConnectionDragged(event)) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setIsOver(true); } },
+      onDragLeave: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setIsOver(false); },
+      onDrop: (event) => { setIsOver(false); if (isConnectionDragged(event)) { event.preventDefault(); onDrop(dragRead(event)); } },
+    },
+  };
+}
+
+// A side: the connections put under it (several: accounts of one database, a pool for this run)
+const SideBox = observer(function SideBox({ side, itemOf }) {
   const chosen = store.setup?.plan?.chosen;
   const slotList = (store.setup?.connectionList ?? []).filter((one) => one.side === side);
-  // what there is to choose from: the connection files listed, then those the plan file carries (a pack)
-  const carriedList = (store.setup?.plan?.carriedConnectionList ?? []).map((one) => ({ ...one, carried: one.key, path: '', file: t('carried by the plan file') }));
-  const itemList = [...store.library.connectionList, ...carriedList];
-  const slotOf = (item) => slotList.find((slot) => (item.carried ? !slot.path && slot.key === item.carried : slot.path === item.path));
-  const fromFile = async () => {
-    setAnchor(null);
-    const path = await filePick({ title: t(side === 'source' ? 'The connection file of the source database' : 'The connection file of the target database'), name: t('Connection file'), extensionList: ['yaml', 'yml'] });
-    if (path) connectionAdd(side, { path });
-  };
   const sideName = chosen?.sideName[side];
   const problem = store.setup?.environmentProblem?.[side];
+  const { isOver, dropProps } = useDrop((payload) => connectionPut(side, payload));
   return (
-    <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+    <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.75 }} {...dropProps}>
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, minHeight: 24 }}>
         <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{t(side === 'source' ? 'Source' : 'Target')}</Typography>
         {sideName && <Typography color="text.secondary" sx={{ fontSize: 12.5, minWidth: 0 }} noWrap>{sideName}</Typography>}
         <Box sx={{ flex: 1 }} />
-        {/* several ticked: accounts of one database, the batches of a run spread over them */}
+        {/* several under a side: accounts of one database, the batches of a run spread over them */}
         {slotList.length > 1 && <Chip label={t('A pool of {count} accounts', { count: slotList.length })} color={problem ? 'error' : 'default'} sx={{ height: 20, fontSize: 11.5, flex: 'none' }} />}
       </Box>
-      {itemList.length > 0 && <ListBox>{itemList.map((item) => <ConnectionRow key={item.carried ? `carried:${item.carried}` : item.path} side={side} item={item} slot={slotOf(item)} />)}</ListBox>}
-      {!itemList.length && <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>{t('No connection to choose from yet: make one, or choose a connection file.')}</Typography>}
+      <Box sx={{ border: 1, borderStyle: slotList.length ? 'solid' : 'dashed', borderColor: isOver ? 'primary.main' : 'divider', borderRadius: 1.5, minHeight: 64, overflow: 'hidden',
+        bgcolor: isOver ? 'action.hover' : 'transparent', display: 'flex', flexDirection: 'column', justifyContent: slotList.length ? 'flex-start' : 'center' }}>
+        {slotList.map((slot) => <ConnectionPlaced key={slot.id} slot={slot} item={itemOf(slot)} />)}
+        {!slotList.length && (
+          <Typography color="text.secondary" sx={{ fontSize: 12.5, px: 1.5, py: 1, textAlign: 'center' }}>
+            {t(side === 'source' ? 'No connection of the source yet: press Source on one of the list, or drag it here.' : 'No connection of the target yet: press Target on one of the list, or drag it here.')}
+          </Typography>
+        )}
+      </Box>
       {problem && (
         <Typography sx={{ fontSize: 12.5, display: 'flex', alignItems: 'flex-start', gap: 0.5, color: 'error.main' }}>
           <ErrorOutlineOutlined sx={{ fontSize: 15, mt: '1px' }} />
           <Box component="span" sx={{ overflowWrap: 'anywhere' }}>{said(problem)}</Box>
         </Typography>
       )}
-      <Box>
-        <ActionButton busyKey={`connection-add-${side}`} icon={<AddOutlined />} variant="text" isCompact onClick={(event) => setAnchor(event.currentTarget)}>Add…</ActionButton>
-        <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}>
-          <MenuItem onClick={fromFile}>{t('A connection file from elsewhere…')}</MenuItem>
-          <MenuItem onClick={() => { setAnchor(null); store.dialogOpen('connection-new', { side }); }}>{t('A new connection…')}</MenuItem>
-        </Menu>
-      </Box>
     </Box>
   );
 });
 
-// what holds the batches at once of a run to their number
+// what the batches at once of a run are held to
 const LIMIT_SAID = {
   source: 'what the connections of the source carry',
   target: 'what the connections of the target carry',
-  plan: 'the most the plan allows (maxConcurrency)',
-  asked: 'as asked',
+  plan: 'the maximum the plan says',
+  asked: 'the number asked for',
 };
 
+// The connections: **listed once, in a place of their own** (the connection files of the folder, those chosen
+// from elsewhere, those the plan file carries), and put from there under the source or under the target, where
+// one put is no longer in the list; taken out, it is back. Read again (Refresh): a file added is listed, one
+// that is gone is taken out of its side too
 const DatabaseStep = observer(function DatabaseStep() {
   const plan = store.setup?.workerPlan;
   const folder = store.config?.connectionFolder?.said;
+  const slotList = store.setup?.connectionList ?? [];
+  const carriedList = (store.setup?.plan?.carriedConnectionList ?? []).map((one) => ({ ...one, carried: one.key, path: '', file: t('carried by the plan file') }));
+  const itemList = [...store.library.connectionList, ...carriedList];
+  const slotOf = (item) => slotList.find((slot) => (item.carried ? !slot.path && slot.key === item.carried : slot.path === item.path));
+  const itemOf = (slot) => itemList.find((item) => (slot.path ? item.path === slot.path : item.carried === slot.key));
+  const freeList = itemList.filter((item) => !slotOf(item));
+  const { isOver, dropProps } = useDrop((payload) => { if (payload?.slotId) connectionRemove(payload.slotId); });
+  const fromFile = async () => {
+    const path = await filePick({ title: t('A connection file'), name: t('Connection file'), extensionList: ['yaml', 'yml'] });
+    if (!path) return;
+    // listed with the others: put under a side like any of them (it is added to the list by being read once)
+    await connectionListAdd(path);
+  };
   return (
-    <StepCard number={2} title="Database connections" lead={folder ? t('The connection files of {folder}: tick those of each side (several: accounts of one database)', { folder }) : 'A connection of each side; several of one side are accounts of one database'}
-      action={<ActionButton variant="text" isCompact icon={<AddOutlined />} onClick={() => store.dialogOpen('connection-new', {})} sx={{ flex: 'none' }}>New connection…</ActionButton>}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2 }}>
-        <SideColumn side="source" />
-        <SideColumn side="target" />
+    <StepCard number={2} title="Database connections" lead={folder ? t('The connection files of {folder}: put those of each side under it (several: accounts of one database)', { folder }) : 'Put a connection under each side; several of one side are accounts of one database'}
+      action={(
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, flex: 'none' }}>
+          <Tooltip title={t('Read the folders again: a file added is listed, one that is gone is taken out')} disableInteractive>
+            <IconButton size="small" aria-label={t('Read the folders again')} onClick={libraryScan}><RefreshOutlined sx={{ fontSize: 17 }} /></IconButton>
+          </Tooltip>
+          <ActionButton variant="text" isCompact icon={<AddOutlined />} onClick={fromFile}>A file from elsewhere…</ActionButton>
+          <ActionButton variant="text" isCompact icon={<AddOutlined />} onClick={() => store.dialogOpen('connection-new', {})}>New connection…</ActionButton>
+        </Box>
+      )}>
+      <Box {...dropProps} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mb: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, minHeight: 22 }}>
+          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{t('Connections')}</Typography>
+          <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>{t('{count} not under a side', { count: freeList.length })}</Typography>
+        </Box>
+        <Box sx={{ border: 1, borderColor: isOver ? 'primary.main' : 'divider', borderStyle: freeList.length ? 'solid' : 'dashed', borderRadius: 1.5, maxHeight: 216, overflowY: 'auto', overscrollBehaviorY: 'contain', bgcolor: isOver ? 'action.hover' : 'transparent' }}>
+          {freeList.map((item) => <ConnectionAvailable key={item.carried ? `carried:${item.carried}` : item.path} item={item} />)}
+          {!freeList.length && (
+            <Typography color="text.secondary" sx={{ fontSize: 12.5, px: 1.5, py: 1.25, textAlign: 'center' }}>
+              {t(itemList.length ? 'Every connection is under a side. One taken out comes back here.' : 'No connection yet: make one, or choose a connection file.')}
+            </Typography>
+          )}
+        </Box>
+        <Box sx={{ display: 'flex' }}><OtherLine folder="connection" /></Box>
       </Box>
-      <Box sx={{ mt: 0.75, display: 'flex' }}><OtherLine folder="connection" /></Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2 }}>
+        <SideBox side="source" itemOf={itemOf} />
+        <SideBox side="target" itemOf={itemOf} />
+      </Box>
       {plan && (
         <Typography color="text.secondary" sx={{ mt: 1, fontSize: 12.5 }}>
           {t('Batches at once in the run: {count}, held to {limit}.', { count: plan.count, limit: t(LIMIT_SAID[plan.limitBy] ?? plan.limitBy) })}
@@ -393,17 +552,24 @@ const OutputSaid = observer(function OutputSaid() {
   const canGoOn = last && last.isSamePlan && !last.isComplete;
   const whyList = startWhyList();
   const separator = (state.planDir ?? '').includes('\\') ? '\\' : '/';
+  // one check item run alone (the folder said is of that one: state.actionId)
+  const one = state.actionId ? store.runAction : null;
   return (
     <Box sx={{ mt: 0.75, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
       <Typography color="text.secondary" sx={{ fontSize: 12.5, overflowWrap: 'anywhere', userSelect: 'text' }}>
-        {state.planDir
-          ? t('A run started now is written into a new folder: {dir}', { dir: `${state.planDir}${separator}${state.runFolderExample}` })
-          : t('Each plan has a folder of its own there, each run a new folder of it named by the time it starts.')}
+        {one
+          ? t(one.outputFolder ? 'Check item {order} alone is written into the folder it names in the plan file, each run a new folder of it: {dir}'
+            : 'Check item {order} alone is written into a folder of its own in the folder of the plan (none is named for it in the plan file), each run a new folder of it: {dir}',
+          { order: one.order, dir: `${state.planDir}${separator}${state.runFolderExample}` })
+          : state.planDir
+            ? t('A run started now is written into a new folder: {dir}', { dir: `${state.planDir}${separator}${state.runFolderExample}` })
+            : t('Each plan has a folder of its own there, each run a new folder of it named by the time it starts.')}
       </Typography>
       {canGoOn && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Typography sx={{ fontSize: 12.5, color: 'info.main', minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
-            {t('The last run of this plan there is not complete ({name}: {done} of {count} actions done).', { name: last.name, done: last.actionDoneCount, count: last.actionCount })}
+            {one ? t('The last run of this check item there is not complete ({name}).', { name: last.name })
+              : t('The last run of this plan there is not complete ({name}: {done} of {count} actions done).', { name: last.name, done: last.actionDoneCount, count: last.actionCount })}
           </Typography>
           <ActionButton isCompact busyKey="run-start" disabled={whyList.length > 0} disabledWhy={whyList} onClick={() => runStart(last.path)} sx={{ flex: 'none' }}>Go on with it</ActionButton>
         </Box>
@@ -414,6 +580,7 @@ const OutputSaid = observer(function OutputSaid() {
 
 // the workbook of a check item written as it ends: on to start with (the config file may say otherwise)
 const AutoExcelTick = observer(function AutoExcelTick() {
+  const isOne = store.runWhat === 'one';
   return (
     <FormControlLabel sx={{ ml: -0.75, mr: 0, alignItems: 'flex-start' }}
       control={<Checkbox size="small" checked={store.isAutoExcel} onChange={(event) => { store.autoExcelSaid = event.target.checked; }} sx={{ p: 0.75 }} />}
@@ -421,8 +588,9 @@ const AutoExcelTick = observer(function AutoExcelTick() {
         <Box sx={{ pt: 0.5 }}>
           <Typography sx={{ fontSize: 13.5 }}>{t('Write an Excel workbook of the rows with problems as each check item ends')}</Typography>
           <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>
-            {t(store.isAutoExcel ? 'Into the folder the check item names in the plan file, else into export/ of the run. The window is locked while it is written.'
-              : 'None is written by itself: Export… of a run writes them when asked.')}
+            {!store.isAutoExcel ? t('None is written by itself: Export… of a run writes them when asked.')
+              : isOne ? t('Into the folder of the check item, beside the folder of its run. The window is locked while it is written.')
+                : t('Into the folder the check item names in the plan file, else into export/ of the run. The window is locked while it is written.')}
           </Typography>
         </Box>
       )} />
@@ -455,6 +623,7 @@ const OutputStep = observer(function OutputStep() {
 
 export const SetupView = observer(function SetupView() {
   const whyList = startWhyList();
+  const isOne = store.runWhat === 'one';
   return (
     <>
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
@@ -468,10 +637,10 @@ export const SetupView = observer(function SetupView() {
       <Box component="footer" sx={{ flex: 'none', borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Box sx={{ maxWidth: 900, mx: 'auto', px: 2, py: 1, display: 'flex', alignItems: 'center', gap: 1.5 }}>
           <Typography color="text.secondary" sx={{ fontSize: 12.5, flex: 1, minWidth: 0 }}>
-            {t('The actions of the plan are then run one at a time: each when you ask for it.')}
+            {t(isOne ? 'The check item chosen is run at once, alone: what it finds goes into its own folder.' : 'The actions of the plan are then run one at a time: each when you ask for it.')}
           </Typography>
           <ActionButton variant="contained" busyKey="run-start" icon={<PlayArrowRounded />} disabled={whyList.length > 0} disabledWhy={whyList} onClick={() => runStart()} sx={{ minWidth: 150, height: 36 }}>
-            Start
+            {isOne ? 'Run this check item' : 'Start'}
           </ActionButton>
         </Box>
       </Box>

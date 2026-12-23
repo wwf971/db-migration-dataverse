@@ -25,6 +25,7 @@ import { SignInDialog } from './view/SignInDialog.jsx';
 import { RowDialog } from './view/RowDialog.jsx';
 import { ConnectionOptionDialog } from './view/ConnectionOptionDialog.jsx';
 import { ConnectionNewDialog } from './view/ConnectionNewDialog.jsx';
+import { ConnectionCopyDialog, ConnectionDeleteDialog, ConnectionRenameDialog } from './view/ConnectionFileDialog.jsx';
 import { FolderGuideDialog, FolderMadeDialog } from './view/FolderGuideDialog.jsx';
 import { DemoBanner } from './view/Demo.jsx';
 import { ConfigBanner } from './view/Config.jsx';
@@ -142,6 +143,9 @@ const Dialogs = observer(function Dialogs() {
   if (dialog.kind === 'row') return <RowDialog {...dialog.param} />;
   if (dialog.kind === 'connection-option') return <ConnectionOptionDialog {...dialog.param} />;
   if (dialog.kind === 'connection-new') return <ConnectionNewDialog {...dialog.param} />;
+  if (dialog.kind === 'connection-rename') return <ConnectionRenameDialog {...dialog.param} />;
+  if (dialog.kind === 'connection-copy') return <ConnectionCopyDialog {...dialog.param} />;
+  if (dialog.kind === 'connection-delete') return <ConnectionDeleteDialog {...dialog.param} />;
   if (dialog.kind === 'folder-guide') return <FolderGuideDialog {...dialog.param} />;
   if (dialog.kind === 'folder-made') return <FolderMadeDialog {...dialog.param} />;
   return null;

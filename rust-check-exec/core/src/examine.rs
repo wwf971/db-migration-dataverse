@@ -173,6 +173,8 @@ pub fn folder_examine(out_dir: &Path) -> Result<Value> {
             "hash": said_hash, "file": manifest["plan"]["file"],
         },
         "side": manifest["side"],
+        // of a run of one check item alone: which one of its plan
+        "only": manifest.get("only").cloned().unwrap_or(Value::Null),
         "timeCreated": manifest["timeCreated"],
         "option": manifest["option"],
         "leftOutList": manifest["leftOutList"],

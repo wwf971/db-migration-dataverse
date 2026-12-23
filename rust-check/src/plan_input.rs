@@ -10,6 +10,7 @@
 //! plan_input_of(run, said)          one versioned plan of the format holding one version, and what is left out
 //! plan_resource_read(resource)      the same of a resource file alone (dmt.resource/1, kind check-plan: a plan
 //!                                   as the app keeps it), resolved over a workspace holding nothing
+//! store_of_nothing()               that workspace
 //! ```
 //!
 //! **A file alone holds its plan and nothing the plan names** (doc/dmt_core_principle.md#the-model, depend by
@@ -594,9 +595,10 @@ pub fn plan_input_of(run: &mut PlanRun, said: &PlanSaid) -> Result<PlanInput> {
 
 // ---------- a resource file alone
 
-/// a workspace holding nothing: what a plan read from a file alone is resolved over. Nothing is made on the
-/// disk: its folder is one that is not there, so whatever is looked up in it is not found
-fn store_of_nothing() -> Result<Store> {
+/// a workspace holding nothing: what a plan read from a file alone is resolved over (here, and by whoever
+/// describes such a plan: the Migration check execution tool reading one). Nothing is made on the disk: its
+/// folder is one that is not there, so whatever is looked up in it is not found
+pub fn store_of_nothing() -> Result<Store> {
     let root = std::env::temp_dir().join(format!("dmt-no-workspace-{}-{}", std::process::id(), dmt_core::ids::id_new()));
     Store::open(Project { file: root.join(PROJECT_FILE_NAME), root, data: Map::new() })
 }

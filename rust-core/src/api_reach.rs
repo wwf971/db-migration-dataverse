@@ -10,6 +10,7 @@
 //! ```
 
 use serde_json::{Value, json};
+use std::sync::Arc;
 use std::time::Instant;
 
 use dmt_base::error::{Result, external, invalid};
@@ -126,7 +127,14 @@ fn api_connection_test(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let id = text_param(param, "id")?;
     let driver = driver_of_connection(&store, &id, &Stop::new())?;
     let start = Instant::now();
-    let mut who = who_of(&driver).map_err(|error| external(format!("the connection {id} failed: {}", error.message)))?;
+    // a database that does not answer the version of the Web API the connection says is asked the others: the
+    // one it answers is said with the refusal
+    let mut who = who_of(&driver).map_err(|error| {
+        let hint = connection_of(&store, &id).ok().map(Arc::new).and_then(|connection| {
+            dmt_driver::webapi::api_version_probe(&connection, &error).map(|found| dmt_driver::webapi::api_version_hint(&connection.config.api_version, &found))
+        });
+        external(format!("the connection {id} failed: {}{}", error.message, hint.unwrap_or_default()))
+    })?;
     who["elapsedMs"] = json!(start.elapsed().as_millis() as i64);
     Ok(who)
 }
