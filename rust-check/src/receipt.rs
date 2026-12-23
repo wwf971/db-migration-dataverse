@@ -21,7 +21,7 @@ pub const OUTCOME_PROBLEM_LIST: [&str; 4] = ["different", "missing", "ambiguous"
 pub const COUNT_KEY_LIST: [&str; 9] = ["read", "filtered", "filteredTarget", "checked", "same", "different", "missing", "ambiguous", "failed"];
 /// the order the rows of several outcomes are listed in: what differs first, then what is missing,
 /// ambiguous, not judged, the same
-const ROW_ORDER: [&str; 5] = ["different", "missing", "ambiguous", "failed", "same"];
+pub(crate) const ROW_ORDER: [&str; 5] = ["different", "missing", "ambiguous", "failed", "same"];
 
 pub fn count_empty() -> Value {
     Value::Object(COUNT_KEY_LIST.iter().map(|key| (key.to_string(), json!(0))).collect())

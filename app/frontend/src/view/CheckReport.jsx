@@ -38,6 +38,7 @@ import { t } from '../i18n.js';
 import { BATCH_STATE_LIST, checkBlockMap, checkExecStatusOf, countText, planFromText, reportHeldWhy } from './check-data.js';
 import { ActionTable, CheckExecStateChip, DerivedFromChip, ExecBody, FigureRow, FrozenPlanChip, ReportExportButton, ScopeShownNote, stateSentence, useExecShown } from './CheckExec.jsx';
 import { ErrorSection, LogSection, PrintedSection, RunSection, SaidLink } from './CheckRunLog.jsx';
+import { CheckExcelExportDialog } from './CheckExcelExport.jsx';
 import { act } from './dialog-act.js';
 
 const reportPath = (key, ...part) => [`/check/report/${key}`, ...part].join('/');
@@ -80,7 +81,9 @@ function ReportBody({ report, execId, reportKey }) {
       {!isBefore && <ErrorSection errorList={report.errorList} />}
       <Section title={t('By action')} lead={t('The receipt of each action: a row opens it.')} action={scopeChips}>
         <ScopeShownNote shownSet={shownSet} total={receiptList.length} />
-        <ActionTable actionList={receiptList.filter((one) => !shownSet || shownSet.has(one.id))} onOpen={(row) => store.dialogOpen('check-exec-action', dialogOf({ action: row.id }))} />
+        <ActionTable actionList={receiptList.filter((one) => !shownSet || shownSet.has(one.id))}
+          onOpen={(row) => store.dialogOpen('check-exec-action', dialogOf({ action: row.id }))}
+          onExportExcel={isRowRead ? (row) => store.dialogOpen('check-excel-export', dialogOf({ name: execId ? report.exec?.name ?? execId : report.name, actionId: row.id })) : undefined} />
       </Section>
       <Section title={t('Batches')} lead={isRowRead ? t('A block per batch, by action, in its state: a block opens the rows of its batch.')
         : t('A block per batch, by action, in its state. The file was written without the execution, so the rows of a batch are not in it: a receipt carries the first rows of each outcome.')}>
@@ -158,10 +161,14 @@ export const CheckReportFileDetail = observer(function CheckReportFileDetail({ r
   return (
     <Page kind="check-report" path={path} status={checkExecStatusOf(report)} title={t('Report of {name}', { name: report.name })} isExample={report.isExample}
       badge={<CheckExecStateChip exec={report} />} lead={reportSentence(report)}
-      action={!report.isExternal && (
-        <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
-          onChoose={() => store.dialogOpen('check-report-remove', { reportKey, name: report.name })} />
-      )}>
+      action={<>
+        <ActionButton icon={<ExportIcon />} variant="contained" disabled={!report.hasExec} disabledWhy={t('The file of the report was written without the execution: the rows to write are not in it.')}
+          onClick={() => store.dialogOpen('check-excel-export', { reportKey, name: report.name })}>Export to Excel…</ActionButton>
+        {!report.isExternal && (
+          <ActionMenu label="More" icon={<MoreHoriz />} itemList={[{ id: 'remove', label: 'Remove…', icon: <DeleteOutline fontSize="small" /> }]}
+            onChoose={() => store.dialogOpen('check-report-remove', { reportKey, name: report.name })} />
+        )}
+      </>}>
       <ReportBody report={report} reportKey={reportKey} />
     </Page>
   );
@@ -233,6 +240,7 @@ const EXPORT_KIND = {
 
 export function ReportExportDialog({ id, name, onClose, kind = 'check' }) {
   const K = EXPORT_KIND[kind];
+  const [exportFormat, setExportFormat] = useState('pack');
   const [isPlan, setPlan] = useState('with');
   const [isExec, setExec] = useState('without');
   const [lock, setLock] = useState('unlocked');
@@ -242,6 +250,9 @@ export function ReportExportDialog({ id, name, onClose, kind = 'check' }) {
     store.call(`${K.api}/get`, { id }).then(setExecData).catch(() => setExecData(null));
     store.call(`${K.api}/export/size`, { id }).then(setSize).catch(() => setSize(null));
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (kind === 'check' && exportFormat === 'excel') {
+    return <CheckExcelExportDialog id={id} name={name} onClose={onClose} />;
+  }
   const isExecHeld = isExec === 'with';
   const isLocked = lock === 'locked';
   // a report is written as a pack of one (doc/dmt_impl_pack.md), locked when a person hands it on as what was found
@@ -262,6 +273,14 @@ export function ReportExportDialog({ id, name, onClose, kind = 'check' }) {
   }, (out) => (out ? t('The report of {name} written to {file}', { name, file: out.path ?? out.fileName }) : t('Nothing was written')));
   const rowCount = size?.rowCount ?? 0;
   const stepList = [
+    ...(kind === 'check' ? [{
+      id: 'format', label: t('File format'), title: t('What format do you want to export?'), isReady: true,
+      lead: t('Choose between a portable report pack (.zip / .yaml) for reopening in this tool, or an Excel workbook (.xlsx) laid out side by side.'),
+      body: <ChoiceCards value={exportFormat} onChange={(val) => { setExportFormat(val); }} label={t('File format')} optionList={[
+        { value: 'pack', label: t('Report pack (.zip / .yaml)'), description: t('The report, optionally with its frozen plan and execution rows, to open or share in this tool.') },
+        { value: 'excel', label: t('Excel workbook (.xlsx)'), description: t('Guided export: choose check items, sheet order, and row outcomes, laid out side by side with problem cells highlighted.') },
+      ]} />,
+    }] : []),
     { id: 'plan', label: t('The plan'), title: t('Should the file hold the plan the execution ran?'), isReady: true,
       lead: t('The report says which version of which plan it ran either way.'),
       body: <ChoiceCards value={isPlan} onChange={setPlan} label={t('The plan')} optionList={[

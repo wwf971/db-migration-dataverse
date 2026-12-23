@@ -242,6 +242,27 @@ RUN_KEY = {'runId': '<run>', 'round': '<run>', 'pid': '<pid>', 'requestCount': '
 PROCESS = re.compile(r'\(process \d+\)')
 
 
+def workbook_said(path: str) -> dict:
+    """a workbook as Excel reads it: its sheets in their order, the value of every cell (an empty text is no
+    value), what is merged, frozen, filtered and linked. Not its widths nor its styles"""
+    from openpyxl import load_workbook
+    book = load_workbook(path)
+    out = {}
+    for sheet in book.worksheets:
+        row_list = []
+        for row in sheet.iter_rows():
+            value_list = [None if cell.value == '' else cell.value for cell in row]
+            while value_list and value_list[-1] is None:
+                value_list.pop()
+            row_list.append(value_list)
+        while row_list and not row_list[-1]:
+            row_list.pop()
+        out[sheet.title] = {'rowList': row_list, 'merged': sorted(str(one) for one in sheet.merged_cells.ranges), 'frozen': sheet.freeze_panes,
+                            'filter': sheet.auto_filter.ref,
+                            'linkList': sorted((cell.coordinate, cell.hyperlink.location) for row in sheet.iter_rows() for cell in row if cell.hyperlink)}
+    return {'sheetList': book.sheetnames, 'sheet': out}
+
+
 def run_normalized(value):
     """what a run says without what each process makes its own: the id of the run, the process, and what its
     driver asked to read (a local database is read in one request by Rust where python asks a row at a time)"""
@@ -328,6 +349,21 @@ class TestCheckExecution(TestConnectionsAndPools):
         self.assertEqual(run_normalized(normalized(self.said(one, {}, self.example.root))), run_normalized(normalized(self.said(two, {}, self.rust_root))), f'{name} {param}')
         return one
 
+    def excel_same(self, name: str, param: dict) -> dict:
+        """a workbook of what a check found, written by each to a path of its own (dmt/check/check_excel_export.py,
+        rust-check/src/excel_export.rs): the same answer, and the same sheets cell for cell"""
+        said = []
+        for side, call in (('python', self.python), ('rust', self.rust)):
+            path = os.path.join(self.copy, f'{side}.xlsx')
+            answer = call(name, {**param, 'path': path})
+            self.assertEqual(answer['code'], 0, answer)
+            said.append(({**answer['data'], 'path': '<path>'}, workbook_said(path)))
+        self.assertEqual(said[0][0], said[1][0], f'{name} {param}')
+        for title in said[0][1]['sheetList']:
+            self.assertEqual(said[0][1]['sheet'][title], said[1][1]['sheet'].get(title), f'{name} {param}: {title}')
+        self.assertEqual(said[0][1]['sheetList'], said[1][1]['sheetList'])
+        return said[0][1]
+
     def rows_whole(self, eid: str, got: dict) -> None:
         """one row of each kind of each action whole, read again now (dmt/check/check_row.py, rust-common/check
         row.rs); then a row of the target changed in both copies of the databases, and the rows read again"""
@@ -382,6 +418,21 @@ class TestCheckExecution(TestConnectionsAndPools):
             self.both('check/exec/outcome/list', {'id': eid, 'action': action['id'], 'outcome': 'same', 'batch': 1})
             # the rows that are not the same, side by side (dmt/check/check_sides.py, rust-common/check sides.rs)
             self.both('check/exec/outcome/list', {'id': eid, 'action': action['id'], 'outcomeList': [], 'isSideBySide': True})
+        # what it found as an Excel workbook: every action comparing rows a sheet, its rows of every outcome side
+        # by side; in Japanese with fewer outcomes and no summary; what is refused, refused in the same words
+        compared = [action['id'] for action in got['actionList'] if action['kind'] == 'row-compare']
+        book = self.excel_same('check/exec/excel/export', {'id': eid, 'actionList': [{'id': one, 'outcomeList': ['same', 'failed', 'ambiguous', 'missing', 'different']} for one in reversed(compared)]})
+        self.assertEqual(len(book['sheetList']), len(compared) + 1)
+        self.assertTrue({row[0] for sheet in book['sheet'].values() for row in sheet['rowList'][4:] if row} >= {'different', 'missing', 'ambiguous', 'failed', 'same'})
+        self.excel_same('check/exec/excel/export', {'id': eid, 'language': 'ja', 'includeSummary': False, 'actionList': [{'id': compared[0]}, {'id': compared[-1], 'outcomeList': ['missing']}]})
+        # a cell with nothing wrong: its value as each run kept it (above), or ＝
+        self.excel_same('check/exec/excel/export', {'id': eid, 'sameCell': 'equal', 'actionList': [{'id': one} for one in compared]})
+        self.both('check/exec/excel/export', {'id': eid, 'sameCell': 'both', 'actionList': [{'id': compared[0]}]})
+        for wrong in ({'actionList': []}, {'actionList': [{'id': 'nothing'}]}, {'actionList': [{'outcomeList': ['same']}]}, {'actionList': [{'id': compared[0], 'outcomeList': []}]},
+                      {'actionList': [{'id': compared[0], 'outcomeList': ['wrong']}]}, {'actionList': [{'id': compared[0]}], 'language': 'fr'},
+                      {'actionList': [{'id': compared[0]}], 'fileName': 'a/b.xlsx'}):
+            self.both('check/exec/excel/export', {'id': eid, **wrong})
+        self.both('check/excel/download', {'exportId': 'nothing'})
         self.rows_whole(eid, got)
         self.assertTrue(any(action['count']['ambiguous'] for action in got['actionList']))
         self.assertTrue(any(action['count']['failed'] for action in got['actionList']))
@@ -942,6 +993,21 @@ def pack_contents(path: str) -> dict:
         return {'order': archive.namelist(), **read(archive)}
 
 
+def yaml_folder_contents(folder: str) -> dict:
+    """what a folder of YAML files holds (an export written as YAML files instead of a pack): each file by its name, the
+    comment at its head and its data; a file that is no YAML text said as its size"""
+    import yaml
+    out = {}
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        with open(os.path.join(folder, name), 'rb') as stream:
+            data = stream.read()
+        if data[:2] == b'PK':
+            out[name] = {'zip': len(data)}
+            continue
+        out[name] = {'header': [line for line in data.decode('utf-8').splitlines() if line.startswith('#')], 'data': yaml.safe_load(data)}
+    return out
+
+
 class TestCheckReport(MadeIdCase):
     """reports of an execution written by each as packs (to a path, for a browser, locked), the same files in
     them; reports read from files (imported, opened as External) listed, read, their rows read, taken out"""
@@ -1009,6 +1075,12 @@ class TestCheckReport(MadeIdCase):
             for row in [one_list[0] for one_list in sample.values() if one_list][:3] or [{'id': 'nothing'}]:
                 for key in (self.whole_key, self.alone_key):
                     self.both('check/report/row', {'key': key, 'action': action['id'], 'row': row['id']})
+        # a report carrying its rows as an Excel workbook (TestCheckExecution.excel_same); one without them refused
+        compared = [action['id'] for action in self.python('check/report/exec', {'key': self.whole_key})['data']['view']['actionList'] if action['kind'] == 'row-compare']
+        asked = [{'id': one, 'outcomeList': ['different', 'missing', 'ambiguous', 'failed', 'same']} for one in compared]
+        TestCheckExecution.excel_same(self, 'check/report/excel/export', {'key': self.whole_key, 'language': 'ja', 'actionList': asked})
+        self.both('check/report/excel/export', {'key': self.alone_key, 'actionList': asked})
+        self.both('check/report/excel/export', {'key': 'nobody', 'actionList': asked})
         self.both('check/report/row', {'key': self.whole_key, 'action': 'nothing', 'row': 'nothing'})
         self.both('check/report/receipt', {'key': self.whole_key, 'action': 'nothing'})
         self.both('check/report/outcome/list', {'key': self.whole_key, 'action': 'nothing'})
@@ -1576,6 +1648,46 @@ class TestCheckInput(MadeIdCase):
                 python_pack = self.made_aliased(normalized(pack_contents(path['python'])), self.made_python)
                 rust_pack = self.made_aliased(normalized(pack_contents(path['rust'])), self.made_rust)
                 self.assertEqual(python_pack, rust_pack, label)
+        # the same things as YAML files of their own instead of a pack (isYaml): the same answers and files by each, each
+        # file read again alone; what the mode refuses
+        folder = {side: os.path.join(root, 'out', 'yaml') for side, root in (('python', self.example.root), ('rust', self.rust_root))}
+        yaml_param = {'isYaml': True, 'entryList': [{'kind': 'action', 'id': count['id'], 'name': 'In the folder', 'fileName': 'count'}, {'kind': 'plan', 'id': single['id'], 'fileName': 'single'},
+                                                     {'kind': 'versioned-plan', 'id': plan['id'], 'fileName': 'check-plan.yaml'}, {'kind': 'scope', 'id': scope['id']},
+                                                     {'type': 'resource', 'kind': 'connection', 'id': 'legacy-local', 'name': 'Legacy in the folder'}, 'resource:database:cloud']}
+
+        def yaml_export(param: dict, name: str = 'yaml') -> None:
+            self.both_pair('check-input/pack/export', {**param, **({'path': os.path.join(os.path.dirname(folder['python']), name)} if name else {})},
+                           {**self.rust_param(param), **({'path': os.path.join(os.path.dirname(folder['rust']), name)} if name else {})})
+        yaml_export(yaml_param)
+        held = [self.made_aliased(normalized(self.said(yaml_folder_contents(folder[side]), {}, root)), made)
+                for side, root, made in (('python', self.example.root, self.made_python), ('rust', self.rust_root, self.made_rust))]
+        self.assertEqual(held[0], held[1])
+        self.assertEqual(len(held[0]), 6)
+        self.assertFalse([name for name, one in held[0].items() if 'zip' in one], 'no zip, whatever the kind')
+        name_list = sorted(os.listdir(folder['python']))
+        self.assertEqual(name_list, sorted(os.listdir(folder['rust'])))
+        self.assertTrue({'count.yaml', 'single.yaml', 'check-plan.yaml', 'Legacy in the folder.yaml'} <= set(name_list), name_list)
+        for name in name_list:
+            self.both_pair('check-input/pack/inspect', {'path': os.path.join(folder['python'], name)}, {'path': os.path.join(folder['rust'], name)})
+        self.both_pair('check-input/pack/import', {'path': os.path.join(folder['python'], 'count.yaml')}, {'path': os.path.join(folder['rust'], 'count.yaml')})
+        yaml_export(yaml_param)
+        yaml_export({**yaml_param, 'isOverwrite': True})
+        yaml_export({**yaml_param, 'isLocked': True}, 'yaml-locked')
+        yaml_export(yaml_param, '')
+        yaml_export({'isYaml': True, 'entryList': [{'kind': 'action', 'id': count['id'], 'fileName': 'One'}, {'kind': 'scope', 'id': scope['id'], 'fileName': 'one.yaml'}]}, 'yaml-twice')
+        yaml_export({'isYaml': True, 'entryList': []}, 'yaml-none')
+        yaml_export({'isYaml': True, 'refList': [{'kind': 'plan', 'id': single['id']}]}, 'yaml-named')
+        yaml_export({'isYaml': True, 'refList': []}, 'yaml-none')
+        for side in ('python', 'rust'):
+            self.assertEqual(sorted(name for name in os.listdir(os.path.dirname(folder[side])) if name.startswith('yaml')), ['yaml', 'yaml-named'], side)
+        # a file of the format alone that does not read, and one that is nothing of the tool
+        for label, text in (('broken', 'format: dmt.check-input/1\nkind: nothing\nid: x\n'), ('later', 'format: dmt.check-input/9\nkind: scope\nid: x\nname: x\n'), ('other', 'format: nothing\n')):
+            lone = {}
+            for side, root in (('python', self.example.root), ('rust', self.rust_root)):
+                lone[side] = os.path.join(root, 'out', f'{label}.yaml')
+                with open(lone[side], 'w', encoding='utf-8') as stream:
+                    stream.write(text)
+            self.both_pair('check-input/pack/inspect', {'path': lone['python']}, {'path': lone['rust']})
         export_id = self.both('check-input/pack/export', {'refList': [{'kind': 'scope', 'id': scope['id']}], 'fileName': 'scopes'})['data']['exportId']
         downloaded = {}
         for side, call, param, made in (('python', self.python, {'exportId': export_id}, self.made_python), ('rust', self.rust, self.rust_param({'exportId': export_id}), self.made_rust)):
@@ -2637,7 +2749,7 @@ class TestPack(TestGraphAndRename):
     """packs of the main mode written by each (to a path, for a browser, locked, of chosen names), the same files in
     them; a pack read, inspected and taken in by each (whole, picked, named, a scope into a holder, a resource here and
     different taken in beside it); locked where it lies, copied unlocked; a scope imported from its file; a resource
-    file of a version before packs read as a pack of one"""
+    file on its own read as a pack of one; the same resources written as YAML files of their own instead of a pack"""
     PACK_KEY = TestCheckReport.PACK_KEY
     pack_said = TestCheckReport.pack_said
 
@@ -2670,6 +2782,61 @@ class TestPack(TestGraphAndRename):
         self.assertEqual(pack['python'], pack['rust'], f'the pack of {name} {param} {file}')
         return where
 
+    def yaml_both(self, name: str, param: dict, folder: str = '') -> dict:
+        """things written as YAML files instead of a pack by each (isYaml), into a folder of its own: the answers (or
+        the refusals) and what the folders hold the same. Answers where each side's folder lies"""
+        said, held, where = {}, {}, {}
+        for side, call, made in (('python', self.python, self.made_python), ('rust', self.rust, self.made_rust)):
+            out = os.path.join(self.out, side)
+            os.makedirs(out, exist_ok=True)
+            where[side] = os.path.join(out, folder) if folder else ''
+            answer = call(name, {**(param if side == 'python' else self.rust_param(param)), 'isYaml': True, **({'path': where[side]} if folder else {})})
+            said[side] = self.made_aliased(self.pack_said(normalized(json.loads(json.dumps(answer).replace(os.path.realpath(out), '<out>').replace(out, '<out>')))), made)
+            held[side] = self.made_aliased(normalized(yaml_folder_contents(where[side])), made) if folder else None
+        self.assertEqual(said['python'], said['rust'], f'{name} {param} {folder}')
+        self.assertEqual(held['python'], held['rust'], f'the files of {name} {param} {folder}')
+        return where
+
+    def yaml_files_story(self, entry_list: list) -> None:
+        """the resources of a pack written as YAML files of their own instead (pack/export isYaml): the same answers and
+        the same files by each, no zip among them; each file read again alone by each; what the mode refuses"""
+        both = self.both
+        named = [dict(entry_list[0], fileName='source-legacy'), entry_list[1], dict(entry_list[2], fileName='accounts.yaml'), *entry_list[3:]]
+        where = self.yaml_both('pack/export', {'entryList': named, 'name': 'not used'}, 'yaml')
+        for side in ('python', 'rust'):
+            name_list = sorted(os.listdir(where[side]))
+            self.assertEqual(len(name_list), len(entry_list), side)
+            self.assertTrue({'source-legacy.yaml', 'accounts.yaml'} <= set(name_list), name_list)
+            for name in name_list:
+                with open(os.path.join(where[side], name), 'rb') as f:
+                    self.assertNotEqual(f.read(2), b'PK', f'{side}: {name} is a zip')
+            with open(os.path.join(where[side], 'source-legacy.yaml'), 'rb') as f:
+                self.assertIn(b'pw-parity', f.read(), side)
+        # each file read again alone, as a pack of one: the ones python wrote, by both
+        for name in sorted(os.listdir(where['python'])):
+            both('pack/inspect', {'path': os.path.join(where['python'], name)})
+        both('pack/import', {'path': os.path.join(where['python'], 'source-legacy.yaml')})
+        # without the secrets when told; named after their things, apart, when no name is given
+        bare = self.yaml_both('pack/export', {'entryList': [entry_list[0], dict(entry_list[1], name='Legacy account')], 'includeSecret': False}, 'yaml-bare')
+        for side in ('python', 'rust'):
+            for name in os.listdir(bare[side]):
+                with open(os.path.join(bare[side], name), 'rb') as f:
+                    self.assertNotIn(b'pw-parity', f.read(), side)
+        # refused alike: the files there already (written over when asked), a name twice, a name no file has, a lock, no
+        # folder, nothing chosen, a tool not taking the kind
+        self.yaml_both('pack/export', {'entryList': named[:2]}, 'yaml')
+        self.yaml_both('pack/export', {'entryList': named[:2], 'isOverwrite': True}, 'yaml')
+        self.yaml_both('pack/export', {'entryList': [dict(entry_list[0], fileName='Same'), dict(entry_list[1], fileName='same.yaml')]}, 'yaml-twice')
+        self.yaml_both('pack/export', {'entryList': [dict(entry_list[0], fileName='a/b')]}, 'yaml-bad')
+        self.yaml_both('pack/export', {'entryList': [dict(entry_list[0], fileName=7)]}, 'yaml-bad')
+        self.yaml_both('pack/export', {'entryList': named, 'isLocked': True}, 'yaml-locked')
+        self.yaml_both('pack/export', {'entryList': named})
+        self.yaml_both('pack/export', {'entryList': named, 'fileName': 'x.zip'})
+        self.yaml_both('pack/export', {'entryList': []}, 'yaml-none')
+        self.yaml_both('pack/export', {'entryList': entry_list[:1], 'toolList': ['sql2fetchxml']}, 'yaml-none')
+        for side in ('python', 'rust'):
+            self.assertEqual(sorted(os.listdir(os.path.join(self.out, side))), sorted(['yaml', 'yaml-bare', *self.out_before]), side)
+
     def test_packs(self):
         import base64
         both = self.both
@@ -2698,6 +2865,9 @@ class TestPack(TestGraphAndRename):
         self.write_both('pack/export', {'entryList': entry_list[2:4]})
         self.write_both('pack/export', {'entryList': [entry_list[5]], 'fileName': 'scope.zip'})
         scope_file = self.write_both('pack/export', {'entryList': [entry_list[5]]}, 'scope.zip')
+        # the same resources as YAML files of their own instead of a pack
+        self.out_before = os.listdir(os.path.join(self.out, 'python'))
+        self.yaml_files_story([one for one in entry_list if isinstance(one, dict)])
         for bad in ([], [{'type': 'input', 'kind': 'plan', 'id': 'x'}], ['resource:connection'], [{'kind': 'nothing', 'id': 'x'}], [{'kind': 'connection', 'id': 'nobody'}],
                     [{'kind': 'connection', 'id': '../x'}]):
             both('pack/export', {'entryList': bad})
@@ -3081,6 +3251,16 @@ class TestPlugin(TestCheckInput):
         self.assertEqual(packed[0], packed[1])
         both('check-input/pack/export', {'entryList': ['plugin:table-compare.comparison:nobody']})
         both('check-input/pack/export', {'entryList': ['plugin:nothing.thing:x']})
+        # the comparison as a YAML file of its own instead of a pack: its file, read again alone by each
+        folder = {side: os.path.join(root, 'out', 'yaml') for side, root in (('python', self.example.root), ('rust', self.rust_root))}
+        yaml_param = {'isYaml': True, 'entryList': [{'type': 'plugin', 'kind': 'table-compare.comparison', 'id': made['id'], 'name': 'Areas in the folder', 'fileName': 'areas'}]}
+        self.both_pair('check-input/pack/export', {**yaml_param, 'path': folder['python']}, {**self.rust_param(yaml_param), 'path': folder['rust']})
+        held = [self.made_aliased(normalized(yaml_folder_contents(folder[side])), side_made) for side, side_made in (('python', self.made_python), ('rust', self.made_rust))]
+        self.assertEqual(held[0], held[1])
+        self.assertEqual((list(held[0]), held[0]['areas.yaml']['data']['name']), (['areas.yaml'], 'Areas in the folder'))
+        lone = {side: os.path.join(folder[side], 'areas.yaml') for side in folder}
+        self.both_pair('check-input/pack/inspect', {'path': lone['python']}, {'path': lone['rust']})
+        self.both_pair('check-input/pack/import', {'path': lone['python'], 'onConflict': 'skip'}, {'path': lone['rust'], 'onConflict': 'skip'})
         self.both_pair('check-input/pack/inspect', {'path': path['python']}, {'path': path['rust']})
         self.both_pair('check-input/pack/import', {'path': path['python']}, {'path': path['rust']})
         both('plugin/table-compare/update', {**compare, 'id': made['id'], 'patch': {'description': 'changed here'}})

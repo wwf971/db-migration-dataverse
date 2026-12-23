@@ -1209,7 +1209,8 @@ pub fn resource_check(data: &Value, kind: &str) -> Result<Value> {
 pub fn resource_unknown_key_list(data: &Value) -> Vec<String> {
     let Some(map) = data.as_object() else { return Vec::new() };
     let key_list: &[&str] = match map.get("kind").and_then(Value::as_str).unwrap_or("") {
-        KIND_VERSIONED_PLAN => &["versionList"],
+        // outputFolder: of a plan file alone, read by the Migration check execution tool (plan.rs PlanFile)
+        KIND_VERSIONED_PLAN => &["versionList", "outputFolder", "actionOutputFolder"],
         KIND_PLAN => &["source", "target", "option", "actionList", "scope"],
         KIND_ACTION => &["check", "source", "target", "rowSet", "filter", "targetFilter", "identify", "columnList", "batchSize", "isDisabled"],
         KIND_SCOPE => &["type", "itemList", "groupList"],

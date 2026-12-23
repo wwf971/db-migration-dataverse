@@ -19,7 +19,7 @@ A plugin of the mechanism (doc/dmt_core_plugin.md): everything it keeps lies in 
 instance, and what it asks of its host is the two databases, named and tolerated when one is gone.
 """
 from dmt.plugins.plugin_core import PluginDeclare, PluginItemKind, plugin_register
-from dmt.plugins.table_compare.compare_store import (compare_graph, compare_rename, compare_summary, comparison_folder, comparison_item_need, comparison_item_summary,
+from dmt.plugins.table_compare.compare_store import (COMPARISON_FORMAT, compare_graph, compare_rename, compare_summary, comparison_folder, comparison_item_need, comparison_item_summary,
                                                      comparison_remove)
 
 PLUGIN_ID = 'table-compare'
@@ -29,6 +29,6 @@ TABLE_COMPARE_PLUGIN = plugin_register(PluginDeclare(
     icon='arrow-right-left', version=1, need_list=[{'type': 'database', 'what': 'the database each of the two tables is read from'}],
     graph=compare_graph, rename=compare_rename, summary=compare_summary,
     item_list=[PluginItemKind('comparison', 'Table comparison', 'Comparisons', comparison_folder, remove=comparison_remove, summary=comparison_item_summary, need=comparison_item_need,
-                              label_new='New comparison')]))
+                              label_new='New comparison', file_format=COMPARISON_FORMAT)]))
 
 from dmt.plugins.table_compare import compare_api  # noqa: E402,F401 (registers its apis)

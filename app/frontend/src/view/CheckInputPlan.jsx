@@ -66,7 +66,7 @@ export const CheckInputPlanDetail = observer(function CheckInputPlanDetail({ id 
             sub={plan.note ?? ''} onClick={() => open('check-input-plan-option')} actionLabel={t('Change the options')} />
         </FactTileGrid>
       </Section>
-      <Section title={t('Actions')} lead={t('In the order they run. An action is a resource of its own: put here, it is not copied, so a change of it is a change in every plan naming it.')}
+      <Section title={t('Check actions')} lead={t('In the order they run. An action is a resource of its own: put here, it is not copied, so a change of it is a change in every plan naming it.')}
         action={<>
           <ActionButton icon={<PlaylistAddOutlined />} onClick={() => open('check-input-plan-action-add')}>{t('Add actions…')}</ActionButton>
           <ActionButton icon={<AddOutlined />} variant="contained" busyKey="check-input-create"

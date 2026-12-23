@@ -2,12 +2,13 @@
 //
 //   node script-build/run-build.js mac     build/mac/MigrationCheckExec.app   (tauri build: the app of this machine)
 //   node script-build/run-build.js win     build/win/MigrationCheckExec.exe   one file, built on macOS for Windows,
-//                                          and build/config-sample/config/, the sample of a config folder
-//   node script-build/run-build.js config-sample                              that sample alone
+//                                          and build/folder-sample/, the sample of a folder for the tool
+//   node script-build/run-build.js folder-sample                              that sample alone
 //
-// The sample (doc/chk_impl_exec_tool.md#the-config-folder) is written by the command line of the core
-// (chkexec config-sample, run on this machine): a config folder whose databases are the demonstration's,
-// which the delivery places beside a copy of the exe, in a folder of its own.
+// The sample (doc/chk_impl_exec_tool.md#a-folder-prepared) is written by the command line of the core
+// (chkexec folder-sample, run on this machine): a folder as the tool works in one (its config.yaml, its
+// folders of connections, of plans and of results) with examples in it, into which the delivery puts a
+// copy of the exe.
 //
 // The page is built first (vite), then the window with the page inside it (tauri build). For Windows
 // the Rust side is cross-compiled: the target x86_64-pc-windows-msvc, linked by cargo-xwin against the
@@ -78,22 +79,32 @@ function fileListOf(dir, prefix = '') {
     : [path.join(prefix, entry.name)]));
 }
 
-function buildConfigSample(env) {
+// every folder under a folder, by its path inside it
+function dirListOf(dir, prefix = '') {
+  return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory())
+    .flatMap((entry) => [path.join(prefix, entry.name), ...dirListOf(path.join(dir, entry.name), path.join(prefix, entry.name))]);
+}
+
+function buildFolderSample(env) {
   toolCheck(env, 'cargo', 'install Rust (https://rustup.rs)');
-  const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'chkexec-config-sample-'));
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'chkexec-folder-sample-'));
   try {
-    const from = path.join(staging, 'config');
-    run('cargo', ['run', '--quiet', '-p', 'chkexec', '--bin', 'chkexec', '--', 'config-sample', from], env);
-    const to = path.join(APP_DIR, 'build', 'config-sample', 'config');
+    const from = path.join(staging, 'sample');
+    run('cargo', ['run', '--quiet', '-p', 'chkexec', '--bin', 'chkexec', '--', 'folder-sample', from], env);
+    const to = path.join(APP_DIR, 'build', 'folder-sample');
     const fileList = fileListOf(from);
+    const dirList = dirListOf(from);
     for (const file of fileList) placeKeepingUnchanged(path.join(from, file), path.join(to, file));
+    // its folders, the empty one of the results too
+    for (const dir of dirList) fs.mkdirSync(path.join(to, dir), { recursive: true });
     // what the sample no longer has goes (a run written into it here, an older file): the folder is the sample's alone
-    for (const file of fs.existsSync(to) ? fileListOf(to) : []) {
+    for (const file of fileListOf(to)) {
       if (!fileList.includes(file)) fs.rmSync(path.join(to, file), { force: true });
     }
-    for (const entry of fs.readdirSync(to, { withFileTypes: true })) {
-      if (entry.isDirectory() && !fileList.some((file) => file.startsWith(`${entry.name}${path.sep}`))) fs.rmSync(path.join(to, entry.name), { recursive: true, force: true });
+    for (const dir of dirListOf(to).reverse()) {
+      if (!dirList.includes(dir)) fs.rmSync(path.join(to, dir), { recursive: true, force: true });
     }
+    console.log(`  written: ${path.relative(APP_DIR, to)}`);
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
@@ -112,8 +123,8 @@ function buildMac(env) {
 
 function main() {
   const packageList = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
-  if (!packageList.length || packageList.some((one) => !['mac', 'win', 'config-sample'].includes(one))) {
-    console.error('node script-build/run-build.js <mac | win | config-sample>...');
+  if (!packageList.length || packageList.some((one) => !['mac', 'win', 'folder-sample'].includes(one))) {
+    console.error('node script-build/run-build.js <mac | win | folder-sample>...');
     process.exit(2);
   }
   if (process.argv.includes('--clear-build-dir')) fs.rmSync(path.join(APP_DIR, 'build'), { recursive: true, force: true });
@@ -123,8 +134,8 @@ function main() {
     console.log(`build: ${one}`);
     if (one === 'win') {
       buildWin(env);
-      buildConfigSample(env);
-    } else if (one === 'config-sample') buildConfigSample(env);
+      buildFolderSample(env);
+    } else if (one === 'folder-sample') buildFolderSample(env);
     else buildMac(env);
   }
 }

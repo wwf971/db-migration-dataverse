@@ -8,6 +8,7 @@
 backend/dmt/util/export_file.py      the file: its name checked, written into the export folder, downloaded
 backend/dmt/util/excel.py            an Excel workbook: its words and its font by language, its heading rows, its cells, its widths
 backend/dmt/util/excel_sheet.py      a sheet laid out as a document a person reads: a title, sections, edged tables, many rows of one table
+backend/dmt/util/fast_xlsx.py        a workbook of very many rows, written as its parts row by row (the rows a migration check found)
 backend/dmt/util/excel_drawing.py    pictures drawn in a sheet as shapes of Excel: boxes with words, lines through points
 app/frontend/src/plugins/export-file.jsx   the same rules of a name in the app, the download, the fields of a panel
 app/frontend/src/graph/diagram-picture.js  a diagram the app draws, as a picture of boxes and lines for a file
@@ -21,6 +22,7 @@ app/frontend/src/graph/diagram-picture.js  a diagram the app draws, as a picture
 | a resource of Migration check input as Excel ([chk_impl_input.md](chk_impl_input.md#a-resource-as-excel)) | `check_input/input_excel.py` | `view/CheckInputPack.jsx` | `workbook_new`, the font by language, every cell a text; **laid out as the sheets of the design document** ([A sheet as a document](#a-sheet-as-a-document): a title, `■` sections, filled headings, edged cells, merged spans, the tables of values beside), not as a list to filter; the export file |
 
 | a result of the plugin Query, of the plugin Table comparison ([dmt_impl_plugin_query.md](dmt_impl_plugin_query.md#a-result-as-excel), [dmt_impl_plugin_table_compare.md](dmt_impl_plugin_table_compare.md)) | `plugins/query/query_excel.py`, `plugins/table_compare/` | `plugins/query/`, `plugins/table-compare/` | `workbook_new`; **a sheet as a document** (`sheet_spec`, `sheet_write`, `rows_sheet_write` of `excel_sheet.py`); the export file |
+| the rows a migration check found, side by side ([chk_impl.md](chk_impl.md#the-rows-as-an-excel-workbook)) | `check/check_excel_export.py` (Rust: `rust-check/src/excel_export.rs`) | `view/CheckExcelExport.jsx` | **the streaming writer** ([A workbook of very many rows](#a-workbook-of-very-many-rows)) with `word_of`, `text_width`, `font_of`, `sheet_name_safe`, `language_check`; the export file |
 
 ## The export file
 
@@ -50,7 +52,7 @@ The bytes of a file never travel in a reply: the reply of an export says its id,
 
 ## Excel
 
-**Every workbook of the tool is written by openpyxl, as a person reads and filters it** (`dmt/util/excel.py`; no Excel is needed on the machine):
+**Every workbook of the tool is written by openpyxl, as a person reads and filters it** (`dmt/util/excel.py`; no Excel is needed on the machine), but the one that is too large for it ([A workbook of very many rows](#a-workbook-of-very-many-rows)):
 
 | | |
 | --- | --- |
@@ -75,6 +77,19 @@ The bytes of a file never travel in a reply: the reply of an export says its id,
 | the name of a sheet | `sheet_name_safe(name, taken)`: none of the characters Excel refuses (nor their full-width forms), 31 characters at most, one the workbook has not yet |
 
 Every cell is a text, in the font of the workbook. The resources of Migration check input, the results of the plugins Query and Table comparison are written with it; a workbook that is a list to filter keeps `SheetWriter`.
+
+## A workbook of very many rows
+
+<a id="a-workbook-of-very-many-rows"></a>**A result as large as the tables of a database is written row by row as the parts of the file, not through openpyxl** (`dmt/util/fast_xlsx.py`): openpyxl keeps every cell an object with its style, which for 150 000 rows of forty columns is minutes and gigabytes; the XML of a sheet written as its rows come, every text an inline string, into a zip, is seconds. **It is for that case alone**: a workbook of thousands of rows stays with `SheetWriter` or `rows_sheet_write`, and nothing written here is copied into another export.
+
+| | |
+| --- | --- |
+| `FastWorkbook(language)` | its font by its language (`font_of`, the one rule of `excel.py`); `add_sheet(name, widths, freeze_row)`, `to_bytes()` |
+| `FastSheet.append_row(cells, height?)` | cells `(value, style)`: a number is a number, anything else **a text, never a formula** (an inline string; a character XML refuses taken out, a text longer than a cell holds cut); `add_merge(ref)`, `add_hyperlink(cell, location)` (a link to a sheet), `set_autofilter(ref)` |
+| styles | the `S_…` of the module, declared once (`_styles_xml`): the look of the sheets of the migration check side by side (a title, the heads of the two sides in the fills of a document sheet's heading, a value that differs red, one refused amber, the outcomes each in its color). Another export of very many rows adds its styles there |
+| the rest | the words (`word_of` with a `LABELS_JA` of the export), the widths (`text_width` over the heads and the first rows: measuring every row is what it avoids), the name of a sheet (`sheet_name_safe`), the file (`export_file.py`) are those of every export |
+
+The Rust version writes the same workbook with `rust_xlsxwriter` (`rust-check/src/excel_export.rs`), held to python cell for cell (`tests.test_rust_parity`: `workbook_said`).
 
 ## Pictures
 
@@ -109,4 +124,4 @@ The tones of the framework are colors there (`PICTURE_TONE`): a light fill, its 
 
 ## Tests
 
-`backend/tests/test_plugin_option_set_listing.py` (a workbook read back: headings, rows, widths, row heights, a text never a formula; file names), `backend/tests/test_plugin_mig_order.py` (the workbook of an order, its font in Japanese, its views as groups of shapes, its matrix), `backend/tests/test_plugin_er_diagram.py` (the page, the viewer in it); `app/frontend/tests/database.test.mjs`, `tests/kind.test.mjs` (the menus of the page of a database, the acts over the one api).
+`backend/tests/test_check_excel_export.py` (the workbook of very many rows read back by openpyxl: its sheets, cells, merges, frozen rows, filter and links; a name with a quote and an ampersand; a text beginning with `=` a text), `backend/tests/test_plugin_option_set_listing.py` (a workbook read back: headings, rows, widths, row heights, a text never a formula; file names), `backend/tests/test_plugin_mig_order.py` (the workbook of an order, its font in Japanese, its views as groups of shapes, its matrix), `backend/tests/test_plugin_er_diagram.py` (the page, the viewer in it); `app/frontend/tests/database.test.mjs`, `tests/kind.test.mjs` (the menus of the page of a database, the acts over the one api).

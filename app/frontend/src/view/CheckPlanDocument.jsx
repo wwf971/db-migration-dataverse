@@ -167,8 +167,8 @@ export function CheckPlanDocument({ plan, frozen, fold, onFoldChange }) {
             ]} />
         </DocumentSection>
       )}
-      <DocumentSection foldId="action" foldedNote={count(plan.actionList ?? [], '{count} action', '{count} actions')} number={++section} title={t('Actions')} lead={t('In the order they run: for each pair of tables, how a row finds its row, which rows are checked, how each column is judged the same.')}>
-        {(plan.actionList ?? []).length ? plan.actionList.map((action, index) => <ActionPart key={action.id} plan={plan} action={action} number={`${section}.${index + 1}`} />) : <Empty>{t('No action.')}</Empty>}
+      <DocumentSection foldId="action" foldedNote={count(plan.actionList ?? [], '{count} action', '{count} check actions')} number={++section} title={t('Check actions')} lead={t('In the order they run: for each pair of tables, how a row finds its row, which rows are checked, how each column is judged the same.')}>
+        {(plan.actionList ?? []).length ? plan.actionList.map((action, index) => <ActionPart key={action.id} plan={plan} action={action} number={`${section}.${index + 1}`} />) : <Empty>{t('No check action.')}</Empty>}
       </DocumentSection>
       {(plan.choiceMapList ?? []).length > 0 && (
         <DocumentSection foldId="map" foldedNote={count(plan.choiceMapList, '{count} option set mapping', '{count} option set mappings')} number={++section} title={t('Option set mappings')}>
@@ -178,7 +178,7 @@ export function CheckPlanDocument({ plan, frozen, fold, onFoldChange }) {
       {frozen && leftOutList.length > 0 && (
         <DocumentSection foldId="left-out" foldedNote={String(leftOutList.length)} number={++section} title={t('Left out of the run')}>
           <DataTable rowList={leftOutList} rowKey={(row) => row.action}
-            columnList={[{ key: 'name', title: 'Action', render: (row) => row.name }, { key: 'why', title: 'Why', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{t(row.why)}</Typography> }]} />
+            columnList={[{ key: 'name', title: 'Check action', render: (row) => row.name }, { key: 'why', title: 'Why', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{t(row.why)}</Typography> }]} />
         </DocumentSection>
       )}
     </DocumentSheet>

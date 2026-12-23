@@ -20,7 +20,9 @@
 //! target leave its row out). Every row read is one outcome, so what a batch wrote is every row it read.
 //! A row found through an index (by key, by an expression) that is not the same keeps the values it
 //! was looked for with, as the source holds them (keyValue); an ambiguous row has each of the first rows
-//! it found judged against it as if it were its row (candidateList), as check_action.py does.
+//! it found judged against it as if it were its row (candidateList), as check_action.py does. A row
+//! judged that is not the same keeps, beside what differs, what its other compared columns hold on each
+//! side (same: row_same_list); a row wholly the same keeps its ids alone.
 //!
 //! Start reading at batch_run.
 
@@ -662,12 +664,16 @@ fn candidate_judge(spec: &ActionSpec, row: &Row, target_id: &str, target_row: Op
     let mut out = Map::new();
     out.insert("targetId".into(), json!(target_id));
     match row_judge(spec, row, target_row, record_by) {
-        Ok(diff) if !diff.is_empty() => {
-            out.insert("outcome".into(), json!("different"));
-            out.insert("diff".into(), Value::Array(diff));
-        }
-        Ok(_) => {
-            out.insert("outcome".into(), json!("same"));
+        Ok(diff) => {
+            // what its other columns hold: beside the row it is held against, it is read whole
+            let same = row_same_list(spec, row, target_row, &diff);
+            out.insert("outcome".into(), json!(if diff.is_empty() { "same" } else { "different" }));
+            if !diff.is_empty() {
+                out.insert("diff".into(), Value::Array(diff));
+            }
+            if !same.is_empty() {
+                out.insert("same".into(), Value::Array(same));
+            }
         }
         Err(error) => {
             let column = error.detail.get("column").map(text_of).unwrap_or_default();
@@ -791,6 +797,38 @@ fn row_judge(spec: &ActionSpec, source_row: &Row, target_row: &Row, record_by: &
         }
     }
     Ok(out)
+}
+
+/// What the compared columns of a pair of rows hold where they do not differ, as the rows hold it:
+/// `[{ column, source, target, part?, rule? }]` (part: name, of a lookup held by the name of its record;
+/// rule, as in a difference: which of two rules of one column). Kept beside the differences of a row that
+/// is not the same, so whoever reads it sees its values (check_action.py `row_same_list`, the same bytes)
+fn row_same_list(spec: &ActionSpec, source_row: &Row, target_row: &Row, diff: &[Value]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for column in spec.column_list.iter().filter(|column| column.is_judged) {
+        let name = column.name();
+        let is_twice = spec.column_list.iter().filter(|one| one.name() == name).count() > 1;
+        if diff.iter().any(|one| text_at(one, "column") == name && (!is_twice || text_at(one, "rule") == column.id)) {
+            continue;
+        }
+        let is_by_name = column.match_tree.is_null() && column.lookup.as_ref().is_some_and(|lookup| lookup.by == "name");
+        let held = |row: &Row, logical: &Option<String>| match logical.as_deref().filter(|logical| !logical.is_empty()) {
+            Some(logical) => shown_value(row.get(&if is_by_name { lookup_name_key(logical) } else { logical.to_string() }).unwrap_or(&NULL)),
+            None => Value::Null,
+        };
+        let mut said = Map::new();
+        said.insert("column".into(), json!(name));
+        said.insert("source".into(), held(source_row, &column.source));
+        said.insert("target".into(), held(target_row, &column.target));
+        if is_by_name {
+            said.insert("part".into(), json!("name"));
+        }
+        if is_twice {
+            said.insert("rule".into(), json!(column.id));
+        }
+        out.push(Value::Object(said));
+    }
+    out
 }
 
 /// the records the lookups of a page refer to, for the columns compared by them: read in groups,
@@ -973,7 +1011,11 @@ pub fn batch_run(spec: &ActionSpec, batch: &Batch, env: &BatchEnv, sink: &mut dy
                     for one in &diff {
                         *result.column_diff.entry(text_at(one, "column").to_string()).or_insert(0) += 1;
                     }
+                    let same = row_same_list(spec, &row_list[*position], target_row, &diff);
                     let mut more = vec![("targetId", json!(target_id)), ("diff", Value::Array(diff))];
+                    if !same.is_empty() {
+                        more.push(("same", Value::Array(same)));
+                    }
                     more.extend(key_said);
                     outcome_of("different", more)
                 }

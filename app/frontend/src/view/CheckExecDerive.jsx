@@ -92,7 +92,7 @@ export function CheckExecDerive({ id, name, onClose }) {
           </Typography>
         </Stack>
       ) },
-    { id: 'actions', label: t('Actions'), title: t('By which actions?'), isReady: tickedList.length > 0, why: t('Tick one action at least.'),
+    { id: 'actions', label: t('Check actions'), title: t('By which actions?'), isReady: tickedList.length > 0, why: t('Tick one action at least.'),
       lead: t('Every action holding such rows starts ticked, and reads the set of them. A row count whose counts differed counts its two tables again, as it is: it has no rows to narrow to. The others have nothing to check again.'),
       body: (
         <NameTickList height={340} valueList={actionIdList} onChange={setActionIdList} placeholder="Find an action" empty="It has no action."
@@ -108,7 +108,7 @@ export function CheckExecDerive({ id, name, onClose }) {
             ['Derived from the execution', name],
             ['The plan', planFromText(preview?.from, t)],
             ['Rows checked again', outcomeList?.length ? t('the {outcomes} rows', { outcomes: outcomeListText(outcomeAsked, t) }) : t('every row checked')],
-            ['Actions', countAgain ? t('{count} actions: {rows} rows, {again} counted again', { count: tickedList.length, rows: rowCount, again: countAgain }) : t('{count} actions: {rows} rows', { count: tickedList.length, rows: rowCount })],
+            ['Check actions', countAgain ? t('{count} actions: {rows} rows, {again} counted again', { count: tickedList.length, rows: rowCount, again: countAgain }) : t('{count} actions: {rows} rows', { count: tickedList.length, rows: rowCount })],
           ]} />
           <TextField label={t('Name')} value={newName} onChange={(event) => setNewName(event.target.value)} placeholder={nameDefault} slotProps={{ inputLabel: { shrink: true } }}
             helperText={t('Left empty: {name}', { name: nameDefault })} />

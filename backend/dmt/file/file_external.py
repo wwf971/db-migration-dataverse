@@ -23,8 +23,8 @@ away. An External resource may name your data and other files open; an example n
 
 **A locked pack is opened read only**: what is changed of it stays in the workspace, Save refuses, and Save
 As writes an unlocked copy (copiedFrom: the hash of the locked pack), which the resources follow from then
-on. **A resource file of a version before packs** (dmt.resource/1) is opened too, and saved only as a pack
-(Save As), never written over in its old format.
+on. **A resource file on its own** (dmt.resource/1: what Export writes as YAML files, and what a version
+before packs wrote) is opened too, and saved only as a pack (Save As), never written over where it lies.
 
     file_open(path)                  its resources read into a new data folder (from the temp file when it
                                      holds changes made on the file as it is; a temp made on another
@@ -542,7 +542,7 @@ def file_save(project, key: str, path: Optional[str] = None, container: Optional
     if is_same and _is_locked(entry):
         raise conflict(f'{state["fileName"]} is a locked pack: it is never changed. Make an unlocked copy of it (Save as…) to keep what is changed here')
     if is_same and entry['format'] == FORMAT_RESOURCE_FILE:
-        raise conflict(f'{state["fileName"]} is a resource file of a version before packs: save it as a pack (Save as…), and the resource follows the pack')
+        raise conflict(f'{state["fileName"]} is a resource file on its own, not a pack: save it as a pack (Save as…), and the resource follows the pack')
     if is_same and all((FILE_KIND.get(one['kind']) or {}).get('isReadOnly') for one in entry['resourceList']):
         raise conflict(f'{state["fileName"]} holds what is read only: nothing of it is changed here, so there is nothing to save into it; save it as another file to write a copy')
     if is_same and state['isChangedOnDisk'] and not state['isMissing'] and not is_overwrite:

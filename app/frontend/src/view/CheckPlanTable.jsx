@@ -224,7 +224,7 @@ export const CheckPlanTableDetail = observer(function CheckPlanTableDetail({ id,
         <DataTable tableId={`${K.dialog}-table-reader`} rowList={readerList} rowKey={(row) => `${row.id}:${row.side}`} onRowClick={(row) => store.dialogOpen(...K.userDialog(id, row.id))}
           empty={isMap ? 'No table map reads it.' : 'No action reads it.'}
           columnList={[
-            { key: 'name', title: isMap ? 'Table map' : 'Action', render: (row) => row.name },
+            { key: 'name', title: isMap ? 'Table map' : 'Check action', render: (row) => row.name },
             { key: 'side', title: 'As its', isNoWrap: true, render: (row) => t(row.side === 'source' ? 'source table' : 'target table') },
             { key: 'version', title: 'Version read', isNoWrap: true, isNum: true, render: (row) => (row.version === data.version ? t('{number} (latest)', { number: row.version }) : String(row.version)) },
             { key: 'state', title: '', isNoWrap: true, render: (row) => (row.isLeftOut ? <StatusChip status="warning" label={t(isMap ? 'left out' : 'cannot run')} /> : '') },

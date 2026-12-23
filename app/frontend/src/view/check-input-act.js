@@ -6,11 +6,12 @@
 //   inputUpdate(kind, id, patch, option) keys of a resource written: what a form saves, once
 //   inputDuplicate, inputRemove          a copy; the resource gone (what named it says so from then on)
 //   inputExcelExport(resource, language) a resource as an Excel workbook: where the system's dialog says, or downloaded
-//   inputPackExport(param)               what was chosen as a pack (a zip): where the dialog says, or downloaded
+//   inputPackExport(param)               what was chosen as a pack (a zip): where the dialog says, or downloaded;
+//                                        or (isPlain) each thing as a YAML file of its own, into a folder chosen
 //   inputPackImport(source, option)      a pack taken into the workspace
 //   INPUT_PACK                           what the panels of packs ask of this tool (file/PackDialog.jsx)
 import { isApp } from '../api.js';
-import { PACK_FILTER } from '../file/pack-act.js';
+import { PACK_FILTER, yamlEntryOf, yamlFolderPick, yamlWrittenText } from '../file/pack-act.js';
 import { exportFileDownload, fileNameOf } from '../plugins/export-file.jsx';
 import { nameDefault } from '@wwf971/react-comp-misc/mui/FormFields.jsx';
 import { store } from '../store.js';
@@ -82,8 +83,17 @@ export const inputExcelExport = (resource, language) => store.run('check-input-e
 
 
 // entryList: exactly what goes into the pack, in its order, each under the name given for the pack
-// ([{ id, name? }]: ids of entries, check-input-entry.js); name: of the pack; isLocked: the pack locked
-export const inputPackExport = ({ entryList, name, description, fileName, isLocked = false }) => store.run('check-input-pack-export', async () => {
+// ([{ id, name? }]: ids of entries, check-input-entry.js); name: of the pack; isLocked: the pack locked.
+// isPlain: no pack; each thing a YAML file of its own (entryList: [{ id, name?, fileName }]) in a folder chosen in
+// the system's dialog, a file there already written over only when asked (isOverwrite)
+export const inputPackExport = ({ entryList, name, description, fileName, isLocked = false, isPlain = false, isOverwrite = false }) => store.run('check-input-pack-export', async () => {
+  if (isPlain) {
+    const folder = await yamlFolderPick();
+    if (!folder) return null;
+    const out = await store.call('check-input/pack/export', { entryList: entryList.map((one) => yamlEntryOf(one, entryRefOf(one.id))), isYaml: true, isOverwrite, path: folder });
+    store.dialogClose();
+    return out;
+  }
   const param = { entryList: entryList.map((one) => ({ ...entryRefOf(one.id), ...(one.name ? { name: one.name } : {}) })), name, description, isLocked };
   if (isApp()) {
     const picked = (await window.dmtApp.fileSavePick({ title: t('Export a pack'), defaultPath: fileName, filterList: PACK_FILTER() })).data?.path;
@@ -96,7 +106,7 @@ export const inputPackExport = ({ entryList, name, description, fileName, isLock
   await exportFileDownload('check-input/pack/download', out.exportId);
   store.dialogClose();
   return out;
-}, (out) => (out ? t('{count} things written to {file}', { count: out.resourceCount, file: out.path ?? out.fileName }) : t('Nothing was exported')));
+}, (out) => (!out ? t('Nothing was exported') : out.isYaml ? yamlWrittenText(out) : t('{count} things written to {file}', { count: out.resourceCount, file: out.path ?? out.fileName })));
 
 // a pack named by its path (the app) or given as its bytes (a browser): what it holds, shown before anything is written
 export const inputPackInspect = (source) => store.run('check-input-pack-inspect', async () => {

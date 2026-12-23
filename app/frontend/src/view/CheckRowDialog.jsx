@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
@@ -91,12 +92,18 @@ export const CheckRowDialog = observer(function CheckRowDialog({ rowRead, rowId,
   const [chosenId, setChosenId] = useState(null);
   // the pair compared through steps that is drawn: chosen by its chip, or by its line in the tables
   const [pairId, setPairId] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let isCurrent = true;
     setWhole(null);
-    rowRead(rowId).then((one) => { if (isCurrent) setWhole(one); }).catch((error) => { if (isCurrent) setWhole({ error: error.message }); });
-    return () => { isCurrent = false; };
-  }, [rowId]); // eslint-disable-line react-hooks/exhaustive-deps
+    const timer = setTimeout(() => {
+      if (isCurrent) setWhole({ error: t('Reading the row timed out. Check your connection or proxy and try again.') });
+    }, 12000);
+    rowRead(rowId)
+      .then((one) => { clearTimeout(timer); if (isCurrent) setWhole(one); })
+      .catch((error) => { clearTimeout(timer); if (isCurrent) setWhole({ error: error.message }); });
+    return () => { isCurrent = false; clearTimeout(timer); };
+  }, [rowId, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   const row = whole?.row;
   const tables = whole && !whole.error ? rowWholeTablesOf(whole, chosenId, t) : null;
   const target = whole && !whole.error ? rowWholeTarget(whole, chosenId) : null;
@@ -104,7 +111,7 @@ export const CheckRowDialog = observer(function CheckRowDialog({ rowRead, rowId,
   return (
     <DetailDialog isLarge title={title ? `${title}: ${t('a row whole')}` : t('A row whole')} onClose={onClose}>
       {!whole && <Typography variant="body2" color="text.secondary">{t('Reading the row…')}</Typography>}
-      {whole?.error && <Alert severity="error">{whole.error}</Alert>}
+      {whole?.error && <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => setAttempt((n) => n + 1)}>{t('Retry')}</Button>}>{whole.error}</Alert>}
       {row && (
         <>
           <Box sx={{ flex: 'none' }}>

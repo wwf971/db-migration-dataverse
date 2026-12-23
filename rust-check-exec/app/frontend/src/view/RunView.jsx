@@ -4,9 +4,11 @@
 // thing to do next. A click on a segment shows that action: what is done stays to be looked at.
 import { observer } from 'mobx-react-lite';
 import Alert from '@mui/material/Alert';
+import Backdrop from '@mui/material/Backdrop';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Chip from '@mui/material/Chip';
+import CircularProgress from '@mui/material/CircularProgress';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
@@ -141,18 +143,18 @@ const RunFoot = observer(function RunFoot() {
   const going = view.going;
   const move = (step) => { store.shownOrder = Math.min(count, Math.max(1, (shown?.order ?? 1) + step)); };
   const exportOpen = () => store.dialogOpen('export');
+  const isGoing = !isExamined && Boolean(going);
+  const goingWhy = t('An action is running: wait until it ends, or stop it.');
   return (
     <Box component="footer" sx={{ flex: 'none', px: 2, py: 1, display: 'flex', alignItems: 'center', gap: 1, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
       <ActionButton aria-label={t('The action before')} disabled={!shown || shown.order <= 1} disabledWhy={t('This is the first action.')} onClick={() => move(-1)} sx={{ minWidth: 34, px: 0 }}><ChevronLeftRounded /></ActionButton>
       <ActionButton aria-label={t('The action after')} disabled={!shown || shown.order >= count} disabledWhy={t('This is the last action.')} onClick={() => move(1)} sx={{ minWidth: 34, px: 0 }}><ChevronRightRounded /></ActionButton>
       <Typography color="text.secondary" sx={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{shown ? t('Action {order} of {count} shown', { order: shown.order, count }) : ''}</Typography>
       <Box sx={{ flex: 1 }} />
-      {(isExamined || !going) && view.actionDoneCount > 0 && (
-        <>
-          <ActionButton icon={<FolderOpenOutlined />} onClick={() => folderShow(view.outDir)}>{isWindow ? 'Show the folder' : 'The folder'}</ActionButton>
-          <ActionButton icon={<IosShareOutlined />} variant={view.isComplete ? 'contained' : 'outlined'} onClick={exportOpen}>Export…</ActionButton>
-        </>
-      )}
+      {/* always there, so they are found where they were: greyed out while an action runs, saying why */}
+      <ActionButton icon={<FolderOpenOutlined />} disabled={isGoing} disabledWhy={goingWhy} onClick={() => folderShow(view.outDir)}>{isWindow ? 'Show the folder' : 'The folder'}</ActionButton>
+      <ActionButton icon={<IosShareOutlined />} variant={view.isComplete ? 'contained' : 'outlined'} disabled={isGoing || view.actionDoneCount === 0}
+        disabledWhy={isGoing ? goingWhy : t('No action is done yet: there is nothing to export.')} onClick={exportOpen}>Export…</ActionButton>
       {!isExamined && going && (
         <>
           <Typography color="text.secondary" sx={{ fontSize: 12.5, minWidth: 0 }} noWrap>{t('Action {order} is running', { order: going.order })}</Typography>
@@ -173,6 +175,25 @@ const RunFoot = observer(function RunFoot() {
   );
 });
 
+// The workbook of a check item is being written as the item ended: the whole window is locked until it is,
+// so nothing is started and nothing closed over a file half written (it is short: a workbook of the rows
+// with problems). Over everything, the head included; it takes the focus, and no key or press goes under it
+const ExportLock = observer(function ExportLock() {
+  const going = store.mode === 'run' ? store.run?.going : null;
+  const action = going ? store.run.actionList[going.order - 1] : null;
+  const isOpen = action?.phase === 'export';
+  return (
+    <Backdrop open={isOpen} sx={{ zIndex: (theme) => theme.zIndex.modal + 10, flexDirection: 'column', gap: 1.5, bgcolor: 'rgba(0, 0, 0, 0.68)', color: 'common.white', cursor: 'progress' }}
+      role="alertdialog" aria-modal="true" aria-live="assertive" tabIndex={-1} ref={(node) => { if (node && isOpen) node.focus(); }}
+      onKeyDown={(event) => { event.preventDefault(); event.stopPropagation(); }}>
+      <CircularProgress color="inherit" size={34} />
+      <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{t('Writing the Excel workbook of check item {order}…', { order: going?.order ?? '' })}</Typography>
+      <Typography sx={{ fontSize: 13, opacity: 0.85, maxWidth: 560, textAlign: 'center', px: 2 }}>{action?.name}</Typography>
+      <Typography sx={{ fontSize: 12.5, opacity: 0.75 }}>{t('The window is locked until the workbook is written.')}</Typography>
+    </Backdrop>
+  );
+});
+
 export const RunView = observer(function RunView() {
   // while an action goes, where it stands is read again and again
   useInterval(runRefresh, 400, store.mode === 'run' && store.isGoing);
@@ -190,6 +211,7 @@ export const RunView = observer(function RunView() {
         {shown ? <ActionPanel key={`${view.runId}-${shown.order}`} action={shown} count={view.actionList.length} /> : null}
       </Box>
       <RunFoot />
+      <ExportLock />
     </Box>
   );
 });

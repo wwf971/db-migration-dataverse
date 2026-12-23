@@ -192,7 +192,7 @@ const HeaderMenus = observer(function HeaderMenus() {
         {workspace && store.tool !== 'check-input' && <FileMenuItem icon={<FileOpenOutlined sx={{ fontSize: 18 }} />} label={t('Open a pack as External…')} onClick={fileOpenPick}
           why={isApp() ? '' : t('A browser gives no path of a file: import it instead, or drop it on the window')} />}
         {workspace && <FileMenuItem icon={<ImportIcon sx={{ fontSize: 18 }} />} label={t('Import a pack…')} onClick={fileImportPick} />}
-        {workspace && <FileMenuItem icon={<ExportIcon sx={{ fontSize: 18 }} />} label={t('Export a pack…')}
+        {workspace && <FileMenuItem icon={<ExportIcon sx={{ fontSize: 18 }} />} label={t('Export…')}
           onClick={() => (store.tool === 'check-input' ? store.dialogOpen('check-input-pack-export') : packExportOpen())} />}
         {/* everything the input tool holds, managed in one panel: made, named, put in order, removed, put into a pack */}
         {workspace && store.tool === 'check-input' && <FileMenuItem icon={<TuneOutlined sx={{ fontSize: 18 }} />} label={t('Manage resources…')} onClick={() => store.dialogOpen('check-input-manage')} />}

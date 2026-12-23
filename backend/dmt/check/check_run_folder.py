@@ -1,17 +1,22 @@
 """A folder for the Migration check execution tool (doc/chk_impl_run_folder.md): **a migration check plan, and the
-connections its databases are reached through, written as the config folder that tool looks for beside its
-executable** (doc/chk_impl_exec_tool.md#the-config-folder), so whoever runs the check copies one folder, starts
-the tool and presses Start: no plan to choose, no connection to make.
+connections its databases are reached through, written as plain YAML files into the folder that tool works in**
+(doc/chk_impl_exec_tool.md#the-config-file): a `config.yaml` naming a folder of connection files, a folder of plan
+files and a folder of results. Whoever runs the check puts the tool into the folder, starts it, chooses the plan and
+ticks the connections of each side: nothing is made there, and every file may be changed by hand.
 
-    config/
-      config.yaml              mode fixed-run, the plan, the connection files of each side
-      check-plan.zip           the plan: a pack of one versioned plan (dmt.check-input/1), locked
-      connection/source-1.yaml, target-1.yaml, target-2.yaml   a connection file an account (dmt.resource/1);
-                               a pool is its connections, each a file of its own
+    {folder}/
+      config.yaml                  which folders: connectionFolder, planFolder, outputFolder (dmt.check-exec-config/2)
+      01.コネクション/{name}.yaml    a connection file an account (dmt.resource/1); a pool is its connections, each a file
+      02.検証計画/{name}.yaml        the plan: one versioned plan of the fixed format (dmt.check-input/1), a YAML file
+      03.アウトプット/               where the tool writes its results: {folder of the plan}/{time of the run}
 
     run_folder_preview(project, …)   what would be written, and what keeps it from being: nothing written
-    run_folder_build(project, …)     its files: { fileList: [(path inside config, bytes)], … }
-    run_folder_write(…)              written as a folder, or as the bytes of a zip
+    run_folder_build(project, …)     its files: { entryList: [{ kind, name, data }], … }
+    run_folder_write_folder(…)       written as a folder of its own; run_folder_write_into(…): its plan and its
+                                     connections into a folder of the tool there is; run_folder_zip(…): as a zip
+
+No file is a pack and no name is an id: a file is named as a person would (the name of the plan, the name of the
+connection), and the tool tells what a file is by what it holds.
 
 **This module writes the fixed format of the input from what the Migration check keeps**: the other way round of
 check_input_import.py, and beside it the one place where the two meet. It works from the specs of the actions (a
@@ -39,12 +44,18 @@ from dmt.plan.plan_table import version_get, version_latest
 from dmt.util.ids import id_new, time_now
 
 SIDE_LIST = ('source', 'target')
-CONFIG_FORMAT = 'dmt.check-exec-config/1'
+# the config file of the tool (rust-check-exec/core/src/config.rs reads it; config_text writes the same text as it does)
+CONFIG_FORMAT = 'dmt.check-exec-config/2'
 CONFIG_FILE = 'config.yaml'
-PLAN_FILE = 'check-plan.zip'
-# the name the folder has beside the executable, in a zip always
-FOLDER_NAME = 'config'
-CONTAINER_LIST = ['folder', 'zip']
+# the folders of a folder of the tool, as they are named when a person names none
+FOLDER_DEFAULT = {'connection': '01.コネクション', 'plan': '02.検証計画', 'output': '03.アウトプット'}
+FOLDER_KEY = {'connection': 'connectionFolder', 'plan': 'planFolder', 'output': 'outputFolder'}
+OUTPUT_FIELD_LIST = ('shown', 'fixed', 'hidden')
+SAME_CELL_LIST = ('value', 'equal')
+# the name a folder of the tool has when a person gives it none
+FOLDER_NAME = 'MigrationCheck'
+# folder: a folder of the tool of its own; into: the plan and the connections into one there is; zip: the folder as a zip
+CONTAINER_LIST = ['folder', 'into', 'zip']
 # where a zip a browser downloads lies until it does
 RUN_FOLDER_EXPORT = ('export', 'run-folder')
 METHOD_WEBAPI = 'webapi'
@@ -329,32 +340,131 @@ def _connection_file(project, connection_id: str, worker: Optional[int], is_secr
 
 # ---------- the folder
 
-def _quoted(value: Any) -> str:
-    """a value on one line of YAML, whatever it holds"""
-    return yaml.safe_dump(value, allow_unicode=True, default_style='"', width=100000).strip()
+def _quoted(text: Any) -> str:
+    """a text of a YAML file between double quotes (as the tool writes it: config.rs quoted)"""
+    return '"' + str(text).replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
-def config_text(description: str, plan_id: str, file_by_side: Dict[str, List[str]], said_by_side: Dict[str, str], is_secret_in: bool) -> str:
-    """config.yaml, said in English and Japanese to whoever opens it"""
-    line = ['# The config folder of the Migration check execution tool, prepared by db-migration-tool.',
-            '# 移行検証実行ツールの設定フォルダー（db-migration-tool で作成）',
-            '#',
-            '# Put this folder, named "config", beside MigrationCheckExec.exe and start the tool: the check plan and the',
-            '# connections below are filled in, and each Start writes its results into a new folder of this one.',
-            '# このフォルダーを「config」という名前のまま MigrationCheckExec.exe と同じフォルダーに置いて、ツールを起動',
-            '# してください。下の検証計画と接続が設定された状態で開き、「開始」のたびに結果の新しいフォルダーが作られます。']
-    if is_secret_in:
-        line += ['#',
-                 '# THE CONNECTION FILES HOLD PASSWORDS OR KEYS IN CLEAR: whoever has this folder can use them. Delete it when done.',
-                 '# 接続ファイルにはパスワードやキーが平文で入っています。このフォルダーを持つ人は誰でも使えます。使い終わったら削除してください。']
-    line += ['', f'format: {CONFIG_FORMAT}', 'mode: fixed-run']
-    if description:
-        line.append(f'description: {_quoted(description)}')
-    line += ['plan:', f'  file: {PLAN_FILE}', f'  id: {_quoted(plan_id)}', 'connection:']
-    for side in SIDE_LIST:
-        line.append(f'  # {said_by_side[side]}'.replace('\n', ' ').replace('\r', ' '))
-        line += [f'  {side}:', *[f'    - {name}' for name in file_by_side[side]]]
-    return '\n'.join(line) + '\n'
+def config_text(description: str = '', folder: Optional[Dict[str, str]] = None, output_field: str = 'shown', excel_same_cell: str = 'value', is_auto_excel: bool = True) -> str:
+    """config.yaml, every key said above it in English and Japanese: **the very text the tool writes when it prepares
+    a folder itself** (rust-check-exec/core/src/config.rs config_text; run_folder_test.py holds the two together)"""
+    said = {**FOLDER_DEFAULT, **(folder or {})}
+    return ''.join([
+        '# The config file of the Migration check execution tool (MigrationCheckExec): it stands beside the executable.\n',
+        '# 移行検証実行ツール（MigrationCheckExec）の設定ファイルです。実行ファイルと同じフォルダーに置きます。\n',
+        '# A path is relative to this folder (01.xxx, sub/folder, ../shared), or whole (D:\\work\\output).\n',
+        '# パスは、このフォルダーからの相対パス（01.xxx、sub/folder、../shared）、または絶対パス（D:\\work\\output）で書きます。\n',
+        f'format: {CONFIG_FORMAT}\n\n',
+        '# What this folder is for, shown on the first page (optional).\n# このフォルダーの用途。最初の画面に表示されます（省略可）。\n',
+        f'description: {_quoted(description)}\n\n',
+        '# The folder of the connection files (yaml). Every connection file in it is listed; a connection made in the tool is saved here.\n',
+        '# コネクションファイル（yaml）のフォルダー。この中のコネクションファイルが一覧に表示されます。ツールで作成したコネクションもここに保存されます。\n',
+        f'connectionFolder: {_quoted(said["connection"])}\n\n',
+        '# The folder of the check plan files (yaml). Every plan file in it is listed. A file may have any name.\n',
+        '# 検証計画ファイル（yaml）のフォルダー。この中の計画ファイルが一覧に表示されます。ファイル名は自由です。\n',
+        f'planFolder: {_quoted(said["plan"])}\n\n',
+        '# The folder the results are written under: {outputFolder}/{folder of the plan}/{time of the run}.\n',
+        '# The folder of a plan is its name, unless its plan file says outputFolder (a path relative to this folder).\n',
+        '# 結果の出力先フォルダー：{outputFolder}/{計画のフォルダー}/{実行日時}。\n',
+        '# 計画のフォルダーは計画名です。計画ファイルに outputFolder（このフォルダーからの相対パス）があれば、そちらになります。\n',
+        f'outputFolder: {_quoted(said["output"])}\n\n',
+        '# The output folder on the first page: shown (filled in, another may be chosen), fixed (shown, not changed), hidden (not shown).\n',
+        '# 最初の画面の出力先フォルダー：shown（入力済みで表示、変更可）、fixed（表示、変更不可）、hidden（表示しない）。\n',
+        f'outputFolderField: {output_field}\n\n',
+        '# A cell with nothing wrong in an Excel workbook exported: value (what it holds), equal (＝). Chosen again when exporting.\n',
+        '# エクスポートする Excel の、問題のないセル：value（値を書く）、equal（＝ と書く）。エクスポート時に変更できます。\n',
+        f'excelSameCell: {excel_same_cell}\n\n',
+        '# When a check item ends, an Excel workbook of its rows with problems is written at once: true, false.\n',
+        '# It goes into the folder the check item names in its plan file (outputFolder, relative to the output folder), else into export/ of the run.\n',
+        '# 検証項目が終わるたびに、問題のある行の Excel ブックを自動で書き出します：true、false。\n',
+        '# 保存先は、計画ファイルで検証項目に指定したフォルダー（outputFolder、出力フォルダーからの相対パス）、指定がなければ実行のフォルダーの export/ です。\n',
+        f'autoExcel: {"true" if is_auto_excel else "false"}\n',
+    ])
+
+
+def file_name_safe(name: Any, fallback: str = 'file') -> str:
+    """a name a person gave a thing, as the name of a file: what no file system takes replaced, never empty"""
+    text = FOLDER_NAME_FORBIDDEN.sub('_', str(name or '')).strip().strip('.').strip()[:80].strip()
+    return text or fallback
+
+
+def file_name_check(name: Any, what: str) -> str:
+    """the name of a YAML file a person gave: as it is, `.yaml` after it when it has no such ending; refused when a
+    file system would not take it (never changed unsaid)"""
+    said = str(name or '').strip()
+    if said.lower().endswith(('.yaml', '.yml')):
+        said = said[:said.rindex('.')]
+    if not said or FOLDER_NAME_FORBIDDEN.search(said) or said in ('.', '..') or said.rstrip(' .') != said or len(said) > 120:
+        raise invalid(f'the name of the file of {what} cannot be empty, contain < > : " / \\ | ? *, nor end with a dot or a space')
+    return f'{said}.yaml'
+
+
+def _name_free(name: str, taken: set) -> str:
+    """a file name no other file of the folder has: (2), (3)… before its ending when it is taken (told apart as
+    Windows tells names apart: whatever their case)"""
+    stem = name[:name.rindex('.')]
+    out, count = name, 2
+    while out.lower() in taken:
+        out = f'{stem} ({count}).yaml'
+        count += 1
+    taken.add(out.lower())
+    return out
+
+
+def _folder_said(folder: Optional[Dict[str, str]]) -> Dict[str, str]:
+    """the three folders of a folder of the tool, as said or by their names of every day: paths relative to it"""
+    out = {}
+    for key, default in FOLDER_DEFAULT.items():
+        said = str((folder or {}).get(key) or '').strip().replace('\\', '/').strip('/') or default
+        part_list = said.split('/')
+        if os.path.isabs(said) or re.match(r'^[A-Za-z]:', said) or any(part in ('', '.', '..') or FOLDER_NAME_FORBIDDEN.search(part) or part.rstrip(' .') != part for part in part_list):
+            raise invalid(f'{FOLDER_KEY[key]} is a folder inside the folder written (a name, or names joined by /): {said} is not')
+        out[key] = said
+    if len(set(one.lower() for one in out.values())) < 3:
+        raise invalid('the folders of the connections, of the plans and of the results are three folders: two have one name')
+    return out
+
+
+# The placeholders of a folder of results, as the tool fills them in when a run starts
+# (rust-check-exec/core/src/config.rs path_expand, api.rs plan_var_list, action_var_list; doc/chk_impl_exec_tool.md
+# #placeholders-of-a-path): by what the folder is of; those standing for a number take digits (${index:02})
+PLACEHOLDER_BY = {'plan': ('index', 'name', 'plan', 'id', 'version'),
+                  'action': ('index', 'name', 'id', 'kind', 'sourceTable', 'targetTable', 'plan', 'planIndex', 'version', 'run')}
+PLACEHOLDER_NUMBER = ('index', 'planIndex', 'version')
+
+
+def placeholder_check(text: str, of: str) -> None:
+    """the placeholders of a folder of results (of: plan | action) held as the tool reads them: refused, in its
+    words, when one is not closed, is none there is, asks digits of a text, or says no number of digits"""
+    known = PLACEHOLDER_BY[of]
+    rest = text
+    while '${' in rest:
+        after = rest[rest.index('${') + 2:]
+        if '}' not in after:
+            raise invalid(f'{text}: a placeholder is written ${{name}}, closed by }}')
+        inner, rest = after[:after.index('}')], after[after.index('}') + 1:]
+        found = re.match(r'^([^:%]*)(?:[:%](.*))?$', inner)
+        name, said = found.group(1).strip(), found.group(2)
+        if name not in known:
+            raise invalid(f'{text}: ${{{name}}} is no placeholder here (there are: {", ".join("${" + one + "}" for one in known)})')
+        if said is None:
+            continue
+        digits = said.strip()[:-1] if said.strip().endswith('d') else said.strip()
+        if not re.fullmatch(r'[0-9]+', digits) or not 1 <= int(digits) <= 9:
+            raise invalid(f'{text}: ${{{inner}}} does not say a number of digits (written ${{{name}:02}})')
+        if name not in PLACEHOLDER_NUMBER:
+            raise invalid(f'{text}: ${{{inner}}} asks digits of a text: only a number takes them')
+
+
+def _output_folder_check(said: Any, what: str, of: str = 'action') -> str:
+    """a folder of results as a person says it (a path under the output folder of the tool, or whole; it may
+    hold placeholders: ${index:02}.${name}): as it is, but refused when it holds what no path holds, or a
+    placeholder the tool would not fill in"""
+    text = str(said or '').strip()
+    if re.search(r'[\x00-\x1f<>"|?*]', text):
+        raise invalid(f'the folder of the results of {what} (outputFolder) is a path: it cannot contain < > " | ? *')
+    placeholder_check(text, of)
+    return text
 
 
 def _described(project, run: _Run, pair: str = '') -> Tuple[str, List[dict], List[dict]]:
@@ -385,26 +495,41 @@ def run_folder_preview(project, plan: str = '', exec_id: str = '', pair: str = '
     """What a folder of a plan (or of the plan an execution froze) would hold, nothing written: { name, origin,
     pair, pairList, actionList: [{ id, name, kind, source, target, why }] (those of the pair chosen; why: it cannot be
     written), leftOutList (not run here either), otherCount (actions of other databases), sideList: [{ side, param, name,
-    throughList, chosen, isMissing? }] }: chosen is what the plan uses, even one the tool cannot use (its why)"""
+    throughList, chosen, isMissing? }], planFileName, folder, folderName }: chosen is what the plan uses, even one the
+    tool cannot use (its why); a connection says the name its file gets when a person gives none (fileName)"""
     run = _Run(project, plan, exec_id)
     chosen, pair_list, action_list = _described(project, run, pair)
     side_list = []
     for side, param_id in zip(SIDE_LIST, chosen.split(':') if chosen else ('', '')):
         param = run.param_by_id.get(param_id) or {}
         offered = through_list(project, param) if param else []
+        for one in offered:
+            for connection in one['connectionList']:
+                connection['fileName'] = f'{file_name_safe(connection["name"], connection["id"])}.yaml'
         default = _through_default(param, offered)
         side_list.append({'side': side, 'param': param_id, 'database': param.get('database'), 'name': param.get('name') or '', **({'isMissing': True} if param.get('isMissing') else {}), 'throughList': offered,
                           'chosen': {'kind': default['kind'], 'id': default['id']} if default else None})
     return {'name': run.name, 'origin': run.origin, 'pair': chosen, 'pairList': pair_list, 'leftOutList': run.left_out, 'otherCount': sum(1 for one in action_list if one['pair'] != chosen),
-            'actionList': [{key: value for key, value in one.items() if key not in ('format', 'pair')} for one in action_list if one['pair'] == chosen], 'sideList': side_list}
+            'actionList': [{key: value for key, value in one.items() if key not in ('format', 'pair')} for one in action_list if one['pair'] == chosen], 'sideList': side_list,
+            'planFileName': f'{file_name_safe(run.name, "check-plan")}.yaml', 'folder': dict(FOLDER_DEFAULT), 'folderName': file_name_safe(run.name, FOLDER_NAME)}
 
 
 def run_folder_build(project, plan: str = '', exec_id: str = '', pair: str = '', through: Optional[dict] = None, action_list: Optional[List[str]] = None, description: str = '',
-                     is_secret_taken: bool = True) -> dict:
-    """The files of the folder: { fileList: [(path inside it, bytes)], actionCount, connectionCount, secretLackList,
-    isSecretIn }. through: { source: { kind: pool | connection, id }, target: … } (none: as the preview chooses);
-    action_list: the ids of the actions written (none: every one that can be)"""
-    from dmt.check_input.input_pack import pack_bytes
+                     is_secret_taken: bool = True, folder: Optional[Dict[str, str]] = None, plan_file_name: str = '', connection_file_name: Optional[Dict[str, str]] = None,
+                     output_folder: str = '', output_field: str = 'shown', excel_same_cell: str = 'value', is_connection_taken: bool = True,
+                     action_output_folder: Optional[Dict[str, str]] = None, is_auto_excel: bool = True, action_output_default: str = '') -> dict:
+    """The files of the folder: { entryList: [{ kind: config | plan | connection, name (of its file), data (bytes),
+    sideList?, id? }], folder: { connection, plan, output }, name, planId, actionCount, connectionCount,
+    secretLackList, isSecretIn }. through: { source: { kind: pool | connection, id }, target: … } (none: as the
+    preview chooses); action_list: the ids of the actions written (none: every one that can be); plan_file_name,
+    connection_file_name { connection id: name }: the names of the files (none: the names of the plan and of the
+    connections); output_folder: the folder of the results of this plan under the output folder (none: its name);
+    action_output_folder { action id: folder }: the folder the workbook of a check item is written into as the item ends,
+    under the output folder (none: export/ of the run); action_output_default: that folder for every check item naming
+    none of its own (with placeholders, a folder each: ${index:02}.${name}); is_auto_excel: whether those workbooks are
+    written (config.yaml). A folder of results may hold placeholders (placeholder_check);
+    is_connection_taken False: the plan alone (its connections are in the folder of the tool already)"""
+    from dmt.check_input.input_store import resource_text
     run = _Run(project, plan, exec_id)
     chosen, _pair_list, described = _described(project, run, pair)
     of_pair = [one for one in described if one['pair'] == chosen]
@@ -418,13 +543,18 @@ def run_folder_build(project, plan: str = '', exec_id: str = '', pair: str = '',
     bad = next((one for one in taken if one['why']), None)
     if bad:
         raise invalid(f'the action {bad["name"]} cannot be run by the execution tool: {bad["why"]}')
-    # the connections of each side, a file an account
-    file_list: List[Tuple[str, bytes]] = []
-    file_by_side: Dict[str, List[str]] = {}
-    said_by_side: Dict[str, str] = {}
+    if output_field not in OUTPUT_FIELD_LIST:
+        raise invalid(f'outputFolderField is one of {", ".join(OUTPUT_FIELD_LIST)}, not {output_field}')
+    if excel_same_cell not in SAME_CELL_LIST:
+        raise invalid(f'excelSameCell is one of {", ".join(SAME_CELL_LIST)}, not {excel_same_cell}')
+    folder_said = _folder_said(folder)
+    # the connections of each side, a file an account: one of both sides is one file
+    entry_list: List[dict] = []
     lack_list: List[dict] = []
     is_secret_in = False
-    for side, param_id in zip(SIDE_LIST, chosen.split(':')):
+    name_taken: set = set()
+    by_id: Dict[str, dict] = {}
+    for side, param_id in zip(SIDE_LIST, chosen.split(':')) if is_connection_taken else []:
         param = run.param_by_id.get(param_id) or {}
         offered = through_list(project, param)
         ref = (through or {}).get(side)
@@ -436,17 +566,21 @@ def run_folder_build(project, plan: str = '', exec_id: str = '', pair: str = '',
         # how much each connection carries: as the plan says of what it reaches the side through itself, else as the pool says
         is_own = (found['kind'] == 'pool' and param.get('pool') == found['id']) or (found['kind'] == 'connection' and not param.get('pool') and param.get('connection') == found['id'])
         worker = (param.get('workerPerConnection') if is_own else None) or found.get('workerPerConnection')
-        file_by_side[side] = []
-        for index, one in enumerate(found['connectionList'], 1):
-            name = f'connection/{side}-{index}.yaml'
-            file_by_side[side].append(name)
-            file_list.append((name, _connection_file(project, one['id'], worker, is_secret_taken)))
+        for one in found['connectionList']:
+            if one['id'] in by_id:
+                by_id[one['id']]['sideList'].append(side)
+                continue
+            said = (connection_file_name or {}).get(one['id'])
+            name = file_name_check(said, f'the connection {one["name"]}') if said else f'{file_name_safe(one["name"], one["id"])}.yaml'
+            if said and name.lower() in name_taken:
+                raise invalid(f'two connection files are named {name}: give one another name')
+            entry = {'kind': 'connection', 'id': one['id'], 'label': one['name'], 'sideList': [side], 'name': _name_free(name, name_taken), 'data': _connection_file(project, one['id'], worker, is_secret_taken)}
+            by_id[one['id']] = entry
+            entry_list.append(entry)
             if one['secret'] == 'kept' and is_secret_taken:
                 is_secret_in = True
             elif one['secret'] != 'none':
                 lack_list.append({'side': side, 'name': one['name'], 'secret': one['secret']})
-        count = len(found['connectionList'])
-        said_by_side[side] = (f'the pool {found["name"]}: {count} connection{"" if count == 1 else "s"}' if found['kind'] == 'pool' else f'the connection {found["name"]}') + (f' of {param["name"]}' if param.get('name') else '')
     # the plan, kept as it is: one version, whole
     now = time_now()
     option = {key: run.option[key] for key in ('batchSize', 'pageSize', 'retryMax') if run.option.get(key)}
@@ -456,12 +590,42 @@ def run_folder_build(project, plan: str = '', exec_id: str = '', pair: str = '',
         f', version {origin["versionNumber"]}' if origin.get('versionNumber') else '') + (' with changes not saved' if origin.get('isUnsaved') else '') + '.'
     side_name = [(run.param_by_id.get(one) or {}).get('name') or one for one in chosen.split(':')]
     plan_id = id_new()
+    output_said = _output_folder_check(output_folder, 'the plan', 'plan')
+    default_said = _output_folder_check(action_output_default, 'every check item')
+    taken_by_id = {one['id']: one for one in taken}
+    action_output = {}
+    for aid, said in (action_output_folder or {}).items():
+        if aid not in taken_by_id:
+            raise invalid(f'a folder of results is said for the action {aid}, which is not written')
+        said = _output_folder_check(said, f'the action {taken_by_id[aid]["name"]}')
+        if said:
+            action_output[aid] = said
     resource = resource_check({'format': INPUT_FORMAT, 'kind': KIND_VERSIONED_PLAN, 'id': plan_id, 'name': run.name, 'timeCreated': now, 'timeUpdated': now, 'versionList': [
         {'time': now, 'note': note, 'isLocked': True, 'plan': {'name': run.name, 'description': str(run.plan.data.get('description') or ''), 'note': note, 'source': {'name': side_name[0]}, 'target': {'name': side_name[1]},
                                                                'option': option, 'actionList': [one['format'] for one in taken]}}]})
-    plan_bytes, _manifest = pack_bytes([resource], run.name, note, is_locked=True)
-    text = config_text(description.strip(), plan_id, file_by_side, said_by_side, is_secret_in)
-    return {'fileList': [(CONFIG_FILE, text.encode('utf-8')), (PLAN_FILE, plan_bytes), *file_list], 'name': run.name, 'actionCount': len(taken), 'connectionCount': len(file_list), 'secretLackList': lack_list, 'isSecretIn': is_secret_in}
+    said_list = [*([('outputFolder', output_said)] if output_said else []), *([('actionOutputFolder', default_said)] if default_said else [])]
+    if said_list:
+        # of a plan file alone, read by the tool beside the resource (the format of the input does not hold them): after its name
+        resource = {key: value for pair in ((one, *(said_list if one[0] == 'name' else [])) for one in resource.items()) for key, value in pair}
+    if action_output:
+        # likewise of each action: where the workbook written of it as it ends goes, after its name
+        action_list = resource['versionList'][0]['plan']['actionList']
+        for index, action in enumerate(action_list):
+            said = action_output.get(action['id'])
+            if said:
+                action_list[index] = {key: value for pair in ((one, *([('outputFolder', said)] if one[0] == 'name' else [])) for one in action.items()) for key, value in pair}
+    plan_name = file_name_check(plan_file_name, 'the plan') if plan_file_name else f'{file_name_safe(run.name, "check-plan")}.yaml'
+    plan_entry = {'kind': 'plan', 'id': plan_id, 'label': run.name, 'name': plan_name, 'data': resource_text(resource).encode('utf-8')}
+    config_entry = {'kind': 'config', 'name': CONFIG_FILE, 'data': config_text(description.strip(), folder_said, output_field, excel_same_cell, bool(is_auto_excel)).encode('utf-8')}
+    return {'entryList': [config_entry, plan_entry, *entry_list], 'folder': folder_said, 'name': run.name, 'planId': plan_id, 'actionCount': len(taken), 'connectionCount': len(entry_list),
+            'secretLackList': lack_list, 'isSecretIn': is_secret_in}
+
+
+def file_list_of(built: dict) -> List[Tuple[str, bytes]]:
+    """the files of a folder of its own, each under its path inside it: config.yaml, the plan in the folder of the
+    plans, the connections in the folder of the connections"""
+    folder = built['folder']
+    return [(one['name'] if one['kind'] == 'config' else f'{folder[one["kind"]]}/{one["name"]}', one['data']) for one in built['entryList']]
 
 
 def folder_name_check(name: str) -> str:
@@ -471,23 +635,30 @@ def folder_name_check(name: str) -> str:
     return said
 
 
-def run_folder_write_folder(file_list: List[Tuple[str, bytes]], parent: str, name: str = '') -> str:
-    """The folder written into a folder there is, whole or not at all: made beside under a name of its own, then
-    renamed. **One there already that holds anything is never written into**: it may hold the results of runs"""
+def _file_new(full: str, data: bytes, is_secret: bool) -> None:
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    # a connection file may hold a password: this user's alone, where the system knows users
+    with os.fdopen(os.open(full, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o600 if is_secret else 0o644), 'wb') as stream:
+        stream.write(data)
+
+
+def run_folder_write_folder(built: dict, parent: str, name: str = '') -> str:
+    """A folder of the tool written into a folder there is, whole or not at all: made beside under a name of its own,
+    then renamed; its three folders are in it, the one of the results empty. **One there already that holds anything
+    is never written into**: it may hold the results of runs (a plan is added to it with run_folder_write_into)"""
     parent = os.path.realpath(os.path.expanduser(str(parent or '')))
     if not parent or not os.path.isdir(parent):
         raise invalid(f'there is no folder {parent} to write into')
     target = os.path.join(parent, folder_name_check(name))
     if os.path.lexists(target) and (not os.path.isdir(target) or os.listdir(target)):
-        raise conflict(f'{target} is there already and is not empty: it may hold the results of runs, so nothing of it is replaced. Give the folder another name, or choose another place')
+        raise conflict(f'{target} is there already and is not empty: it may hold the results of runs, so nothing of it is replaced. Give the folder another name, choose another place, or add the plan to it')
     making = os.path.join(parent, f'.{os.path.basename(target)}-{id_new()}')
+    connection_folder = built['folder']['connection']
     try:
-        for path, data in file_list:
-            full = os.path.join(making, *path.split('/'))
-            os.makedirs(os.path.dirname(full), exist_ok=True)
-            # a connection file may hold a password: this user's alone, where the system knows users
-            with os.fdopen(os.open(full, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if path.startswith('connection/') else 0o644), 'wb') as stream:
-                stream.write(data)
+        for path, data in file_list_of(built):
+            _file_new(os.path.join(making, *path.split('/')), data, path.startswith(f'{connection_folder}/'))
+        for said in built['folder'].values():
+            os.makedirs(os.path.join(making, *said.split('/')), exist_ok=True)
         if os.path.isdir(target):
             os.rmdir(target)
         os.rename(making, target)
@@ -497,15 +668,84 @@ def run_folder_write_folder(file_list: List[Tuple[str, bytes]], parent: str, nam
     return target
 
 
-def run_folder_zip(file_list: List[Tuple[str, bytes]]) -> bytes:
-    """the same as a zip holding the folder `config`: extracted beside the executable, it is in its place"""
+def tool_folder_read(path: str) -> dict:
+    """A folder of the tool there is, as its config.yaml says it: { path, connection, plan } (its folders of the
+    connection files and of the plan files, whole paths). Refused: no config file, one of another format, a folder
+    it names that is not there"""
+    root = os.path.realpath(os.path.expanduser(str(path or '')))
+    file = os.path.join(root, CONFIG_FILE)
+    if not os.path.isfile(file):
+        raise invalid(f'{root} holds no {CONFIG_FILE}: it is no folder of the execution tool (prepare a folder of its own instead)')
+    try:
+        with open(file, encoding='utf-8-sig') as stream:
+            said = yaml.safe_load(stream)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        raise invalid(f'{file} cannot be read: {str(error).splitlines()[0] if str(error) else type(error).__name__}')
+    if not isinstance(said, dict) or said.get('format') != CONFIG_FORMAT:
+        raise invalid(f'{file} is not a config file of the format {CONFIG_FORMAT}: the plan is not added to this folder')
+    out = {'path': root}
+    for key in ('connection', 'plan'):
+        named = str(said.get(FOLDER_KEY[key]) or '').strip()
+        if not named:
+            raise invalid(f'{file} names no {FOLDER_KEY[key]}')
+        # relative to the folder of the config file, or whole: as the tool reads it
+        full = os.path.normpath(os.path.join(root, named.replace('\\', os.sep) if os.sep == '/' else named))
+        if os.path.isfile(full):
+            raise invalid(f'{FOLDER_KEY[key]} of {file} names {named}, which is a file')
+        out[key] = full
+    return out
+
+
+def _same_but_written(before: bytes, after: bytes) -> bool:
+    """two resource files holding the same thing: the same but for when and by what each was written"""
+    try:
+        one, other = (yaml.safe_load(data.decode('utf-8-sig')) for data in (before, after))
+    except (UnicodeDecodeError, yaml.YAMLError):
+        return False
+    if not isinstance(one, dict) or not isinstance(other, dict):
+        return False
+    return {key: value for key, value in one.items() if key != 'written'} == {key: value for key, value in other.items() if key != 'written'}
+
+
+def run_folder_write_into(built: dict, path: str) -> dict:
+    """The plan and its connections written into a folder of the tool there is (the folders its config.yaml names):
+    { path, writtenList, keptList }. **No file there is replaced**: a connection file of the same name holding the
+    same connection is kept as it is (keptList); any other file of a name wanted is refused, and nothing is written"""
+    found = tool_folder_read(path)
+    wanted = [(one, os.path.join(found[one['kind']], one['name'])) for one in built['entryList'] if one['kind'] != 'config']
+    kept_list, new_list = [], []
+    for one, full in wanted:
+        if not os.path.lexists(full):
+            new_list.append((one, full))
+            continue
+        with open(full, 'rb') as stream:
+            before = stream.read() if os.path.isfile(full) else b''
+        if one['kind'] == 'connection' and _same_but_written(before, one['data']):
+            kept_list.append(full)
+            continue
+        raise conflict(f'{full} is there already and holds something else: nothing of the folder is replaced. Give the file of {"the plan" if one["kind"] == "plan" else "the connection " + one["label"]} another name')
+    written: List[str] = []
+    try:
+        for one, full in new_list:
+            _file_new(full, one['data'], one['kind'] == 'connection')
+            written.append(full)
+    except OSError:
+        for full in written:
+            os.remove(full)
+        raise
+    return {'path': found['path'], 'writtenList': written, 'keptList': kept_list}
+
+
+def run_folder_zip(built: dict, name: str = '') -> bytes:
+    """the same as a zip holding the folder: extracted, it is a folder of the tool (its plain files; no pack)"""
+    top = folder_name_check(name)
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for path, data in file_list:
-            archive.writestr(f'{FOLDER_NAME}/{path}', data)
+        for path, data in file_list_of(built):
+            archive.writestr(f'{top}/{path}', data)
+        archive.writestr(f'{top}/{built["folder"]["output"]}/', b'')
     return stream.getvalue()
 
 
 def zip_file_name(name: str) -> str:
-    text = FOLDER_NAME_FORBIDDEN.sub('-', str(name or '')).strip(' .-')[:100]
-    return f'{text or "check"} (config).zip'
+    return f'{file_name_safe(name, "check")} (execution tool).zip'

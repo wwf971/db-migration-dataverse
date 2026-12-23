@@ -128,7 +128,7 @@ export const CheckPlanList = observer(function CheckPlanList() {
           { id: 'input', label: 'From an input pack…', icon: <Inventory2Outlined fontSize="small" />, detail: t('What other people wrote with Migration check input') },
         ]} onChoose={(item) => (item.id === 'input' ? checkInputPackPick('') : store.dialogOpen(item.id === 'compose' ? 'check-plan-compose' : 'check-plan-from-mig-plan'))} />
         <ResourceImportButton />
-        <CheckHandOnMenu packWhy={planList.length ? '' : t('There is none to export yet.')} folderWhy={planList.length ? '' : t('There is none to export yet.')} packLabel="As a pack…"
+        <CheckHandOnMenu packWhy={planList.length ? '' : t('There is none to export yet.')} folderWhy={planList.length ? '' : t('There is none to export yet.')} packLabel="As a pack or YAML files…"
           onPack={() => resourceListExportOpen(planList.map((one) => ({ kind: 'check-plan', key: one.id, name: one.name, path: `/check/plan/${one.id}` })))} onFolder={() => store.dialogOpen('check-run-folder')} />
       </>}>
       <Section>
@@ -147,7 +147,7 @@ export const CheckPlanList = observer(function CheckPlanList() {
           columnList={[
             { key: 'name', title: 'Migration check plan', isNoWrap: true, render: (row) => <NameCell name={row.name} isExample={row.isExample} /> },
             { key: 'database', title: 'Databases', render: (row) => <ParamSummary plan={row} /> },
-            { key: 'actionCount', title: 'Actions', isNum: true, render: (row) => (row.actionDisabledCount ? t('{count} ({disabled} switched off)', { count: row.actionCount, disabled: row.actionDisabledCount }) : row.actionCount) },
+            { key: 'actionCount', title: 'Check actions', isNum: true, render: (row) => (row.actionDisabledCount ? t('{count} ({disabled} switched off)', { count: row.actionCount, disabled: row.actionDisabledCount }) : row.actionCount) },
             { key: 'choiceMapCount', title: 'Option set mappings', isNum: true },
             { key: 'version', title: 'Version', isNoWrap: true, render: (row) => <PlanVersionCell plan={row} /> },
             { key: 'timeSaved', title: 'Saved', isNoWrap: true, render: (row) => timeShort(row.version?.time) },
@@ -457,7 +457,7 @@ export const CheckPlanDetail = observer(function CheckPlanDetail({ id }) {
   // the details: its sections, its actions first (the user, 2026-12-16), then what they stand on; the scenes are the overview's
   return (
     <Page {...pageProp}>
-      <Section title={t('Actions')} lead={t('One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. They run in this order: drag one by its handle, or move it with its arrows. A row opens it; its round mark chooses it, to be removed from here.')}
+      <Section title={t('Check actions')} lead={t('One per pair of tables: which rows of the source are checked, how each finds its row in the target, how each column is judged the same. They run in this order: drag one by its handle, or move it with its arrows. A row opens it; its round mark chooses it, to be removed from here.')}
         action={<ActionButton icon={<PlaylistAddOutlined />} disabled={paramDatabaseCount === 0} disabledWhy={noDatabaseWhy} onClick={() => store.dialogOpen('check-plan-action-add', { id })}>Add actions…</ActionButton>}>
         {/* found by a name or a table of either side: the order they run in is kept */}
         {data.actionList.length > 0 && (

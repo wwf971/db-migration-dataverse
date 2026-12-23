@@ -520,7 +520,7 @@ test('a set of rows an action reads, and an execution derived from another, in w
     'It is going: what it finds changes while it goes. Pause it first, or let it end.', 'It has checked nothing yet: run it first.',
     'The plan {exec} froze, narrowed to the rows it checks again: {rows} rows by {count} actions, each reading the set of its rows.',
     '{count} actions of the plan are not in it: they had nothing to check again, or were not chosen.', 'its two tables held as many rows', 'it counted nothing yet',
-    'none of the rows it checked is {outcomes}', 'it checked nothing yet', 'Made {name}: the rows it checks again are those {parent} found', 'The rows', 'Actions', 'Review',
+    'none of the rows it checked is {outcomes}', 'it checked nothing yet', 'Made {name}: the rows it checks again are those {parent} found', 'The rows', 'Check actions', 'Review',
     'Which rows should be checked again?', 'None of its actions found a row of these outcomes, nor a count that differed.',
     'The rows of the outcomes chosen, gathered across the batches of each action into a set of rows per action: the batches are gone, and the new execution cuts its own. Several outcomes may be chosen; none chosen is every row checked.',
     'It is not complete: the rows of the batches it did so far.', 'Rows checked again', 'Every row checked', 'every row checked', '{rows} rows to check again, in {count} actions',
@@ -1493,8 +1493,16 @@ test('the pairs of tables a plan checks, read off its actions: each once, with t
 });
 
 test('the files a folder for the execution tool will hold, named as they are written', () => {
-  const sideList = [{ side: 'source', throughList: [{ kind: 'connection', id: 'a', connectionList: [{ name: 'A', url: 'https://a', user: 'u', secret: 'kept' }] }] },
-    { side: 'target', throughList: [{ kind: 'pool', id: 'p', connectionList: [{ name: 'B', secret: 'none' }, { name: 'C', secret: 'lacking' }] }] }];
-  assert.deepEqual(data.runFolderFileListOf(sideList, { source: 'connection:a', target: 'pool:p' }).map((one) => one.file), ['config.yaml', 'check-plan.zip', 'connection/source-1.yaml', 'connection/target-1.yaml', 'connection/target-2.yaml']);
-  assert.deepEqual(data.runFolderFileListOf(sideList, { source: 'connection:a' }).length, 3);
+  const sideList = [{ side: 'source', throughList: [{ kind: 'connection', id: 'a', connectionList: [{ id: 'a', name: 'A', url: 'https://a', user: 'u', secret: 'kept', fileName: 'A.yaml' }] }] },
+    { side: 'target', throughList: [{ kind: 'pool', id: 'p', connectionList: [{ id: 'b', name: 'B', secret: 'none', fileName: 'B.yaml' }, { id: 'a', name: 'A', secret: 'kept', fileName: 'A.yaml' }, { id: 'c', name: 'C', secret: 'lacking' }] }] }];
+  const chosen = { source: 'connection:a', target: 'pool:p' };
+  const folder = { connection: '01.コネクション', plan: '02.検証計画' };
+  // a folder of its own: its config file, the plan in the folder of plans, a file a connection (one of both sides once)
+  const listed = data.runFolderFileListOf(sideList, chosen, { folder, planFileName: 'マスタ比較', fileNameBy: { b: '移行先 B' } });
+  assert.deepEqual(listed.map((one) => one.file), ['config.yaml', '02.検証計画/マスタ比較.yaml', '01.コネクション/A.yaml', '01.コネクション/移行先 B.yaml', '01.コネクション/C.yaml']);
+  assert.deepEqual(listed[2].sideList, ['source', 'target']);
+  // added to a folder there is: no config file, the names alone (its folders are those its config file names)
+  assert.deepEqual(data.runFolderFileListOf(sideList, chosen, { planFileName: 'p.yaml', isConfig: false, isConnectionTaken: false }).map((one) => one.file), ['p.yaml']);
+  assert.deepEqual(data.runFolderFileListOf(sideList, { source: 'connection:a' }, { folder, planFileName: 'p' }).length, 3);
+  assert.deepEqual(['マスタ 比較', 'a.yaml', '', ' ', 'a/b', 'x.', 'a?'].map(data.runFolderFileNameWhy), ['', '', 'empty', 'empty', 'forbidden', 'forbidden', 'forbidden']);
 });

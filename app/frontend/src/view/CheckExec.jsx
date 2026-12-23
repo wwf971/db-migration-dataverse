@@ -19,7 +19,9 @@ import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
+import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import CreateNewFolderOutlined from '@mui/icons-material/CreateNewFolderOutlined';
@@ -123,7 +125,7 @@ export const CheckExecList = observer(function CheckExecList() {
 });
 
 // the actions of an execution or of a report as a list: a row opens the receipt of its action
-export function ActionTable({ actionList, onOpen }) {
+export function ActionTable({ actionList, onOpen, onExportExcel }) {
   return (
     <DataTable rowList={actionList} rowKey={(row) => row.id ?? row.action?.id} onRowClick={onOpen}
       columnList={[
@@ -138,6 +140,15 @@ export function ActionTable({ actionList, onOpen }) {
         } },
         { key: 'checked', title: 'Checked', isNum: true, render: (row) => (row.kind === 'row-count' ? `${row.count?.sourceCount ?? ''} / ${row.count?.targetCount ?? ''}` : row.count?.checked ?? 0) },
         ...OUTCOME_LIST.map((key) => ({ key, title: OUTCOME_SHORT[key], isNum: true, render: (row) => (row.kind === 'row-count' ? '' : row.count?.[key] ? <Typography component="span" variant="body2" sx={{ color: OUTCOME_COLOR[key] }}>{row.count[key]}</Typography> : 0) })),
+        ...(onExportExcel ? [{
+          key: 'excel', title: '', isNoWrap: true, render: (row) => (row.kind === 'row-count' ? null : (
+            <Tooltip title={t('Export to Excel…')} disableInteractive>
+              <IconButton size="small" aria-label={t('Export to Excel…')} onClick={(e) => { e.stopPropagation(); onExportExcel(row); }}>
+                <ExportIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )),
+        }] : []),
       ]} />
   );
 }
@@ -186,7 +197,7 @@ export function ScopeShownNote({ shownSet, total }) {
   );
 }
 
-export function FigureRow({ actionLabel = 'Actions', actionText, actionNote, batchDone, batchTotal, count }) {
+export function FigureRow({ actionLabel = 'Check actions', actionText, actionNote, batchDone, batchTotal, count }) {
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(8, minmax(0, 1fr))' }, gap: 1.25, mt: 3 }}>
       <Figure label={actionLabel} value={actionText}><Typography variant="caption" color="text.secondary" noWrap component="div">{actionNote || ' '}</Typography></Figure>
@@ -315,8 +326,10 @@ export function ExecBody({ data, id, reportKey, planWhy = '', isOngoing = false 
         </CardContent></Card>
       </Section>
       </BlockMapGroup>
-      <Section title={t('Actions')} lead={t('Each action with the counts of its rows; a row opens its receipt: what it was asked, its batches, the columns that differ, its rows by outcome.')}>
-        <ActionTable actionList={data.actionList.filter((one) => !shownSet || shownSet.has(one.id))} onOpen={(row) => store.dialogOpen('check-exec-action', dialogOf({ id, action: row.id }))} />
+      <Section title={t('Check actions')} lead={t('Each action with the counts of its rows; a row opens its receipt: what it was asked, its batches, the columns that differ, its rows by outcome.')}>
+        <ActionTable actionList={data.actionList.filter((one) => !shownSet || shownSet.has(one.id))}
+          onOpen={(row) => store.dialogOpen('check-exec-action', dialogOf({ id, action: row.id }))}
+          onExportExcel={(row) => store.dialogOpen('check-excel-export', dialogOf({ id, name: data.name, actionId: row.id }))} />
       </Section>
       {!reportKey && (
         <Section title={t('Report')} lead={t('The receipt of every action and their counts summed, written as an item of the workspace when the execution completes. A report of it as it is now is written as a file at any moment, complete or not: Export a report….')}>
@@ -382,11 +395,16 @@ const rowReadOf = (id, action, reportKey) => (row) => (reportKey ? store.call('c
 
 const CheckExecAction = observer(function CheckExecAction({ id, action, reportKey, onClose }) {
   const receipt = useReceipt(id, action, reportKey);
+  // the rows of a report are those its file carries: one written without the execution has none to write
+  const canExcel = receipt && !receipt.error && receipt.kind !== 'row-count' && (!reportKey || receipt.isRowRead);
   return (
     <DetailDialog title={receipt?.action?.name || t('Reading…')} width="xl" onClose={onClose}
       lead={reportKey && receipt && !receipt.error && !receipt.isRowRead ? t('The file of the report was written without the execution: the first rows of each outcome are what it holds.') : undefined}>
       {receipt?.error && <Alert severity="error">{receipt.error}</Alert>}
-      {receipt && !receipt.error && <ReceiptView receipt={receipt} rowLoad={rowLoadOf(id, action, reportKey, receipt)} rowRead={rowReadOf(id, action, reportKey)} />}
+      {receipt && !receipt.error && (
+        <ReceiptView receipt={receipt} rowLoad={rowLoadOf(id, action, reportKey, receipt)} rowRead={rowReadOf(id, action, reportKey)}
+          onExportExcel={canExcel ? () => store.dialogOpen('check-excel-export', { ...(reportKey ? { reportKey } : { id }), actionId: action }) : undefined} />
+      )}
     </DetailDialog>
   );
 });

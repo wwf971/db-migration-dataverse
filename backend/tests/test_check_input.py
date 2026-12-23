@@ -600,6 +600,73 @@ class TestEntry(InputCase):
         self.assertEqual(state[f'plugin:query.query:{self.query["id"]}']['state'], 'replaced')
         self.assertEqual(call('plugin/query/get', host='check-input', instance='query', id=self.query['id'])['database']['id'], state['resource:database:legacy']['id'])
 
+    def test_yaml_files_instead_of_a_pack_each_read_again_alone(self):
+        """isYaml: each entry written as a YAML file of its own in a folder (a resource of the tool: its file of the
+        fixed format; a base resource: its resource file, items inline; a thing of a plugin: its file), under the
+        file names given; no zip; each file inspected and imported alone, as a pack of one"""
+        versioned = self.call('check-input/resource/create', kind='versioned-plan', name='Plan in versions')['resource']
+        entry_list = [{'type': 'plugin', 'kind': 'query.query', 'id': self.query['id'], 'fileName': 'members-query'},
+                      {'type': 'resource', 'kind': 'database', 'id': 'legacy'},
+                      {'kind': 'plan', 'id': self.plan['id']},
+                      {'type': 'input', 'kind': 'action', 'id': self.action['id'], 'name': 'Members compared', 'fileName': 'members.yaml'},
+                      {'kind': 'versioned-plan', 'id': versioned['id'], 'fileName': 'check-plan'},
+                      {'type': 'resource', 'kind': 'connection', 'id': 'legacy-local', 'fileName': 'source-legacy'}]
+        folder = os.path.join(self.base, 'yaml')
+        out = self.call('check-input/pack/export', entryList=entry_list, isYaml=True, path=folder, name='not used')
+        self.assertEqual((out['isYaml'], out['path'], out['resourceCount'], out['overwrittenList']), (True, os.path.realpath(folder), 6, []))
+        self.assertNotIn('manifest', out)
+        name_list = ['members-query.yaml', 'Legacy.yaml', 'Plan A.yaml', 'members.yaml', 'check-plan.yaml', 'source-legacy.yaml']
+        self.assertEqual([one['fileName'] for one in out['fileList']], name_list)
+        self.assertEqual(sorted(os.listdir(folder)), sorted(name_list))
+        file_by = {}
+        for one in out['fileList']:
+            with open(one['path'], 'rb') as stream:
+                file_by[one['fileName']] = stream.read()
+            self.assertNotEqual(file_by[one['fileName']][:2], b'PK', 'no zip, whatever the kind')
+        # a resource of the tool: the file of the input workspace, under the name given; a versioned plan: its history
+        # in it, which is what the execution tool reads as a plan file
+        action = yaml_of_bytes(file_by['members.yaml'])
+        self.assertEqual((action['format'], action['kind'], action['id'], action['name']), (fmt.FORMAT, 'action', self.action['id'], 'Members compared'))
+        self.assertEqual(yaml_of_bytes(file_by['Plan A.yaml'])['actionList'][0]['name'], 'Members compared')
+        plan = yaml_of_bytes(file_by['check-plan.yaml'])
+        self.assertEqual((plan['kind'], len(plan['versionList'])), ('versioned-plan', 1))
+        self.assertEqual((yaml_of_bytes(file_by['Legacy.yaml'])['format'], yaml_of_bytes(file_by['source-legacy.yaml'])['kind']), ('dmt.resource/1', 'connection'))
+        self.assertNotIn('secret', yaml_of_bytes(file_by['source-legacy.yaml']), 'a file of Migration check input never carries a secret')
+        self.assertEqual(yaml_of_bytes(file_by['members-query.yaml'])['format'], 'dmt.plugin-query/1')
+        # each read again alone: said against this workspace, then taken into another
+        entry_id_list = [f'plugin:query.query:{self.query["id"]}', 'resource:database:legacy', f'input:plan:{self.plan["id"]}', f'input:action:{self.action["id"]}',
+                         f'input:versioned-plan:{versioned["id"]}', 'resource:connection:legacy-local']
+        state_here = ['same', 'same', 'differs', 'differs', 'same', 'same']
+        project, store = self.other_workspace()
+        call = lambda name, **param: self.assertEqual((out := api_call(name, {'project': project.root, **param}))['code'], 0, out) or out['data']  # noqa: E731
+        for one, entry_id, state in zip(out['fileList'], entry_id_list, state_here):
+            with self.subTest(file=one['fileName']):
+                seen = self.call('check-input/pack/inspect', path=one['path'])
+                self.assertEqual((seen['isResourceFile'], [(each['id'], each['state']) for each in seen['entryList']]), (True, [(entry_id, state)]))
+                self.assertIn('a resource file on its own', seen['noteList'][-1])
+                made = call('check-input/pack/import', path=one['path'])
+                self.assertEqual([(each['entryId'], each['state']) for each in made['importedList']], [(entry_id, 'added')])
+        self.assertEqual(store.get('action', self.action['id'])['name'], 'Members compared')
+        self.assertEqual(len(store.get('versioned-plan', versioned['id'])['versionList']), 1)
+        self.assertEqual(call('plugin/query/get', host='check-input', instance='query', id=self.query['id'])['name'], 'Members')
+        # the main mode says a resource of the input tool alone as a pack says it: taken in there
+        tools = project_init(os.path.join(self.base, 'tools'))
+        seen = api_call('pack/inspect', {'project': tools.root, 'path': out['fileList'][3]['path']})['data']
+        self.assertEqual([(one['id'], 'Migration check input' in one['why']) for one in seen['entryList']], [(f'input:action:{self.action["id"]}', True)])
+        # refused: a file there already (written over when asked), a lock, no folder, a file of the format that does not read
+        refused = lambda **param: api_call('check-input/pack/export', {'project': self.project.root, 'isYaml': True, **param})  # noqa: E731
+        self.assertIn('holds Plan A.yaml already: nothing was written', refused(entryList=[{'kind': 'plan', 'id': self.plan['id']}], path=folder)['message'])
+        self.assertEqual(self.call('check-input/pack/export', entryList=[{'kind': 'plan', 'id': self.plan['id']}], isYaml=True, path=folder, isOverwrite=True)['overwrittenList'], ['Plan A.yaml'])
+        self.assertIn('YAML files are not locked', refused(entryList=entry_list, path=folder, isLocked=True)['message'])
+        self.assertIn('written into a folder', refused(entryList=entry_list)['message'])
+        # the resources chosen with what they name (refList): each a file named after it
+        named = self.call('check-input/pack/export', refList=[{'kind': 'plan', 'id': self.plan['id']}], isYaml=True, path=os.path.join(self.base, 'named'))
+        self.assertEqual([(one['kind'], one['fileName']) for one in named['fileList']], [('plan', 'Plan A.yaml'), ('action', '会員 → 会員情報.yaml')], 'an action without a name: named as it is shown')
+        broken = os.path.join(self.base, 'broken.yaml')
+        with open(broken, 'w', encoding='utf-8') as stream:
+            stream.write(f'format: {fmt.FORMAT}\nkind: nothing\nid: x\n')
+        self.assertIn('broken.yaml is not read', api_call('check-input/pack/inspect', {'project': self.project.root, 'path': broken})['message'])
+
     def test_a_thing_of_a_plugin_is_listed_and_removed_through_the_mechanism(self):
         listed = self.call('plugin/item/list', host='check-input')['itemList']
         self.assertEqual([(one['plugin'], one['what'], one['name']) for one in listed], [('query', 'query', 'Members')])

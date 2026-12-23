@@ -29,8 +29,13 @@ test('what the core says of a locked pack changed is said in Japanese', () => {
   assert.equal(patternSay('resource/connection/c1.yaml was taken out'), 'resource/connection/c1.yaml が取り除かれています');
 });
 
-test('what the core refuses in the mode of a config folder is said in Japanese', () => {
-  assert.equal(patternSay('the check plan is fixed by the config folder D:\\tools\\config: the tool runs the plan it names, and no other'),
-    '検証計画は設定フォルダー D:\\tools\\config で固定されています。指定された計画だけを実行します');
-  assert.match(patternSay('the config folder D:\\tools\\config is wrong, so nothing is run: the folder holds no config.yaml'), /^設定フォルダー D:\\tools\\config に誤りがあるため、実行できません：/);
+test('what the core refuses of the config file and of the folders is said in Japanese', () => {
+  assert.equal(patternSay('the output folder is fixed by the config file D:\\tools\\config.yaml: the results are written under the folder it names, and no other'),
+    '出力フォルダーは設定ファイル D:\\tools\\config.yaml で固定されています。結果は、そこで指定されたフォルダーの下にだけ書き込まれます');
+  assert.equal(patternSay('the config file D:\\tools\\config.yaml is wrong, so nothing is run: connectionFolder is not said (and 1 more)'),
+    '設定ファイル D:\\tools\\config.yaml に誤りがあるため、実行できません：connectionFolder is not said (and 1 more)');
+  assert.equal(patternSay('the connections of the source do not reach one environment: A reaches http://a/x, B reaches http://b/y. Several connections of one side are accounts of the same database'),
+    '移行元の接続が同じ環境を指していません（A：http://a/x、B：http://b/y）。同じ側に複数選ぶ接続は、同じデータベースのアカウントにしてください');
+  assert.equal(patternSay('the action 2 (部屋 → 部屋) is not done: only what was run is exported'), '検証項目 2（部屋 → 部屋）はまだ完了していません。エクスポートできるのは実行済みの検証項目だけです');
+  assert.equal(patternSay('the connection cannot be asked yet: its password is not given'), 'まだ接続を確認できません：パスワードが未入力です');
 });

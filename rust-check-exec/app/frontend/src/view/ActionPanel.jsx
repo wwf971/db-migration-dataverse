@@ -9,6 +9,8 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Typography from '@mui/material/Typography';
+import DescriptionOutlined from '@mui/icons-material/DescriptionOutlined';
+import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
 import ViewListOutlined from '@mui/icons-material/ViewListOutlined';
 import VerticalSplitOutlined from '@mui/icons-material/VerticalSplitOutlined';
 import { ActionButton, DataTable, Empty, FilterChipSet, countPad } from '@wwf971/react-comp-misc/mui';
@@ -17,7 +19,8 @@ import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
 import { PagerBar } from '@wwf971/react-comp-misc/mui/PagerBar.jsx';
 import { PairedTables } from '@dmt-shared/PairedTables.jsx';
 import { timeShort } from '@wwf971/react-comp-misc/mui/time-text.js';
-import { t } from '../i18n.js';
+import { isWindow, pathReveal } from '../api.js';
+import { said, t } from '../i18n.js';
 import { rowsRead, store } from '../store.js';
 import { sidesTablesOf } from './sides.js';
 import { diffWhyText } from '@dmt-shared/diff-why.js';
@@ -79,10 +82,10 @@ function rowSaid(row, action) {
   return notJudgedSaid(row, action);
 }
 
-// the two ways the rows are shown
+// the two ways the rows are shown: side by side first, the way they start in
 const ROW_VIEW_LIST = [
-  { value: 'list', label: 'List', icon: ViewListOutlined, tip: 'One row a line, with what differs or why' },
   { value: 'sides', label: 'Side by side', icon: VerticalSplitOutlined, tip: 'The source at the left, the rows of the target it found at the right, only the columns something is wrong in' },
+  { value: 'list', label: 'List', icon: ViewListOutlined, tip: 'One row a line, with what differs or why' },
 ];
 
 const RowList = observer(function RowList({ action }) {
@@ -102,9 +105,13 @@ const RowList = observer(function RowList({ action }) {
     return () => { isLive = false; };
   }, [action.order, action.timeEnd, outcomeKey, page.offset, page.limit, isSides]);
   const count = action.count ?? {};
-  const itemList = OUTCOME_PROBLEM_LIST.map((one) => ({ id: one.id, label: one.label, count: count[one.id] ?? 0, color: one.color }));
-  const problem = itemList.reduce((sum, one) => sum + one.count, 0);
+  const problemList = OUTCOME_PROBLEM_LIST.map((one) => ({ id: one.id, label: one.label, count: count[one.id] ?? 0, color: one.color }));
+  const problem = problemList.reduce((sum, one) => sum + one.count, 0);
   if (!problem) return null;
+  // the rows that are the same, beside those that are not: their number alone (they are counted, never listed)
+  const same = OUTCOME_LIST.find((one) => one.id === 'same');
+  const itemList = [...problemList, { id: same.id, label: same.label, count: count.same ?? 0, color: same.color,
+    disabledWhy: t('Rows that are the same are counted, not listed here: only their ids are kept, in rows.jsonl of the check item.') }];
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
@@ -272,6 +279,31 @@ const Done = observer(function Done({ action }) {
   );
 });
 
+// the workbook written of the action as it ended (the run's autoExport): where it is, shown in the file
+// manager by a press; why it could not be written
+const AutoExport = observer(function AutoExport({ action }) {
+  const written = action.autoExport;
+  if (!written) return null;
+  if (written.error) {
+    return (
+      <Alert severity="warning" sx={{ py: 0, '& .MuiAlert-message': { overflowWrap: 'anywhere', userSelect: 'text' } }}>
+        {t('The Excel workbook of this check item could not be written into {dir}: {why}. Its result is kept: Export… writes it when asked.', { dir: written.dir, why: said(written.error) })}
+      </Alert>
+    );
+  }
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+      <DescriptionOutlined sx={{ fontSize: 17, color: 'success.main', flex: 'none' }} />
+      <Typography sx={{ fontSize: 12.5, minWidth: 0, overflowWrap: 'anywhere', userSelect: 'text' }} title={written.path}>
+        {action.kind === 'row-count' ? t('Excel workbook written: {name}', { name: written.name }) : t('Excel workbook written: {name} ({count} rows with problems)', { name: written.name, count: numberText(written.rowCount ?? 0) })}
+        <Box component="span" sx={{ color: 'text.secondary' }}> · {written.dir}</Box>
+      </Typography>
+      <Box sx={{ flex: 1 }} />
+      {isWindow && <ActionButton variant="text" isCompact icon={<FolderOpenOutlined />} onClick={() => pathReveal(written.path)}>Show the file</ActionButton>}
+    </Box>
+  );
+});
+
 export const ActionPanel = observer(function ActionPanel({ action, count }) {
   const isExamined = store.mode === 'examine';
   const verdict = action.state === 'done' ? (action.isClean ? { label: 'Clean', color: 'success' } : { label: 'With differences', color: 'warning' }) : null;
@@ -313,6 +345,7 @@ export const ActionPanel = observer(function ActionPanel({ action, count }) {
           <BatchSummary action={action} />
         </>
       )}
+      {action.state === 'done' && <AutoExport action={action} />}
       {action.state === 'done' && <Done action={action} />}
       {action.noteList.length > 0 && (
         <Alert severity="warning" sx={{ py: 0, '& .MuiAlert-message': { overflowWrap: 'anywhere', userSelect: 'text' } }}>

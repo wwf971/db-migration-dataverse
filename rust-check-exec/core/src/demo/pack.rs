@@ -147,37 +147,17 @@ fn connection_resource(key: &str, database: &Database, url: &str) -> Value {
     })
 }
 
-/// the connection file of a simulated database as the other tools export one, its url on the port given
-/// (the demonstration of a config folder adds them by their files: the plan file there carries none)
-pub fn connection_text(key: &str, port: u16) -> Result<String> {
-    let world = world();
-    let (database, path) = if key == CONNECTION_LEGACY { (&world.legacy, "legacy") } else { (&world.cloud, "cloud") };
-    yaml_text(&connection_resource(key, database, &format!("http://127.0.0.1:{port}/{path}")))
-}
-
 /// the pack: the plan and the two connections, their urls on the port given
 pub fn pack_bytes(port: u16) -> Result<Vec<u8>> {
-    pack_bytes_of(Some(port))
-}
-
-/// the pack of the plan alone, carrying no connection (the sample of a config folder: there the
-/// databases are the demonstration's whatever port it is given). The same bytes every time
-pub fn plan_pack_bytes() -> Result<Vec<u8>> {
-    pack_bytes_of(None)
-}
-
-fn pack_bytes_of(port: Option<u16>) -> Result<Vec<u8>> {
     let world = world();
     let plan = plan_resource();
     let plan_file = format!("versioned-plan/{PLAN_ID}.yaml");
     let mut entry_list = vec![json!({ "type": "input", "kind": "versioned-plan", "id": PLAN_ID, "name": PLAN_NAME, "file": plan_file })];
     let mut file_list = vec![(plan_file.clone(), plan)];
-    if let Some(port) = port {
-        for (key, database, path) in [(CONNECTION_LEGACY, &world.legacy, "legacy"), (CONNECTION_CLOUD, &world.cloud, "cloud")] {
-            let file = format!("resource/connection/{key}.yaml");
-            entry_list.push(json!({ "type": "resource", "kind": "connection", "id": key, "name": database.name, "file": file }));
-            file_list.push((file, connection_resource(key, database, &format!("http://127.0.0.1:{port}/{path}"))));
-        }
+    for (key, database, path) in [(CONNECTION_LEGACY, &world.legacy, "legacy"), (CONNECTION_CLOUD, &world.cloud, "cloud")] {
+        let file = format!("resource/connection/{key}.yaml");
+        entry_list.push(json!({ "type": "resource", "kind": "connection", "id": key, "name": database.name, "file": file }));
+        file_list.push((file, connection_resource(key, database, &format!("http://127.0.0.1:{port}/{path}"))));
     }
     let manifest = json!({
         "format": "dmt.check-input-pack/1", "name": PLAN_NAME, "description": "Migration check execution tool: the demonstration",
@@ -218,10 +198,9 @@ mod tests {
         // the plan does not depend on the port: a demonstration goes on with its folder
         let other = plan_file_of_bytes("/demo/demo.zip", "demo.zip", pack_bytes(46000).unwrap()).unwrap();
         assert_eq!(plan_hash(&plan_run), plan_hash(&plan_run_build(&other, "versioned-plan", PLAN_ID, None).unwrap().0));
-        // nor on the connections: the pack of the plan alone (a config folder's) holds the same plan, the same bytes every time
-        let alone = plan_file_of_bytes("/demo/demo.zip", "demo.zip", plan_pack_bytes().unwrap()).unwrap();
-        assert!(alone.connection_list.is_empty() && alone.refused_list.is_empty(), "{:?}", alone.refused_list);
+        // nor on its file: the plan written alone as a plan file (the sample of a folder) is the same plan
+        let alone = plan_file_of_bytes("/demo/plan.yaml", "plan.yaml", yaml_text(&plan_resource()).unwrap().into_bytes()).unwrap();
+        assert!(alone.connection_list.is_empty() && alone.refused_list.is_empty() && alone.note_list.is_empty(), "{:?} {:?}", alone.refused_list, alone.note_list);
         assert_eq!(plan_hash(&plan_run), plan_hash(&plan_run_build(&alone, "versioned-plan", PLAN_ID, None).unwrap().0));
-        assert_eq!(plan_pack_bytes().unwrap(), plan_pack_bytes().unwrap());
     }
 }

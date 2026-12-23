@@ -6,7 +6,8 @@
 //!
 //! ```text
 //! pack/tree                        what the main mode holds, as the tree a pack is prepared from
-//! pack/export, pack/download       a pack of resources chosen (locked or not): to a path, or for a browser
+//! pack/export, pack/download       a pack of resources chosen (locked or not): to a path, or for a browser;
+//!                                  or (isYaml) each as a YAML file of its own in a folder, no pack written
 //! pack/inspect                     what a pack holds against the workspace, and its integrity; nothing written
 //! pack/import                      what is picked taken in: a resource here is never replaced
 //! pack/integrity, lock, unlocked-copy   a pack checked, locked where it lies, copied unlocked
@@ -26,7 +27,8 @@ use dmt_core::api::{ApiContext, ApiEntry, Registry, may, need, param_of, text_pa
 use dmt_core::file_kind::{TOOL_CHECK, TOOL_MIGRATION, TOOL_SQL2FETCHXML, file_kind};
 use dmt_core::file_pack::{file_write_whole, side_path};
 use dmt_core::ids::time_now;
-use dmt_core::pack_entry::{RESOURCE_ORDERED_SET, RESOURCE_SHOWN_ORDER, TYPE_INPUT, TYPE_PLUGIN, TYPE_RESOURCE, count_said, entry_id, example_mark, resource_entry_import, resource_file_build_with_secret, resource_kind_list, resource_label_many, resource_need, resource_record_list, resource_text};
+use dmt_core::pack_entry::{RESOURCE_ORDERED_SET, RESOURCE_SHOWN_ORDER, TYPE_INPUT, TYPE_PLUGIN, TYPE_RESOURCE, count_said, entry_id, example_mark, resource_entry_import, resource_file_build_in, resource_kind_list, resource_label_many, resource_need, resource_record_list, resource_text};
+use dmt_core::pack_yaml::{YAML_CONTAINER, YamlBuilt, file_name_asked, yaml_files_write, yaml_refuse_lock};
 use dmt_core::project::project_of;
 use dmt_core::resource::Store;
 use dmt_pack::write::EXTENSION;
@@ -221,12 +223,11 @@ fn pick_id(one: &Value) -> Result<String> {
     }
 }
 
-/// A pack of exactly the resources listed, in their order, each under the name given for the pack: (bytes, manifest,
-/// entryList, missingList). missingList: what they name that the pack lacks (isHere: the workspace has it), said
-pub fn main_pack_build(store: &Store, entry_list: &[Value], name: &str, description: &str, is_locked: bool, tools: &[String], include_secret: bool) -> Result<(Vec<u8>, Value, Vec<Value>, Vec<Value>)> {
+/// the resources listed, each built as its resource file, in their order and once each. container: the one every
+/// file is written in, else each kind's own
+fn main_entry_build(store: &Store, entry_list: &[Value], tools: &[String], include_secret: bool, container: Option<&str>) -> Result<Vec<YamlBuilt>> {
     let mut seen: Vec<(String, String)> = Vec::new();
-    let mut listed: Vec<Value> = Vec::new();
-    let mut file_list: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut built_list: Vec<YamlBuilt> = Vec::new();
     for one in entry_list {
         let (kind, key) = ref_check(one)?;
         if seen.contains(&(kind.clone(), key.clone())) {
@@ -234,21 +235,21 @@ pub fn main_pack_build(store: &Store, entry_list: &[Value], name: &str, descript
         }
         seen.push((kind.clone(), key.clone()));
         let given = if one.is_object() { one.get("name").filter(|one| truthy(Some(one))).map(text_of).unwrap_or_default() } else { String::new() };
-        let built = resource_file_build_with_secret(store, &kind, &key, given.trim(), Some(tools), true, include_secret)?;
-        listed.push(json!({ "type": TYPE_RESOURCE, "kind": kind, "id": key, "name": built.name, "file": built.file }));
-        file_list.push((built.file, built.data));
+        let built = resource_file_build_in(store, &kind, &key, given.trim(), Some(tools), true, include_secret, container)?;
+        built_list.push(YamlBuilt { entry_type: TYPE_RESOURCE.into(), kind, id: key, name: built.name, file_name: file_name_asked(one), data: built.data });
     }
-    if listed.is_empty() {
-        return Err(invalid("a pack holds at least one thing: choose what goes into it"));
-    }
-    let (data, manifest) = pack_bytes(&[], name, description, file_list, Some(listed.clone()), is_locked)?;
+    Ok(built_list)
+}
+
+/// what the resources listed ([{ kind, id, name }]) name that is not among them (isHere: the workspace has it)
+fn main_missing(store: &Store, listed: &[Value], tools: &[String]) -> Result<Vec<Value>> {
     let chosen: Vec<String> = listed.iter().map(|one| entry_id(TYPE_RESOURCE, &text_of(&one["kind"]), &text_of(&one["id"]))).collect();
     let tree = main_tree(store, tools)?;
     let tree_list = tree["itemList"].as_array().cloned().unwrap_or_default();
     let tree_of = |id: &str| tree_list.iter().find(|one| one["id"] == id).cloned();
     let mut missing: Vec<Value> = Vec::new();
     let mut said: Vec<String> = Vec::new();
-    for one in &listed {
+    for one in listed {
         let own = entry_id(TYPE_RESOURCE, &text_of(&one["kind"]), &text_of(&one["id"]));
         let need_list: Vec<String> = tree_of(&own).and_then(|node| node.get("needList").and_then(Value::as_array).cloned()).unwrap_or_default().iter().map(text_of).collect();
         for need in need_list {
@@ -261,7 +262,38 @@ pub fn main_pack_build(store: &Store, entry_list: &[Value], name: &str, descript
             missing.push(json!({ "id": need, "name": name, "isHere": node.is_some(), "by": { "kind": one["kind"], "id": one["id"], "name": one["name"] } }));
         }
     }
+    Ok(missing)
+}
+
+/// A pack of exactly the resources listed, in their order, each under the name given for the pack: (bytes, manifest,
+/// entryList, missingList). missingList: what they name that the pack lacks (isHere: the workspace has it), said
+pub fn main_pack_build(store: &Store, entry_list: &[Value], name: &str, description: &str, is_locked: bool, tools: &[String], include_secret: bool) -> Result<(Vec<u8>, Value, Vec<Value>, Vec<Value>)> {
+    let mut listed: Vec<Value> = Vec::new();
+    let mut file_list: Vec<(String, Vec<u8>)> = Vec::new();
+    for one in main_entry_build(store, entry_list, tools, include_secret, None)? {
+        let file = dmt_core::file_pack::resource_file_name(&one.kind, &one.id, dmt_core::file_kind::resource_file_container(&one.kind));
+        listed.push(json!({ "type": TYPE_RESOURCE, "kind": one.kind, "id": one.id, "name": one.name, "file": file }));
+        file_list.push((file, one.data));
+    }
+    if listed.is_empty() {
+        return Err(invalid("a pack holds at least one thing: choose what goes into it"));
+    }
+    let (data, manifest) = pack_bytes(&[], name, description, file_list, Some(listed.clone()), is_locked)?;
+    let missing = main_missing(store, &listed, tools)?;
     Ok((data, manifest, listed, missing))
+}
+
+/// Exactly the resources listed, each as a YAML file of its own instead of a pack (pack_yaml.rs): its resource file,
+/// every item inline, whatever its kind, under the name given: (the things built, missingList). A report carrying
+/// the files of its run is refused: a YAML file holds none
+pub fn main_yaml_build(store: &Store, entry_list: &[Value], tools: &[String], include_secret: bool) -> Result<(Vec<YamlBuilt>, Vec<Value>)> {
+    let built_list = main_entry_build(store, entry_list, tools, include_secret, Some(YAML_CONTAINER))?;
+    if built_list.is_empty() {
+        return Err(invalid("at least one thing is written: choose what"));
+    }
+    let listed: Vec<Value> = built_list.iter().map(|one| json!({ "kind": one.kind, "id": one.id, "name": one.name })).collect();
+    let missing = main_missing(store, &listed, tools)?;
+    Ok((built_list, missing))
 }
 
 /// what a pack holds against the workspace of the main mode: a resource of the input tool said, with where it is taken
@@ -405,9 +437,9 @@ pub fn api_register(registry: &mut Registry) {
         },
         ApiEntry {
             name: "pack/export",
-            description: "resources written as one pack (a zip): exactly those of entryList ([{ type: resource, kind, id, name? }]), in that order, each under the name given; isLocked: the pack locked (the hash of every file kept in it, never changed again); includeSecret (true unless said): the secrets of the connections go with them. To a path, or into the export folder for a browser to download (pack/download)",
+            description: "resources written as one pack (a zip): exactly those of entryList ([{ type: resource, kind, id, name? }]), in that order, each under the name given; isLocked: the pack locked (the hash of every file kept in it, never changed again); includeSecret (true unless said): the secrets of the connections go with them. To a path, or into the export folder for a browser to download (pack/download). isYaml: no pack is written; each resource is written as a YAML file of its own (its resource file) into the folder at path, under the file name its entry gives (fileName; one made of its name without); a file there already is refused with its name unless isOverwrite",
             is_project: true,
-            param_list: const { &[need("entryList"), may("name"), may("description"), may("isLocked"), may("path"), may("fileName"), may("toolList"), may("includeSecret")] },
+            param_list: const { &[need("entryList"), may("name"), may("description"), may("isLocked"), may("path"), may("fileName"), may("toolList"), may("includeSecret"), may("isYaml"), may("isOverwrite")] },
             is_open: false,
             call: api_export,
         },
@@ -463,12 +495,24 @@ fn api_tree(ctx: &ApiContext, param: &Value) -> Result<Value> {
 }
 
 fn api_export(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let is_yaml = truthy(param_of(param, "isYaml"));
+    if is_yaml {
+        yaml_refuse_lock(truthy(param_of(param, "isLocked")))?;
+    }
     let store = store_of(ctx)?;
     let tools = main_tool_list(param_of(param, "toolList"))?;
     let entry_list = param_of(param, "entryList").and_then(Value::as_array).cloned().unwrap_or_default();
     let name = text_param(param, "name")?;
     // the secrets of the connections go with them unless the call says no (includeSecret: false)
     let include_secret = param_of(param, "includeSecret").is_none_or(|said| truthy(Some(said)));
+    if is_yaml {
+        let (built_list, missing) = main_yaml_build(&store, &entry_list, &tools, include_secret)?;
+        let mut said = yaml_files_write(&store.project, param_of(param, "path"), &built_list, truthy(param_of(param, "isOverwrite")))?;
+        said["isYaml"] = json!(true);
+        said["missingList"] = json!(missing);
+        said["entryCount"] = json!(built_list.len());
+        return Ok(said);
+    }
     let (data, manifest, listed, missing) = main_pack_build(&store, &entry_list, &name, &text_param(param, "description")?, truthy(param_of(param, "isLocked")), &tools, include_secret)?;
     let mut said = json!({ "manifest": manifest, "missingList": missing, "entryCount": listed.len(), "integrity": dmt_pack::read::integrity_said(&data, "the pack")? });
     if let Some(path) = param_of(param, "path").filter(|one| truthy(Some(one))) {

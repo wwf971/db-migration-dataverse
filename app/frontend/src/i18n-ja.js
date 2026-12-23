@@ -138,8 +138,8 @@ const JA_BASE = {
   'More than {max} of them are slow to draw and to move: the page may hold a moment while they are drawn, and zooming and dragging are slow. The choice is kept for this canvas, and Automatic gives it back.': '{max} 件を超えると描画も操作も重くなります。描いている間はページがしばらく止まることがあり、拡大縮小やドラッグも遅くなります。この選択はこのキャンバスに保存され、「自動」で元に戻せます。',
   'Draw as cards': 'カードで描く',
   'Draw as labels': 'ラベルで描く',
-  'The plan on one canvas: its parameters, its actions, its mappings, changed where they are drawn': 'プランを 1 つのキャンバスで：パラメーター、アクション、選択肢の対応。描かれた場所で変更できます',
-  'Its sections: parameters, actions, scopes, option set mappings, problems, executions': 'セクションごとに：パラメーター、アクション、スコープ、選択肢の対応、問題、実行',
+  'The plan on one canvas: its parameters, its actions, its mappings, changed where they are drawn': 'プランを 1 つのキャンバスで：パラメーター、検証項目、選択肢の対応。描かれた場所で変更できます',
+  'Its sections: parameters, actions, scopes, option set mappings, problems, executions': 'セクションごとに：パラメーター、検証項目、スコープ、選択肢の対応、問題、実行',
   'Show the side panel': 'サイドパネルを表示',
   Path: 'パス',
   'What stands beside it': '同じ階層のもの',
@@ -686,11 +686,11 @@ const JA_BASE = {
   'Loading the canvas…': 'キャンバスを読み込み中…',
   'Drawing the canvas…': 'キャンバスを描画中…',
   // ---------- the dialog of a check action: its name and its removal beside its title
-  'Rename the action': 'アクションの名前を変更',
+  'Rename the action': '検証項目の名前を変更',
   'Left empty, the action is named by its two tables: {name}': '空のままにすると、2 つのテーブルの名前になります：{name}',
-  'Remove the action {name}?': 'アクション {name} を削除しますか？',
-  'Only the action goes: its tables, the rules of other actions and the executions made before are left as they are.': '削除されるのはアクションだけです。テーブル、ほかのアクションのルール、これまでの実行はそのまま残ります。',
-  'What is worth knowing of this action': 'このアクションについて知っておくべきこと',
+  'Remove the action {name}?': '検証項目 {name} を削除しますか？',
+  'Only the action goes: its tables, the rules of other actions and the executions made before are left as they are.': '削除されるのは検証項目だけです。テーブル、ほかの検証項目のルール、これまでの実行はそのまま残ります。',
+  'What is worth knowing of this action': 'この検証項目について知っておくべきこと',
   'What is worth knowing of this rule': 'このルールについて知っておくべきこと',
   // ---------- the page of a database in two modes; its overview (view/DatabaseOverview.jsx, graph/database-scenes.js)
   'How the database is shown': 'データベースの表示方法',
@@ -1277,6 +1277,11 @@ const JA_BASE = {
 export const JA = { ...JA_BASE, ...JA_CORE, ...JA_MIG_PLAN, ...JA_MIG_RUN, ...JA_S2F_TSQL, ...JA_CHECK, ...JA_DATA, ...JA_SCOPE, ...JA_WORKER, ...JA_LOGIC, ...JA_COMPONENTS, ...JA_WHY, ...JA_FILE, ...JA_CHECK_INPUT, ...JA_VERSION, ...JA_CHECK_MAKE, ...JA_CHECK_PIPELINE, ...JA_PLUGIN };
 
 export const JA_PATTERN_LIST = [
+  // a placeholder of a folder of results the execution tool would not fill in (backend/dmt/check/check_run_folder.py placeholder_check)
+  [/^(.+): a placeholder is written \$\{name\}, closed by \}$/, '$1：プレースホルダーは ${name} の形で書き、} で閉じます'],
+  [/^(.+): (\$\{[^}]*\}) is no placeholder here \(there are: (.+)\)$/, '$1：$2 はここでは使えないプレースホルダーです（使えるもの：$3）'],
+  [/^(.+): (\$\{[^}]*\}) does not say a number of digits \(written (\$\{[^}]*\})\)$/, '$1：$2 の桁数の指定が正しくありません（書き方：$3）'],
+  [/^(.+): (\$\{[^}]*\}) asks digits of a text: only a number takes them$/, '$1：$2 は文字列に桁数を指定しています。桁数を指定できるのは数値だけです'],
   [/^(\d+) connections?$/, '接続 $1 件'],
   [/^(\d+) databases?$/, 'データベース $1 件'],
   [/^(\d+) canvas(?:es)?$/, 'キャンバス $1 件'],
@@ -1290,10 +1295,10 @@ export const JA_PATTERN_LIST = [
   [/^(\d+) table maps?$/, 'テーブル対応 $1 件'],
   [/^(\d+) table maps? · v(\d+)$/, 'テーブル対応 $1 件 · v$2'],
   [/^(\d+) table maps? · v(\d+) · not saved$/, 'テーブル対応 $1 件 · v$2 · 未保存'],
-  [/^(\d+) actions?$/, 'アクション $1 件'],
+  [/^(\d+) actions?$/, '検証項目 $1 件'],
   // a check plan in the side panel: its actions, the version read, its changes not saved (dmt/check/check_graph.py)
-  [/^(\d+) actions? · v(\d+)$/, 'アクション $1 件 · v$2'],
-  [/^(\d+) actions? · v(\d+) · not saved$/, 'アクション $1 件 · v$2 · 未保存'],
+  [/^(\d+) actions? · v(\d+)$/, '検証項目 $1 件 · v$2'],
+  [/^(\d+) actions? · v(\d+) · not saved$/, '検証項目 $1 件 · v$2 · 未保存'],
   [/^(\d+) diagrams?$/, '図 $1 件'],
   [/^(\d+) of (\d+) actions$/, '$2 件中 $1 件完了'],
   // an execution derived from another (check_graph.py)

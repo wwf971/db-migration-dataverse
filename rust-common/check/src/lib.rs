@@ -12,6 +12,7 @@
 //! action    one action run: rows read in pages, compared, what was found
 //! pipeline  a column compared through steps: an expression of comparisons, the records its steps read
 //! sides     the rows of an action that are not the same, side by side
+//! sides_excel   those rows as an Excel workbook: a sheet an action, after a summary
 //! row       one row of an action whole: read again, every column, each pair judged again
 //! ```
 
@@ -22,3 +23,4 @@ pub mod pipeline;
 pub mod plan;
 pub mod row;
 pub mod sides;
+pub mod sides_excel;

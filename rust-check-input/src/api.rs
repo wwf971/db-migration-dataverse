@@ -16,7 +16,7 @@ use dmt_core::project::project_of;
 use dmt_core::resource::Store;
 
 use crate::home::input_project;
-use crate::pack::{CONFLICT_LIST, pack_build, pack_build_entries, pack_describe, pack_file_name, pack_import, pack_read, pack_select, summary_text};
+use crate::pack::{CONFLICT_LIST, pack_build, pack_build_entries, pack_describe, pack_file_name, pack_import, pack_read, pack_select, summary_text, yaml_build, yaml_build_entries};
 use crate::problem::{action_problem_list, problem_count_of, problem_list_of};
 use crate::store::{FOLDER, InputStore, text_or, without};
 use crate::version::{action_new, latest_view, version_compare};
@@ -56,7 +56,7 @@ pub fn api_register(registry: &mut Registry) {
         entry!("check-input/versioned-plan/action/take", "check actions written as resources of their own copied into a versioned plan, after its others: each a copy following nothing afterwards (actionList: their ids)", true, [need("id"), need("actionList")], api_plan_action_take),
         entry!("check-input/versioned-plan/action/copy-out", "an action a versioned plan holds copied out as a check action of its own (a resource of the tool, following nothing of the plan)", true, [need("id"), need("action"), may("name")], api_plan_action_copy_out),
         entry!("check-input/pack/select", "what a pack of the resources chosen would hold: those chosen, what they name (with isNamedTaken), what is named and not here; each with its problems counted. Nothing written", true, [need("refList"), may("isNamedTaken")], api_pack_select),
-        entry!("check-input/pack/export", "what was chosen written as one pack (a zip): to a path, or into the export folder for a browser to download (check-input/pack/download). entryList: exactly these, in this order, each under the name given for the pack ([{ type?, kind, id, name? }]: a resource of the tool, a base resource, a thing of a plugin); or refList: resources of the tool ([{ kind, id }]), with what they name (isNamedTaken). isLocked: the pack locked (doc/dmt_impl_pack.md#a-locked-pack)", true, [may("refList"), may("name"), may("description"), may("isNamedTaken"), may("path"), may("fileName"), may("entryList"), may("isLocked")], api_pack_export),
+        entry!("check-input/pack/export", "what was chosen written as one pack (a zip): to a path, or into the export folder for a browser to download (check-input/pack/download). entryList: exactly these, in this order, each under the name given for the pack ([{ type?, kind, id, name? }]: a resource of the tool, a base resource, a thing of a plugin); or refList: resources of the tool ([{ kind, id }]), with what they name (isNamedTaken). isLocked: the pack locked (doc/dmt_impl_pack.md#a-locked-pack). isYaml: no pack is written; each thing is written as a YAML file of its own (the file an entry of a pack is) into the folder at path, under the file name its entry gives (fileName; one made of its name without); a file there already is refused with its name unless isOverwrite", true, [may("refList"), may("name"), may("description"), may("isNamedTaken"), may("path"), may("fileName"), may("entryList"), may("isLocked"), may("isYaml"), may("isOverwrite")], api_pack_export),
         entry!("check-input/pack/download", "a pack the export wrote, to download: { fileName, mimeType, base64 }", true, [need("exportId")], api_pack_download),
         entry!("check-input/pack/inspect", "what a pack holds, nothing written: each resource with its problems and what it is to the workspace (new, the same, differing), what the format refused, what it names and lacks, and its integrity (a locked pack: whether its files hold)", true, [may("path"), may("content"), may("name")], api_pack_inspect),
         entry!("check-input/pack/import", "what is picked of a pack taken into the input workspace: one whose id is free added, one here holding the same left, one here holding something else taken as chosen (onConflict: copy beside it, replace it, skip it; a base resource is never replaced). pickList: only these of the pack ([{ type?, kind, id }]); nameBy: { entry id: the name it gets here }", true, [may("path"), may("content"), may("name"), may("onConflict"), may("pickList"), may("nameBy")], api_pack_import),
@@ -592,6 +592,23 @@ fn api_pack_export(ctx: &ApiContext, param: &Value) -> Result<Value> {
     let name = text_may(param, "name")?;
     let description = text_may(param, "description")?;
     let is_locked = flag(param, "isLocked", false);
+    if flag(param, "isYaml", false) {
+        dmt_core::pack_yaml::yaml_refuse_lock(is_locked)?;
+        let (built_list, built) = match param_of(param, "entryList") {
+            Some(entry_list) => yaml_build_entries(&store, entry_list.as_array().map(Vec::as_slice).unwrap_or(&[]))?,
+            None => {
+                let ref_list = param_of(param, "refList").and_then(Value::as_array).cloned().unwrap_or_default();
+                yaml_build(&store, &ref_list, flag(param, "isNamedTaken", true))?
+            }
+        };
+        let mut said = dmt_core::pack_yaml::yaml_files_write(&store.project, param_of(param, "path"), &built_list, flag(param, "isOverwrite", false))?;
+        said["isYaml"] = json!(true);
+        for key in ["addedList", "missingList", "problemList"] {
+            said[key] = built[key].clone();
+        }
+        said["resourceCount"] = json!(built_list.len());
+        return Ok(said);
+    }
     let (data, built) = match param_of(param, "entryList") {
         Some(entry_list) => pack_build_entries(&store, entry_list.as_array().map(Vec::as_slice).unwrap_or(&[]), &name, &description, is_locked)?,
         None => {

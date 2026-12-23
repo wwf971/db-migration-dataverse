@@ -399,12 +399,19 @@ def api_pack_select(ctx, refList: List[dict], isNamedTaken: bool = True):
     return {'resourceList': [_summary(store, one, everything) for one in selected['resourceList']], 'addedList': selected['addedList'], 'missingList': selected['missingList']}
 
 
-@api('check-input/pack/export', 'what was chosen written as one pack (a zip): to a path, or into the export folder for a browser to download (check-input/pack/download). entryList: exactly these, in this order, each under the name given for the pack ([{ type?, kind, id, name? }]: a resource of the tool, a base resource, a thing of a plugin); or refList: resources of the tool ([{ kind, id }]), with what they name (isNamedTaken). isLocked: the pack locked (doc/dmt_impl_pack.md#a-locked-pack)')
+@api('check-input/pack/export', 'what was chosen written as one pack (a zip): to a path, or into the export folder for a browser to download (check-input/pack/download). entryList: exactly these, in this order, each under the name given for the pack ([{ type?, kind, id, name? }]: a resource of the tool, a base resource, a thing of a plugin); or refList: resources of the tool ([{ kind, id }]), with what they name (isNamedTaken). isLocked: the pack locked (doc/dmt_impl_pack.md#a-locked-pack). isYaml: no pack is written; each thing is written as a YAML file of its own (the file an entry of a pack is) into the folder at path, under the file name its entry gives (fileName; one made of its name without); a file there already is refused with its name unless isOverwrite')
 def api_pack_export(ctx, refList: Optional[List[dict]] = None, name: str = '', description: str = '', isNamedTaken: bool = True, path: Optional[str] = None, fileName: Optional[str] = None,
-                    entryList: Optional[List[dict]] = None, isLocked: bool = False):
+                    entryList: Optional[List[dict]] = None, isLocked: bool = False, isYaml: bool = False, isOverwrite: bool = False):
     from dmt.check_input.input_pack import EXTENSION, pack_build, pack_build_entries, pack_file_name
     from dmt.file.file_pack import file_write_whole
     store = _store(ctx)
+    if isYaml:
+        from dmt.check_input.input_pack import yaml_build, yaml_build_entries
+        from dmt.pack.pack_yaml import yaml_files_write, yaml_refuse_lock
+        yaml_refuse_lock(bool(isLocked))
+        built = yaml_build_entries(store, entryList) if entryList is not None else yaml_build(store, refList or [], bool(isNamedTaken))
+        return {'isYaml': True, 'addedList': built['addedList'], 'missingList': built['missingList'], 'problemList': built['problemList'], 'resourceCount': len(built['builtList']),
+                **yaml_files_write(ctx.project, path, built['builtList'], bool(isOverwrite))}
     built = (pack_build_entries(store, entryList, name, description, bool(isLocked)) if entryList is not None
              else pack_build(store, refList or [], name, description, bool(isNamedTaken), bool(isLocked)))
     listed = built['manifest'].get('entryList') or []

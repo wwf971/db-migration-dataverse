@@ -33,9 +33,10 @@ export function fileKindLoad() {
 // the filters of the dialogs of the system writing a file: a pack
 export const filterListOf = () => PACK_FILTER();
 
-// what a file opened or read may be: a pack, or a file of a version before packs (a resource as one YAML file or
-// a zip of YAML files, a migration check execution report written as JSON)
-export const filterOpenList = () => [...PACK_FILTER(), { name: t('A file of a version before packs'), extensions: ['yaml', 'yml', 'zip', 'json'] }];
+// what a file opened or read may be: a pack, or a file holding one thing alone (a resource as one YAML file, what
+// Export writes as YAML files; a zip of YAML files or a migration check execution report written as JSON, of a
+// version before packs)
+export const filterOpenList = () => [...PACK_FILTER(), { name: t('A resource file on its own'), extensions: ['yaml', 'yml', 'zip', 'json'] }];
 
 // (kind, key, path) of the resource a path names: file-kind.js, the kinds as file/kind/list answered them
 export const kindOfPath = (path, kindList = fileKindList.list) => kindOfPathIn(path, kindList);

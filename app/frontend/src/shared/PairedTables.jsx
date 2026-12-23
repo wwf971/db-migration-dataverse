@@ -8,11 +8,12 @@
 // side by side: view/check-sides.js of the app, view/sides.js of the execution tool).
 //
 //   <PairedTables leftTitle rightTitle headTitle columnList groupList rowHeight? groupGap? gutterWidth?
-//                 headWidth? chosenId? onGroupClick? />
+//                 headWidth? stickyHeader? chosenId? onGroupClick? />
 //   leftTitle, rightTitle   the head of each table (a node: its name, a mark)
 //   headTitle               { left, right }: the head of the first column of each side, the row's own (its id)
-//   columnList   [{ id, left: { title, sub? }, right: { title, sub? }, width? }]: the columns, in one order on
-//                both sides (each its words of each side: a column of the left and its counterpart on the right)
+//   columnList   [{ id, left: { title, tag?, sub? }, right: { title, tag?, sub? }, width? }]: the columns, in one
+//                order on both sides (each its words of each side: a column of the left and its counterpart on
+//                the right); tag: a word about the column as a whole, a small mark beside its title
 //   groupList    [{ id, link: pair | fork | none, tone?, lineWidth?, isDashed?, label?, title?, leftList,
 //                   rightList, rightEmpty?, rightMore? }]
 //                  link        pair: the first row of the left to the first of the right; fork: to every row of
@@ -22,16 +23,18 @@
 //                  lineWidth   how thick its line is (1.5; a group that matters more than the others, thicker);
 //                              isDashed: its line dashed (what it joins is not known for sure)
 //                  label       a few words on the line (in the gutter); title: said under the pointer
-//                  leftList, rightList   rows: [{ id, head, headSub?, tone?, isDim?, cellBy: { [column id]:
-//                              { text, sub?, tone?, isDim?, title? } } }]
+//                  leftList, rightList   rows: [{ id, head, headTag?, headSub?, tone?, isDim?, cellBy: { [column id]:
+//                              { text, sub?, tone?, isDim?, title? } } }]   headTag: a mark beside the head
 //                  rightEmpty  words standing in the place of the rows of the right, when it has none
 //                  rightMore   words after the rows of the right (more than are shown)
 //   rowHeight    a row's height (each row has room for its words and a smaller line under them)
 //   chosenId     the group chosen, marked on both sides; onGroupClick(group) a group pressed
+//   stickyHeader the tables scroll in a box of their own (both ways: its holder gives it a height, as a flex
+//                column), the title and the heads of the columns of each side staying at its top
 //
 // Every row has one height, so the groups and the lines between them are placed by arithmetic, never
 // measured (paired-tables-data.js); a text longer than its cell is cut, whole under the pointer. Wider than
-// its place, it scrolls sideways (SidewaysScroll).
+// its place, it scrolls sideways (SidewaysScroll; with stickyHeader, in its own box).
 import { useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
 import Tooltip from '@mui/material/Tooltip';
@@ -63,8 +66,19 @@ function Cell({ cell, theme, isHead = false, weight = 400, columnScale = 1 }) {
       minWidth: 0, height: '100%', px: compact ? 0.5 : 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', borderRight: 1, borderColor: 'divider',
       bgcolor: color ? alpha(color, theme.palette.mode === 'dark' ? 0.22 : 0.1) : undefined,
     }}>
-      <Box sx={{ fontSize: columnScale < 0.75 ? 12 : 13, lineHeight: '18px', whiteSpace: 'pre', overflow: 'hidden', textOverflow: 'ellipsis', color: cell.isDim ? 'text.disabled' : 'text.primary', fontWeight: weight }}>
-        {cell.text}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+        <Box sx={{ fontSize: columnScale < 0.75 ? 12 : 13, lineHeight: '18px', whiteSpace: 'pre', overflow: 'hidden', textOverflow: 'ellipsis', color: cell.isDim ? 'text.disabled' : 'text.primary', fontWeight: weight, minWidth: 0 }}>
+          {cell.text}
+        </Box>
+        {cell.tag && (
+          <Box component="span" sx={{
+            flex: 'none', px: 0.6, py: '1px', borderRadius: 0.75, fontSize: 10.5, fontWeight: 600, lineHeight: '14px',
+            color: 'info.main', bgcolor: alpha(theme.palette.info.main, theme.palette.mode === 'dark' ? 0.22 : 0.12),
+            border: 1, borderColor: alpha(theme.palette.info.main, 0.35),
+          }}>
+            {cell.tag}
+          </Box>
+        )}
       </Box>
       {cell.sub && (
         <Box sx={{ fontSize: 11, lineHeight: '15px', whiteSpace: 'pre', overflow: 'hidden', textOverflow: 'ellipsis', color: color && !cell.isDim ? color : 'text.secondary' }}>{cell.sub}</Box>
@@ -76,7 +90,7 @@ function Cell({ cell, theme, isHead = false, weight = 400, columnScale = 1 }) {
 }
 
 // one of the two tables: its title, the heads of its columns, then its rows group by group
-function Side({ side, title, headTitle, columnList, groupList, layout, rowHeight, groupGap, headWidth, columnScale = 1, theme, chosenId, hoverId, onHover, onGroupClick }) {
+function Side({ side, title, headTitle, columnList, groupList, layout, rowHeight, groupGap, headWidth, columnScale = 1, stickyHeader = false, theme, chosenId, hoverId, onHover, onGroupClick }) {
   const scaledHead = Math.max(48, Math.round(headWidth * columnScale));
   const colWidth = (column) => Math.max(48, Math.round((column.width ?? 160) * columnScale));
   const template = `${scaledHead}px ${columnList.map((column) => `${colWidth(column)}px`).join(' ')}`;
@@ -84,12 +98,15 @@ function Side({ side, title, headTitle, columnList, groupList, layout, rowHeight
   const ground = side === 'left' ? theme.palette.info.main : theme.palette.warning.main;
   return (
     <Box sx={{ width, flex: 'none' }} aria-label={typeof title === 'string' ? title : undefined}>
-      <Box sx={{ height: TITLE_H, display: 'flex', alignItems: 'center', gap: 1, px: 1.25, fontSize: 13.5, fontWeight: 600, border: 1, borderColor: 'divider', borderBottom: 0, borderRadius: '6px 6px 0 0', bgcolor: alpha(ground, 0.1), whiteSpace: 'nowrap', overflow: 'hidden' }}>
-        {title}
-      </Box>
-      <Box sx={{ height: COLUMN_H, display: 'grid', gridTemplateColumns: template, border: 1, borderColor: 'divider', bgcolor: 'action.hover' }}>
-        <Cell cell={{ text: headTitle }} theme={theme} isHead weight={500} columnScale={columnScale} />
-        {columnList.map((column) => <Cell key={column.id} cell={{ text: column[side]?.title, sub: column[side]?.sub }} theme={theme} isHead weight={500} columnScale={columnScale} />)}
+      {/* the heads stay while the rows scroll under them: on a ground of their own, so their tints hide the rows */}
+      <Box sx={stickyHeader ? { position: 'sticky', top: 0, zIndex: 2, bgcolor: 'background.paper' } : undefined}>
+        <Box sx={{ height: TITLE_H, display: 'flex', alignItems: 'center', gap: 1, px: 1.25, fontSize: 13.5, fontWeight: 600, border: 1, borderColor: 'divider', borderBottom: 0, borderRadius: '6px 6px 0 0', bgcolor: alpha(ground, 0.1), whiteSpace: 'nowrap', overflow: 'hidden' }}>
+          {title}
+        </Box>
+        <Box sx={{ height: COLUMN_H, display: 'grid', gridTemplateColumns: template, border: 1, borderColor: 'divider', bgcolor: 'action.hover' }}>
+          <Cell cell={{ text: headTitle }} theme={theme} isHead weight={500} columnScale={columnScale} />
+          {columnList.map((column) => <Cell key={column.id} cell={{ text: column[side]?.title, tag: column[side]?.tag, sub: column[side]?.sub }} theme={theme} isHead weight={500} columnScale={columnScale} />)}
+        </Box>
       </Box>
       {groupList.map((group, index) => {
         const place = layout.groupList[index];
@@ -106,7 +123,7 @@ function Side({ side, title, headTitle, columnList, groupList, layout, rowHeight
             }}>
             {rowList.map((row, rowIndex) => (
               <Box key={row.id ?? rowIndex} sx={{ display: 'contents', '& > *': { borderBottom: rowIndex < place.rowCount - 1 ? 1 : 0, borderBottomColor: 'divider', opacity: row.isDim ? 0.6 : 1 } }}>
-                <Cell cell={{ text: row.head, sub: row.headSub, tone: row.tone, title: row.title }} theme={theme} isHead weight={500} columnScale={columnScale} />
+                <Cell cell={{ text: row.head, tag: row.headTag, sub: row.headSub, tone: row.tone, title: row.title }} theme={theme} isHead weight={500} columnScale={columnScale} />
                 {columnList.map((column) => <Cell key={column.id} cell={row.cellBy?.[column.id]} theme={theme} columnScale={columnScale} />)}
               </Box>
             ))}
@@ -125,41 +142,45 @@ function Side({ side, title, headTitle, columnList, groupList, layout, rowHeight
   );
 }
 
-export function PairedTables({ leftTitle, rightTitle, headTitle = {}, columnList = [], groupList = [], rowHeight = 40, groupGap = 0, gutterWidth = 120, headWidth = 140, columnScale = 1, chosenId, onGroupClick }) {
+export function PairedTables({ leftTitle, rightTitle, headTitle = {}, columnList = [], groupList = [], rowHeight = 40, groupGap = 0, gutterWidth = 120, headWidth = 140, columnScale = 1, stickyHeader = false, chosenId, onGroupClick }) {
   const theme = useTheme();
   const [hoverId, setHoverId] = useState(null);
   const layout = useMemo(() => pairedLayout(groupList, { rowHeight, groupGap }), [groupList, rowHeight, groupGap]);
-  const common = { columnList, groupList, layout, rowHeight, groupGap, headWidth, columnScale, theme, chosenId, hoverId, onHover: setHoverId, onGroupClick };
-  return (
-    <SidewaysScroll>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', width: 'max-content', pb: 0.5 }}>
-        <Side side="left" title={leftTitle} headTitle={headTitle.left} {...common} />
-        <Box sx={{ width: gutterWidth, flex: 'none', position: 'relative', height: HEAD_H + layout.height }}>
-          <svg width={gutterWidth} height={layout.height} style={{ position: 'absolute', top: HEAD_H, left: 0, overflow: 'visible' }} aria-hidden="true">
-            {layout.linkList.map((link) => {
-              const color = toneColor(theme, link.tone) ?? theme.palette.text.secondary;
-              const isLit = hoverId === link.id || chosenId === link.id;
-              const width = link.lineWidth ?? 1.5;
-              return linkPathList(link, gutterWidth).map((d, index) => (
-                <path key={`${link.id}-${index}`} d={d} fill="none" stroke={color} strokeWidth={isLit ? width + 1 : width} strokeDasharray={link.kind === 'empty' || link.isDashed ? '5 4' : undefined} />
-              ));
-            })}
-          </svg>
-          {layout.linkList.filter((link) => link.label).map((link) => {
+  const common = { columnList, groupList, layout, rowHeight, groupGap, headWidth, columnScale, stickyHeader, theme, chosenId, hoverId, onHover: setHoverId, onGroupClick };
+  const content = (
+    <Box sx={{ display: 'flex', alignItems: 'flex-start', width: 'max-content', pb: 0.5 }}>
+      <Side side="left" title={leftTitle} headTitle={headTitle.left} {...common} />
+      <Box sx={{ width: gutterWidth, flex: 'none', position: 'relative', height: HEAD_H + layout.height }}>
+        {/* between the heads that stay, the lines and their labels pass under a ground of the same height */}
+        {stickyHeader && <Box sx={{ position: 'sticky', top: 0, height: HEAD_H, zIndex: 2, bgcolor: 'background.paper' }} />}
+        <svg width={gutterWidth} height={layout.height} style={{ position: 'absolute', top: HEAD_H, left: 0, overflow: 'visible' }} aria-hidden="true">
+          {layout.linkList.map((link) => {
             const color = toneColor(theme, link.tone) ?? theme.palette.text.secondary;
-            const group = groupList.find((one) => one.id === link.id);
-            const chip = (
-              <Box sx={{ position: 'absolute', top: HEAD_H + link.from - 10, left: 6, right: 6, display: 'flex', justifyContent: 'center', pointerEvents: group?.title ? 'auto' : 'none' }}>
-                <Box sx={{ maxWidth: '100%', height: 20, px: 0.75, borderRadius: 10, border: 1, borderColor: color, bgcolor: 'background.paper', color, fontSize: 11.5, fontWeight: 600, lineHeight: '18px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {link.label}
-                </Box>
-              </Box>
-            );
-            return group?.title ? <Tooltip key={link.id} title={group.title} disableInteractive>{chip}</Tooltip> : <Box key={link.id} sx={{ display: 'contents' }}>{chip}</Box>;
+            const isLit = hoverId === link.id || chosenId === link.id;
+            const width = link.lineWidth ?? 1.5;
+            return linkPathList(link, gutterWidth).map((d, index) => (
+              <path key={`${link.id}-${index}`} d={d} fill="none" stroke={color} strokeWidth={isLit ? width + 1 : width} strokeDasharray={link.kind === 'empty' || link.isDashed ? '5 4' : undefined} />
+            ));
           })}
-        </Box>
-        <Side side="right" title={rightTitle} headTitle={headTitle.right} {...common} />
+        </svg>
+        {layout.linkList.filter((link) => link.label).map((link) => {
+          const color = toneColor(theme, link.tone) ?? theme.palette.text.secondary;
+          const group = groupList.find((one) => one.id === link.id);
+          const chip = (
+            <Box sx={{ position: 'absolute', top: HEAD_H + link.from - 10, left: 6, right: 6, display: 'flex', justifyContent: 'center', pointerEvents: group?.title ? 'auto' : 'none' }}>
+              <Box sx={{ maxWidth: '100%', height: 20, px: 0.75, borderRadius: 10, border: 1, borderColor: color, bgcolor: 'background.paper', color, fontSize: 11.5, fontWeight: 600, lineHeight: '18px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {link.label}
+              </Box>
+            </Box>
+          );
+          return group?.title ? <Tooltip key={link.id} title={group.title} disableInteractive>{chip}</Tooltip> : <Box key={link.id} sx={{ display: 'contents' }}>{chip}</Box>;
+        })}
       </Box>
-    </SidewaysScroll>
+      <Side side="right" title={rightTitle} headTitle={headTitle.right} {...common} />
+    </Box>
   );
+  if (stickyHeader) {
+    return <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>{content}</Box>;
+  }
+  return <SidewaysScroll>{content}</SidewaysScroll>;
 }

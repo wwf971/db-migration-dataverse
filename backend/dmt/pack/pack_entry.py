@@ -158,10 +158,13 @@ def _pack_named(pack: dict, name: str) -> dict:
     return out
 
 
-def resource_file_build(project, kind: str, key: str, name: str = '', tool: Tool = None, is_read_only_taken: bool = False, include_secret: bool = False) -> dict:
+def resource_file_build(project, kind: str, key: str, name: str = '', tool: Tool = None, is_read_only_taken: bool = False, include_secret: bool = False,
+                        container: Optional[str] = None) -> dict:
     """a base resource of the workspace as its resource file (dmt/file/file_pack.py: the very file its
     Export writes), under the name given: { kind, key, name, file, data (bytes) }. include_secret: the secrets
-    of a connection in its file"""
+    of a connection in its file. container: the one it is written in, else its kind's own (yaml: one file,
+    every item inline, whatever the kind: a file of its own instead of a pack, dmt/pack/pack_yaml.py; one
+    carrying the files of its run is refused, a YAML file holding none)"""
     from dmt.core.error import not_found
     from dmt.file.file_kind import FILE_KIND
     from dmt.file.file_pack import pack_build, pack_bytes_build
@@ -170,7 +173,9 @@ def resource_file_build(project, kind: str, key: str, name: str = '', tool: Tool
     if not record or (record.get('kind') or '') != kind:
         raise not_found(f'no {FILE_KIND[kind]["label"].lower()} {key} here')
     pack = _pack_named(pack_build(project, key, include_secret=include_secret), str(name or '').strip())
-    container = FILE_KIND[kind]['container']
+    container = container or FILE_KIND[kind]['container']
+    if container == 'yaml' and pack.get('fileList'):
+        raise invalid(f'{pack.get("name") or key} carries the files of its run ({len(pack["fileList"])}): a YAML file holds none. Export it in a pack, or export the report without the execution')
     data, _kept = pack_bytes_build(pack, container)
     return {'kind': kind, 'key': key, 'name': pack.get('name') or key, 'file': resource_file_name(kind, key, container), 'data': data}
 

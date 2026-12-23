@@ -101,7 +101,7 @@ export const CheckInputVersionedPlanDetail = observer(function CheckInputVersion
             sub={plan.note ?? ''} onClick={() => open('check-input-plan-option')} actionLabel={t('Change the options')} />
         </FactTileGrid>
       </Section>
-      <Section title={t('Actions')} lead={t('In the order they run. The plan holds its actions: one made here, or copied in from a check action written alone, is its own, and changes with its versions.')}
+      <Section title={t('Check actions')} lead={t('In the order they run. The plan holds its actions: one made here, or copied in from a check action written alone, is its own, and changes with its versions.')}
         action={<>
           <ActionButton icon={<PlaylistAddOutlined />} onClick={() => open('check-input-plan-action-take')}>{t('Copy actions in…')}</ActionButton>
           <ActionButton icon={<AddOutlined />} variant="contained" busyKey="check-input-create" onClick={() => planActionNew(id)}>{t('New action in this plan')}</ActionButton>
@@ -233,7 +233,7 @@ const CheckInputVersions = observer(function CheckInputVersions({ id, mode: mode
                 { key: 'time', title: 'Last written', isNoWrap: true, render: (row) => <TimeText value={row.timeWritten ?? row.time} /> },
                 { key: 'state', title: 'State', isNoWrap: true, render: (row) => (row.isLocked ? <Chip size="small" icon={<LockOutlined sx={{ fontSize: 14 }} />} label={t('kept as it is')} sx={{ height: 22 }} />
                   : <StatusChip status="running" label="being written" />) },
-                { key: 'actionCount', title: 'Actions', isNum: true, render: (row) => row.actionCount },
+                { key: 'actionCount', title: 'Check actions', isNum: true, render: (row) => row.actionCount },
                 { key: 'note', title: 'Note', render: (row) => <Typography variant="body2" sx={{ fontSize: 12.5 }}>{row.note}</Typography> },
                 { key: 'act', title: '', isNoWrap: true, render: (row) => (
                   <RowActions slotList={[

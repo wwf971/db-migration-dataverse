@@ -7,14 +7,16 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Snackbar from '@mui/material/Snackbar';
 import Typography from '@mui/material/Typography';
+import CreateNewFolderOutlined from '@mui/icons-material/CreateNewFolderOutlined';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
+import FolderSpecialOutlined from '@mui/icons-material/FolderSpecialOutlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import { ActionButton, ActionMenu } from '@wwf971/react-comp-misc/mui';
 import { WindowButtons } from '@wwf971/react-comp-misc/mui/WindowButtons.jsx';
 import { LanguageButton } from '@wwf971/react-comp-misc/mui/LanguageButton.jsx';
 import { closeGuard, confirmAsk, folderPick, windowClose, windowMaximizeToggle, windowMaximizedWatch, windowMinimize, windowSystem } from './api.js';
 import { LANGUAGE_LIST, language, t } from './i18n.js';
-import { appStart, examineClose, examineOpen, runClose, store } from './store.js';
+import { appStart, configOpen, examineClose, examineOpen, runClose, store } from './store.js';
 import { SetupView } from './view/SetupView.jsx';
 import { RunView } from './view/RunView.jsx';
 import { PlanDialog } from './view/PlanDialog.jsx';
@@ -22,6 +24,8 @@ import { ExportDialog } from './view/ExportDialog.jsx';
 import { SignInDialog } from './view/SignInDialog.jsx';
 import { RowDialog } from './view/RowDialog.jsx';
 import { ConnectionOptionDialog } from './view/ConnectionOptionDialog.jsx';
+import { ConnectionNewDialog } from './view/ConnectionNewDialog.jsx';
+import { FolderGuideDialog, FolderMadeDialog } from './view/FolderGuideDialog.jsx';
 import { DemoBanner } from './view/Demo.jsx';
 import { ConfigBanner } from './view/Config.jsx';
 import { demoMenuItemList, demoRefresh } from './demo.js';
@@ -47,13 +51,22 @@ async function examineAsk() {
   if (path) await examineOpen(path);
 }
 
-// the menu of the head, in the setup: what is offered beside the one thing the setup is for (an output
-// folder examined, the demonstration), quiet on purpose; the demonstration gives its own entries
+// another folder of the tool worked in from now on (its config.yaml), as if the tool had been started there
+async function folderOpenAsk() {
+  const path = await folderPick({ title: t('A folder of the tool (holding its config.yaml)') });
+  if (path) await configOpen(path);
+}
+
+// the menu of the head, in the setup: what is offered beside the one thing the setup is for (a folder
+// prepared or worked in, an output folder examined, the demonstration), quiet on purpose; the demonstration
+// gives its own entries
 const HeadMenu = observer(function HeadMenu() {
   // what the demonstration left in the temporary folder, asked again each time the setup is shown
   useEffect(() => { if (store.mode === 'setup') demoRefresh(); }, [store.mode]);
   if (store.mode !== 'setup') return null;
   const itemList = [
+    { id: 'folder-guide', label: 'Prepare a folder for the tool…', icon: <CreateNewFolderOutlined fontSize="small" />, run: () => store.dialogOpen('folder-guide') },
+    { id: 'folder-open', label: 'Work in another folder of the tool…', icon: <FolderSpecialOutlined fontSize="small" />, run: folderOpenAsk },
     { id: 'examine', label: 'Examine an output folder…', icon: <FolderOpenOutlined fontSize="small" />, run: examineAsk },
     ...demoMenuItemList(),
   ];
@@ -128,6 +141,9 @@ const Dialogs = observer(function Dialogs() {
   if (dialog.kind === 'signin') return <SignInDialog {...dialog.param} />;
   if (dialog.kind === 'row') return <RowDialog {...dialog.param} />;
   if (dialog.kind === 'connection-option') return <ConnectionOptionDialog {...dialog.param} />;
+  if (dialog.kind === 'connection-new') return <ConnectionNewDialog {...dialog.param} />;
+  if (dialog.kind === 'folder-guide') return <FolderGuideDialog {...dialog.param} />;
+  if (dialog.kind === 'folder-made') return <FolderMadeDialog {...dialog.param} />;
   return null;
 });
 
@@ -172,7 +188,7 @@ export const App = observer(function App() {
   return (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', fontVariantNumeric: 'tabular-nums' }}>
       <Head />
-      {/* the setup fixed by a config folder found at launch, or what is wrong with it */}
+      {/* the folder the tool works in (a config file found at launch), or what is wrong with its config file */}
       <DrawGuard><ConfigBanner /></DrawGuard>
       <DrawGuard><DemoBanner /></DrawGuard>
       <Box component="main" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

@@ -3,7 +3,8 @@ and read in the two panels every tool has; a pack locked, checked, copied unlock
 writes and reads its packs through check-input/pack/*, the same container.
 
     pack/tree                        what the main mode holds, as the tree a pack is prepared from
-    pack/export, pack/download       a pack of resources chosen (locked or not): to a path, or for a browser
+    pack/export, pack/download       a pack of resources chosen (locked or not): to a path, or for a browser;
+                                     or (isYaml) each as a YAML file of its own in a folder, no pack written
     pack/inspect                     what a pack holds against the workspace, and its integrity; nothing written
     pack/import                      what is picked taken in
     pack/lock                        an unlocked pack locked where it lies
@@ -70,9 +71,15 @@ def api_tree(ctx, toolList: Optional[List[str]] = None) -> dict:
     return main_tree(ctx.project, toolList)
 
 
-@api('pack/export', 'resources written as one pack (a zip): exactly those of entryList ([{ type: resource, kind, id, name? }]), in that order, each under the name given; isLocked: the pack locked (the hash of every file kept in it, never changed again); includeSecret (true unless said): the secrets of the connections go with them. To a path, or into the export folder for a browser to download (pack/download)')
+@api('pack/export', 'resources written as one pack (a zip): exactly those of entryList ([{ type: resource, kind, id, name? }]), in that order, each under the name given; isLocked: the pack locked (the hash of every file kept in it, never changed again); includeSecret (true unless said): the secrets of the connections go with them. To a path, or into the export folder for a browser to download (pack/download). isYaml: no pack is written; each resource is written as a YAML file of its own (its resource file) into the folder at path, under the file name its entry gives (fileName; one made of its name without); a file there already is refused with its name unless isOverwrite')
 def api_export(ctx, entryList: List[dict], name: str = '', description: str = '', isLocked: bool = False, path: Optional[str] = None, fileName: Optional[str] = None,
-               toolList: Optional[List[str]] = None, includeSecret: bool = True) -> dict:
+               toolList: Optional[List[str]] = None, includeSecret: bool = True, isYaml: bool = False, isOverwrite: bool = False) -> dict:
+    if isYaml:
+        from dmt.pack.pack_main import main_yaml_build
+        from dmt.pack.pack_yaml import yaml_files_write, yaml_refuse_lock
+        yaml_refuse_lock(bool(isLocked))
+        built = main_yaml_build(ctx.project, entryList, toolList, bool(includeSecret))
+        return {'isYaml': True, 'missingList': built['missingList'], 'entryCount': len(built['builtList']), **yaml_files_write(ctx.project, path, built['builtList'], bool(isOverwrite))}
     built = main_pack_build(ctx.project, entryList, name, description, bool(isLocked), toolList, bool(includeSecret))
     said = {'manifest': built['manifest'], 'missingList': built['missingList'], 'entryCount': len(built['entryList']), 'integrity': pack_integrity(built['data'])}
     if path:

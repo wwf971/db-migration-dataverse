@@ -7,6 +7,8 @@ plan, a diagram, a report) as packs, prepared and read in the same two panels as
                                      kind (scopes: a folder a holder), each resource with what it names
     main_pack_build(…)               exactly the resources listed, in their order, each under the name given:
                                      { data, manifest, entryList, missingList }
+    main_yaml_build(…)               the same resources, each as a YAML file of its own instead of a pack
+                                     (dmt/pack/pack_yaml.py): { builtList, missingList }
     main_describe(…)                 what a pack holds, each entry said against the workspace, and its
                                      integrity (a pack of the input tool, or a resource file of a version
                                      before, read the same)
@@ -162,25 +164,27 @@ def _pick_id(one: Any) -> str:
     raise invalid('an entry picked is { type, kind, id }, or its id as a text')
 
 
-def main_pack_build(project, entry_list: List[dict], name: str = '', description: str = '', is_locked: bool = False, tool_list: Optional[List[str]] = None,
-                    include_secret: bool = True) -> dict:
-    """A pack of exactly the resources listed, in their order, each under the name given for the pack ([{ type?,
-    kind, id, name? }]): { data, manifest, entryList, missingList }. missingList: what they name that the pack
-    lacks (isHere: the workspace has it), said; the pack is written all the same"""
-    from dmt.check_input.input_pack import pack_bytes
-    tools = main_tool_list(tool_list)
-    seen, listed, file_list = set(), [], []
+def _main_entry_build(project, entry_list: List[dict], tools: List[str], include_secret: bool, container: Optional[str] = None) -> List[dict]:
+    """the resources listed, each built as its resource file, in their order and once each: [{ type, kind, id,
+    name, file, data (bytes), fileName? (the name asked for it as a file of its own) }]. container: the one
+    every file is written in, else each kind's own"""
+    seen, built_list = set(), []
     for one in entry_list or []:
         kind, key = _ref_check(one)
         if (kind, key) in seen:
             continue
         seen.add((kind, key))
-        built = resource_file_build(project, kind, key, str((one.get('name') if isinstance(one, dict) else '') or '').strip(), tools, is_read_only_taken=True, include_secret=include_secret)
-        file_list.append({'file': built['file'], 'data': built['data']})
-        listed.append({'type': TYPE_RESOURCE, 'kind': kind, 'id': key, 'name': built['name'], 'file': built['file']})
-    if not listed:
-        raise invalid('a pack holds at least one thing: choose what goes into it')
-    data, manifest = pack_bytes([], name, description, file_list, listed, is_locked)
+        built = resource_file_build(project, kind, key, str((one.get('name') if isinstance(one, dict) else '') or '').strip(), tools, is_read_only_taken=True, include_secret=include_secret,
+                                    container=container)
+        said = {'type': TYPE_RESOURCE, 'kind': kind, 'id': key, 'name': built['name'], 'file': built['file'], 'data': built['data']}
+        if isinstance(one, dict) and one.get('fileName') is not None:
+            said['fileName'] = one['fileName']
+        built_list.append(said)
+    return built_list
+
+
+def _main_missing(project, listed: List[dict], tools: List[str]) -> List[dict]:
+    """what the resources listed name that is not among them (isHere: the workspace has it)"""
     chosen = {entry_id(TYPE_RESOURCE, one['kind'], one['id']) for one in listed}
     tree = {one['id']: one for one in main_tree(project, tools)['itemList']}
     missing, said = [], set()
@@ -190,7 +194,35 @@ def main_pack_build(project, entry_list: List[dict], name: str = '', description
                 continue
             said.add(need)
             missing.append({'id': need, 'name': (tree.get(need) or {}).get('name') or need, 'isHere': need in tree, 'by': {'kind': one['kind'], 'id': one['id'], 'name': one['name']}})
-    return {'data': data, 'manifest': manifest, 'entryList': listed, 'missingList': missing}
+    return missing
+
+
+def main_pack_build(project, entry_list: List[dict], name: str = '', description: str = '', is_locked: bool = False, tool_list: Optional[List[str]] = None,
+                    include_secret: bool = True) -> dict:
+    """A pack of exactly the resources listed, in their order, each under the name given for the pack ([{ type?,
+    kind, id, name? }]): { data, manifest, entryList, missingList }. missingList: what they name that the pack
+    lacks (isHere: the workspace has it), said; the pack is written all the same"""
+    from dmt.check_input.input_pack import pack_bytes
+    tools = main_tool_list(tool_list)
+    built_list = _main_entry_build(project, entry_list, tools, include_secret)
+    listed = [{key: one[key] for key in ('type', 'kind', 'id', 'name', 'file')} for one in built_list]
+    if not listed:
+        raise invalid('a pack holds at least one thing: choose what goes into it')
+    data, manifest = pack_bytes([], name, description, [{'file': one['file'], 'data': one['data']} for one in built_list], listed, is_locked)
+    return {'data': data, 'manifest': manifest, 'entryList': listed, 'missingList': _main_missing(project, listed, tools)}
+
+
+def main_yaml_build(project, entry_list: List[dict], tool_list: Optional[List[str]] = None, include_secret: bool = True) -> dict:
+    """Exactly the resources listed, each as a YAML file of its own instead of a pack (dmt/pack/pack_yaml.py):
+    its resource file, every item inline, whatever its kind, under the name given ([{ type?, kind, id, name?,
+    fileName? }]): { builtList: [{ type, kind, id, name, fileName?, data }], missingList }. A report carrying
+    the files of its run is refused: a YAML file holds none"""
+    from dmt.pack.pack_yaml import YAML_CONTAINER
+    tools = main_tool_list(tool_list)
+    built_list = _main_entry_build(project, entry_list, tools, include_secret, YAML_CONTAINER)
+    if not built_list:
+        raise invalid('at least one thing is written: choose what')
+    return {'builtList': built_list, 'missingList': _main_missing(project, built_list, tools)}
 
 
 def main_pack_read(data: bytes, file_name: str = '') -> dict:

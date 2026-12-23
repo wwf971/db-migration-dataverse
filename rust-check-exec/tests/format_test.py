@@ -124,6 +124,14 @@ def main() -> int:
     for key in differ:
         print(f'{key}:\n  the format : {theirs[key]}\n  this tool  : {ours.get(key)}')
     print('PASSED: the lists of the format are the same in both' if not differ else f'FAILED: {len(differ)} lists differ')
+    # the placeholders of a folder of results: what the app lets a person write is what this tool fills in
+    from dmt.check.check_run_folder import PLACEHOLDER_BY, PLACEHOLDER_NUMBER
+    placeholder = json.loads(subprocess.run([args.chkexec, 'call', 'placeholder/list'], capture_output=True, text=True, check=True).stdout)['data']
+    said = {'plan': list(PLACEHOLDER_BY['plan']), 'action': list(PLACEHOLDER_BY['action']), 'number': sorted(PLACEHOLDER_NUMBER)}
+    if placeholder != said:
+        differ.append('placeholder')
+        print(f'placeholders:\n  the app    : {said}\n  this tool  : {placeholder}')
+    print('PASSED: the placeholders of a folder of results are the same in both' if placeholder == said else 'FAILED: the placeholders differ')
     pack_differ = pack_lock_check(args.chkexec)
     case_count = len(_pack_case_list())
     print(f'PASSED: {case_count} packs, locked and changed each way, are checked the same by both' if not pack_differ else f'FAILED: {len(pack_differ)} of {case_count} packs are checked differently')

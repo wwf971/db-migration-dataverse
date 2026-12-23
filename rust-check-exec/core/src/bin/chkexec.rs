@@ -4,14 +4,17 @@
 //! ```text
 //! chkexec call <api> [json]                       one api called, its answer printed
 //! chkexec run --plan F --source C --target C --out DIR [--version N] [--plan-id ID] [--workers N]
-//!             [--secret-source key=value] [--secret-target key=value] [--export FILE] [--language ja]
+//!             [--secret-source key=value] [--secret-target key=value] [--export FILE] [--auto-excel] [--language ja]
 //!                                                 a plan run whole, action after action
 //! chkexec examine DIR                             an output folder read and held against its plan
-//! chkexec export DIR --out FILE [--format xlsx|json] [--language ja]
+//! chkexec export DIR [--out FILE | --out-dir DIR --separate] [--format xlsx|json] [--language ja] [--same-cell value|equal]
+//!                                                 what a run found, for people; no place said: export/ of the run
 //! chkexec pack-check FILE                         a pack held against its lock, as JSON (exit 1: locked and changed since)
-//! chkexec config-sample DIR                       a config folder of the demonstration written into DIR (a folder holding no config.yaml)
-//! chkexec serve [--port N] [--config DIR]         the apis over http, for the page in a browser (feature dev-server);
-//!                                                 a config folder: DIR, else CHK_CONFIG_DIR, else config/ beside chkexec
+//! chkexec folder-new DIR [--connection NAME] [--plan NAME] [--output NAME]
+//!                                                 a folder for the tool prepared in DIR: its folders, its config.yaml
+//! chkexec folder-sample DIR                       the same with examples in it (a plan file, two connection files)
+//! chkexec serve [--port N] [--config PATH]        the apis over http, for the page in a browser (feature dev-server);
+//!                                                 a config file: PATH (the file, or its folder), else CHK_CONFIG, else config.yaml beside chkexec
 //! ```
 
 use chkexec::api::Api;
@@ -85,7 +88,9 @@ fn run(arg_list: &[String]) -> i32 {
             }
         }
     }
-    let mut param = json!({ "outDir": absolute(need("--out")) });
+    // exactly the folder said: a run of this plan found there is gone on with
+    // (the workbook of each action as it ends only when asked for: --auto-excel; --export writes one of them all)
+    let mut param = json!({ "runDir": absolute(need("--out")), "autoExcel": arg_list.iter().any(|arg| arg == "--auto-excel"), "language": option(arg_list, "--language").unwrap_or("en") });
     if let Some(count) = option(arg_list, "--workers").and_then(|said| said.parse::<u64>().ok()) {
         param["workerCount"] = json!(count);
     }
@@ -122,7 +127,7 @@ fn run(arg_list: &[String]) -> i32 {
     if let Some(path) = option(arg_list, "--export") {
         let format = if path.ends_with(".json") { "json" } else { "xlsx" };
         let said = ask(&api, "export", json!({ "from": "run", "format": format, "path": absolute(path), "language": option(arg_list, "--language").unwrap_or("en") }));
-        println!("export    {} ({} rows that are not the same)", said["path"].as_str().unwrap_or(""), said["rowCount"]);
+        println!("export    {} ({} rows that are not the same)", said["fileList"][0]["path"].as_str().unwrap_or(""), said["rowCount"]);
     }
     if is_failed {
         return 2;
@@ -142,12 +147,12 @@ fn serve(arg_list: &[String]) -> i32 {
         }
     };
     let api = std::sync::Arc::new(Api::new());
-    // the config folder, as the window finds it at launch (--config said first): the setup fixed by it
+    // the config file, as the window finds it at launch (--config said first): the folders the tool works in
     api.config_load(chkexec::config::launch_find(option(arg_list, "--config").map(std::path::Path::new)));
     let config = api.call("config/state", &json!({}))["data"].clone();
     if !config.is_null() {
         let problem_list = config["problemList"].as_array().cloned().unwrap_or_default();
-        println!("config folder: {} ({})", config["dir"].as_str().unwrap_or(""), if problem_list.is_empty() { "the setup is fixed by it" } else { "wrong: nothing runs" });
+        println!("config file: {} ({})", config["file"].as_str().unwrap_or(""), if problem_list.is_empty() { "its folders are listed" } else { "wrong: nothing runs" });
         for problem in problem_list {
             println!("  {}", problem["message"].as_str().unwrap_or(""));
         }
@@ -215,14 +220,22 @@ fn main() {
         }
         Some("export") => {
             let Some(dir) = rest.first() else {
-                eprintln!("chkexec export DIR --out FILE [--format xlsx|json] [--language ja]");
+                eprintln!("chkexec export DIR [--out FILE | --out-dir DIR --separate] [--format xlsx|json] [--language ja] [--same-cell value|equal]");
                 std::process::exit(2)
             };
             let api = Api::new();
             ask(&api, "examine/open", json!({ "path": absolute(dir) }));
-            let out = option(rest, "--out").map(absolute).unwrap_or_else(|| absolute(&format!("{dir}/export/result.xlsx")));
-            let format = option(rest, "--format").unwrap_or(if out.ends_with(".json") { "json" } else { "xlsx" });
-            let said = ask(&api, "export", json!({ "from": "examine", "format": format, "path": out, "language": option(rest, "--language").unwrap_or("en") }));
+            let is_separate = rest.iter().any(|arg| arg == "--separate");
+            let out = option(rest, if is_separate { "--out-dir" } else { "--out" }).map(absolute);
+            let format = option(rest, "--format").unwrap_or(if out.as_deref().is_some_and(|out| out.ends_with(".json")) { "json" } else { "xlsx" });
+            let mut param = json!({ "from": "examine", "format": format, "mode": if is_separate { "separate" } else { "combined" }, "language": option(rest, "--language").unwrap_or("en") });
+            if let Some(out) = out {
+                param["path"] = json!(out);
+            }
+            if let Some(same_cell) = option(rest, "--same-cell") {
+                param["sameCell"] = json!(same_cell);
+            }
+            let said = ask(&api, "export", param);
             println!("{}", serde_json::to_string_pretty(&said).unwrap_or_default());
             0
         }
@@ -235,22 +248,29 @@ fn main() {
             println!("{}", serde_json::to_string_pretty(&said).unwrap_or_default());
             if said["isLocked"] == json!(true) && said["isIntact"] != json!(true) { 1 } else { 0 }
         }
-        Some("config-sample") => {
+        Some(command @ ("folder-new" | "folder-sample")) => {
             let Some(dir) = rest.first() else {
-                eprintln!("chkexec config-sample DIR");
+                eprintln!("chkexec {command} DIR");
                 std::process::exit(2)
             };
-            let said = ask(&Api::new(), "demo/config-sample", json!({ "path": absolute(dir) }));
-            println!("a config folder of the demonstration, in {}:", said["path"].as_str().unwrap_or(""));
-            for name in said["fileList"].as_array().into_iter().flatten() {
-                println!("  {}", name.as_str().unwrap_or(""));
-            }
-            println!("placed as config/ beside the executable (or given to chkexec serve --config), the tool starts with its setup fixed");
+            let said = if command == "folder-sample" {
+                ask(&Api::new(), "demo/folder-sample", json!({ "path": absolute(dir) }))
+            } else {
+                let mut param = json!({ "dir": absolute(dir) });
+                for (name, key) in [("--connection", "connectionFolder"), ("--plan", "planFolder"), ("--output", "outputFolder")] {
+                    if let Some(said) = option(rest, name) {
+                        param[key] = json!(said);
+                    }
+                }
+                ask(&Api::new(), "folder/create", param)
+            };
+            println!("{}", serde_json::to_string_pretty(&said).unwrap_or_default());
+            println!("put MigrationCheckExec beside its config.yaml (or give the folder to chkexec serve --config): the tool lists what its folders hold");
             0
         }
         Some("serve") => serve(rest),
         _ => {
-            eprintln!("chkexec call | run | examine | export | pack-check | config-sample | serve (doc/chk_impl_exec_tool.md#the-command-line)");
+            eprintln!("chkexec call | run | examine | export | pack-check | folder-new | folder-sample | serve (doc/chk_impl_exec_tool.md#the-command-line)");
             2
         }
     };

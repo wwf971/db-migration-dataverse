@@ -5,10 +5,13 @@ and held against the Migration check: every row judged the same.
     2  a migration check plan holding every way an action is said (the plan of reference_test.py, taken in from
        its pack), bound to the two, the target through a pool of two connections
     3  the reference: the plan executed by the Migration check
-    4  the folder prepared of the plan (check/run-folder/write), the tool started with it: its setup fixed, nothing
-       lacking (the tokens came with the folder), Start pressed, every action run
+    4  the folder prepared of the plan (check/run-folder/write): plain YAML files, its config.yaml the very text the
+       tool writes itself. The tool started in it lists the plan and the three connections; the plan chosen, the
+       connections ticked (the two of the target a pool), nothing lacking (the tokens came with the files), Start
+       pressed, every action run into {output folder}/{folder the plan names}/{time of the run}
     5  every row held together; no token anywhere in what the run wrote
-    6  the same of the plan the execution froze, as a zip extracted, the plan changed since
+    6  the same of the plan the execution froze, as a zip extracted, the plan changed since; then the plan added
+       to the first folder under another name: listed beside the first
 
     python3 tests/run_folder_test.py [--work DIR] [--keep] [--chkexec PATH]
 
@@ -20,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -52,10 +56,11 @@ class FolderBench(Bench):
                 time.sleep(0.1)
         raise SystemExit(f'the mock Web API of {folder} did not start')
 
-    def run_in_folder(self, config_dir: str) -> str:
-        """the tool started with a config folder, as its window is: Start, then every action. The folder of the run"""
+    def run_in_folder(self, folder: str, written: dict, plan_folder: str) -> str:
+        """the tool started in a folder prepared for it, as its window is: the plan chosen from its list, the
+        connections of each side ticked, Start, then every action. The folder of the run"""
         port = port_free()
-        server = subprocess.Popen([self.chkexec, 'serve', '--port', str(port), '--config', config_dir], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        server = subprocess.Popen([self.chkexec, 'serve', '--port', str(port), '--config', folder], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
         def ask(name: str, param: dict = None, check: bool = True):
             request = urllib.request.Request(f'http://127.0.0.1:{port}/api', data=json.dumps({'name': name, 'param': param or {}}).encode('utf-8'), headers={'Content-Type': 'application/json'})
@@ -70,13 +75,28 @@ class FolderBench(Bench):
             else:
                 raise SystemExit('the tool did not start')
             setup = ask('setup/get')
-            assert setup['config']['state'] == 'fixed', setup['config']['problemList']
-            assert [one['lack'] for one in setup['connectionList']] == [''] * 3, setup['connectionList']
+            assert setup['config']['state'] == 'sound', setup['config']['problemList']
+            library = setup['library']
+            assert not library['otherList'], library['otherList']
+            # what the folders hold is what was written, each file told by what it holds
+            plan_by = {one['file']: one for one in library['planList']}
+            connection_by = {one['file']: one for one in library['connectionList']}
+            assert written['planFile'] in plan_by, (written['planFile'], list(plan_by))
+            assert sorted(connection_by) == sorted(one['file'] for one in written['connectionFileList']), list(connection_by)
             assert TOKEN not in json.dumps(setup), 'the setup shows a token'
-            assert ask('connection/add', {'side': 'source', 'path': '/x'}, check=False)['code'] != 0, 'the setup is not fixed'
+            setup = ask('plan/open', {'path': plan_by[written['planFile']]['path']})
+            for one in written['connectionFileList']:
+                for side in one['sideList']:
+                    setup = ask('connection/add', {'side': side, 'path': connection_by[one['file']]['path']})
+            assert [one['lack'] for one in setup['connectionList']] == [''] * 3, setup['connectionList']
+            assert not any(setup['environmentProblem'].values()), setup['environmentProblem']
+            assert TOKEN not in json.dumps(setup), 'the setup shows a token'
             print('     its setup: ' + ', '.join(f'{one["side"]} {one["name"]}' for one in setup['connectionList']) + f'; {len(setup["plan"]["chosen"]["actionList"])} actions, {setup["plan"]["chosen"]["errorCount"]} errors')
             state = ask('run/start')
             out_dir = state['outDir']
+            # under the output folder of the config file, in the folder of its plan, named by the time it started
+            assert os.path.realpath(os.path.dirname(out_dir)) == os.path.join(os.path.realpath(folder), written['folder']['output'], *plan_folder.split('/')), out_dir
+            assert re.fullmatch(r'\d{8}_\d{8}[+-]\d{2}(\d{2})?(_\d+)?', os.path.basename(out_dir)), out_dir
             while state.get('nextOrder'):
                 ask('run/action/start', {'order': state['nextOrder']})
                 state = ask('run/state')
@@ -144,12 +164,20 @@ def main() -> int:
         exec_id = bench.call('check/exec/create', {'plan': plan_id})['id']
         print('    ', bench.dmt('--project', bench.ws, 'check-exec', 'run', exec_id).strip().splitlines()[-1])
 
-        print('4  the folder prepared of the plan, and the tool started with it')
+        print('4  the folder prepared of the plan, and the tool started in it')
         seen = bench.call('check/run-folder/preview', {'plan': plan_id})
         assert not [one for one in seen['actionList'] if one['why']], [one for one in seen['actionList'] if one['why']]
-        written = bench.call('check/run-folder/write', {'plan': plan_id, 'path': work, 'folderName': 'config', 'description': 'run_folder_test.py'})
-        out_dir = bench.run_in_folder(written['path'])
-        assert os.path.dirname(out_dir) == written['path'], out_dir
+        written = bench.call('check/run-folder/write', {'plan': plan_id, 'path': work, 'folderName': 'tool', 'description': 'run_folder_test.py', 'outputFolder': '01.reference/all ways'})
+        # its config file is the text the tool writes when it prepares a folder itself
+        beside = os.path.join(work, 'made-by-the-tool')
+        shutil.rmtree(beside, ignore_errors=True)
+        folder = written['folder']
+        subprocess.run([args.chkexec, 'folder-new', beside, '--connection', folder['connection'], '--plan', folder['plan'], '--output', folder['output']], check=True, stdout=subprocess.DEVNULL)
+        with open(os.path.join(written['path'], 'config.yaml'), encoding='utf-8') as stream:
+            config_text = stream.read()
+        with open(os.path.join(beside, 'config.yaml'), encoding='utf-8') as stream:
+            assert stream.read().replace('description: ""', 'description: "run_folder_test.py"') == config_text, 'the config file of the app is not the one the tool writes'
+        out_dir = bench.run_in_folder(written['path'], written, '01.reference/all ways')
 
         print('5  every row held together')
         problem += compare(bench, exec_id, out_dir)
@@ -160,12 +188,17 @@ def main() -> int:
         bench.call('check/plan/update', {'id': plan_id, 'actionIdList': [], 'option': {'batchSize': 9}})
         action_id = bench.call('check/plan/get', {'id': plan_id})['actionList'][0]['id']
         bench.call('check/plan/action/remove', {'id': plan_id, 'action': action_id})
-        zipped = bench.call('check/run-folder/write', {'exec': exec_id, 'container': 'zip', 'path': os.path.join(work, 'handed-on.zip')})
-        beside = os.path.join(work, 'elsewhere')
-        shutil.rmtree(beside, ignore_errors=True)
+        zipped = bench.call('check/run-folder/write', {'exec': exec_id, 'container': 'zip', 'path': os.path.join(work, 'handed-on.zip'), 'folderName': 'handed on'})
+        elsewhere = os.path.join(work, 'elsewhere')
+        shutil.rmtree(elsewhere, ignore_errors=True)
         with zipfile.ZipFile(zipped['path']) as archive:
-            archive.extractall(beside)
-        problem += compare(bench, exec_id, bench.run_in_folder(os.path.join(beside, 'config')), 'from the execution: ')
+            archive.extractall(elsewhere)
+        plan_name = bench.call('check/plan/get', {'id': plan_id})['name']
+        problem += compare(bench, exec_id, bench.run_in_folder(os.path.join(elsewhere, 'handed on'), zipped, plan_name), 'from the execution: ')
+        # the plan of the execution added to the first folder under another name: listed beside the first, run the same
+        added = bench.call('check/run-folder/write', {'exec': exec_id, 'container': 'into', 'path': written['path'], 'planFileName': 'as the execution froze it'})
+        assert (added['fileList'], len(added['keptList'])) == ([f'{folder["plan"]}/as the execution froze it.yaml'], 3), added
+        problem += compare(bench, exec_id, bench.run_in_folder(written['path'], added, plan_name), 'added to the folder: ')
     finally:
         bench.stop()
         if not args.keep and not args.work:

@@ -37,7 +37,12 @@
         if (!app) return;
         // the language a person chose, else the default the config said last (frontend/src/i18n.js keeps both)
         var isJa = false;
-        try { var kept = localStorage.getItem('dmt.language') || localStorage.getItem('dmt.languageDefault'); isJa = kept === 'ja'; } catch (error) { isJa = false; }
+        // (system, or nothing kept yet: the language of the system; Japanese unless it is English)
+        try {
+          var kept = localStorage.getItem('dmt.language') || localStorage.getItem('dmt.languageDefault');
+          if (kept !== 'ja' && kept !== 'en') kept = /^en\b/i.test(navigator.language || '') ? 'en' : 'ja';
+          isJa = kept === 'ja';
+        } catch (error) { isJa = true; }
         var JA = { start: '起動中…', python: 'python を探しています…', backend: 'バックエンドを起動中…', error: '起動できませんでした' };
         if (isJa) status.textContent = JA.start;
         var show = function (state) { if (state && state.step !== 'ready') status.textContent = (isJa && JA[state.step]) || String(state.text).split('\n')[0]; };

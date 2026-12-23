@@ -646,7 +646,7 @@ export const dependSideOf = (one) => ((one.sideList ?? []).length === 1 ? one.si
 export const LOG_LEVEL_LIST = ['info', 'warning', 'error'];
 export const LOG_LEVEL_LABEL = { info: 'Info', warning: 'Warning', error: 'Error' };
 export const LOG_LEVEL_COLOR = { info: 'text.secondary', warning: 'warning.main', error: 'error.main' };
-const RUN_END_LABEL = { completed: 'every action done', paused: 'paused', stopped: 'paused', scope: 'paused', breakpoint: 'paused', failed: 'failed', interrupted: 'ended without saying so' };
+const RUN_END_LABEL = { completed: 'every check action done', paused: 'paused', stopped: 'paused', scope: 'paused', breakpoint: 'paused', failed: 'failed', interrupted: 'ended without saying so' };
 export const runEndLabel = (reason) => RUN_END_LABEL[reason] ?? (reason || 'going');
 // what an error is about, in a word or two
 export const ERROR_KIND_LABEL = { batch: 'A batch', prepare: 'Cutting the batches', connect: 'Asking the workers', worker: 'A worker', requeue: 'A batch given back', crash: 'A crash', run: 'The run', row: 'Rows not judged', step: 'A step',
@@ -806,9 +806,28 @@ export function tablePairListOf(plan) {
 }
 
 // the files a folder for the execution tool will hold, with what each is, for whoever confirms it: [{ file, kind: config |
-// plan | connection, side?, name?, url?, user?, secret? }], as check/run-folder/write names them
-export function runFolderFileListOf(sideList, throughBy) {
-  const connectionList = (sideList ?? []).flatMap((side) => (side.throughList.find((one) => throughKeyOf(one) === throughBy[side.side])?.connectionList ?? [])
-    .map((one, index) => ({ file: `connection/${side.side}-${index + 1}.yaml`, kind: 'connection', side: side.side, name: one.name, url: one.url, user: one.user, secret: one.secret })));
-  return [{ file: 'config.yaml', kind: 'config' }, { file: 'check-plan.zip', kind: 'plan' }, ...connectionList];
+// plan | connection, id?, sideList?, name?, url?, user?, secret?, fileName? }], as check/run-folder/write names them.
+// said: { folder: { connection, plan } (the folders they go into; none: of a folder there is, known by its config file
+// alone), planFileName, fileNameBy: { connection id: the name typed }, isConfig, isConnectionTaken }. A connection of
+// both sides is one file; the name of a file gets .yaml when it has no such ending
+export const runFolderFileNameOf = (name) => { const said = String(name ?? '').trim(); return /\.ya?ml$/i.test(said) ? said : `${said}.yaml`; };
+export function runFolderFileListOf(sideList, throughBy, said = {}) {
+  const { folder = null, planFileName = '', fileNameBy = {}, isConfig = true, isConnectionTaken = true } = said;
+  const inFolder = (key, name) => (folder?.[key] ? `${folder[key]}/${name}` : name);
+  const by = new Map();
+  for (const side of isConnectionTaken ? sideList ?? [] : []) {
+    for (const one of side.throughList.find((each) => throughKeyOf(each) === throughBy[side.side])?.connectionList ?? []) {
+      if (by.has(one.id)) by.get(one.id).sideList.push(side.side);
+      else by.set(one.id, { kind: 'connection', id: one.id, sideList: [side.side], name: one.name, url: one.url, user: one.user, secret: one.secret, fileName: runFolderFileNameOf(fileNameBy[one.id] || one.fileName || one.name || one.id) });
+    }
+  }
+  return [...(isConfig ? [{ file: 'config.yaml', kind: 'config' }] : []), { file: inFolder('plan', runFolderFileNameOf(planFileName)), kind: 'plan' },
+    ...[...by.values()].map((one) => ({ ...one, file: inFolder('connection', one.fileName) }))];
+}
+
+// why a name typed for a file cannot be one ('' when it can): what no file system takes
+export function runFolderFileNameWhy(name) {
+  const said = String(name ?? '').trim().replace(/\.ya?ml$/i, '');
+  if (!said) return 'empty';
+  return /[<>:"/\\|?*]/.test(said) || /[ .]$/.test(said) || said === '.' || said === '..' ? 'forbidden' : '';
 }

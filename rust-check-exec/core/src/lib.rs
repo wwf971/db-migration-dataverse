@@ -23,7 +23,10 @@
 //! engine            a run: actions one at a time, batches by workers, their rows merged
 //! examine, export   an output folder read and held against its plan; what it found as one file
 //! api               every capability by a name
-//! config            the config folder beside the executable: found at launch, a mode it puts the tool in
+//! config            the config file beside the executable: found at launch, the folders the tool works in
+//! library           what those folders hold: every YAML file read, a connection or a plan by what it says
+//! check_plan        a migration check plan as the app keeps it (a resource file), read as a plan file
+//! connection_new    a connection made in the tool: tried, written as a connection file
 //! demo              the demonstration: an example plan, databases simulated inside the tool (feature demo)
 //! ```
 
@@ -38,10 +41,13 @@ pub use dmt_pack as pack_lock;
 
 // its own
 pub mod api;
+pub mod check_plan;
 pub mod config;
+pub mod connection_new;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod engine;
 pub mod examine;
 pub mod export;
+pub mod library;
 pub mod output;

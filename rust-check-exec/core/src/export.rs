@@ -1,73 +1,68 @@
-//! What a run found, written as one file (doc/chk_impl_exec_tool.md#exported-as-one-file): the
-//! results of its actions merged, read from an output folder as it lies (examine.rs). Nothing is
-//! computed again: the results of the actions are the truth, and this is a copy of them for people.
+//! What a run found, written for people (doc/chk_impl_exec_tool.md#exported-for-people): the results of
+//! its actions, read from an output folder as it lies (examine.rs). Nothing is computed again: the results
+//! of the actions are the truth, and this is a copy of them.
 //!
 //! ```text
-//! xlsx   a workbook: Summary (the run, its plan, whether its results came from it), Actions (a row
-//!        an action, its counts), Differences (every row that is not the same, a line a column that
-//!        differs), Left out (the actions that did not run, what the plan was told)
+//! xlsx   combined   one workbook: Summary (the run, its plan, whether its results came from it; a row a
+//!                   check item of the run, its state and its counts), then a sheet a check item chosen:
+//!                   its rows that are not the same, side by side
+//!        separate   a workbook a check item chosen: the same summary of it alone, and its sheet
 //! json   one value: the run as examined, each action with its result and its rows that are not the same
 //! ```
+//!
+//! **Only what was run is exported**: a check item that is not done has no result. The sheets are those
+//! the migration check of the app writes (rust-common/check `sides_excel.rs`, `sides.rs`): the source at the
+//! left, the rows it found at the right, a cell that differs filled; a cell with nothing wrong says what it
+//! holds (as the run kept it) or ＝ (`same_cell`). **Where**: the file (the folder, of separate workbooks)
+//! said, else `export/` of the run under the time it is written, so nothing is asked and nothing replaced.
 
-use rust_xlsxwriter::{Color, Format, FormatAlign, Workbook, Worksheet, XlsxError};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::{Result, external, invalid};
 use crate::examine::folder_examine;
 use crate::output::{ROWS_NAME, file_write, rows_index_build, rows_page, time_now};
 use crate::value::{list_at, text_at, text_of};
+use dmt_check::sides_excel::{SameCell, SheetData, Summary, SummaryCell, sheet_name_list, workbook_build};
 
 pub const EXPORT_FORMAT: &str = "dmt.check-exec-export/1";
-/// a sheet of Excel holds 1 048 576 rows: the differences are cut before
-const SHEET_ROW_MAX: u32 = 1_000_000;
+/// the folder of a run its exports are written into, when no place is said
+pub const EXPORT_DIR: &str = "export";
 /// the rows of one action a json export carries, unless more are asked for
 const JSON_ROW_MAX_DEFAULT: usize = 100_000;
 const PAGE: usize = 5000;
+/// the outcomes of the rows a sheet holds: those that are not the same, what differs first
+const OUTCOME_LIST: [&str; 4] = ["different", "missing", "ambiguous", "failed"];
 
-/// the words of the workbook, in the language it is written in
-/// the kind of a difference, as the pages say it whichever way its column is compared (app/frontend/src/shared/diff-why.js):
-/// what was said of a column compared through steps, else by the values kept
-fn diff_why(diff: &Value) -> &'static str {
-    let is_nothing = |value: &Value| value.is_null() || value.as_str() == Some("");
-    match (text_at(diff, "why"), text_at(diff, "as")) {
-        ("source-unread", "time") => return "The source value is not a date or time",
-        ("source-unread", "boolean") => return "The source value is not a yes or no",
-        ("source-unread", _) => return "The source value is not a number",
-        ("target-unread", "time") => return "The target value is not a date or time",
-        ("target-unread", "boolean") => return "The target value is not a yes or no",
-        ("target-unread", _) => return "The target value is not a number",
-        ("source-empty", _) => return "Empty in the source",
-        ("target-empty", _) => return "Empty in the target",
-        ("not-contains", _) => return "The source does not contain the target",
-        ("not-contained", _) => return "The target does not contain the source",
-        _ => {}
-    }
-    let part = text_at(diff, "part");
-    if part == "expression" {
-        return "Its conditions do not hold";
-    }
-    if part == "name" {
-        return "The names differ";
-    }
-    let came = |key: &str, raw: &str| if part == "record" { is_nothing(&diff[raw]) } else { is_nothing(diff.get(key).unwrap_or(&diff[raw])) };
-    match (came("expected", "source"), came("actual", "target")) {
-        (true, false) => "Empty in the source",
-        (false, true) => "Empty in the target",
-        _ if part == "record" => "The records referred to differ",
-        _ => "The values differ",
-    }
+/// What an export is asked with
+pub struct ExportAsked {
+    /// xlsx | json
+    pub format: String,
+    /// of a workbook: one each check item, instead of one of them all
+    pub is_separate: bool,
+    /// the check items exported, by their places in the run (none said: every one that is done)
+    pub order_list: Option<Vec<usize>>,
+    pub language: String,
+    pub same_cell: SameCell,
+    /// where: the file (of separate workbooks, the folder); none: export/ of the run, under the time it is written
+    pub path: Option<PathBuf>,
+    /// of json: the most rows of an action it carries
+    pub row_max: Option<usize>,
+    /// of separate workbooks: what the name of each begins with, before the place and the name of its check item
+    pub name_prefix: String,
 }
 
+/// the words of the workbook, in the language it is written in
 fn word<'a>(language: &str, english: &'a str) -> &'a str {
     if language != "ja" {
         return english;
     }
     match english {
         "Summary" => "概要",
-        "Actions" => "アクション",
-        "Differences" => "差異",
-        "Left out" => "対象外",
+        "Check item" => "検証項目",
+        "Sheet" => "シート",
+        "left out" => "対象外",
+        "not run" => "未実行",
         "Migration check execution: result" => "移行検証実行 結果",
         "Plan" => "検証計画",
         "Version" => "版",
@@ -89,10 +84,10 @@ fn word<'a>(language: &str, english: &'a str) -> &'a str {
         "complete" => "完了",
         "not complete" => "未完了",
         "Result" => "結果",
+        "Check items done" => "完了した検証項目",
+        "Check items clean" => "問題なしの検証項目",
         "clean" => "問題なし",
         "with differences" => "差分あり",
-        "Actions done" => "完了したアクション",
-        "Actions clean" => "問題なしのアクション",
         "Where the results came from" => "結果の由来",
         "every result came from this plan" => "すべての結果がこの計画から作られています",
         "some results did not come from this plan: see below" => "この計画から作られていない結果があります（下記参照）",
@@ -101,12 +96,9 @@ fn word<'a>(language: &str, english: &'a str) -> &'a str {
         "Kind" => "種類",
         "Count comparison" => "件数比較",
         "Data comparison" => "データ比較",
-        "Action" => "アクション",
         "Source table" => "移行元テーブル",
         "Target table" => "移行先テーブル",
         "Rows read" => "読み取り件数",
-        "Left out by the source conditions" => "移行元の条件で対象外",
-        "Left out by the target conditions" => "移行先の条件で対象外",
         "Checked" => "検証件数",
         "Same" => "一致",
         "Different" => "不一致",
@@ -117,141 +109,19 @@ fn word<'a>(language: &str, english: &'a str) -> &'a str {
         "Rows of the target" => "移行先の件数",
         "Started" => "開始",
         "Ended" => "終了",
-        "Batches" => "バッチ数",
-        "Folder" => "フォルダー",
         "Note" => "備考",
         "done" => "完了",
         "failed" => "失敗",
         "stopped" => "中断",
         "pending" => "未実行",
         "running" => "実行中",
-        "Source row id" => "移行元の行 ID",
-        "Outcome" => "判定",
-        "Target row id" => "移行先の行 ID",
-        "Column" => "列",
-        "Column name" => "列の表示名",
-        "Part" => "比較対象",
-        "Source value" => "移行元の値",
-        "Expected" => "期待値",
-        "Target value" => "移行先の値",
-        "Actual" => "比較した値",
-        "Reason" => "理由",
-        "Key" => "キー",
         "different" => "不一致",
         "missing" => "欠落",
         "ambiguous" => "複数該当",
         "not judged" => "判定不可",
-        "The differences are cut here: a sheet holds no more rows. Every row is in rows.jsonl of each action." => "差異はここで打ち切りました（シートの行数上限）。全件は各アクションの rows.jsonl にあります。",
-        "Why" => "理由",
         "switched off in the plan" => "計画で無効化",
-        "Level" => "レベル",
-        "Where" => "箇所",
-        "Message" => "内容",
-        "Actions left out of the run" => "実行の対象外としたアクション",
         "What the plan was told" => "計画についての指摘",
-        "name" => "名前",
-        "record" => "レコード",
-        "expression" => "条件式",
-        "The values differ" => "値が異なる",
-        "Empty in the source" => "移行元が空",
-        "Empty in the target" => "移行先が空",
-        "The source does not contain the target" => "移行元が移行先を含まない",
-        "The target does not contain the source" => "移行先が移行元を含まない",
-        "The names differ" => "名前が異なる",
-        "The records referred to differ" => "参照先レコードが異なる",
-        "Its conditions do not hold" => "条件が成立しない",
-        "The source value is not a number" => "移行元の値が数値ではない",
-        "The source value is not a date or time" => "移行元の値が日時ではない",
-        "The source value is not a yes or no" => "移行元の値がはい／いいえではない",
-        "The target value is not a number" => "移行先の値が数値ではない",
-        "The target value is not a date or time" => "移行先の値が日時ではない",
-        "The target value is not a yes or no" => "移行先の値がはい／いいえではない",
         other => other,
-    }
-}
-
-struct Sheet<'a> {
-    sheet: &'a mut Worksheet,
-    row: u32,
-    head: Format,
-    cell: Format,
-    title: Format,
-    label: Format,
-}
-
-fn xlsx_error(error: XlsxError) -> crate::error::Error {
-    external(format!("the workbook could not be written: {error}"))
-}
-
-/// a value as a cell holds it: a text, cut where a cell of Excel ends
-fn cell_text(value: &Value) -> String {
-    let text = match value {
-        Value::Null => String::new(),
-        Value::String(text) => text.clone(),
-        Value::Bool(flag) => flag.to_string(),
-        Value::Number(_) => text_of(value),
-        other => other.to_string(),
-    };
-    if text.chars().count() > 32000 { format!("{}…", text.chars().take(32000).collect::<String>()) } else { text }
-}
-
-impl<'a> Sheet<'a> {
-    fn new(sheet: &'a mut Worksheet, font: &str) -> Sheet<'a> {
-        let base = Format::new().set_font_name(font).set_font_size(11);
-        Sheet {
-            sheet,
-            row: 0,
-            head: base.clone().set_bold().set_background_color(Color::RGB(0xE7EEF7)).set_align(FormatAlign::Top).set_text_wrap(),
-            cell: base.clone().set_align(FormatAlign::Top),
-            title: base.clone().set_bold().set_font_size(14),
-            label: base.set_bold().set_align(FormatAlign::Top),
-        }
-    }
-
-    fn widths(&mut self, width_list: &[f64]) -> Result<()> {
-        for (column, width) in width_list.iter().enumerate() {
-            self.sheet.set_column_width(column as u16, *width).map_err(xlsx_error)?;
-        }
-        Ok(())
-    }
-
-    fn title(&mut self, text: &str) -> Result<()> {
-        self.sheet.write_string_with_format(self.row, 0, text, &self.title).map_err(xlsx_error)?;
-        self.row += 2;
-        Ok(())
-    }
-
-    fn head(&mut self, text_list: &[&str]) -> Result<()> {
-        for (column, text) in text_list.iter().enumerate() {
-            self.sheet.write_string_with_format(self.row, column as u16, *text, &self.head).map_err(xlsx_error)?;
-        }
-        self.row += 1;
-        Ok(())
-    }
-
-    /// a row of cells: a number as a number, anything else as a text (never a formula)
-    fn line(&mut self, value_list: &[Value]) -> Result<()> {
-        for (column, value) in value_list.iter().enumerate() {
-            match value {
-                Value::Null => {}
-                Value::Number(number) if number.is_u64() || number.is_i64() => {
-                    self.sheet.write_number_with_format(self.row, column as u16, number.as_f64().unwrap_or(0.0), &self.cell).map_err(xlsx_error)?;
-                }
-                other => {
-                    self.sheet.write_string_with_format(self.row, column as u16, cell_text(other), &self.cell).map_err(xlsx_error)?;
-                }
-            }
-        }
-        self.row += 1;
-        Ok(())
-    }
-
-    fn pair(&mut self, label: &str, value: impl Into<Value>) -> Result<()> {
-        self.sheet.write_string_with_format(self.row, 0, label, &self.label).map_err(xlsx_error)?;
-        let value: Value = value.into();
-        self.sheet.write_string_with_format(self.row, 1, cell_text(&value), &self.cell).map_err(xlsx_error)?;
-        self.row += 1;
-        Ok(())
     }
 }
 
@@ -259,23 +129,52 @@ fn kind_label<'a>(language: &str, kind: &str) -> &'a str {
     word(language, if kind == crate::format::CHECK_ROW_COUNT { "Count comparison" } else { "Data comparison" })
 }
 
-fn outcome_label<'a>(language: &str, outcome: &'a str) -> &'a str {
-    word(language, if outcome == "failed" { "not judged" } else { outcome })
-}
-
 fn connection_text(side: &Value) -> String {
     list_at(side, "connectionList").iter().map(|one| format!("{} ({}{})", text_at(one, "name"), text_at(one, "url"), if text_at(one, "user").is_empty() { String::new() } else { format!(", {}", text_at(one, "user")) })).collect::<Vec<_>>().join("; ")
 }
 
-/// what a run found written as one file. format: xlsx | json; language: en | ja (of a workbook).
-/// Answers { path, format, rowCount (the rows that are not the same it carries), isCut }
-pub fn export(out_dir: &Path, format: &str, path: &Path, language: &str, row_max: Option<usize>) -> Result<Value> {
-    let view = folder_examine(out_dir)?;
-    match format {
-        "xlsx" => export_xlsx(out_dir, &view, path, language),
-        "json" => export_json(out_dir, &view, path, row_max.unwrap_or(JSON_ROW_MAX_DEFAULT)),
-        other => Err(invalid(format!("a run is exported as xlsx or json, not as {other}"))),
+/// a number of a result as a cell of the summary: nothing where it says none
+fn number_cell(value: &Value) -> SummaryCell {
+    match value.as_f64() {
+        Some(number) => SummaryCell::Number(number),
+        None => SummaryCell::Text(String::new()),
     }
+}
+
+/// What a run found, written. Answers { format, mode, dir, fileList: [{ path, name, order?, rowCount,
+/// isCut, size }], rowCount (the lines of rows that are not the same), isCut, isDefaultPlace }
+pub fn export(out_dir: &Path, asked: &ExportAsked) -> Result<Value> {
+    let view = folder_examine(out_dir)?;
+    // the time it is written, as the folder of a run is named: files of one run sort by when they were made
+    let stamp = crate::config::run_folder_name(&chrono::Local::now());
+    let default_dir = out_dir.join(EXPORT_DIR);
+    let file_list = match asked.format.as_str() {
+        "xlsx" => export_xlsx(out_dir, &view, asked, &default_dir, &stamp)?,
+        "json" => {
+            let path = asked.path.clone().unwrap_or_else(|| default_dir.join(format!("{stamp}.json")));
+            vec![export_json(out_dir, &view, &path, asked.row_max.unwrap_or(JSON_ROW_MAX_DEFAULT))?]
+        }
+        other => return Err(invalid(format!("a run is exported as xlsx or json, not as {other}"))),
+    };
+    let dir = file_list.first().and_then(|one| Path::new(text_at(one, "path")).parent().map(|dir| dir.to_string_lossy().to_string())).unwrap_or_default();
+    Ok(json!({
+        "format": asked.format, "mode": if asked.format == "xlsx" && asked.is_separate { "separate" } else { "combined" },
+        "dir": dir,
+        "rowCount": file_list.iter().filter_map(|one| one["rowCount"].as_u64()).sum::<u64>(),
+        "isCut": file_list.iter().any(|one| one["isCut"] == json!(true)),
+        "isDefaultPlace": asked.path.is_none(),
+        "fileList": file_list,
+    }))
+}
+
+/// The workbook of one check item, written as the item ends (the engine: doc/chk_impl_exec_tool.md#written-as-a-check-item-ends):
+/// its summary and its rows that are not the same, into dir under the time it is written
+/// (`{time}_{NN}_{name}.xlsx`), so no workbook replaces another. Answers the file written
+pub fn export_item(out_dir: &Path, order: usize, dir: &Path, language: &str, same_cell: SameCell) -> Result<Value> {
+    let stamp = crate::config::run_folder_name(&chrono::Local::now());
+    let asked = ExportAsked { format: "xlsx".into(), is_separate: true, order_list: Some(vec![order]), language: language.to_string(), same_cell, path: Some(dir.to_path_buf()), row_max: None, name_prefix: format!("{stamp}_") };
+    let written = export(out_dir, &asked)?;
+    list_at(&written, "fileList").first().cloned().ok_or_else(|| external("no workbook was written"))
 }
 
 /// the rows of an action that are not the same, a page at a time, handed to take; false: no more wanted
@@ -303,200 +202,229 @@ fn rows_each(out_dir: &Path, action: &Value, take: &mut dyn FnMut(&Value) -> Res
     }
 }
 
-fn export_xlsx(out_dir: &Path, view: &Value, path: &Path, language: &str) -> Result<Value> {
-    let w = |english: &'static str| word(language, english);
-    let font = if language == "ja" { "Yu Gothic UI" } else { "Calibri" };
-    let mut workbook = Workbook::new();
-    let plan = &view["plan"];
-    let integrity = &view["integrity"];
-
-    // ----- Summary
-    {
-        let mut sheet = Sheet::new(workbook.add_worksheet(), font);
-        sheet.sheet.set_name(w("Summary")).map_err(xlsx_error)?;
-        sheet.widths(&[30.0, 90.0])?;
-        sheet.title(w("Migration check execution: result"))?;
-        sheet.pair(w("Plan"), text_at(plan, "name"))?;
-        if !plan["version"].is_null() {
-            sheet.pair(w("Version"), format!("{} / {}", text_of(&plan["version"]), text_of(&plan["versionCount"])))?;
-            sheet.pair(w("Alias"), text_at(plan, "alias"))?;
-        }
-        sheet.pair(w("Hash of the plan"), text_at(plan, "hash"))?;
-        sheet.pair(w("Plan file"), text_at(&plan["file"], "name"))?;
-        // a locked pack: when it was locked and its hash; changed since, how (doc/dmt_impl_pack.md#the-check)
-        let lock = &plan["file"]["integrity"];
-        if lock["isLocked"] == json!(true) {
-            sheet.pair(w("Locked"), text_at(lock, "lockTime"))?;
-            sheet.pair(w("Hash of the pack"), text_at(lock, "packHash"))?;
-            if lock["isIntact"] != json!(true) {
-                sheet.pair(w("Changed since it was locked"), list_at(lock, "problemList").iter().map(text_of).collect::<Vec<_>>().join("; "))?;
-            }
-        }
-        sheet.pair(w("Run"), text_at(view, "runId"))?;
-        sheet.pair(w("Made"), text_at(view, "timeCreated"))?;
-        sheet.pair(w("Made by"), format!("{} @ {}", text_at(&view["by"], "user"), text_at(&view["by"], "host")))?;
-        sheet.pair(w("Tool"), format!("{} {}", text_at(&view["tool"], "name"), text_at(&view["tool"], "version")))?;
-        sheet.pair(w("Output folder"), text_at(view, "outDir"))?;
-        for (side, label) in [("source", "Source"), ("target", "Target")] {
-            sheet.pair(w(label), text_at(&view["side"][side], "name"))?;
-            sheet.pair(&format!("{} · {}", w(label), w("Connection")), connection_text(&view["side"][side]))?;
-        }
-        sheet.row += 1;
-        let is_complete = view["isComplete"] == json!(true);
-        sheet.pair(w("State"), w(if is_complete { "complete" } else { "not complete" }))?;
-        if is_complete {
-            sheet.pair(w("Result"), w(if view["isClean"] == json!(true) { "clean" } else { "with differences" }))?;
-        }
-        sheet.pair(w("Actions done"), format!("{} / {}", text_of(&view["actionDoneCount"]), text_of(&view["actionCount"])))?;
-        sheet.pair(w("Actions clean"), text_of(&view["actionCleanCount"]))?;
-        for (key, label) in [("read", "Rows read"), ("checked", "Checked"), ("same", "Same"), ("different", "Different"), ("missing", "Missing"), ("ambiguous", "Ambiguous"), ("failed", "Not judged")] {
-            sheet.pair(w(label), text_of(&view["count"][key]))?;
-        }
-        sheet.row += 1;
-        sheet.pair(w("Where the results came from"), w(if integrity["isSound"] == json!(true) { "every result came from this plan" } else { "some results did not come from this plan: see below" }))?;
-        for check in list_at(integrity, "checkList").iter().filter(|check| text_at(check, "level") != "ok") {
-            sheet.pair(&format!("  {}", text_at(check, "where")), text_at(check, "message"))?;
-        }
-        sheet.pair(w("Exported"), time_now())?;
-    }
-
-    // ----- Actions
-    {
-        let mut sheet = Sheet::new(workbook.add_worksheet(), font);
-        sheet.sheet.set_name(w("Actions")).map_err(xlsx_error)?;
-        sheet.widths(&[6.0, 14.0, 36.0, 28.0, 28.0, 10.0, 14.0, 12.0, 12.0, 12.0, 12.0, 10.0, 10.0, 10.0, 10.0, 10.0, 14.0, 14.0, 10.0, 28.0, 28.0, 44.0, 44.0])?;
-        sheet.head(&[
-            w("No."), w("Kind"), w("Action"), w("Source table"), w("Target table"), w("State"), w("Result"), w("Rows read"), w("Left out by the source conditions"), w("Left out by the target conditions"), w("Checked"), w("Same"),
-            w("Different"), w("Missing"), w("Ambiguous"), w("Not judged"), w("Rows of the source"), w("Rows of the target"), w("Batches"), w("Started"), w("Ended"), w("Folder"), w("Note"),
-        ])?;
-        sheet.sheet.set_freeze_panes(1, 3).map_err(xlsx_error)?;
-        for action in list_at(view, "actionList") {
-            let count = &action["count"];
-            let of_tables = &action["countOfTables"];
-            let is_count = of_tables.is_object();
-            let number = |value: &Value| if value.is_null() { Value::Null } else { value.clone() };
-            let result = match action["isClean"].as_bool() {
-                Some(true) => w("clean"),
-                Some(false) => w("with differences"),
-                None => "",
-            };
-            let note = if text_at(action, "error").is_empty() { list_at(action, "noteList").iter().map(text_of).collect::<Vec<_>>().join(" / ") } else { text_at(action, "error").to_string() };
-            sheet.line(&[
-                number(&action["order"]),
-                json!(kind_label(language, text_at(action, "kind"))),
-                json!(text_at(action, "name")),
-                json!(format!("{} ({})", text_at(action, "sourceTableName"), text_at(action, "sourceTable"))),
-                json!(format!("{} ({})", text_at(action, "targetTableName"), text_at(action, "targetTable"))),
-                json!(word(language, text_at(action, "state"))),
-                json!(result),
-                if is_count { Value::Null } else { number(&count["read"]) },
-                if is_count { Value::Null } else { number(&count["filtered"]) },
-                if is_count { Value::Null } else { number(&count["filteredTarget"]) },
-                if is_count { Value::Null } else { number(&count["checked"]) },
-                if is_count { Value::Null } else { number(&count["same"]) },
-                if is_count { Value::Null } else { number(&count["different"]) },
-                if is_count { Value::Null } else { number(&count["missing"]) },
-                if is_count { Value::Null } else { number(&count["ambiguous"]) },
-                if is_count { Value::Null } else { number(&count["failed"]) },
-                number(&of_tables["sourceCount"]),
-                number(&of_tables["targetCount"]),
-                json!(list_at(action, "batchList").len()),
-                json!(text_at(action, "timeStart")),
-                json!(text_at(action, "timeEnd")),
-                json!(text_at(action, "folder")),
-                json!(note),
-            ])?;
-        }
-    }
-
-    // ----- Differences
-    let mut row_count = 0u64;
-    let mut is_cut = false;
-    {
-        let mut sheet = Sheet::new(workbook.add_worksheet(), font);
-        sheet.sheet.set_name(w("Differences")).map_err(xlsx_error)?;
-        sheet.widths(&[6.0, 32.0, 38.0, 12.0, 38.0, 24.0, 20.0, 12.0, 30.0, 30.0, 30.0, 30.0, 50.0, 30.0])?;
-        sheet.head(&[w("No."), w("Action"), w("Source row id"), w("Outcome"), w("Target row id"), w("Column"), w("Column name"), w("Part"), w("Source value"), w("Expected"), w("Target value"), w("Actual"), w("Reason"), w("Key")])?;
-        sheet.sheet.set_freeze_panes(1, 0).map_err(xlsx_error)?;
-        'actions: for action in list_at(view, "actionList") {
-            let mut problem: Option<crate::error::Error> = None;
-            // the display name of a column, as the plan describes its table: of the target column, else of the source one
-            let rule_list = list_at(&action["spec"], "columnList");
-            let column_name = |logical: &str| -> String {
-                let rule = rule_list.iter().find(|one| text_at(one, "target") == logical).map(|one| text_at(one, "targetName"))
-                    .or_else(|| rule_list.iter().find(|one| text_at(one, "source") == logical).map(|one| text_at(one, "sourceName")));
-                rule.filter(|name| !name.is_empty() && *name != logical).unwrap_or("").to_string()
-            };
-            rows_each(out_dir, action, &mut |row| {
-                let head = [action["order"].clone(), json!(text_at(action, "name")), row["id"].clone(), json!(outcome_label(language, text_at(row, "outcome"))), row["targetId"].clone()];
-                let diff_list = list_at(row, "diff");
-                // a row that differs: a line a column that differs; any other: one line
-                let line_list: Vec<Vec<Value>> = if diff_list.is_empty() {
-                    let column_list: Vec<String> = if row["column"].is_null() { list_at(row, "columnList").iter().map(text_of).collect() } else { vec![text_of(&row["column"])] };
-                    let name = column_list.iter().map(|one| column_name(one)).filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ");
-                    vec![vec![json!(column_list.join(", ")), if name.is_empty() { Value::Null } else { json!(name) }, Value::Null, row["value"].clone(), Value::Null, Value::Null, Value::Null, row["reason"].clone(), row["key"].clone()]]
-                } else {
-                    diff_list
-                        .iter()
-                        .map(|diff| {
-                            let part = text_at(diff, "part");
-                            let name = column_name(text_at(diff, "column"));
-                            vec![diff["column"].clone(), if name.is_empty() { Value::Null } else { json!(name) }, if part.is_empty() { Value::Null } else { json!(word(language, part)) }, diff["source"].clone(), diff["expected"].clone(), diff["target"].clone(), diff["actual"].clone(), json!(word(language, diff_why(diff))), Value::Null]
-                        })
-                        .collect()
-                };
-                for line in line_list {
-                    if sheet.row >= SHEET_ROW_MAX {
-                        return Ok(false);
+/// the check items exported, in the order of the run: those asked for (each done, else refused), else
+/// every one that is done
+fn action_chosen<'a>(view: &'a Value, order_list: Option<&Vec<usize>>) -> Result<Vec<&'a Value>> {
+    let action_list = list_at(view, "actionList");
+    let order_of = |action: &Value| action["order"].as_u64().unwrap_or(0) as usize;
+    let chosen: Vec<&Value> = match order_list {
+        None => action_list.iter().filter(|action| text_at(action, "state") == "done").collect(),
+        Some(order_list) => {
+            for order in order_list {
+                match action_list.iter().find(|action| order_of(action) == *order) {
+                    None => return Err(invalid(format!("the run has no action {order}"))),
+                    Some(action) if text_at(action, "state") != "done" => {
+                        return Err(invalid(format!("the action {order} ({}) is not done: only what was run is exported", text_at(action, "name"))));
                     }
-                    let mut value_list: Vec<Value> = head.to_vec();
-                    // a value is written as the text a person reads: a number of a database is not a count
-                    value_list.extend(line.into_iter().map(|value| if value.is_null() { Value::Null } else { json!(cell_text(&value)) }));
-                    value_list[0] = head[0].clone();
-                    if let Err(error) = sheet.line(&value_list) {
-                        problem = Some(error);
-                        return Ok(false);
-                    }
+                    Some(_) => {}
                 }
-                row_count += 1;
-                Ok(true)
-            })?;
-            if let Some(error) = problem {
-                return Err(error);
             }
-            if sheet.row >= SHEET_ROW_MAX {
-                is_cut = true;
-                let note = w("The differences are cut here: a sheet holds no more rows. Every row is in rows.jsonl of each action.");
-                sheet.line(&[Value::Null, json!(note)])?;
-                break 'actions;
-            }
+            action_list.iter().filter(|action| order_list.contains(&order_of(action))).collect()
         }
+    };
+    if chosen.is_empty() {
+        return Err(invalid("no action of the run is done yet: there is nothing to export"));
     }
+    Ok(chosen)
+}
 
-    // ----- Left out
-    {
-        let mut sheet = Sheet::new(workbook.add_worksheet(), font);
-        sheet.sheet.set_name(w("Left out")).map_err(xlsx_error)?;
-        sheet.widths(&[14.0, 44.0, 90.0])?;
-        sheet.title(w("Actions left out of the run"))?;
-        sheet.head(&[w("Kind"), w("Action"), w("Why")])?;
-        for one in list_at(view, "leftOutList") {
-            sheet.line(&[json!(kind_label(language, text_at(one, "kind"))), json!(text_at(one, "name")), json!(word(language, text_at(one, "why")))])?;
-        }
-        sheet.row += 1;
-        sheet.title(w("What the plan was told"))?;
-        sheet.head(&[w("Level"), w("Where"), w("Message")])?;
-        for one in list_at(view, "problemList") {
-            sheet.line(&[json!(text_at(one, "level")), json!(text_at(one, "where")), json!(text_at(one, "message"))])?;
-        }
+/// the rows of an action that are not the same, side by side: its sheet (none of a count comparison,
+/// which has no rows)
+fn sheet_of(out_dir: &Path, action: &Value) -> Result<Option<SheetData>> {
+    if text_at(action, "kind") == crate::format::CHECK_ROW_COUNT {
+        return Ok(None);
     }
+    let mut row_list: Vec<Value> = Vec::new();
+    rows_each(out_dir, action, &mut |row| {
+        row_list.push(row.clone());
+        Ok(true)
+    })?;
+    // the action as its result says it: its tables, how its rows are found, its columns compared
+    let result = crate::output::yaml_file_read(&out_dir.join(text_at(action, "folder")).join(crate::output::RESULT_NAME))?;
+    let shape = dmt_check::sides::shape_of_spec(result.get("action").unwrap_or(&Value::Null));
+    Ok(Some(SheetData {
+        name: text_at(action, "name").to_string(),
+        source_table: text_at(action, "sourceTable").to_string(),
+        target_table: text_at(action, "targetTable").to_string(),
+        outcomes: OUTCOME_LIST.iter().map(|one| one.to_string()).collect(),
+        sides: dmt_check::sides::side_by_side(&shape, &row_list),
+    }))
+}
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| external(format!("the folder {} could not be made: {error}", parent.display())))?;
+/// the facts of a run, a line each: its plan, who made it and where, its two databases, where it stands
+fn fact_list(view: &Value, language: &str) -> Vec<(String, String)> {
+    let w = |english: &'static str| word(language, english).to_string();
+    let plan = &view["plan"];
+    let mut out: Vec<(String, String)> = vec![(w("Plan"), text_at(plan, "name").to_string())];
+    if !plan["version"].is_null() {
+        out.push((w("Version"), format!("{} / {}", text_of(&plan["version"]), text_of(&plan["versionCount"]))));
+        if !text_at(plan, "alias").is_empty() {
+            out.push((w("Alias"), text_at(plan, "alias").to_string()));
+        }
     }
-    let bytes = workbook.save_to_buffer().map_err(xlsx_error)?;
-    file_write(path, &bytes)?;
-    Ok(json!({ "path": path.to_string_lossy(), "format": "xlsx", "rowCount": row_count, "isCut": is_cut, "size": bytes.len() }))
+    out.push((w("Hash of the plan"), text_at(plan, "hash").to_string()));
+    out.push((w("Plan file"), text_at(&plan["file"], "name").to_string()));
+    // a locked pack: when it was locked and its hash; changed since, how (doc/dmt_impl_pack.md#the-check)
+    let lock = &plan["file"]["integrity"];
+    if lock["isLocked"] == json!(true) {
+        out.push((w("Locked"), text_at(lock, "lockTime").to_string()));
+        out.push((w("Hash of the pack"), text_at(lock, "packHash").to_string()));
+        if lock["isIntact"] != json!(true) {
+            out.push((w("Changed since it was locked"), list_at(lock, "problemList").iter().map(text_of).collect::<Vec<_>>().join("; ")));
+        }
+    }
+    out.push((w("Run"), text_at(view, "runId").to_string()));
+    out.push((w("Made"), text_at(view, "timeCreated").to_string()));
+    out.push((w("Made by"), format!("{} @ {}", text_at(&view["by"], "user"), text_at(&view["by"], "host"))));
+    out.push((w("Tool"), format!("{} {}", text_at(&view["tool"], "name"), text_at(&view["tool"], "version"))));
+    out.push((w("Output folder"), text_at(view, "outDir").to_string()));
+    for (side, label) in [("source", "Source"), ("target", "Target")] {
+        out.push((w(label), format!("{} · {}", text_at(&view["side"][side], "name"), connection_text(&view["side"][side]))));
+    }
+    let is_complete = view["isComplete"] == json!(true);
+    out.push((w("State"), w(if is_complete { "complete" } else { "not complete" })));
+    if is_complete {
+        out.push((w("Result"), w(if view["isClean"] == json!(true) { "clean" } else { "with differences" })));
+    }
+    out.push((w("Check items done"), format!("{} / {}", text_of(&view["actionDoneCount"]), text_of(&view["actionCount"]))));
+    out.push((w("Check items clean"), text_of(&view["actionCleanCount"])));
+    let integrity = &view["integrity"];
+    out.push((w("Where the results came from"), w(if integrity["isSound"] == json!(true) { "every result came from this plan" } else { "some results did not come from this plan: see below" })));
+    for check in list_at(integrity, "checkList").iter().filter(|check| text_at(check, "level") != "ok") {
+        out.push((format!("  {}", text_at(check, "where")), text_at(check, "message").to_string()));
+    }
+    for one in list_at(view, "problemList") {
+        out.push((w("What the plan was told"), format!("{} · {}: {}", text_at(one, "level"), text_at(one, "where"), text_at(one, "message"))));
+    }
+    out.push((w("Exported"), time_now()));
+    out
+}
+
+const SUMMARY_HEAD_LIST: [&str; 20] = [
+    "No.", "Check item", "Kind", "State", "Result", "Sheet", "Source table", "Target table", "Rows read", "Checked", "Same", "Different", "Missing", "Ambiguous", "Not judged",
+    "Rows of the source", "Rows of the target", "Started", "Ended", "Note",
+];
+const SUMMARY_WIDTH_LIST: [f64; 20] = [6.0, 34.0, 14.0, 10.0, 14.0, 26.0, 26.0, 26.0, 11.0, 11.0, 10.0, 10.0, 10.0, 10.0, 10.0, 14.0, 14.0, 26.0, 26.0, 44.0];
+
+/// a check item of the run as a row of the summary; sheet: the name of its sheet in this workbook
+fn summary_row(action: &Value, sheet: Option<&str>, language: &str) -> Vec<SummaryCell> {
+    let text = |said: &str| SummaryCell::Text(said.to_string());
+    let count = &action["count"];
+    let of_tables = &action["countOfTables"];
+    // a count comparison has no rows; a check item not run yet has counted nothing: both say none, never 0
+    let is_count = text_at(action, "kind") == crate::format::CHECK_ROW_COUNT;
+    let is_run = text_at(action, "state") != "pending";
+    let counted = |key: &str| if is_count || !is_run { SummaryCell::Text(String::new()) } else { number_cell(&count[key]) };
+    let result = match action["isClean"].as_bool() {
+        Some(true) => word(language, "clean"),
+        Some(false) => word(language, "with differences"),
+        None => "",
+    };
+    let note = if text_at(action, "error").is_empty() { list_at(action, "noteList").iter().map(text_of).collect::<Vec<_>>().join(" / ") } else { text_at(action, "error").to_string() };
+    vec![
+        number_cell(&action["order"]),
+        text(text_at(action, "name")),
+        text(kind_label(language, text_at(action, "kind"))),
+        text(word(language, text_at(action, "state"))),
+        text(result),
+        match sheet {
+            Some(name) => SummaryCell::Link(name.to_string()),
+            None => SummaryCell::Text(String::new()),
+        },
+        text(&format!("{} ({})", text_at(action, "sourceTableName"), text_at(action, "sourceTable"))),
+        text(&format!("{} ({})", text_at(action, "targetTableName"), text_at(action, "targetTable"))),
+        counted("read"),
+        counted("checked"),
+        counted("same"),
+        counted("different"),
+        counted("missing"),
+        counted("ambiguous"),
+        counted("failed"),
+        number_cell(&of_tables["sourceCount"]),
+        number_cell(&of_tables["targetCount"]),
+        text(text_at(action, "timeStart")),
+        text(text_at(action, "timeEnd")),
+        text(&note),
+    ]
+}
+
+/// an action left out of the run as a row of the summary: what it is, and why
+fn summary_row_left_out(one: &Value, language: &str) -> Vec<SummaryCell> {
+    let mut row: Vec<SummaryCell> = SUMMARY_HEAD_LIST.iter().map(|_| SummaryCell::Text(String::new())).collect();
+    row[1] = SummaryCell::Text(text_at(one, "name").to_string());
+    row[2] = SummaryCell::Text(kind_label(language, text_at(one, "kind")).to_string());
+    row[3] = SummaryCell::Text(word(language, "left out").to_string());
+    row[19] = SummaryCell::Text(word(language, text_at(one, "why")).to_string());
+    row
+}
+
+fn summary_of(view: &Value, language: &str, row_list: Vec<Vec<SummaryCell>>) -> Summary {
+    Summary {
+        title: word(language, "Migration check execution: result").to_string(),
+        meta: format!("{} · {}", text_at(&view["plan"], "name"), text_at(view, "timeCreated")),
+        fact_list: fact_list(view, language),
+        head_list: SUMMARY_HEAD_LIST.iter().map(|head| word(language, head).to_string()).collect(),
+        width_list: SUMMARY_WIDTH_LIST.to_vec(),
+        row_list,
+    }
+}
+
+/// a workbook written: what is said of its file
+fn workbook_write(path: &Path, summary: &Summary, sheet_list: &[(&str, &SheetData)], asked: &ExportAsked, order: Option<&Value>) -> Result<Value> {
+    if path.exists() {
+        return Err(crate::error::conflict(format!("{} is there already: nothing is written over it", path.display())));
+    }
+    let written = workbook_build(Some(summary), sheet_list, &asked.language, asked.same_cell)?;
+    file_write(path, &written.bytes)?;
+    Ok(json!({
+        "path": path.to_string_lossy(), "name": path.file_name().map(|name| name.to_string_lossy().to_string()), "order": order.cloned().unwrap_or(Value::Null),
+        "rowCount": written.row_count, "isCut": written.is_cut, "size": written.bytes.len(),
+    }))
+}
+
+fn export_xlsx(out_dir: &Path, view: &Value, asked: &ExportAsked, default_dir: &Path, stamp: &str) -> Result<Vec<Value>> {
+    let language = asked.language.as_str();
+    let chosen = action_chosen(view, asked.order_list.as_ref())?;
+    let mut sheet_list: Vec<Option<SheetData>> = Vec::new();
+    for action in &chosen {
+        sheet_list.push(sheet_of(out_dir, action)?);
+    }
+    if asked.is_separate {
+        // a workbook each: the summary of it alone, and its sheet
+        let dir = asked.path.clone().unwrap_or_else(|| default_dir.join(stamp));
+        if dir.is_file() {
+            return Err(invalid(format!("{} is a file: workbooks of each check item are written into a folder", dir.display())));
+        }
+        let mut out = Vec::new();
+        for (action, sheet) in chosen.iter().zip(&sheet_list) {
+            let name = crate::config::folder_name_safe(text_at(action, "name"));
+            let path = dir.join(format!("{}{:02}_{}.xlsx", asked.name_prefix, action["order"].as_u64().unwrap_or(0), if name.is_empty() { "check" } else { &name }));
+            let sheet_name = sheet.as_ref().map(|sheet| sheet_name_list(&[sheet.name.as_str()], language, true).remove(0));
+            let summary = summary_of(view, language, vec![summary_row(action, sheet_name.as_deref(), language)]);
+            let sheets: Vec<(&str, &SheetData)> = sheet.iter().zip(sheet_name.iter()).map(|(sheet, name)| (name.as_str(), sheet)).collect();
+            out.push(workbook_write(&path, &summary, &sheets, asked, Some(&action["order"]))?);
+        }
+        return Ok(out);
+    }
+    // one workbook: every check item of the run a row of the summary (what was not run is said so), a
+    // sheet each of those chosen, then the actions left out of the run
+    let path = asked.path.clone().unwrap_or_else(|| default_dir.join(format!("{stamp}.xlsx")));
+    let with_sheet: Vec<&SheetData> = sheet_list.iter().flatten().collect();
+    let name_list = sheet_name_list(&with_sheet.iter().map(|sheet| sheet.name.as_str()).collect::<Vec<_>>(), language, true);
+    let mut name_of: Vec<Option<&str>> = Vec::new();
+    let mut next = name_list.iter();
+    for sheet in &sheet_list {
+        name_of.push(if sheet.is_some() { next.next().map(String::as_str) } else { None });
+    }
+    let mut row_list: Vec<Vec<SummaryCell>> = Vec::new();
+    for action in list_at(view, "actionList") {
+        let place = chosen.iter().position(|one| one["order"] == action["order"]);
+        row_list.push(summary_row(action, place.and_then(|place| name_of[place]), language));
+    }
+    row_list.extend(list_at(view, "leftOutList").iter().map(|one| summary_row_left_out(one, language)));
+    let summary = summary_of(view, language, row_list);
+    let sheets: Vec<(&str, &SheetData)> = name_list.iter().map(String::as_str).zip(with_sheet).collect();
+    Ok(vec![workbook_write(&path, &summary, &sheets, asked, None)?])
 }
 
 fn export_json(out_dir: &Path, view: &Value, path: &Path, row_max: usize) -> Result<Value> {
@@ -529,5 +457,5 @@ fn export_json(out_dir: &Path, view: &Value, path: &Path, row_max: usize) -> Res
     }
     let text = serde_json::to_string_pretty(&Value::Object(said)).map_err(|error| external(format!("the export could not be written: {error}")))?;
     file_write(path, text.as_bytes())?;
-    Ok(json!({ "path": path.to_string_lossy(), "format": "json", "rowCount": row_count, "isCut": is_cut, "size": text.len() }))
+    Ok(json!({ "path": path.to_string_lossy(), "name": path.file_name().map(|name| name.to_string_lossy().to_string()), "rowCount": row_count, "isCut": is_cut, "size": text.len() }))
 }

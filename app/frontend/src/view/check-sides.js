@@ -32,9 +32,10 @@ function cellOf(cell, word) {
     case 'same':
       return { text: '＝', isDim: true, title: word('The same as the other side') };
     case 'differ': {
-      const sub = cell.after !== undefined ? `→ ${shown(cell.after)}` : cell.part === 'name' ? word('Its name') : cell.part === 'record' ? word('The record it refers to') : undefined;
+      const sub = cell.after !== undefined ? `→ ${shown(cell.after)}` : cell.part === 'record' ? word('The record it refers to') : undefined;
       // the kind of the difference, whichever way the column is compared: under the pointer
-      return { text: shown(cell.value), sub, tone: 'error', ...(cell.why ? { title: [shown(cell.value), sub, diffWhyText(cell, word)].filter(Boolean).join('\n') } : {}) };
+      const titleParts = [shown(cell.value), cell.part === 'name' ? word('Its name') : sub, cell.why ? diffWhyText(cell, word) : ''].filter(Boolean);
+      return { text: shown(cell.value), sub, tone: 'error', ...(cell.why ? { title: titleParts.join('\n') } : {}) };
     }
     case 'refused':
       return { text: shown(cell.value), sub: cell.step ? word('Refused by step {index}: {op}', { index: (cell.step.index ?? 0) + 1, op: cell.step.name || cell.step.op || '' }) : word('A step refused it'), tone: 'warning' };
@@ -80,9 +81,14 @@ export function sidesTablesOf(sides, word = (text) => text) {
     const part = [isKey ? word('Finds the row') : '', logical && logical !== nameOf(one, side) ? logical : ''].filter(Boolean);
     return part.join(' · ') || undefined;
   };
+  const isNameCol = (id) => (sides?.groupList ?? []).some((group) =>
+    group.source?.cellBy?.[id]?.part === 'name' || (group.targetList ?? []).some((target) => target.cellBy?.[id]?.part === 'name'));
   const columnList = [
     ...keyList.map((key) => ({ id: key.id, width: KEY_WIDTH, left: { title: nameOf(key, 'source'), sub: subOf(key, 'source', true) }, right: { title: nameOf(key, 'target'), sub: subOf(key, 'target', true) } })),
-    ...(sides?.columnList ?? []).map((column) => ({ id: column.id, width: COLUMN_WIDTH, left: { title: nameOf(column, 'source'), sub: subOf(column, 'source', false) }, right: { title: nameOf(column, 'target'), sub: subOf(column, 'target', false) } })),
+    ...(sides?.columnList ?? []).map((column) => {
+      const tag = isNameCol(column.id) ? word('Its name') : undefined;
+      return { id: column.id, width: COLUMN_WIDTH, left: { title: nameOf(column, 'source'), tag, sub: subOf(column, 'source', false) }, right: { title: nameOf(column, 'target'), tag, sub: subOf(column, 'target', false) } };
+    }),
   ];
   const groupList = (sides?.groupList ?? []).map((group) => {
     const source = { ...rowOf(group.source ?? {}, keyList, word), ...(group.source?.isGone ? { headSub: word('Not in the source any more'), isDim: true } : {}) };

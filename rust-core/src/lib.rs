@@ -38,6 +38,7 @@
 //!                built from the workspace, read, written over its text before
 //! file_import    a pack of one resource written into the workspace: its key kept when free, its data folder
 //! pack_entry     the base resources a pack carries: built, read, said against a workspace, taken in
+//! pack_yaml      things written as YAML files of their own instead of a pack: their names, the folder written
 //! yaml_text      the text of a YAML file a person may edit: react-doc's YAML utilities run, or the tool's dump
 //! export_file    files written for a person to download: the export folder, a sidecar of each
 //! plan           what every plan shares: its tables in versions, what it depends on, option set mappings
@@ -76,6 +77,7 @@ pub mod kind_resource;
 pub mod api_kind;
 pub mod message;
 pub mod pack_entry;
+pub mod pack_yaml;
 pub mod plan;
 pub mod process;
 pub mod project;

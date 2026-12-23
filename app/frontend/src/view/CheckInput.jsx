@@ -155,12 +155,12 @@ const PLAN_SIDE_COLUMN = { key: 'side', title: 'Source → target', render: (row
 const COLUMN_BY_KIND = {
   'versioned-plan': [
     PLAN_SIDE_COLUMN,
-    { key: 'actionCount', title: 'Actions', isNum: true },
+    { key: 'actionCount', title: 'Check actions', isNum: true },
     { key: 'version', title: 'Version', isNoWrap: true, render: (row) => [String(row.versionCount ?? 1), row.version?.alias ? `“${row.version.alias}”` : '', t(row.version?.isLocked ? 'kept as it is' : 'being written')].filter(Boolean).join(' · ') },
   ],
   plan: [
     { key: 'side', title: 'Source → target', render: (row) => ([row.sideName?.source, row.sideName?.target].some(Boolean) ? `${row.sideName.source || '…'} → ${row.sideName.target || '…'}` : '') },
-    { key: 'actionCount', title: 'Actions', isNum: true },
+    { key: 'actionCount', title: 'Check actions', isNum: true },
   ],
   action: [
     { key: 'check', title: 'Checks', isNoWrap: true, render: (row) => t(row.check === 'row-count' ? 'Row count' : 'Row comparison') },

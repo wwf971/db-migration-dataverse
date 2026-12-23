@@ -205,7 +205,7 @@ export const JA_SCOPE = {
   'A scope of the database, or of this plan.': 'データベースのスコープ、またはこの計画のスコープ。',
   'A scope, or those the columns of the tables of concern use.': 'スコープ、または対象のテーブルの列が使うもの。',
   'The tables and option sets the actions name are those of concern: the active reading of the database (each table as it was read last), narrowed by these scopes. Read the database again on its page to check against what it holds now.':
-    'アクションが指定するテーブルと選択肢セットは「対象」のものです：データベースの有効な読み取り結果（各テーブルの最新の読み取り）を、これらのスコープで絞り込んだもの。現在の内容で検証するには、データベースのページで読み取り直してください。',
+    '検証項目が指定するテーブルと選択肢セットは「対象」のものです：データベースの有効な読み取り結果（各テーブルの最新の読み取り）を、これらのスコープで絞り込んだもの。現在の内容で検証するには、データベースのページで読み取り直してください。',
   'Scopes of the plan': '計画のスコープ',
   'Sets of tables and of option sets kept with the plan: a database parameter takes its tables or option sets of concern from one of these, or from a scope of its database (Parameters › Change…). The same scope may serve both sides: each side keeps what it finds of it.':
     '計画とともに保持する、テーブルと選択肢セットの集合。データベースパラメーターは、対象のテーブル・選択肢セットをこれらのいずれか、またはそのデータベースのスコープから取ります（パラメーター › 変更…）。同じスコープを両側で使えます。各側は自分の側で見つかったものを対象にします。',

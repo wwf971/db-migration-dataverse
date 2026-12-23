@@ -145,8 +145,8 @@ function valueCell(side, logical, column, valueBy, judge, isRead, word) {
     const value = side in judge ? judge[side] : valueBy?.[logical];
     const after = side === 'source' ? judge.expected : judge.actual;
     const hasAfter = side === 'source' ? 'expected' in judge : 'actual' in judge;
-    const sub = judge.part === 'name' ? word('Its name') : ['record', 'expression'].includes(judge.part) && hasAfter ? visibleWhitespace(after ?? '') : hasAfter ? `→ ${shown(after)}` : undefined;
-    return { text: shown(value), sub, tone: 'error', title: [shown(value), sub, diffWhyText(judge, word)].filter(Boolean).join('\n') };
+    const sub = judge.part === 'name' ? undefined : ['record', 'expression'].includes(judge.part) && hasAfter ? visibleWhitespace(after ?? '') : hasAfter ? `→ ${shown(after)}` : undefined;
+    return { text: shown(value), sub, tone: 'error', title: [shown(value), judge.part === 'name' ? word('Its name') : sub, diffWhyText(judge, word)].filter(Boolean).join('\n') };
   }
   if (judge?.state === 'not-judged' && (judge.side ?? 'source') === side) {
     const value = 'value' in judge ? judge.value : valueBy?.[logical];
@@ -163,11 +163,12 @@ function valueCell(side, logical, column, valueBy, judge, isRead, word) {
   return { text: '—', isDim: true, title: isRead ? word('Not read') : word('Not read now: what the run recorded of the row is shown') };
 }
 
-function columnRow(side, logical, columnBy, valueBy, judge, isRead, word, isDim = false) {
+function columnRow(side, logical, columnBy, valueBy, judge, isRead, word, isDim = false, isName = false) {
   const column = columnBy[logical];
   return {
     id: `${side}:${logical}`,
     head: column?.name || logical,
+    headTag: isName ? word('Its name') : undefined,
     isDim,
     title: column?.readWhy ? word('Not read: {why}', { why: word(column.readWhy) }) : undefined,
     cellBy: {
@@ -206,8 +207,9 @@ export function rowWholeTablesOf(whole, chosenId, word = (text) => text) {
     // a rule of no source column holds the target against a constant: its place at the left, so its line is drawn
     const constantRow = () => ({ id: `constant:${pair.id}`, head: word('A constant'), isDim: true,
       cellBy: { logical: { text: '—', isDim: true }, type: { text: '' }, value: judge?.state === 'differ' && 'expected' in judge ? { text: sidesValueText(judge.expected, word), tone: 'error' } : { text: '—', isDim: true } } });
-    const leftList = pair.source ? [columnRow('source', pair.source, sourceBy, sourceValue, judge, isRead, word, !isCompared || isSourceGone)] : isCompared && pair.target ? [constantRow()] : [];
-    const rightList = target && pair.target && !target.isGone ? [columnRow('target', pair.target, targetBy, targetValue, judge, isRead, word, !isCompared)] : [];
+    const isName = pair.lookup?.by === 'name' || judge?.part === 'name';
+    const leftList = pair.source ? [columnRow('source', pair.source, sourceBy, sourceValue, judge, isRead, word, !isCompared || isSourceGone, isName)] : isCompared && pair.target ? [constantRow()] : [];
+    const rightList = target && pair.target && !target.isGone ? [columnRow('target', pair.target, targetBy, targetValue, judge, isRead, word, !isCompared, isName)] : [];
     const state = judge?.state;
     const tone = !isCompared ? 'muted' : state === 'differ' ? 'error' : state === 'not-judged' ? 'warning.main' : isIdentify ? IDENTIFY_TONE : state === 'unknown' || !state ? 'muted' : undefined;
     const titleList = [pairWayText(pair, word), pair.reason, state === 'differ' ? diffWhyText(judge, word) : state === 'not-judged' ? judge.reason : state === 'unknown' ? word('Not known: the run recorded nothing of it') : ''].filter(Boolean);

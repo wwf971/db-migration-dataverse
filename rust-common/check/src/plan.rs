@@ -11,6 +11,7 @@
 //!
 //! ```text
 //! plan_file_read(path)             what the file holds: its plans and their versions, what was refused
+//! plan_file_of_plan(…)             the same of a file of another format, read by who gives the plan it holds
 //! plan_run_build(file, kind, id, version)   the plan as run: { format, plan, version, source, target,
 //!                                  option, actionList, choiceMapList }
 //! plan_hash(plan as run)           sha-256 of it written the same every time (keys sorted)
@@ -25,9 +26,10 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use dmt_base::error::{Result, external, invalid, not_found};
+use crate::compile::LeftOut;
 use crate::format::{self, KIND_ACTION, KIND_CHOICE_MAP, KIND_LIST, KIND_PLAN, KIND_VERSIONED_PLAN, format_number_of, resource_check, resource_unknown_key_list, yaml_read};
 use dmt_pack::{PackIntegrity, pack_integrity};
-use dmt_base::value::{canonical_json, list_at, text_at, truthy};
+use dmt_base::value::{canonical_json, list_at, text_at, text_of, truthy};
 
 pub const PLAN_RUN_FORMAT: &str = "dmt.check-exec-plan/1";
 const PACK_FORMAT_PREFIX: &str = "dmt.pack/";
@@ -64,6 +66,24 @@ pub struct PlanFile {
     /// entries the format refuses, each with why: [{ file, kind, id, why }]
     pub refused_list: Vec<Value>,
     pub note_list: Vec<String>,
+    /// of a plan file (yaml): the folder its runs are written into, as the file says it (`outputFolder`: a
+    /// path relative to the output folder of the Migration check execution tool, which alone reads it;
+    /// nothing of the plan as run, nor of its hash). Empty: none said
+    pub output_folder: String,
+    /// of a plan file (yaml): the folder an action says the files written of its results for people go
+    /// into (`outputFolder` of the action, beside its name: read by the Migration check execution tool
+    /// alone, nothing of the plan as run, nor of its hash), each (the number of its version, 0: whichever;
+    /// the id of the action; the folder as said)
+    pub action_output_list: Vec<(i64, String, String)>,
+    /// of a plan file (yaml): the folder of every check item that names none of its own (`actionOutputFolder`,
+    /// beside `outputFolder`; with placeholders, it is a folder each: `${index:02}.${name}`). Empty: none said
+    pub action_output_default: String,
+    /// what the file is when it is no file of the format itself, and was read into it (plan_file_of_plan):
+    /// "check-plan", a migration check plan as the app keeps it. Empty: a file of the format
+    pub source: &'static str,
+    /// of such a file: the actions of its plan the format has no words for, or that need what the file does
+    /// not hold, each with why. They are in no version of the plan, and whoever compiles it says them left out
+    pub left_out_list: Vec<LeftOut>,
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -87,8 +107,8 @@ fn utf8_text(bytes: Vec<u8>, what: &str) -> Result<String> {
     Ok(text.strip_prefix('\u{feff}').map(str::to_string).unwrap_or(text))
 }
 
-/// the plan file read: a pack, or one resource file of a plan
-pub fn plan_file_read(path: &str) -> Result<PlanFile> {
+/// a plan file as it is on the disk: (its name, its bytes). Refused: no file, one too large to be one
+pub fn plan_file_bytes(path: &str) -> Result<(String, Vec<u8>)> {
     let file_path = Path::new(path);
     let file_name = file_path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
     let meta = std::fs::metadata(file_path).map_err(|error| not_found(format!("the plan file {path} cannot be read: {error}")))?;
@@ -99,11 +119,18 @@ pub fn plan_file_read(path: &str) -> Result<PlanFile> {
         return Err(invalid(format!("the plan file {file_name} is larger than {} MB: it is not read", FILE_SIZE_MAX / 1024 / 1024)));
     }
     let bytes = std::fs::read(file_path).map_err(|error| external(format!("the plan file {path} cannot be read: {error}")))?;
+    Ok((file_name, bytes))
+}
+
+/// the plan file read: a pack, or one resource file of a plan
+pub fn plan_file_read(path: &str) -> Result<PlanFile> {
+    let (file_name, bytes) = plan_file_bytes(path)?;
     plan_file_of_bytes(path, &file_name, bytes)
 }
 
-pub fn plan_file_of_bytes(path: &str, file_name: &str, bytes: Vec<u8>) -> Result<PlanFile> {
-    let mut file = PlanFile {
+/// a file holding nothing yet: its bytes and their hash
+fn plan_file_empty(path: &str, file_name: &str, bytes: Vec<u8>) -> PlanFile {
+    PlanFile {
         path: path.to_string(),
         file_name: file_name.to_string(),
         file_hash: sha256_hex(&bytes),
@@ -115,8 +142,32 @@ pub fn plan_file_of_bytes(path: &str, file_name: &str, bytes: Vec<u8>) -> Result
         connection_list: Vec::new(),
         refused_list: Vec::new(),
         note_list: Vec::new(),
+        output_folder: String::new(),
+        action_output_list: Vec::new(),
+        action_output_default: String::new(),
+        source: "",
+        left_out_list: Vec::new(),
         bytes,
-    };
+    }
+}
+
+/// A plan file of another format than the input's (source: which, "check-plan"), read by who gives the one
+/// plan kept in versions it holds, written in the format: **the file is kept as it was given** (its bytes,
+/// their hash: what a run freezes), the plan is what is listed, chosen and run. left_out_list: the actions
+/// of its plan that are in no version of it, each with why
+pub fn plan_file_of_plan(path: &str, file_name: &str, bytes: Vec<u8>, source: &'static str, plan: &Value, left_out_list: Vec<LeftOut>) -> Result<PlanFile> {
+    let mut file = plan_file_empty(path, file_name, bytes);
+    let resource = resource_check(plan, KIND_VERSIONED_PLAN).map_err(|error| invalid(format!("{file_name} is no plan file: {}", error.message)))?;
+    let id = text_at(&resource, "id").to_string();
+    file.source = source;
+    file.left_out_list = left_out_list;
+    file.plan_key_list.push((KIND_VERSIONED_PLAN.to_string(), id.clone()));
+    file.resource_by.insert((KIND_VERSIONED_PLAN.to_string(), id), resource);
+    Ok(file)
+}
+
+pub fn plan_file_of_bytes(path: &str, file_name: &str, bytes: Vec<u8>) -> Result<PlanFile> {
+    let mut file = plan_file_empty(path, file_name, bytes);
     // a zip starts with PK: a pack
     if file.bytes.starts_with(b"PK") {
         file.container = "zip";
@@ -131,6 +182,17 @@ pub fn plan_file_of_bytes(path: &str, file_name: &str, bytes: Vec<u8>) -> Result
             )));
         }
         let resource = resource_check(&raw, KIND_VERSIONED_PLAN).map_err(|error| invalid(format!("{file_name} is no plan file: {}", error.message)))?;
+        file.output_folder = raw.get("outputFolder").filter(|said| !said.is_null()).map(text_of).unwrap_or_default().trim().to_string();
+        file.action_output_default = raw.get("actionOutputFolder").filter(|said| !said.is_null()).map(text_of).unwrap_or_default().trim().to_string();
+        // what each action says of where its results go, version by version (the format leaves the key out)
+        for (index, version) in list_at(&raw, "versionList").iter().enumerate() {
+            for action in list_at(&version["plan"], "actionList") {
+                let said = action.get("outputFolder").filter(|said| !said.is_null()).map(text_of).unwrap_or_default().trim().to_string();
+                if !said.is_empty() {
+                    file.action_output_list.push((index as i64 + 1, text_at(action, "id").to_string(), said));
+                }
+            }
+        }
         let unknown = resource_unknown_key_list(&raw);
         if !unknown.is_empty() {
             file.note_list.push(format!("{file_name}: {} {} not of the format this version reads: left out", unknown.join(", "), if unknown.len() == 1 { "is" } else { "are" }));
@@ -263,6 +325,14 @@ fn pack_read(file: &mut PlanFile) -> Result<()> {
 }
 
 impl PlanFile {
+    /// the folder an action says its results for people go into (action_output_list): of the version
+    /// said, else of whichever says one last, else the one the file says for every action
+    /// (action_output_default); empty: none said. As written: its placeholders are filled in by whoever runs it
+    pub fn action_output_folder(&self, version: Option<i64>, id: &str) -> String {
+        let of = |wanted: Option<i64>| self.action_output_list.iter().rev().find(|(number, one, _)| one == id && wanted.is_none_or(|wanted| *number == wanted || *number == 0)).map(|(_, _, folder)| folder.clone());
+        version.and_then(|number| of(Some(number))).or_else(|| of(None)).unwrap_or_else(|| self.action_output_default.clone())
+    }
+
     pub fn resource(&self, kind: &str, id: &str) -> Option<&Value> {
         self.resource_by.get(&(kind.to_string(), id.to_string()))
     }

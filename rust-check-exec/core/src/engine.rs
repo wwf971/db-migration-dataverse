@@ -356,6 +356,20 @@ pub struct RunSetup<'a> {
     /// who each connection reaches its database as, as asked when the run starts
     pub who: Value,
     pub option: RunOption,
+    /// the workbook of a check item written as it ends; None: not written
+    pub auto_excel: Option<AutoExcel>,
+}
+
+/// The workbook of a check item written as the item ends (doc/chk_impl_exec_tool.md#written-as-a-check-item-ends):
+/// in which language, what a cell with nothing wrong says, and where: the folder the check item names in its
+/// plan file (folder_by, by the id of the action: relative to root, the output folder, or whole), else
+/// export/ of the run
+#[derive(Debug, Clone)]
+pub struct AutoExcel {
+    pub language: String,
+    pub same_cell: dmt_check::sides_excel::SameCell,
+    pub root: PathBuf,
+    pub folder_by: std::collections::HashMap<String, String>,
 }
 
 pub struct Run {
@@ -374,6 +388,9 @@ pub struct Run {
     going: Mutex<Option<(usize, Stop)>>,
     row_now: AtomicU64,
     log: RunLog,
+    auto_excel: Option<AutoExcel>,
+    /// the workbook written of each action as it ended, in this window: { path, name, dir, rowCount, isCut } | { error, dir }
+    auto_export_by: Mutex<std::collections::HashMap<usize, Value>>,
     /// the folder held for this run alone, until the run is dropped (output::folder_hold)
     _hold: output::FolderHold,
 }
@@ -486,7 +503,7 @@ impl Run {
             &manifest,
             "A run of the Migration check execution tool (doc/chk_impl_exec_tool_output.md): written once, when the run was made.\nThe results of its actions are in action/{folder}/result.yaml; each says the hash of the plan it came from.",
         )?;
-        let run = Run::of(out_dir, manifest, setup.plan_run, setup.plan_hash, setup.compiled, setup.registry, setup.source, setup.target, setup.option, hold)?;
+        let run = Run::of(out_dir, manifest, setup.plan_run, setup.plan_hash, setup.compiled, setup.registry, setup.source, setup.target, setup.option, setup.auto_excel, hold)?;
         run.log.add("run-create", json!({ "run": run.run_id, "tool": TOOL_VERSION, "host": host_name(), "user": user_name(), "plan": plan_said(&run.plan_run, &run.plan_hash), "who": setup.who }));
         Ok(run)
     }
@@ -505,13 +522,13 @@ impl Run {
             )));
         }
         let hold = output::folder_hold(setup.out_dir)?;
-        let run = Run::of(setup.out_dir, manifest, setup.plan_run, setup.plan_hash, setup.compiled, setup.registry, setup.source, setup.target, setup.option, hold)?;
+        let run = Run::of(setup.out_dir, manifest, setup.plan_run, setup.plan_hash, setup.compiled, setup.registry, setup.source, setup.target, setup.option, setup.auto_excel, hold)?;
         run.log.add("run-resume", json!({ "run": run.run_id, "tool": TOOL_VERSION, "host": host_name(), "user": user_name(), "who": setup.who }));
         Ok(run)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn of(out_dir: &Path, manifest: Value, plan_run: &Value, plan_hash: &str, compiled: &Compiled, registry: &Registry, source: Vec<Arc<Connection>>, target: Vec<Arc<Connection>>, option: RunOption, hold: output::FolderHold) -> Result<Arc<Run>> {
+    fn of(out_dir: &Path, manifest: Value, plan_run: &Value, plan_hash: &str, compiled: &Compiled, registry: &Registry, source: Vec<Arc<Connection>>, target: Vec<Arc<Connection>>, option: RunOption, auto_excel: Option<AutoExcel>, hold: output::FolderHold) -> Result<Arc<Run>> {
         if source.is_empty() || target.is_empty() {
             return Err(invalid("a run reaches its two databases: a connection of the source and one of the target"));
         }
@@ -550,6 +567,8 @@ impl Run {
             going: Mutex::new(None),
             row_now: AtomicU64::new(0),
             log,
+            auto_excel,
+            auto_export_by: Mutex::new(std::collections::HashMap::new()),
             _hold: hold,
         }))
     }
@@ -585,6 +604,17 @@ impl Run {
         for one in state.iter().filter(|one| one.state == "done") {
             total.add(&one.count);
         }
+        // each action with the workbook written of it as it ended
+        let export_by = self.auto_export_by.lock().map(|by| by.clone()).unwrap_or_default();
+        let action_list: Vec<Value> = state
+            .iter()
+            .enumerate()
+            .map(|(position, one)| {
+                let mut said = serde_json::to_value(one).unwrap_or(Value::Null);
+                said["autoExport"] = export_by.get(&position).cloned().unwrap_or(Value::Null);
+                said
+            })
+            .collect();
         // the plan, with its file as the manifest says it (a pack: integrity, what it was to its lock)
         let mut plan = plan_said(&self.plan_run, &self.plan_hash);
         plan["file"] = self.manifest["plan"]["file"].clone();
@@ -605,7 +635,8 @@ impl Run {
             "isComplete": done == state.len(),
             "isClean": done == state.len() && clean == state.len(),
             "count": total,
-            "actionList": state,
+            "isAutoExcel": self.auto_excel.is_some(),
+            "actionList": action_list,
         })
     }
 
@@ -643,7 +674,7 @@ impl Run {
                 Ok(Err(message)) => Some(message),
                 Err(panic) => Some(format!("the tool itself failed in this action ({}): what it wrote so far is kept, run the action again", panic_text(&panic))),
             };
-            if let Some(message) = problem {
+            if let Some(message) = &problem {
                 let is_stopped = stop.is_asked();
                 run.update(position, |one| {
                     one.state = if is_stopped { "stopped".into() } else { "failed".into() };
@@ -657,6 +688,10 @@ impl Run {
                 run.log.add("action-end", json!({ "order": position + 1, "state": if is_stopped { "stopped" } else { "failed" }, "error": message }));
                 let _ = run.result_write(position);
             }
+            // done: its workbook written before the next action may start (the page waits for it: phase export)
+            if problem.is_none() {
+                run.auto_export(position);
+            }
             if let Ok(mut going) = run.going.lock() {
                 *going = None;
             }
@@ -668,6 +703,33 @@ impl Run {
             return Err(external(format!("the action could not be started: {error}")));
         }
         Ok(())
+    }
+
+    /// The workbook of an action that ended done, written at once when the run says so (AutoExcel): its rows
+    /// that are not the same, for people. What it wrote, or why it could not, is said with the action
+    /// (`autoExport`); a workbook that cannot be written fails nothing of the action, whose result is the truth
+    fn auto_export(&self, position: usize) {
+        let Some(auto) = &self.auto_excel else { return };
+        if self.state_lock().get(position).is_none_or(|one| one.state != "done") {
+            return;
+        }
+        self.update(position, |one| one.phase = "export".into());
+        let said = self.spec_list.get(position).and_then(|spec| auto.folder_by.get(&spec.id)).map(String::as_str).unwrap_or("");
+        let dir = if said.trim().is_empty() { self.out_dir.join(crate::export::EXPORT_DIR) } else { crate::config::path_of(&auto.root, said) };
+        let view = match crate::export::export_item(&self.out_dir, position + 1, &dir, &auto.language, auto.same_cell) {
+            Ok(file) => {
+                self.log.add("export-done", json!({ "order": position + 1, "path": file["path"], "rowCount": file["rowCount"] }));
+                json!({ "path": file["path"], "name": file["name"], "dir": dir.to_string_lossy(), "rowCount": file["rowCount"], "isCut": file["isCut"] })
+            }
+            Err(error) => {
+                self.log.add("export-failed", json!({ "order": position + 1, "dir": dir.to_string_lossy(), "error": error.message }));
+                json!({ "error": error.message, "dir": dir.to_string_lossy() })
+            }
+        };
+        if let Ok(mut by) = self.auto_export_by.lock() {
+            by.insert(position, view);
+        }
+        self.update(position, |one| one.phase = String::new());
     }
 
     /// the action going asked to stop: its batches end at their next page, those done are kept

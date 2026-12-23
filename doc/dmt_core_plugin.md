@@ -84,6 +84,7 @@ Its code is a folder of its own on each side, `backend/dmt/plugins/{plugin}/` an
 | `folder(instance)` | the `YamlFolder` holding them: a thing is one YAML file, **the very text a file of it carries** |
 | `remove(instance, id)` | one removed with what goes with it (the result of its last run nobody kept); without it, its file alone |
 | `summary(data)`, `need(data)` | a few words beside its name; what it names of its host (`[{ type, id, name }]`: its database) |
+| `file_format` | the format a file of it says (`dmt.plugin-query/1`, what its folder writes into each): **a file of it alone, outside a pack, is known by it for what it is** (an export written as YAML files: [dmt_impl_pack.md](dmt_impl_pack.md#a-file-holding-one-thing-alone)) |
 
 - **Listed** (`item_list`, `host_item_list`: `plugin/item/list { host }`), **removed** (`item_remove`: `plugin/item/remove`), **taken as a file** (`item_take`) and **read from one** (`item_put`: its id kept when it is free; one here holding the same left; one here holding something else taken in beside it under an id of its own, replacing it, or left).
 - **A host writing files of its own carries them through these**: Migration check input puts a query or a comparison into a pack as it does its own resources, and takes them out of one into its instance of the plugin ([Entries](chk_impl_input.md#entries)). The plugin knows nothing of packs: in the app its pages ask their `ctx` to export and import (`itemExport`, `itemImport`), which a host offers or not ([In the app](#in-the-app)).

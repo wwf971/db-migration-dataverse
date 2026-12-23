@@ -167,7 +167,7 @@ function boardBuild(plan, { word, shown = null, isReadOnly = false }) {
         data: { title: table.name || table.logical, text: [table.param, table.versionList?.length > 1 ? `v${table.version}` : '', table.state?.state === 'not-read' ? word('not there yet') : ''].filter(Boolean).join(' · '),
           icon: 'table', tone: 'slate', badge: table.state?.state === 'differs' ? word('differs') : undefined, statusTone: table.state?.state === 'differs' ? 'amber' : undefined } })) }] : []),
     { id: 'action', tone: 'teal', rowMax: Infinity,
-      head: head('check-plan', word('Actions'), shown ? word('{count} of {total} in the scope chosen, run in this order', { count: actionList.length, total: shown.actionTotal }) : word('{count}, run in this order', { count: actionList.length }), 'list-checks', 'teal', ACTIONS),
+      head: head('check-plan', word('Check actions'), shown ? word('{count} of {total} in the scope chosen, run in this order', { count: actionList.length, total: shown.actionTotal }) : word('{count}, run in this order', { count: actionList.length }), 'list-checks', 'teal', ACTIONS),
       rowList: [...(shown && !actionList.length ? [{ id: 'action:none', data: { title: word('None of its actions is in the scope chosen'), icon: 'filter', tone: 'slate' } }] : []), ...actionList.map((action) => ({ id: `action:${action.id}`, link: actionPathOf(action.id),
         data: { title: `${numberOf(action)}. ${actionNameOf(action)}`, icon: action.kind === 'row-count' ? 'hash' : 'arrow-right-left', tone: 'teal',
           badge: action.isDisabled ? word('off') : !isReadOnly && action.isLeftOut ? word('cannot run') : undefined,
@@ -1244,7 +1244,7 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
         { id: 'tables', label: word('By table'), description: word('The tables read from at the left, those looked into at the right, a line per action'), diagram: tablesBuild(plan, { word, shown }) },
       ] };
     }
-    if (path === ACTIONS) scene = { path, label: word('Actions'), description: word('In the order they run'), diagram: actionsOrderBuild(plan, { word, shown }) };
+    if (path === ACTIONS) scene = { path, label: word('Check actions'), description: word('In the order they run'), diagram: actionsOrderBuild(plan, { word, shown }) };
     if (path === MAPPINGS) scene = { path, label: word('Option set mappings'), diagram: mappingsBuild(plan, { word, shown }) };
     const actionMatch = path.match(/^\/plan\/actions\/([^/]+)$/);
     const action = actionMatch ? actionList.find((one) => one.id === actionMatch[1]) : null;
@@ -1296,7 +1296,7 @@ export function checkPlanProviderBuild(plan, { word = (text, param) => (param ? 
     root: CHECK_PLAN_SCENE_ROOT,
     title: plan.name,
     labelGet: (path) => sceneOf(path)?.label ?? path,
-    childListGet: (path) => (path === CHECK_PLAN_SCENE_ROOT ? [{ path: ACTIONS, label: word('Actions'), description: word('In the order they run') }, { path: MAPPINGS, label: word('Option set mappings') }]
+    childListGet: (path) => (path === CHECK_PLAN_SCENE_ROOT ? [{ path: ACTIONS, label: word('Check actions'), description: word('In the order they run') }, { path: MAPPINGS, label: word('Option set mappings') }]
       : path === ACTIONS ? actionShownList.map((action) => ({ path: actionPathOf(action.id), label: actionLabelOf(action), description: word('an action') }))
         : path === MAPPINGS ? choiceMapShownList.map((map) => ({ path: mappingPathOf(map.key), label: map.name || map.key, description: word('an option set mapping') }))
           : columnChildListOf(path)),

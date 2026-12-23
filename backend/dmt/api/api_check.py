@@ -148,27 +148,37 @@ def api_check_plan_compose(ctx, actionList: List[dict], name: str = '', descript
     return plan_compose(ctx.project, actionList, name, description, bindingList, isPreview)
 
 
-@api('check/run-folder/preview', 'what a folder for the Migration check execution tool would hold, of a check plan as it is now (plan) or of the plan an execution froze (exec): its actions (why: one that tool cannot run), and what each side may be reached through (pools, connections; why: one that tool cannot use). pair: the two databases, of a plan reading several. Nothing written')
+@api('check/run-folder/preview', 'what a folder for the Migration check execution tool would hold, of a check plan as it is now (plan) or of the plan an execution froze (exec): its actions (why: one that tool cannot run), what each side may be reached through (pools, connections; why: one that tool cannot use; fileName: the name its file gets), the names its plan file, its folders and the folder itself get when none is said. pair: the two databases, of a plan reading several. Nothing written')
 def api_check_run_folder_preview(ctx, plan: str = '', exec: str = '', pair: str = ''):
     from dmt.check.check_run_folder import run_folder_preview
     return run_folder_preview(ctx.project, plan, exec, pair)
 
 
-@api('check/run-folder/write', 'a folder for the Migration check execution tool written: the check plan and the connections of both sides (a pool: each of its connections) as the config folder that tool looks for beside its executable. through { source: { kind: pool | connection, id }, target }; actionList: the ids of the actions (none: all that can be run); isSecretTaken: the passwords and keys of the connections written into it, in clear. container folder: into the folder path, under folderName (config), never into one that holds anything; container zip: to the file path, or for a browser to download (check/run-folder/download)')
+@api('check/run-folder/write', 'a folder for the Migration check execution tool written, as plain YAML files (no pack): its config.yaml, the check plan as one plan file in its folder of plans, the connections of both sides (a pool: each of its connections) as a file each in its folder of connections, its folder of results. through { source: { kind: pool | connection, id }, target }; actionList: the ids of the actions (none: all that can be run); isSecretTaken: the passwords and keys of the connections written into their files, in clear. planFileName, connectionFileName { connection id: name }: the names of the files (none: the names of the plan and of the connections); folder { connection, plan, output }: the names of its folders; outputFolder: the folder of the results of this plan under the output folder (none: its name); actionOutputFolder { action id: folder }: the folder the Excel workbook of a check item is written into as the item ends, under the output folder (none: export/ of the run); actionOutputFolderDefault: that folder for every check item naming none of its own; a folder of results may hold placeholders the tool fills in when a run starts (${index:02}.${name}; one it would not fill in is refused); outputFolderField (shown | fixed | hidden), excelSameCell (value | equal), autoExcel (true: those workbooks are written): as its config.yaml says them. container folder: a folder of its own made in the folder path, under folderName, never over one that holds anything; container into: the plan and the connections added to a folder of the tool there is (path; isConnectionTaken false: the plan alone), no file of it replaced; container zip: the folder as a zip, to the file path, or for a browser to download (check/run-folder/download)')
 def api_check_run_folder_write(ctx, plan: str = '', exec: str = '', pair: str = '', through: Optional[dict] = None, actionList: Optional[List[str]] = None, description: str = '',
-                               isSecretTaken: bool = True, container: str = 'folder', path: str = '', folderName: str = ''):
+                               isSecretTaken: bool = True, container: str = 'folder', path: str = '', folderName: str = '', planFileName: str = '', connectionFileName: Optional[dict] = None,
+                               folder: Optional[dict] = None, outputFolder: str = '', outputFolderField: str = 'shown', excelSameCell: str = 'value', isConnectionTaken: bool = True,
+                               actionOutputFolder: Optional[dict] = None, autoExcel: bool = True, actionOutputFolderDefault: str = ''):
     import os
-    from dmt.check.check_run_folder import CONTAINER_LIST, RUN_FOLDER_EXPORT, run_folder_build, run_folder_write_folder, run_folder_zip, zip_file_name
+    from dmt.check.check_run_folder import CONTAINER_LIST, FOLDER_NAME, RUN_FOLDER_EXPORT, file_list_of, file_name_safe, run_folder_build, run_folder_write_folder, run_folder_write_into, run_folder_zip, zip_file_name
     if container not in CONTAINER_LIST:
         raise invalid(f'a folder is written as one of {", ".join(CONTAINER_LIST)}')
-    if container == 'folder' and not path:
+    if container in ('folder', 'into') and not path:
         raise invalid('say the folder it is written into (path)')
-    built = run_folder_build(ctx.project, plan, exec, pair, through, actionList, description, isSecretTaken)
-    said = {key: built[key] for key in ('actionCount', 'connectionCount', 'secretLackList', 'isSecretIn')}
-    said.update({'container': container, 'fileList': [name for name, _data in built['fileList']]})
+    built = run_folder_build(ctx.project, plan, exec, pair, through, actionList, description, isSecretTaken, folder, planFileName, connectionFileName, outputFolder, outputFolderField, excelSameCell,
+                             isConnectionTaken or container != 'into', actionOutputFolder, autoExcel, actionOutputFolderDefault)
+    said = {key: built[key] for key in ('actionCount', 'connectionCount', 'secretLackList', 'isSecretIn', 'folder')}
+    said.update({'container': container, 'planFile': next(one['name'] for one in built['entryList'] if one['kind'] == 'plan'),
+                 'connectionFileList': [{'id': one['id'], 'name': one['label'], 'file': one['name'], 'sideList': one['sideList']} for one in built['entryList'] if one['kind'] == 'connection']})
+    if container == 'into':
+        written = run_folder_write_into(built, path)
+        return {**said, **written, 'fileList': [os.path.relpath(one, written['path']).replace(os.sep, '/') for one in written['writtenList']]}
+    said['fileList'] = [name for name, _data in file_list_of(built)]
+    # the folder named by a person, else by its plan
+    folder_name = folderName or file_name_safe(built['name'], FOLDER_NAME)
     if container == 'folder':
-        return {**said, 'path': run_folder_write_folder(built['fileList'], path, folderName)}
-    data = run_folder_zip(built['fileList'])
+        return {**said, 'path': run_folder_write_folder(built, path, folder_name)}
+    data = run_folder_zip(built, folder_name)
     if path:
         from dmt.file.file_pack import file_write_whole
         target = os.path.realpath(os.path.expanduser(path if path.lower().endswith('.zip') else f'{path}.zip'))
@@ -186,7 +196,7 @@ def api_check_run_folder_download(ctx, exportId: str):
     import os
     from dmt.check.check_run_folder import RUN_FOLDER_EXPORT
     from dmt.util.export_file import export_read
-    out = export_read(ctx.project, RUN_FOLDER_EXPORT, exportId, '.zip', 'config.zip', 'the zip was downloaded already: prepare it again')
+    out = export_read(ctx.project, RUN_FOLDER_EXPORT, exportId, '.zip', 'execution tool.zip', 'the zip was downloaded already: prepare it again')
     for extension in ('.zip', '.json'):
         file = os.path.join(ctx.project.path(*RUN_FOLDER_EXPORT), exportId + extension)
         if os.path.exists(file):
@@ -472,6 +482,24 @@ def api_check_exec_export(ctx, id: str, isPlan: bool = False, isExec: bool = Fal
                           isLocked: bool = False):
     from dmt.check.check_report import report_export
     return report_export(ctx.project, id, bool(isPlan), bool(isExec), container, path, fileName, bool(isLocked))
+
+
+@api('check/exec/excel/export', 'the selected actions of a check execution exported to an Excel workbook (.xlsx), one sheet per action in a side-by-side layout')
+def api_check_exec_excel_export(ctx, id: str, actionList: List[dict], language: str = 'en', includeSummary: bool = True, sameCell: Optional[str] = None, path: Optional[str] = None, fileName: Optional[str] = None):
+    from dmt.check.check_excel_export import exec_excel_export
+    return exec_excel_export(ctx.project, id, actionList, language, bool(includeSummary), path, fileName, sameCell)
+
+
+@api('check/report/excel/export', 'the selected actions of a check report exported to an Excel workbook (.xlsx), one sheet per action in a side-by-side layout')
+def api_check_report_excel_export(ctx, key: str, actionList: List[dict], language: str = 'en', includeSummary: bool = True, sameCell: Optional[str] = None, path: Optional[str] = None, fileName: Optional[str] = None):
+    from dmt.check.check_excel_export import report_excel_export
+    return report_excel_export(ctx.project, key, actionList, language, bool(includeSummary), path, fileName, sameCell)
+
+
+@api('check/excel/download', 'an exported check Excel workbook downloaded by exportId')
+def api_check_excel_download(ctx, exportId: str):
+    from dmt.check.check_excel_export import excel_download
+    return excel_download(ctx.project, exportId)
 
 
 @api('check/exec/export/size', 'what the execution as it was adds to a report file: its run folder (how many files, how large, how many rows)')

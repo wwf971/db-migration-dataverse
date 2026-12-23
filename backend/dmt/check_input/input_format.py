@@ -711,7 +711,8 @@ _CHECK_BY_KIND = {KIND_ACTION: _action_check, KIND_PLAN: _plan_check, KIND_SCOPE
 # the keys every resource has, then those of each kind: what /1 says. Anything else in a file is not of the format
 ENVELOPE_KEY_LIST = ['format', 'kind', 'id', 'name', 'description', 'note', 'timeCreated', 'timeUpdated']
 KEY_BY_KIND = {
-    KIND_VERSIONED_PLAN: ['versionList'],
+    # outputFolder: of a plan file alone, read by the Migration check execution tool (the folder its runs are written into)
+    KIND_VERSIONED_PLAN: ['versionList', 'outputFolder', 'actionOutputFolder'],
     KIND_PLAN: ['source', 'target', 'option', 'actionList', 'scope'],
     KIND_ACTION: ['check', 'source', 'target', 'rowSet', 'filter', 'targetFilter', 'identify', 'columnList', 'batchSize', 'isDisabled'],
     KIND_SCOPE: ['type', 'itemList', 'groupList'],

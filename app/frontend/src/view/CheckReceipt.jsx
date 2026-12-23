@@ -39,7 +39,7 @@ import ViewListOutlined from '@mui/icons-material/ViewListOutlined';
 import VerticalSplitOutlined from '@mui/icons-material/VerticalSplitOutlined';
 import ZoomInOutlined from '@mui/icons-material/ZoomInOutlined';
 import ZoomOutOutlined from '@mui/icons-material/ZoomOutOutlined';
-import { BarChip, DataTable, Empty, FilterChipSet, KeyValue, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
+import { ActionButton, BarChip, DataTable, Empty, ExportIcon, FilterChipSet, KeyValue, StatusChip, timeShort } from '@wwf971/react-comp-misc/mui';
 import { PageModeSwitch } from '@wwf971/react-comp-misc/mui/PageModeSwitch.jsx';
 import { PagerBar } from '@wwf971/react-comp-misc/mui/PagerBar.jsx';
 import { t } from '../i18n.js';
@@ -164,8 +164,8 @@ const SCALE_STEP = 0.15;
 const SCALE_MIN = 0.55;
 const SCALE_MAX = 1.3;
 
-// the columns shown, chosen among those of the page read: none ticked, every one. A column chosen that has nothing
-// wrong in the page read is not there, and stays chosen for the pages where it is
+// the columns shown, chosen among those of the page read: null means all columns are selected and ticked;
+// an array means only those column ids are ticked (empty array = no columns shown).
 function ColumnFilterChip({ columnList, selectedIds, onChange }) {
   const [anchor, setAnchor] = useState(null);
   const [search, setSearch] = useState('');
@@ -174,12 +174,17 @@ function ColumnFilterChip({ columnList, selectedIds, onChange }) {
     if (!q) return columnList;
     return columnList.filter((col) => [col.left?.title, col.left?.sub, col.right?.title, col.right?.sub, col.id].some((s) => String(s || '').toLowerCase().includes(q)));
   }, [columnList, search]);
-  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const count = columnList.filter((col) => selectedSet.has(col.id)).length;
-  const isFiltered = count > 0 && count < columnList.length;
+  const isAll = selectedIds === null;
+  const selectedSet = useMemo(() => new Set(isAll ? columnList.map((col) => col.id) : selectedIds), [isAll, columnList, selectedIds]);
+  const count = isAll ? columnList.length : columnList.filter((col) => selectedSet.has(col.id)).length;
+  const isFiltered = !isAll && count < columnList.length;
   const toggle = (id) => {
-    if (selectedSet.has(id)) onChange(selectedIds.filter((x) => x !== id));
-    else onChange([...selectedIds, id]);
+    const next = selectedSet.has(id)
+      ? Array.from(selectedSet).filter((x) => x !== id)
+      : [...selectedSet, id];
+    const nextSet = new Set(next);
+    if (columnList.every((col) => nextSet.has(col.id))) onChange(null);
+    else onChange(next);
   };
   return (
     <>
@@ -189,7 +194,10 @@ function ColumnFilterChip({ columnList, selectedIds, onChange }) {
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} slotProps={{ paper: { sx: { width: 320, maxHeight: 420 } } }}>
         <Box sx={{ px: 1.5, pt: 1, pb: 0.75 }} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}>
           <TextField size="small" fullWidth placeholder={t('Search columns…')} value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
-          <Button size="small" onClick={() => onChange([])} sx={{ mt: 0.75 }}>{t('Show all')}</Button>
+          <Stack direction="row" spacing={1} sx={{ mt: 0.75 }}>
+            <ActionButton size="small" variant="text" disabled={isAll} disabledWhy={t('Every column is shown already.')} onClick={() => onChange(null)}>Show all</ActionButton>
+            <ActionButton size="small" variant="text" disabled={count === 0} disabledWhy={t('No column is shown already.')} onClick={() => onChange([])}>Unselect all</ActionButton>
+          </Stack>
         </Box>
         <Divider />
         {filtered.map((col) => (
@@ -211,7 +219,7 @@ const RowSides = observer(function RowSides({ rowLoad, chosenList, reloadKey, op
   const [page, setPage] = useState({ offset: 0, limit: 50 });
   const [loaded, setLoaded] = useState(null);
   const [columnScale, setColumnScale] = useState(1);
-  const [selectedColumns, setSelectedColumns] = useState([]);
+  const [selectedColumns, setSelectedColumns] = useState(null);
   const outcomeKey = outcomeList.join(',');
   useEffect(() => { setPage((before) => ({ ...before, offset: 0 })); }, [outcomeKey, reloadKey]);
   useEffect(() => {
@@ -224,11 +232,11 @@ const RowSides = observer(function RowSides({ rowLoad, chosenList, reloadKey, op
     return () => { isCurrent = false; };
   }, [outcomeKey, reloadKey, page.offset, page.limit]); // eslint-disable-line react-hooks/exhaustive-deps
   const rawTables = loaded?.sideBySide ? sidesTablesOf(loaded.sideBySide, t) : null;
-  const columnShownList = rawTables?.columnList.filter((column) => selectedColumns.includes(column.id)) ?? [];
-  const tables = columnShownList.length ? { ...rawTables, columnList: columnShownList } : rawTables;
+  const columnShownList = selectedColumns === null ? rawTables?.columnList : rawTables?.columnList.filter((column) => selectedColumns.includes(column.id)) ?? [];
+  const tables = rawTables ? { ...rawTables, columnList: columnShownList } : null;
   return (
-    <Stack spacing={1}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+    <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', flex: 'none' }}>
         <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 240 }}>
           {t('Red: a value that differs (what it became after its steps under it). Amber: a value a step refused, a record not there. ＝: the same. ␣: space.')}
           {isSameChosen ? ` ${t('The rows that are the same are not shown side by side.')}` : ''}
@@ -249,13 +257,13 @@ const RowSides = observer(function RowSides({ rowLoad, chosenList, reloadKey, op
       </Box>
       {loaded?.error && <Typography variant="body2" color="error.main">{loaded.error}</Typography>}
       {!loaded ? <Typography variant="body2" color="text.secondary">{t('Reading…')}</Typography>
-        : tables?.groupList.length ? <PairedTables {...tables} columnScale={columnScale} chosenId={openId} onGroupClick={onOpen ? (group) => onOpen(group.id) : undefined} /> : <Empty>{t('No row of the outcomes chosen.')}</Empty>}
+        : tables?.groupList.length ? <PairedTables {...tables} columnScale={columnScale} stickyHeader chosenId={openId} onGroupClick={onOpen ? (group) => onOpen(group.id) : undefined} /> : <Empty>{t('No row of the outcomes chosen.')}</Empty>}
     </Stack>
   );
 });
 
 // an observer: the way its rows are shown is remembered (uiState) and followed here
-export const ReceiptView = observer(function ReceiptView({ receipt, rowLoad, rowRead, batch = null }) {
+export const ReceiptView = observer(function ReceiptView({ receipt, rowLoad, rowRead, batch = null, onExportExcel }) {
   const isCount = receipt.kind === 'row-count';
   const batchOne = batch === null || batch === undefined ? null : (receipt.batchList ?? []).find((one) => one.index === Number(batch)) ?? { index: Number(batch), state: 'pending' };
   // the counts of the rows shown: of the batch, else of the action
@@ -322,10 +330,11 @@ export const ReceiptView = observer(function ReceiptView({ receipt, rowLoad, row
               <FilterChipSet chosenList={chosenList} onChange={setChosenList} allLabel="Checked" allCount={count?.checked ?? loaded?.total} allHint={count ? leftOutHint(count) : ''}
                 itemList={OUTCOME_LIST.map((one) => ({ id: one, label: OUTCOME_SHORT[one], count: countOf(one), color: OUTCOME_COLOR[one], hint: `${t(OUTCOME_LABEL[one])}: ${t(OUTCOME_WHAT[one])}` }))} />
             </Box>
+            {onExportExcel && <ActionButton size="small" icon={<ExportIcon />} onClick={onExportExcel}>Export to Excel…</ActionButton>}
             <PageModeSwitch value={rowView} onChange={(next) => uiState.set('check-receipt.rowView', next)} label="How the rows are shown" modeList={rowViewListOf(Boolean(rowLoad))} />
           </Box>
           {rowView === 'sides' ? (
-            <Box sx={{ flex: 1, minHeight: 160, overflowY: 'auto', mt: '8px !important' }}>
+            <Box sx={{ flex: 1, minHeight: 200, display: 'flex', flexDirection: 'column', mt: '8px !important' }}>
               <RowSides rowLoad={rowLoad} chosenList={chosenList} reloadKey={key} openId={openId} onOpen={rowRead ? setOpenId : undefined} />
             </Box>
           ) : (

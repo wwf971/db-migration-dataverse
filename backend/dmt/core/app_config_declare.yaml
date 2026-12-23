@@ -12,10 +12,10 @@ keyList:
   - key: language.default
     group: general
     type: enum
-    default: ja
-    valueList: [en, ja]
+    default: system
+    valueList: [system, en, ja]
     label: Language at the start
-    description: "the language the app is shown in until a person chooses one in the header line, which is then remembered: en English, ja 日本語"
+    description: "the language the app is shown in until a person chooses one in the header line, which is then remembered: system the language of the system (日本語 when it is neither of the two), en English, ja 日本語"
   - key: example.isHidden
     group: example
     type: boolean

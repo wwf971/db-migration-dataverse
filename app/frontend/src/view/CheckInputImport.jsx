@@ -142,7 +142,7 @@ const CheckInputImport = observer(function CheckInputImport({ seen, source, into
       ]} />}
       {isBaseOnly ? null : mode === 'plan' ? (
         <NameTickList itemList={seen.planList.map((one) => ({ id: one.id, name: one.name,
-          note: one.kind === 'versioned-plan' ? t('{count} actions · {versions} versions, each a version of the plan made', { count: one.actionCount, versions: one.versionCount }) : t('{count} actions', { count: one.actionCount }) }))}
+          note: one.kind === 'versioned-plan' ? t('{count} actions · {versions} versions, each a version of the plan made', { count: one.actionCount, versions: one.versionCount }) : t('{count} check actions', { count: one.actionCount }) }))}
           valueList={planPickList} onChange={setPlanPickList} height={150} placeholder="Find a plan" />
       ) : (
         <Stack spacing={1.5}>

@@ -90,7 +90,7 @@ export const ExternalBar = observer(function ExternalBar() {
               disabledWhy={file.isMissing ? t('The file is gone from the disk: there is nothing to read again') : t('Nothing changed since the file was saved: there is nothing to throw away')}
               onClick={() => store.dialogOpen('file-discard', { file })}>{t('Discard…')}</ActionButton>
             <ActionButton {...button} variant={file.isUnsaved ? 'contained' : 'outlined'} icon={<SaveOutlined />} busyKey="file-save" disabled={!file.isUnsaved || file.isMissing || file.isResourceFile}
-              disabledWhy={file.isResourceFile ? t('A file of a version before packs is never written over: save it as a pack (Save as…), and its resource follows the pack')
+              disabledWhy={file.isResourceFile ? t('A resource file on its own is never written over: save it as a pack (Save as…), and its resource follows the pack')
                 : file.isMissing ? t('The file is gone from the disk: save it as another file') : t('Nothing changed since the file was saved')}
               onClick={() => fileSave(file.key)}>{t('Save')}</ActionButton>
           </>

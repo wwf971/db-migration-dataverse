@@ -22,7 +22,8 @@ What it answers:
       state   value      a value as the row holds it (a key; a column of an ambiguous row, held against
                          the rows it found)
               same       the same as the other side (a key a row was found by; a column a row found is
-                         the same in), its value not kept
+                         the same in): value, when the run kept it (the outcome's same: a run made
+                         before kept none), null when the column is empty
               differ     not the same as the other side: value, and after (the value after its steps,
                          whenever it had steps: null when it became empty)
               refused    a step refused the value (step), so the row was not judged
@@ -105,6 +106,25 @@ class _Builder:
         self.column_list.append(column)
         return column['id']
 
+    def same_by(self, said: dict) -> Dict[str, dict]:
+        """what a row judged kept of the columns it found the same (its same), by the column compared: a name
+        the action does not say is left out (never a column of its own: nothing is wrong in it)"""
+        out: Dict[str, dict] = {}
+        for one in said.get('same') or []:
+            name = one.get('column') or ''
+            cid = one['rule'] if one.get('rule') and any(column['id'] == one['rule'] for column in self.column_list) else next(
+                (column['id'] for column in self.column_list if (column.get('target') or column.get('source')) == name), None)
+            if cid:
+                out[cid] = one
+        return out
+
+    @staticmethod
+    def same_cell(kept: Optional[dict], side: str) -> dict:
+        """a cell the same as the other side, with its value when the run kept it (empty: null, said so)"""
+        if kept is None:
+            return _cell('same')
+        return {'state': 'same', 'value': kept.get(side), **({'part': kept['part']} if kept.get('part') else {})}
+
     def key_id(self, source: str) -> Optional[str]:
         return next((key['id'] for key in self.key_list if key['source'] == source), None)
 
@@ -163,7 +183,7 @@ class _Builder:
         group: Dict[str, Any] = {'id': row.get('id'), 'outcome': outcome, 'source': source, 'targetList': []}
         marked: List[str] = []
         if outcome == 'different':
-            target = {'id': row.get('targetId') or row.get('id'), 'keyBy': self.key_same_by(), 'cellBy': {}}
+            target = {'id': row.get('targetId') or row.get('id'), 'keyBy': self.key_same_by(), 'cellBy': {}, 'sameBy': self.same_by(row)}
             for one in row.get('diff') or []:
                 marked.append(self.diff_cell(source['cellBy'], target['cellBy'], one))
             group['targetList'].append(target)
@@ -173,7 +193,7 @@ class _Builder:
             if candidate_list is None:
                 candidate_list = [{'targetId': tid} for tid in row.get('targetIdList') or []]
             for one in candidate_list:
-                target = {'id': one.get('targetId'), 'keyBy': self.key_same_by(), 'cellBy': {}}
+                target = {'id': one.get('targetId'), 'keyBy': self.key_same_by(), 'cellBy': {}, 'sameBy': self.same_by(one)}
                 for key in ('outcome', 'reason', 'cause'):
                     if one.get(key):
                         target[key] = one[key]
@@ -210,19 +230,24 @@ class _Builder:
         # sides; of an ambiguous row, on each row it found that was judged, and at the left a column none of
         # them differs in
         shown_id = [column['id'] for column in shown]
+        # with what each holds there, when the run kept it (sameBy, taken off once it is said)
         for group in group_list:
             if group['outcome'] == 'different':
+                target = group['targetList'][0]
                 for cid in shown_id:
                     if cid not in group['source']['cellBy']:
-                        group['source']['cellBy'][cid] = _cell('same')
-                        group['targetList'][0]['cellBy'][cid] = _cell('same')
+                        kept = target['sameBy'].get(cid)
+                        group['source']['cellBy'][cid] = self.same_cell(kept, 'source')
+                        target['cellBy'][cid] = self.same_cell(kept, 'target')
             elif group['outcome'] == 'ambiguous':
                 judged = [target for target in group['targetList'] if target.get('outcome') in ('same', 'different')]
                 for cid in shown_id:
                     if judged and cid not in group['source']['cellBy']:
-                        group['source']['cellBy'][cid] = _cell('same')
+                        group['source']['cellBy'][cid] = self.same_cell(next((target['sameBy'][cid] for target in judged if cid in target['sameBy']), None), 'source')
                     for target in judged:
-                        target['cellBy'].setdefault(cid, _cell('same'))
+                        target['cellBy'].setdefault(cid, self.same_cell(target['sameBy'].get(cid), 'target'))
+            for target in group['targetList']:
+                target.pop('sameBy', None)
         return {'by': self.shape.get('by') or 'guid', 'source': self.shape.get('source') or {}, 'target': self.shape.get('target') or {},
                 'keyList': self.key_list, 'columnList': [{**column, 'count': self.count[column['id']]} for column in shown], 'groupList': group_list}
 

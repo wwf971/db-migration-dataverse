@@ -1,12 +1,15 @@
 // The words of the page, in the language it is shown in (doc/chk_impl_exec_tool.md#the-window): written
 // in English where they are drawn, t(text, values), and said in Japanese by i18n-ja.js, keyed by the
-// English text (as the other tools of db-migration-tool do). The language follows the system, and is
-// changed in the header for as long as the window is open: the tool remembers nothing.
+// English text (as the other tools of db-migration-tool do). The language follows the system (one it has
+// no words for, or none said: Japanese), and is changed in the header for as long as the window is open:
+// the tool remembers nothing.
 import { observable } from 'mobx';
 import { JA_COMPONENTS } from '@wwf971/react-comp-misc/mui/i18n-ja.js';
 import { JA, patternSay } from './i18n-ja.js';
 
-const systemLanguage = () => (typeof navigator !== 'undefined' && String(navigator.language ?? '').toLowerCase().startsWith('ja') ? 'ja' : 'en');
+// the language of the system when the page has it; any other, and none said: Japanese
+export const systemLanguageOf = (said) => (String(said ?? '').toLowerCase().startsWith('en') ? 'en' : 'ja');
+const systemLanguage = () => systemLanguageOf(typeof navigator !== 'undefined' ? navigator.language : '');
 // the language a test asks for (?language=ja), before the system's
 const asked = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '').get('language');
 

@@ -12,6 +12,9 @@ dmt-etl.workspace = true
 dmt-driver.workspace = true
 dmt-pack.workspace = true
 dmt-check.workspace = true
+# a migration check plan as the app keeps it, put into the format of the input (check_plan.rs): the Rust
+# version of the Migration check resolves it
+dmt-check-tool.workspace = true
 # its own
 chrono.workspace = true
 hex.workspace = true

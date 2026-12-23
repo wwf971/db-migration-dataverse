@@ -4,24 +4,27 @@
 // read of it, and the page keeps nothing when the window closes.
 import { makeAutoObservable, runInAction } from 'mobx';
 import { call, confirmAsk } from './api.js';
-import { said, t } from './i18n.js';
+import { language, said, t } from './i18n.js';
 
 export const store = makeAutoObservable({
   // setup | run | examine
   mode: 'setup',
   info: null,
-  // setup/get: { plan, connectionList, isRunOpen }
+  // setup/get: { plan, connectionList, isRunOpen, library, config, output, environmentProblem, excelSameCell }
   setup: null,
-  // the output folder typed or chosen, and what it is to a run (output/check; { error } when it cannot be one)
+  // the output folder typed or chosen (the folder the results are written under), and where a run started
+  // now would be written (output/check: { root, planDir, runFolderExample, lastRun }; { error } when it cannot be)
   outDir: '',
+  // the workbook of a check item written as it ends: as ticked on the first page (null: as the config file says, on when it says nothing)
+  autoExcelSaid: null,
   outState: null,
   // run/state while a run is open; examine/open while a folder is examined
   run: null,
   examine: null,
   // the action shown (its place, from 1); null: the one going, else the next
   shownOrder: null,
-  // how the rows that are not the same are shown: list | sides (side by side); for as long as the window is open
-  rowView: 'list',
+  // how the rows that are not the same are shown: sides (side by side, what it starts with) | list; for as long as the window is open
+  rowView: 'sides',
   busy: {},
   notice: null,
   dialog: null,
@@ -38,21 +41,29 @@ export const store = makeAutoObservable({
   dialogClose() {
     this.dialog = null;
   },
-  // the config folder found at launch (doc/chk_impl_exec_tool.md#the-config-folder; setup/get config): the
-  // setup fixed by it, its state fixed (the mode entered) or wrong (said, nothing runs). null: none
+  // the config file found at launch (doc/chk_impl_exec_tool.md#the-config-file; setup/get config): the folders
+  // the tool works in; its state sound (followed) or wrong (said, nothing runs). null: none
   get config() {
     return this.setup?.config ?? null;
   },
-  get isFixed() {
-    return Boolean(this.setup?.config);
+  // what there is to choose from: the files of the folders of the config file, and those chosen from elsewhere
+  get library() {
+    return this.setup?.library ?? { planList: [], connectionList: [], otherList: [] };
   },
-  // why a control changing what the config folder fixes is greyed out
-  get fixedWhy() {
-    return this.isFixed ? t('Fixed by the config folder beside the tool ({dir}): the tool runs what it names, and nothing is changed here.', { dir: this.setup.config.dir }) : '';
+  // the output folder on the first page: shown (typed or chosen), fixed (shown, not changed), hidden
+  get outputField() {
+    return this.setup?.output?.field ?? 'shown';
+  },
+  // why the output folder is not changed here
+  get outputFixedWhy() {
+    return this.outputField === 'shown' ? '' : t('Fixed by the config file beside the tool ({file}): the results are written under the folder it names.', { file: this.setup?.config?.file ?? '' });
   },
   // the run or the folder shown
   get view() {
     return this.mode === 'examine' ? this.examine : this.run;
+  },
+  get isAutoExcel() {
+    return this.autoExcelSaid ?? this.setup?.autoExcel ?? true;
   },
   get isGoing() {
     return Boolean(this.run?.going);
@@ -83,6 +94,9 @@ export async function act(busyKey, fn) {
 
 const setupTake = (setup) => runInAction(() => { store.setup = setup; });
 
+// the output folder the page starts with: the one the config file names
+const outDirStart = (setup) => runInAction(() => { if (!store.outDir && setup?.output?.dir) store.outDir = setup.output.dir; });
+
 // ---------- the start
 
 export const appStart = () => act('start', async () => {
@@ -92,6 +106,8 @@ export const appStart = () => act('start', async () => {
     store.info = info;
     store.setup = setup;
   });
+  outDirStart(setup);
+  outDirCheck();
   // a run open in the core already (the page read again): shown
   if (setup.isRunOpen) {
     const run = await call('run/state');
@@ -103,10 +119,31 @@ export const appStart = () => act('start', async () => {
   }
 });
 
+// ---------- what there is to choose from
+
+// the folders of the config file read again: a file put there by hand since is listed
+export const libraryScan = () => act('library', async () => setupTake(await call('library/scan')));
+
+// another folder of the tool followed from now on (its config.yaml): what was chosen is let go
+export const configOpen = (path) => act('config', async () => {
+  const setup = await call('config/open', { path });
+  runInAction(() => {
+    store.setup = setup;
+    store.outDir = setup.output?.dir ?? '';
+    store.outState = null;
+  });
+  await outDirCheck();
+  return setup;
+});
+
+// a folder for the tool prepared: its folders made, its config file written. Answers what was made
+export const folderCreate = (param) => act('folder-create', async () => call('folder/create', param));
+
 // ---------- the plan
 
-export const planOpen = (path) => act('plan', async () => {
-  setupTake(await call('plan/open', { path }));
+// a plan file chosen: one of the list (which plan of it: id, kind), or any other
+export const planOpen = (path, which = {}) => act('plan', async () => {
+  setupTake(await call('plan/open', { path, ...which }));
   await outDirCheck();
 });
 
@@ -128,21 +165,30 @@ export const connectionSecretSet = (id, secret) => act(null, async () => setupTa
 // how much a run asks of a connection's database: answers true once it is kept
 export const connectionOptionSet = (id, option) => act(`connection-option-${id}`, async () => { setupTake(await call('connection/option/set', { id, ...option })); return true; });
 export const connectionTest = (id) => act(`connection-test-${id}`, async () => setupTake(await call('connection/test', { id })));
+// a connection being made, tried before it is written: answers { who } (refused: said as a notice)
+export const connectionDraftTest = (param) => act('connection-draft-test', async () => call('connection/draft/test', param));
+// a connection made here written as a connection file: answers { path, file, isSecretKept, isOfFolder }
+export const connectionCreate = (param) => act('connection-create', async () => {
+  const made = await call('connection/create', param);
+  setupTake(made.setup);
+  return made;
+});
 
 // ---------- the output folder
 
-// what the folder typed is to a run of the plan chosen: asked each time either changes
+// where a run started now would be written: asked each time the folder typed or the plan chosen changes
 export async function outDirCheck() {
   const path = store.outDir.trim();
-  if (!path) {
+  const asked = store.outputField === 'shown' ? path : '';
+  if (store.outputField === 'shown' && !path) {
     runInAction(() => { store.outState = null; });
     return;
   }
   try {
-    const state = await call('output/check', { path });
+    const state = await call('output/check', asked ? { path: asked } : {});
     runInAction(() => { if (store.outDir.trim() === path) store.outState = state; });
   } catch (error) {
-    runInAction(() => { if (store.outDir.trim() === path) store.outState = { path, error: error.message }; });
+    runInAction(() => { if (store.outDir.trim() === path) store.outState = { error: said(error.message) }; });
   }
 }
 
@@ -154,10 +200,10 @@ export function outDirSet(path) {
 // what keeps a run from starting, each a line: [] when it may start
 export function startWhyList() {
   const out = [];
-  // a config folder that is wrong: said first, as nothing else set here can change it
-  if (store.config?.state === 'wrong') out.push(t('The config folder is wrong: correct it, or take it away, and start the tool again.'));
+  // a config file that is wrong: said first, as nothing else set here can change it
+  if (store.config?.state === 'wrong') out.push(t('The config file is wrong: correct it, or take it away, and start the tool again.'));
   const chosen = store.setup?.plan?.chosen;
-  if (!store.setup?.plan) out.push(t('Choose the check plan file.'));
+  if (!store.setup?.plan) out.push(t('Choose the check plan.'));
   else if (!chosen) out.push(t('Choose which plan of the file is run.'));
   else if (chosen.errorCount > 0) out.push(t('The plan has errors: it does not run until it has none.'));
   else if (!chosen.actionList.length) out.push(t('The plan has no action that runs.'));
@@ -165,23 +211,31 @@ export function startWhyList() {
     const list = (store.setup?.connectionList ?? []).filter((one) => one.side === side);
     if (!list.length) out.push(t(side === 'source' ? 'Choose the connection of the source database.' : 'Choose the connection of the target database.'));
     for (const one of list) if (one.lack) out.push(t('{name}: {lack}', { name: one.name, lack: t(one.lack) }));
+    // several connections of a side are accounts of one database
+    const problem = store.setup?.environmentProblem?.[side];
+    if (problem) out.push(said(problem));
   }
-  // in the mode of a config folder the output folder is a new folder of it, each Start: nothing to choose
-  if (store.isFixed) return out;
+  // the output folder: fixed or hidden, the config file names it (a folder of the plan or of a check item that
+  // is no folder, a placeholder of it wrong, is said all the same)
+  if (store.outputField !== 'shown') {
+    if (store.outState?.error) out.push(store.outState.error);
+    return out;
+  }
   const state = store.outState;
   if (!store.outDir.trim()) out.push(t('Choose the output folder.'));
   else if (!state) out.push(t('The output folder is being looked at: a moment.'));
   else if (state.error) out.push(state.error);
-  else if (state.state === 'taken') out.push(t('The output folder is not empty: choose a folder that is empty, or one that is not there yet.'));
-  else if (state.state === 'run' && !state.run?.isSamePlan) out.push(t('The output folder holds a run of another plan (or of another version): choose another folder.'));
   return out;
 }
 
 // ---------- a run
 
-export const runStart = () => act('run-start', async () => {
-  // fixed by a config folder: the core names the folder of the run (a new folder of it, by the time)
-  const run = await call('run/start', store.isFixed ? {} : { outDir: store.outDir.trim() });
+// a run started: a new folder of the folder of the plan under the output folder, named by its time (the
+// core names it). runDir: a run found there gone on with instead
+export const runStart = (runDir) => act('run-start', async () => {
+  // the workbooks written as the check items end are in the language the page is shown in now
+  const said = { autoExcel: store.isAutoExcel, language: language.id };
+  const run = await call('run/start', runDir ? { ...said, runDir } : store.outputField === 'shown' ? { ...said, outDir: store.outDir.trim() } : said);
   runInAction(() => {
     store.run = run;
     store.shownOrder = null;

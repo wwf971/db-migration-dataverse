@@ -119,6 +119,8 @@ export const PlanDialog = observer(function PlanDialog({ actionOrder }) {
               { key: 'name', title: 'Action' },
               { key: 'table', title: 'Source table → target table', render: (one) => `${one.source.table} → ${one.target.table}` },
               { key: 'column', title: 'Columns compared', isNum: true, render: (one) => (one.kind === 'row-compare' ? one.columnList.filter((column) => column.judge === 'equal').length : '') },
+              // where the workbook of each goes, when the plan file names a folder for one of them
+              ...(actionList.some((one) => one.outputFolder) ? [{ key: 'outputFolder', title: 'Folder of its workbook', render: (one) => one.outputFolder || t('export/ of the run') }] : []),
             ]} />
         </Part>
       </Box>

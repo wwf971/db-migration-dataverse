@@ -26,6 +26,7 @@ export const PHASE_LABEL = {
   index: 'Reading the target table once, to find rows by their key',
   batches: 'Checking the rows, batch by batch',
   merge: 'Writing the result of the action',
+  export: 'Writing the Excel workbook of its rows with problems',
 };
 
 // the tone of an action in the bar of the run: what its segment is filled with

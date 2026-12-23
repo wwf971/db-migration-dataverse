@@ -11,7 +11,7 @@
 //!
 //! A pack may carry base resources and things of plugins beside them (input_entry.py, rust-core `pack_entry.rs`):
 //! a base resource is written, read, said against the workspace and taken in by rust-core; a thing of a plugin is
-//! written, said and taken in by its plugin (plugin_entry.rs). A resource file of a version before packs is read
+//! written, said and taken in by its plugin (plugin_entry.rs). A file holding one thing alone, not in a pack, is read
 //! as a pack of one. Passed on: a file of the input workspace whose YAML does not read.
 
 use std::io::{Cursor, Read};
@@ -20,15 +20,16 @@ use serde_json::{Map, Value, json};
 
 use dmt_base::error::{Result, invalid};
 use dmt_base::value::{text_of, truthy};
-use dmt_check::format::{KIND_ACTION, KIND_CHOICE_MAP, KIND_LIST, KIND_PLAN, KIND_SCOPE, KIND_VERSIONED_PLAN, id_check, kind_check, name_shown, reference_list, resource_check, resource_unknown_key_list, version_plan_of};
+use dmt_check::format::{FORMAT_PREFIX, KIND_ACTION, KIND_CHOICE_MAP, KIND_LIST, KIND_PLAN, KIND_SCOPE, KIND_VERSIONED_PLAN, id_check, kind_check, name_shown, reference_list, resource_check, resource_unknown_key_list, version_plan_of};
 use dmt_core::api::pass_on;
 use dmt_core::ids::{id_new, time_now};
-use dmt_core::pack_entry::{Carried, TYPE_PLUGIN, TYPE_RESOURCE, carried_read, pack_of_resource_file, resource_entry_import, resource_entry_state, resource_file_build, resource_kind_check};
+use dmt_core::pack_entry::{Carried, TYPE_PLUGIN, TYPE_RESOURCE, carried_read, pack_of_resource_file, plugin_entry_read, resource_entry_import, resource_entry_state, resource_file_build_in, resource_kind_check};
+use dmt_core::pack_yaml::{YAML_CONTAINER, YamlBuilt, file_name_asked};
 use dmt_core::resource::Store;
 use dmt_pack::write::{EXTENSION, PACK_FORMAT, pack_zip_write};
 use dmt_pack::{LOCK_NAME, MANIFEST_NAME};
 
-use crate::plugin_entry::{plugin_entry_import, plugin_entry_state, plugin_file_build};
+use crate::plugin_entry::{plugin_entry_import, plugin_entry_state, plugin_file_build, plugin_file_name};
 use crate::problem::{Find, problem_count_of, problem_list_of};
 use crate::store::{InputStore, ref_name_set, resource_body, resource_text, text_or, yaml_text_read};
 
@@ -223,9 +224,9 @@ fn problem_said(store: &InputStore, one: &Value) -> Option<Value> {
     Some(json!({ "kind": one["kind"], "id": one["id"], "name": shown_or_id(one), "error": count["error"], "warning": count["warning"] }))
 }
 
-/// a pack of the resources chosen: { data, manifest, addedList, missingList, problemList }. A resource the
-/// format refused is not written (it is no resource); one with problems is, and said
-pub fn pack_build(store: &InputStore, ref_list: &[Value], name: &str, description: &str, is_named_taken: bool, is_locked: bool) -> Result<(Vec<u8>, Value)> {
+/// (what pack_select says of the resources chosen, the resources, the problems of each counted); refused when one
+/// of them is not read, or none is chosen
+fn selected_build(store: &InputStore, ref_list: &[Value], is_named_taken: bool) -> Result<(Value, Vec<Value>, Vec<Value>)> {
     let selected = pack_select(store, ref_list, is_named_taken)?;
     let resource_list = selected["resourceList"].as_array().cloned().unwrap_or_default();
     if let Some(unread) = resource_list.iter().find(|one| one.get("problem").is_some()) {
@@ -234,9 +235,28 @@ pub fn pack_build(store: &InputStore, ref_list: &[Value], name: &str, descriptio
     if resource_list.is_empty() {
         return Err(invalid("a pack holds at least one resource: choose what goes into it"));
     }
-    let (data, manifest) = pack_bytes(&resource_list, name, description, Vec::new(), None, is_locked)?;
     let problem_list: Vec<Value> = resource_list.iter().filter_map(|one| problem_said(store, one)).collect();
+    Ok((selected, resource_list, problem_list))
+}
+
+/// a pack of the resources chosen: { data, manifest, addedList, missingList, problemList }. A resource the
+/// format refused is not written (it is no resource); one with problems is, and said
+pub fn pack_build(store: &InputStore, ref_list: &[Value], name: &str, description: &str, is_named_taken: bool, is_locked: bool) -> Result<(Vec<u8>, Value)> {
+    let (selected, resource_list, problem_list) = selected_build(store, ref_list, is_named_taken)?;
+    let (data, manifest) = pack_bytes(&resource_list, name, description, Vec::new(), None, is_locked)?;
     Ok((data, json!({ "manifest": manifest, "addedList": selected["addedList"], "missingList": selected["missingList"], "problemList": problem_list })))
+}
+
+/// a resource of the tool as a thing built: its file of the fixed format, the very text a pack carries
+fn input_built(resource: &Value, file_name: Option<Value>) -> YamlBuilt {
+    YamlBuilt { entry_type: TYPE_INPUT.into(), kind: text_of(&resource["kind"]), id: text_of(&resource["id"]), name: shown_or_id(resource), file_name, data: resource_text(resource).into_bytes() }
+}
+
+/// the resources chosen (with what they name), each as a YAML file of its own instead of a pack (pack_yaml.rs):
+/// (the things built, { addedList, missingList, problemList })
+pub fn yaml_build(store: &InputStore, ref_list: &[Value], is_named_taken: bool) -> Result<(Vec<YamlBuilt>, Value)> {
+    let (selected, resource_list, problem_list) = selected_build(store, ref_list, is_named_taken)?;
+    Ok((resource_list.iter().map(|one| input_built(one, None)).collect(), json!({ "addedList": selected["addedList"], "missingList": selected["missingList"], "problemList": problem_list })))
 }
 
 /// a resource given another name (for a pack, or where it is taken in); a versioned plan: its latest version
@@ -250,24 +270,33 @@ fn name_set(resource: &mut Value, name: &str) {
     }
 }
 
-/// A pack of exactly the entries listed, in their order, each under the name given for the pack: a resource of the
-/// tool, a base resource (its resource file), a thing of a plugin (its file, as its plugin keeps it)
-pub fn pack_build_entries(store: &InputStore, entry_list: &[Value], name: &str, description: &str, is_locked: bool) -> Result<(Vec<u8>, Value)> {
-    let mut chosen: Vec<(String, String, String, String)> = Vec::new();
+/// the entries listed, each built, in their order and once each
+struct EntriesBuilt {
+    /// every entry as a thing built, with the file it is in a pack (kind/id.yaml, resource/…, plugin/…)
+    built_list: Vec<(YamlBuilt, String)>,
+    /// the resources of the tool among them, as they are written
+    resource_list: Vec<Value>,
+    missing_list: Vec<Value>,
+    problem_list: Vec<Value>,
+}
+
+/// container: the one a base resource is written in, else its kind's own
+fn entries_build(store: &InputStore, entry_list: &[Value], container: Option<&str>) -> Result<EntriesBuilt> {
+    let mut chosen: Vec<(String, String, String, String, Option<Value>)> = Vec::new();
     for one in entry_list {
         let (entry_type, kind, rid) = entry_ref_check(one)?;
-        if chosen.iter().any(|(t, k, r, _)| *t == entry_type && *k == kind && *r == rid) {
+        if chosen.iter().any(|(t, k, r, ..)| *t == entry_type && *k == kind && *r == rid) {
             continue;
         }
         let said = if one.is_object() { text_or(one.get("name")).trim().to_string() } else { String::new() };
-        chosen.push((entry_type, kind, rid, said));
+        chosen.push((entry_type, kind, rid, said, file_name_asked(one)));
     }
     if chosen.is_empty() {
-        return Err(invalid("a pack holds at least one thing: choose what goes into it"));
+        return Err(invalid(if container.is_some() { "at least one thing is written: choose what" } else { "a pack holds at least one thing: choose what goes into it" }));
     }
     let mut resource_by: Vec<((String, String), Value)> = Vec::new();
     let mut renamed: Vec<(String, String, String)> = Vec::new();
-    for (entry_type, kind, rid, said) in &chosen {
+    for (entry_type, kind, rid, said, _) in &chosen {
         if entry_type != TYPE_INPUT {
             continue;
         }
@@ -288,36 +317,32 @@ pub fn pack_build_entries(store: &InputStore, entry_list: &[Value], name: &str, 
         }
     }
     let core = if chosen.iter().any(|(entry_type, ..)| entry_type == TYPE_RESOURCE) { Some(Store::open(store.project.clone())?) } else { None };
-    let mut carried: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut listed: Vec<Value> = Vec::new();
-    for (entry_type, kind, rid, said) in &chosen {
+    let mut built_list: Vec<(YamlBuilt, String)> = Vec::new();
+    for (entry_type, kind, rid, said, file_name) in &chosen {
         if entry_type == TYPE_INPUT {
             let resource = &resource_by.iter().find(|(key, _)| *key == (kind.clone(), rid.clone())).expect("a resource read").1;
-            listed.push(json!({ "type": TYPE_INPUT, "kind": kind, "id": rid, "name": shown_or_id(resource), "file": format!("{kind}/{rid}.yaml") }));
+            built_list.push((input_built(resource, file_name.clone()), format!("{kind}/{rid}.yaml")));
             continue;
         }
         if entry_type == TYPE_PLUGIN {
             let (file, shown, data) = plugin_file_build(&store.project, kind, rid, said)?;
-            listed.push(json!({ "type": entry_type, "kind": kind, "id": rid, "name": shown, "file": file }));
-            carried.push((file, data));
+            built_list.push((YamlBuilt { entry_type: entry_type.clone(), kind: kind.clone(), id: rid.clone(), name: shown, file_name: file_name.clone(), data }, file));
             continue;
         }
-        let built = resource_file_build(core.as_ref().expect("the workspace of the base resources"), kind, rid, said, Some(&[TOOL_ID.to_string()]), false)?;
-        listed.push(json!({ "type": entry_type, "kind": kind, "id": rid, "name": built.name, "file": built.file }));
-        carried.push((built.file, built.data));
+        let built = resource_file_build_in(core.as_ref().expect("the workspace of the base resources"), kind, rid, said, Some(&[TOOL_ID.to_string()]), false, false, container)?;
+        built_list.push((YamlBuilt { entry_type: entry_type.clone(), kind: kind.clone(), id: rid.clone(), name: built.name, file_name: file_name.clone(), data: built.data }, built.file));
     }
-    let resource_list: Vec<Value> = listed
+    let resource_list: Vec<Value> = built_list
         .iter()
-        .filter(|one| one["type"] == TYPE_INPUT)
-        .map(|one| resource_by.iter().find(|(key, _)| *key == (text_of(&one["kind"]), text_of(&one["id"]))).expect("a resource read").1.clone())
+        .filter(|(one, _)| one.entry_type == TYPE_INPUT)
+        .map(|(one, _)| resource_by.iter().find(|(key, _)| *key == (one.kind.clone(), one.id.clone())).expect("a resource read").1.clone())
         .collect();
-    let (data, manifest) = pack_bytes(&resource_list, name, description, carried, Some(listed.clone()), is_locked)?;
-    let mut missing = Vec::new();
+    let mut missing_list = Vec::new();
     let mut problem_list = Vec::new();
     for one in &resource_list {
         for (ref_kind, ref_id, ref_name, place) in reference_list(one) {
             if !resource_by.iter().any(|(key, _)| *key == (ref_kind.clone(), ref_id.clone())) {
-                missing.push(json!({
+                missing_list.push(json!({
                     "kind": ref_kind, "id": ref_id, "name": if ref_name.is_empty() { ref_id.clone() } else { ref_name }, "where": place, "isHere": store.find(&ref_kind, &ref_id)?.is_some(),
                     "by": { "kind": one["kind"], "id": one["id"], "name": shown_or_id(one) },
                 }));
@@ -327,7 +352,26 @@ pub fn pack_build_entries(store: &InputStore, entry_list: &[Value], name: &str, 
             problem_list.push(said);
         }
     }
-    Ok((data, json!({ "manifest": manifest, "entryList": listed, "addedList": [], "missingList": missing, "problemList": problem_list })))
+    Ok(EntriesBuilt { built_list, resource_list, missing_list, problem_list })
+}
+
+/// A pack of exactly the entries listed, in their order, each under the name given for the pack: a resource of the
+/// tool, a base resource (its resource file), a thing of a plugin (its file, as its plugin keeps it)
+pub fn pack_build_entries(store: &InputStore, entry_list: &[Value], name: &str, description: &str, is_locked: bool) -> Result<(Vec<u8>, Value)> {
+    let built = entries_build(store, entry_list, None)?;
+    let listed: Vec<Value> = built.built_list.iter().map(|(one, file)| json!({ "type": one.entry_type, "kind": one.kind, "id": one.id, "name": one.name, "file": file })).collect();
+    let carried: Vec<(String, Vec<u8>)> = built.built_list.into_iter().filter(|(one, _)| one.entry_type != TYPE_INPUT).map(|(one, file)| (file, one.data)).collect();
+    let (data, manifest) = pack_bytes(&built.resource_list, name, description, carried, Some(listed.clone()), is_locked)?;
+    Ok((data, json!({ "manifest": manifest, "entryList": listed, "addedList": [], "missingList": built.missing_list, "problemList": built.problem_list })))
+}
+
+/// Exactly the entries listed, each as a YAML file of its own instead of a pack (pack_yaml.rs), under the name given:
+/// (the things built, { addedList, missingList, problemList }). A resource of the tool is its file of the fixed
+/// format, a base resource its resource file with every item inline, a thing of a plugin its file: what an entry of
+/// a pack holds, so each is read again alone (pack_read: a pack of one)
+pub fn yaml_build_entries(store: &InputStore, entry_list: &[Value]) -> Result<(Vec<YamlBuilt>, Value)> {
+    let built = entries_build(store, entry_list, Some(YAML_CONTAINER))?;
+    Ok((built.built_list.into_iter().map(|(one, _)| one).collect(), json!({ "addedList": [], "missingList": built.missing_list, "problemList": built.problem_list })))
 }
 
 /// the name a pack is written under when none is given: its own, else its only thing's, else what it is
@@ -422,11 +466,15 @@ pub struct PackRead {
 }
 
 /// A pack read. Refused whole: no zip, no manifest, a manifest of another format or of a later one, an entry naming a
-/// place outside the pack. An entry the format refuses is said in refusedList, the others read. A resource file of
-/// the tools (dmt.resource/1: what a version before packs wrote) is read as a pack of one
+/// place outside the pack. An entry the format refuses is said in refusedList, the others read. A file holding one
+/// thing alone (a resource file of the tools, dmt.resource/1; a resource of the input tool; a thing of a plugin: what
+/// Export writes as YAML files, and what a version before packs wrote) is read as a pack of one
 pub fn pack_read(data: &[u8], file_name: &str) -> Result<PackRead> {
     let what = if file_name.is_empty() { "the file" } else { file_name };
     if !is_pack(data) {
+        if let Some(alone) = pack_of_input_file(data, file_name)? {
+            return Ok(alone);
+        }
         let (value, carried) = pack_of_resource_file(data, file_name)?;
         return Ok(PackRead { value, carried: vec![carried] });
     }
@@ -524,6 +572,48 @@ pub fn pack_read(data: &[u8], file_name: &str) -> Result<PackRead> {
         }),
         carried,
     })
+}
+
+/// A YAML file holding a resource of the input tool alone (it says the fixed format and its kind) or a thing of a
+/// plugin alone (it says the format its plugin declares) as a pack of one; None when it is neither. What its format
+/// refuses is refused in words: there is no other entry to read
+fn pack_of_input_file(data: &[u8], file_name: &str) -> Result<Option<PackRead>> {
+    let what = if file_name.is_empty() { "the file" } else { file_name };
+    if dmt_core::file_pack::container_of("", Some(data)) != "yaml" || data.len() > ENTRY_SIZE_MAX {
+        return Ok(None);
+    }
+    let Some(raw) = utf8_sig(data).and_then(|text| dmt_base::yaml::yaml_read(&text).ok()) else { return Ok(None) };
+    let said = if raw.is_object() { text_or(raw.get("format")) } else { String::new() };
+    let refused = |error: dmt_base::error::Error| if dmt_core::project::is_pass(&error) { error } else { invalid(format!("{what} is not read: {}", error.message)) };
+    let mut note_list: Vec<String> = Vec::new();
+    let (manifest_name, resource_list, carried, entry_order) = if said.starts_with(FORMAT_PREFIX) {
+        let resource = resource_check(&raw, "").map_err(refused)?;
+        let mut keyed = raw.as_object().cloned().unwrap_or_default();
+        keyed.insert("kind".into(), resource["kind"].clone());
+        let unknown = resource_unknown_key_list(&Value::Object(keyed));
+        if !unknown.is_empty() {
+            note_list.push(format!("{what}: {} {} not of the format this version reads: left out", unknown.join(", "), if unknown.len() == 1 { "is" } else { "are" }));
+        }
+        let id = entry_id(TYPE_INPUT, &text_of(&resource["kind"]), &text_of(&resource["id"]));
+        (name_shown(&resource), vec![resource], Vec::new(), id)
+    } else {
+        let Some((plugin, item_what)) = crate::plugin::plugin_kind_of_format(&said) else { return Ok(None) };
+        let read = || -> Result<Carried> {
+            let rid = id_check(raw.get("id"), "the id of a thing")?;
+            plugin_entry_read(&plugin_file_name(&format!("{plugin}.{item_what}"), &rid)?, plugin, item_what, &rid, &raw)
+        };
+        let carried = read().map_err(refused)?;
+        (carried.name(), Vec::new(), vec![carried.clone()], carried.id())
+    };
+    note_list.push(format!("{what} is a resource file on its own, not in a pack: read as a pack of one"));
+    Ok(Some(PackRead {
+        value: json!({
+            "fileName": file_name, "manifest": { "format": said, "name": manifest_name, "description": "", "written": {} },
+            "integrity": { "isLocked": false, "packHash": dmt_pack::sha256_hex(data) }, "isLegacy": true, "isResourceFile": true, "resourceList": resource_list,
+            "refusedList": [], "noteList": note_list, "entryOrder": [entry_order],
+        }),
+        carried,
+    }))
 }
 
 /// the ids of everything a pack holds, in the order its manifest lists them; what it does not list after, the

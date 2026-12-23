@@ -621,7 +621,7 @@ fn file_save(store: &mut Store, key: &str, path: Option<&str>, is_overwrite: boo
         return Err(conflict(format!("{file_name} is a locked pack: it is never changed. Make an unlocked copy of it (Save as…) to keep what is changed here")));
     }
     if is_same && text_at(&entry, "format") == FORMAT_RESOURCE_FILE {
-        return Err(conflict(format!("{file_name} is a resource file of a version before packs: save it as a pack (Save as…), and the resource follows the pack")));
+        return Err(conflict(format!("{file_name} is a resource file on its own, not a pack: save it as a pack (Save as…), and the resource follows the pack")));
     }
     if is_same && resource_list_of(&entry).iter().all(|one| file_kind(text_at(one, "kind")).is_some_and(|declared| declared.is_read_only)) {
         return Err(conflict(format!("{file_name} holds what is read only: nothing of it is changed here, so there is nothing to save into it; save it as another file to write a copy")));

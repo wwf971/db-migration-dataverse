@@ -47,8 +47,8 @@ export const JA_CORE = {
   shared: '共有',
   local: 'ローカル',
   'Language at the start': '起動時の言語',
-  'the language the app is shown in until a person chooses one in the header line, which is then remembered: en English, ja 日本語':
-    'ヘッダーの行で言語を選ぶまで表示する言語。選んだ言語はその後記憶されます。en は English、ja は日本語',
+  'the language the app is shown in until a person chooses one in the header line, which is then remembered: system the language of the system (日本語 when it is neither of the two), en English, ja 日本語':
+    'ヘッダーの行で言語を選ぶまで表示する言語。選んだ言語はその後記憶されます。system はシステムの言語（English・日本語のどちらでもない場合は日本語）、en は English、ja は日本語',
   'Hide the example': '例を隠す',
   'every resource of the partition example is left out of the side panel, the overview and the lists; a path to one still opens it':
     'パーティション example のリソースをサイドパネル・全体像・一覧に表示しません。パスを指定すれば開けます',

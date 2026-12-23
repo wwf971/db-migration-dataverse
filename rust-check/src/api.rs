@@ -54,7 +54,7 @@ fn rename(ctx: &ApiContext, part: &[String], name: &str) -> Result<bool> {
 
 pub fn api_register(registry: &mut Registry) {
     dmt_core::hook::rename_add("check", rename);
-    let list: [ApiEntry; 69] = [
+    let list: [ApiEntry; 72] = [
         ApiEntry { name: "check/graph", description: "the resources of the tool Migration check as a graph of the root /check: the databases and what reaches them, the check plans, the check executions with their reports", is_project: true, param_list: &[], is_open: false, call: api_check_graph },
         ApiEntry { name: "etl/op/list", description: "the ETL operators as declared: those of a value (a step of a pipeline) and the conditions of a row filter", is_project: false, param_list: &[], is_open: false, call: api_etl_op_list },
         ApiEntry { name: "etl/step/apply", description: "a pipeline tried on a value: the value after every step, or the step that refused it", is_project: false, param_list: const { &[need("stepList"), may("value"), may("row")] }, is_open: false, call: api_etl_step_apply },
@@ -319,6 +319,14 @@ pub fn api_register(registry: &mut Registry) {
             call: api_check_exec_export,
         },
         ApiEntry {
+            name: "check/exec/excel/export",
+            description: "the selected actions of a check execution exported to an Excel workbook (.xlsx), one sheet per action in a side-by-side layout",
+            is_project: true,
+            param_list: const { &[need("id"), need("actionList"), may("language"), may("includeSummary"), may("sameCell"), may("path"), may("fileName")] },
+            is_open: false,
+            call: api_check_exec_excel_export,
+        },
+        ApiEntry {
             name: "check/exec/export/size",
             description: "what the execution as it was adds to a report file: its run folder (how many files, how large, how many rows)",
             is_project: true,
@@ -373,6 +381,22 @@ pub fn api_register(registry: &mut Registry) {
             param_list: const { &[need("key"), need("action"), may("outcome"), may("batch"), may("limit"), may("offset"), may("outcomeList"), may("isSideBySide")] },
             is_open: false,
             call: api_check_report_outcome_list,
+        },
+        ApiEntry {
+            name: "check/report/excel/export",
+            description: "the selected actions of a check report exported to an Excel workbook (.xlsx), one sheet per action in a side-by-side layout",
+            is_project: true,
+            param_list: const { &[need("key"), need("actionList"), may("language"), may("includeSummary"), may("sameCell"), may("path"), may("fileName")] },
+            is_open: false,
+            call: api_check_report_excel_export,
+        },
+        ApiEntry {
+            name: "check/excel/download",
+            description: "an exported check Excel workbook downloaded by exportId",
+            is_project: true,
+            param_list: const { &[need("exportId")] },
+            is_open: false,
+            call: api_check_excel_download,
         },
         ApiEntry {
             name: "check/report/row",
@@ -759,4 +783,34 @@ fn api_check_plan_action_inline(ctx: &ApiContext, param: &Value) -> Result<Value
 
 fn api_check_plan_choice_import(ctx: &ApiContext, param: &Value) -> Result<Value> {
     crate::tables::plan_choice_import(&mut store_of(ctx)?, &text_param(param, "id")?, &text_param(param, "param")?, &text_param(param, "key")?, &text_param(param, "name")?)
+}
+
+/// what a workbook is asked with (excel_export.rs `Asked`): language, includeSummary, sameCell, path | fileName
+fn excel_asked(param: &Value) -> Result<crate::excel_export::Asked<'_>> {
+    Ok(crate::excel_export::Asked {
+        language: crate::excel_export::language_check(param_of(param, "language"))?,
+        include_summary: param_of(param, "includeSummary").is_none_or(|v| dmt_base::value::truthy(Some(v))),
+        same_cell: dmt_check::sides_excel::SameCell::of(param_of(param, "sameCell"))?,
+        path: param_of(param, "path").and_then(Value::as_str),
+        file_name: param_of(param, "fileName"),
+    })
+}
+
+fn api_check_exec_excel_export(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let asked = excel_asked(param)?;
+    let one = CheckExec::open(store_of(ctx)?, &text_param(param, "id")?)?;
+    let action_list = param_of(param, "actionList").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    crate::excel_export::exec_excel_export(&one, action_list, &asked)
+}
+
+fn api_check_report_excel_export(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    let asked = excel_asked(param)?;
+    let store = store_of(ctx)?;
+    let key = text_param(param, "key")?;
+    let action_list = param_of(param, "actionList").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    crate::excel_export::report_excel_export(&store, &key, action_list, &asked)
+}
+
+fn api_check_excel_download(ctx: &ApiContext, param: &Value) -> Result<Value> {
+    dmt_core::export_file::export_read(&project_of(ctx.project_root.as_deref())?, &["check-excel"], &text_param(param, "exportId")?, ".xlsx", "check-result.xlsx", "The exported Excel workbook is no longer there")
 }

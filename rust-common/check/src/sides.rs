@@ -168,6 +168,36 @@ impl Builder {
         id
     }
 
+    /// what a row judged kept of the columns it found the same (its `same`), by the column compared: a name
+    /// the action does not say is left out (never a column of its own: nothing is wrong in it)
+    fn same_by(&self, said: &Value) -> Value {
+        let mut out = Map::new();
+        for one in said.get("same").and_then(Value::as_array).into_iter().flatten() {
+            let (name, rule) = (text(one, "column"), text(one, "rule"));
+            let named = |column: &&Value| {
+                let target = text(column, "target");
+                (if target.is_empty() { text(column, "source") } else { target }) == name
+            };
+            let cid = if !rule.is_empty() && self.column_list.iter().any(|column| text(column, "id") == rule) { Some(rule) } else { self.column_list.iter().find(named).map(|column| text(column, "id")) };
+            if let Some(cid) = cid {
+                out.insert(cid, one.clone());
+            }
+        }
+        Value::Object(out)
+    }
+
+    /// a cell the same as the other side, with its value when the run kept it (empty: null, said so)
+    fn same_cell(kept: Option<&Value>, side: &str) -> Value {
+        let Some(kept) = kept else { return cell("same", vec![]) };
+        let mut out = Map::new();
+        out.insert("state".into(), json!("same"));
+        out.insert("value".into(), kept.get(side).cloned().unwrap_or(Value::Null));
+        if is_true(kept.get("part")) {
+            out.insert("part".into(), kept["part"].clone());
+        }
+        Value::Object(out)
+    }
+
     fn key_id(&self, source: &str) -> Option<String> {
         self.key_list.iter().find(|key| text(key, "source") == source).map(|key| text(key, "id"))
     }
@@ -266,6 +296,7 @@ impl Builder {
                 }
                 *object_mut(&mut source, "cellBy") = source_cell;
                 *object_mut(&mut target, "cellBy") = target_cell;
+                target["sameBy"] = self.same_by(row);
                 target_list.push(target);
             }
             "ambiguous" => {
@@ -297,6 +328,7 @@ impl Builder {
                         }
                     }
                     *object_mut(&mut target, "cellBy") = target_cell;
+                    target["sameBy"] = self.same_by(one);
                     target_list.push(target);
                 }
                 *object_mut(&mut source, "cellBy") = source_cell;
@@ -356,6 +388,7 @@ impl Builder {
         // what is known the same: a column shown that a row found (judged whole) does not differ in, on both
         // sides; of an ambiguous row, on each row it found that was judged, and at the left a column none of
         // them differs in
+        // with what each holds there, when the run kept it (sameBy, taken off once it is said)
         let shown_id: Vec<String> = shown.iter().map(|(_, column)| text(column, "id")).collect();
         for group in &mut group_list {
             match text(group, "outcome").as_str() {
@@ -363,8 +396,9 @@ impl Builder {
                     for cid in &shown_id {
                         let is_said = group["source"]["cellBy"].get(cid).is_some();
                         if !is_said {
-                            group["source"]["cellBy"][cid] = cell("same", vec![]);
-                            group["targetList"][0]["cellBy"][cid] = cell("same", vec![]);
+                            let kept = group["targetList"][0]["sameBy"].get(cid).cloned();
+                            group["source"]["cellBy"][cid] = Builder::same_cell(kept.as_ref(), "source");
+                            group["targetList"][0]["cellBy"][cid] = Builder::same_cell(kept.as_ref(), "target");
                         }
                     }
                 }
@@ -373,16 +407,23 @@ impl Builder {
                     let any_judged = group["targetList"].as_array().is_some_and(|list| list.iter().any(is_judged));
                     for cid in &shown_id {
                         if any_judged && group["source"]["cellBy"].get(cid).is_none() {
-                            group["source"]["cellBy"][cid] = cell("same", vec![]);
+                            let kept = group["targetList"].as_array().into_iter().flatten().filter(|target| is_judged(target)).find_map(|target| target["sameBy"].get(cid)).cloned();
+                            group["source"]["cellBy"][cid] = Builder::same_cell(kept.as_ref(), "source");
                         }
                         for target in group["targetList"].as_array_mut().into_iter().flatten() {
                             if is_judged(target) && target["cellBy"].get(cid).is_none() {
-                                target["cellBy"][cid] = cell("same", vec![]);
+                                let kept = target["sameBy"].get(cid).cloned();
+                                target["cellBy"][cid] = Builder::same_cell(kept.as_ref(), "target");
                             }
                         }
                     }
                 }
                 _ => {}
+            }
+            for target in group["targetList"].as_array_mut().into_iter().flatten() {
+                if let Some(target) = target.as_object_mut() {
+                    target.remove("sameBy");
+                }
             }
         }
         let column_list: Vec<Value> = shown
@@ -458,5 +499,30 @@ mod tests {
         assert_eq!(group[3]["source"]["keyBy"]["k0"], json!({ "state": "empty" }));
         assert_eq!(group[4]["source"]["cellBy"]["c3"], json!({ "state": "refused", "value": "x", "step": { "index": 0, "op": "check-length" } }));
         assert_eq!(group[4]["targetList"][0]["id"], "t5");
+    }
+
+    #[test]
+    fn a_column_the_same_says_its_value_when_the_run_kept_it() {
+        let row_list = vec![
+            json!({ "id": "s1", "outcome": "different", "targetId": "t1", "diff": [{ "column": "new_rent", "source": 80000, "target": 88000 }],
+                    "same": [{ "column": "new_contractnumber", "source": "C-1", "target": "c-1" }, { "column": "new_name", "source": "本町", "target": null }, { "column": "no_such", "source": 1, "target": 1 }] }),
+            json!({ "id": "s2", "outcome": "different", "targetId": "t2", "diff": [{ "column": "new_name", "source": "a", "target": "b", "part": "name" }] }),
+            json!({ "id": "s3", "outcome": "ambiguous", "targetIdList": ["t3", "t4"],
+                    "candidateList": [{ "targetId": "t3", "outcome": "same", "same": [{ "column": "new_rent", "source": 5, "target": 5 }, { "column": "new_name", "source": "x", "target": "X", "part": "name" }] },
+                                      { "targetId": "t4", "outcome": "different", "diff": [{ "column": "new_rent", "source": 5, "target": 6 }] }] }),
+        ];
+        let out = side_by_side(&shape(), &row_list);
+        let group = out["groupList"].as_array().unwrap();
+        // kept by the run: its value on each side (null: empty there); a name the action does not say is no column
+        assert_eq!(group[0]["source"]["cellBy"]["c3"], json!({ "state": "same", "value": "本町" }));
+        assert_eq!(group[0]["targetList"][0]["cellBy"]["c3"], json!({ "state": "same", "value": null }));
+        assert_eq!(out["columnList"].as_array().unwrap().len(), 2);
+        assert!(group[0]["targetList"][0].get("sameBy").is_none());
+        // a run made before kept none: the same, and no more
+        assert_eq!(group[1]["source"]["cellBy"]["c1"], json!({ "state": "same" }));
+        // of an ambiguous row: each row it found says its own, the source what the first of them kept
+        assert_eq!(group[2]["targetList"][0]["cellBy"], json!({ "c1": { "state": "same", "value": 5 }, "c3": { "state": "same", "value": "X", "part": "name" } }));
+        assert_eq!(group[2]["targetList"][1]["cellBy"]["c3"], json!({ "state": "same" }));
+        assert_eq!(group[2]["source"]["cellBy"]["c3"], json!({ "state": "same", "value": "x", "part": "name" }));
     }
 }

@@ -82,11 +82,14 @@ class PluginItemKind:
                       without it, its file alone
         summary       summary(data) -> a few words beside its name ("SQL")
         need          need(data) -> what it names of its host: [{ type, id, name }] (a database)
+        file_format   the format a file of it says (dmt.plugin-query/1, what its folder writes into each): a
+                      file of it alone, outside a pack, is known by it for what it is
     """
 
     def __init__(self, what: str, label: str, label_many: str, folder: Callable, remove: Optional[Callable] = None, summary: Optional[Callable] = None, need: Optional[Callable] = None,
-                 label_new: str = ''):
+                 label_new: str = '', file_format: str = ''):
         self.what = slug_check(what, 'the word of a kind of thing of a plugin')
+        self.file_format = file_format
         self.label = label
         self.label_many = label_many
         self.label_new = label_new or f'New {label.lower()}'

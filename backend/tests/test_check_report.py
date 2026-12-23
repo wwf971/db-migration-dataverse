@@ -252,6 +252,29 @@ class TestReportFile(ReportCase):
         self.assertEqual(made['state'], 'added')
         self.assertTrue(self.call('check/report/get', key=made['id'])['isFormatBefore'])
 
+    def test_a_report_with_its_run_folder_is_no_yaml_file(self):
+        """an export written as YAML files (doc/dmt_impl_pack.md#yaml-files-instead-of-a-pack): a report carrying
+        the files of its run is refused, in words, before anything is written (no YAML file holds them); the
+        report written without the execution is a YAML file, read again alone"""
+        pid = self.plan_of_pair('new_area', 'new_area')
+        eid = exec_create(self.project, pid, 'areas')['id']
+        CheckExec(self.project, eid).run()
+        key_by = {}
+        for name, more in (('whole', {'isExec': True}), ('alone', {'isPlan': True, 'isExec': False})):
+            path = os.path.join(self.out, f'{name}.zip')
+            self.call('check/exec/export', id=eid, path=path, **more)
+            key_by[name] = self.call('pack/import', path=path, toolList=['check'])['importedList'][0]['id']
+        folder = os.path.join(self.out, 'yaml')
+        entry = lambda name: [{'type': 'resource', 'kind': 'check-report', 'id': key_by[name], 'fileName': name}]  # noqa: E731
+        said = self.refused('pack/export', entryList=entry('alone') + entry('whole'), isYaml=True, path=folder, toolList=['check'])
+        self.assertIn('carries the files of its run', said)
+        self.assertIn('a YAML file holds none', said)
+        self.assertFalse(os.path.exists(folder), 'nothing written, not the one before it either')
+        out = self.call('pack/export', entryList=entry('alone'), isYaml=True, path=folder, toolList=['check'])
+        self.assertEqual([one['fileName'] for one in out['fileList']], ['alone.yaml'])
+        seen = self.call('pack/inspect', path=out['fileList'][0]['path'], toolList=['check'])
+        self.assertEqual([(one['kind'], one['key'], one['state']) for one in seen['entryList']], [('check-report', key_by['alone'], 'same')])
+
     def test_a_zip_naming_a_file_outside_its_folder_is_refused(self):
         """the report's own zip naming a file outside its run folder: refused, read alone (a file of the format
         before) or as the entry of a pack; a pack naming a file outside itself: refused whole; nothing written

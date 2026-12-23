@@ -39,7 +39,7 @@ Declared once, in `backend/dmt/core/app_config_declare.yaml` (key, type, default
 
 | key | type | default | |
 | --- | --- | --- | --- |
-| `language.default` | enum (`en`, `ja`) | `ja` | the language the app is shown in until a person chooses one in the header line, which is then remembered ([dmt_impl_ui.md](dmt_impl_ui.md#languages)) |
+| `language.default` | enum (`system`, `en`, `ja`) | `system` | the language the app is shown in until a person chooses one in the header line, which is then remembered: `system` is the language of the system, and Japanese when the system's is neither English nor Japanese or cannot be told ([dmt_impl_ui.md](dmt_impl_ui.md#languages)) |
 | `example.isHidden` | boolean | `false` | every resource of every example instance (the partition `example`) is left out of the side panel, the landing pages and the lists of every tool; a path to one still opens it. Switched by *Example data* on a landing page and in *Settings › Example data* |
 | `migPlan.rangeCount` | number (1–256) | `16` | the ranges of ids a migration plan cuts each table into, unless it says another: one batch action each ([dmt_core_mig_plan.md](dmt_core_mig_plan.md#batches)) |
 | `migPlan.pageSize` | number (1–5000) | `500` | the records a batch action reads and writes at once |

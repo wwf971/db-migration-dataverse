@@ -30,7 +30,9 @@ missing, several are ambiguous, a source row whose values it is asked with are e
 A row found through an index (by key, by an expression) that is not the same keeps the values it was
 looked for with, as the source holds them (keyValue); an ambiguous row has each of the first rows it
 found judged against it as if it were its row (candidateList), so a person tells which one it should be
-(doc/chk_impl_action.md#what-becomes-of-a-row).
+(doc/chk_impl_action.md#what-becomes-of-a-row). A row judged that is not the same keeps, beside what
+differs, what its other compared columns hold on each side (same: row_same_list), so whoever reads it
+sees its values and not only that they were equal; a row wholly the same keeps its ids alone.
 By the same id it is the row of that id; by a key, the one row of the index of keys (key_index_build);
 by an expression, the set its pairs of columns and their groups make of the index of each column
 (identify_index_build, identify_by_expression, identify_set_eval).
@@ -223,6 +225,32 @@ def row_judge(spec: dict, source_row: dict, target_row: dict, record_by: Optiona
     return out
 
 
+def row_same_list(spec: dict, source_row: dict, target_row: dict, diff: List[dict]) -> List[dict]:
+    """what the compared columns of a pair of rows hold where they do not differ, as the rows hold it:
+    [{ column, source, target, part?, rule? }] (part: name, of a lookup held by the name of its record;
+    rule, as in a difference: which of two rules of one column). Kept beside the differences of a row
+    that is not the same; a long text is cut as every value an outcome keeps"""
+    out = []
+    for column in spec['columnList']:
+        if column.get('judge') == 'ignore':
+            continue
+        name = column.get('target') or column.get('source')
+        is_twice = sum(1 for one in spec['columnList'] if (one.get('target') or one.get('source')) == name) > 1
+        if any(one.get('column') == name and (not is_twice or one.get('rule') == column['id']) for one in diff):
+            continue
+        is_by_name = not column.get('match') and (column.get('lookup') or {}).get('by') == 'name'
+        key_of = lookup_name_key if is_by_name else (lambda logical: logical)
+        said = {'column': name,
+                'source': _shown_value(source_row.get(key_of(column['source']))) if column.get('source') else None,
+                'target': _shown_value(target_row.get(key_of(column['target']))) if column.get('target') else None}
+        if is_by_name:
+            said['part'] = 'name'
+        if is_twice:
+            said['rule'] = column['id']
+        out.append(said)
+    return out
+
+
 def key_text_of(value_list: List[Any]) -> Optional[str]:
     """the key of a row as one text: each value as a text, trimmed, without case (as the database
     itself compares texts); None when a part of it is empty"""
@@ -328,7 +356,8 @@ class RowCompare(ActionKind):
                     outcome_list.append({'id': rid, 'outcome': 'failed', 'targetId': tid, 'reason': f'{error.detail.get("column")}: {error}', **error.detail, **key_said})
                     continue
                 if diff:
-                    outcome_list.append({'id': rid, 'outcome': 'different', 'targetId': tid, 'diff': diff, **key_said})
+                    same = row_same_list(spec, row, target_row, diff)
+                    outcome_list.append({'id': rid, 'outcome': 'different', 'targetId': tid, 'diff': diff, **({'same': same} if same else {}), **key_said})
                     for one in diff:
                         column_diff[one['column']] = column_diff.get(one['column'], 0) + 1
                 else:
@@ -581,13 +610,17 @@ def key_value_of(column_list: List[str], row: dict) -> dict:
 
 def candidate_judge(spec: dict, row: dict, target_id: str, target_row: Optional[dict], record_by: Dict[Tuple[str, str], Dict[str, dict]]) -> dict:
     """one of the rows an ambiguous row found, judged against it as if it were its row: { targetId, outcome:
-    same | different | failed | missing (not there when read), diff? reason? (and what a row not judged
-    says), isFilteredTarget? (the conditions of the target leave it out) }. Counted nowhere"""
+    same | different | failed | missing (not there when read), diff? same? (row_same_list) reason? (and what
+    a row not judged says), isFilteredTarget? (the conditions of the target leave it out) }. Counted nowhere"""
     if target_row is None:
         return {'targetId': target_id, 'outcome': 'missing'}
     try:
         diff = row_judge(spec, row, target_row, record_by)
         out = {'targetId': target_id, 'outcome': 'different', 'diff': diff} if diff else {'targetId': target_id, 'outcome': 'same'}
+        # what its other columns hold: beside the row it is held against, it is read whole
+        same = row_same_list(spec, row, target_row, diff)
+        if same:
+            out['same'] = same
     except RowNotJudged as error:
         out = {'targetId': target_id, 'outcome': 'failed', 'reason': f'{error.detail.get("column")}: {error}', **error.detail}
     if not filter_eval(spec.get('targetFilter'), target_row, spec.get('targetFilterTypeByColumn')):

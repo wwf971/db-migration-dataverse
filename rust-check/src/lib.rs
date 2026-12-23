@@ -11,6 +11,8 @@
 //! teller    what the runs did, told from the journal
 //! report    a report as a file: exported as a pack at any moment, read again (dmt-core run/report_file)
 //! plan      the check plan: one document in versions, resolved, described, frozen into an execution
+//! plan_input  a plan written in the format of the input, as the Migration check execution tool reads it: of a
+//!           plan resolved, or of a resource file alone
 //! resolve   a plan against what it depends on (dmt-core plan/resolve)
 //! rule      the rules of an action compiled, proposed from the names
 //! action    the actions of a plan: added, read, written again, taken out
@@ -29,9 +31,11 @@ pub mod action;
 pub mod api;
 pub mod depend;
 pub mod derive;
+pub mod excel_export;
 pub mod exec;
 pub mod graph;
 pub mod plan;
+pub mod plan_input;
 pub mod receipt;
 pub mod report;
 pub mod resolve;

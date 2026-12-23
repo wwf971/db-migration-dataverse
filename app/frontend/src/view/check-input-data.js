@@ -72,7 +72,7 @@ export const tableLabel = (table) => (table ? (table.name && table.name !== tabl
 // what a resource holds, in a few words, from the counts the list answers
 export function inputSummaryText(one, word) {
   if (one.problem) return word('Its file is not read');
-  if (one.kind === 'plan') return word('{count} actions', { count: one.actionCount ?? 0 });
+  if (one.kind === 'plan') return word('{count} check actions', { count: one.actionCount ?? 0 });
   if (one.kind === 'versioned-plan') return word('{count} actions · version {number}', { count: one.actionCount ?? 0, number: one.versionCount ?? 1 });
   if (one.kind === 'action') return one.check === 'row-count' ? word('Row count') : word('Row comparison · {count} columns compared', { count: one.comparedCount ?? 0 });
   if (one.kind === 'scope') return word(one.type === 'choice' ? '{count} option sets' : '{count} tables', { count: one.itemCount ?? 0 });

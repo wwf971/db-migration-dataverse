@@ -79,6 +79,9 @@ pub struct ItemKind {
     pub label: &'static str,
     pub label_many: &'static str,
     pub label_new: &'static str,
+    /// the format a file of it says (what its folder writes into each): a file of it alone, outside a pack, is
+    /// known by it for what it is
+    pub file_format: &'static str,
 }
 
 /// a plugin as it is declared
@@ -100,7 +103,7 @@ pub const PLUGIN_LIST: [PluginDeclare; 2] = [
         icon: "search",
         version: 1,
         need_what: "the database a query is asked of",
-        item: ItemKind { what: "query", label: "Query", label_many: "Queries", label_new: "New query" },
+        item: ItemKind { what: "query", label: "Query", label_many: "Queries", label_new: "New query", file_format: "dmt.plugin-query/1" },
     },
     PluginDeclare {
         id: "table-compare",
@@ -109,9 +112,19 @@ pub const PLUGIN_LIST: [PluginDeclare; 2] = [
         icon: "arrow-right-left",
         version: 1,
         need_what: "the database each of the two tables is read from",
-        item: ItemKind { what: "comparison", label: "Table comparison", label_many: "Comparisons", label_new: "New comparison" },
+        item: ItemKind { what: "comparison", label: "Table comparison", label_many: "Comparisons", label_new: "New comparison", file_format: "dmt.plugin-table-compare/1" },
     },
 ];
+
+/// (plugin, what) of the kind of thing whose file says this format (its number may differ: the plugin reads it or
+/// refuses it); None when no plugin declares it
+pub fn plugin_kind_of_format(said: &str) -> Option<(&'static str, &'static str)> {
+    let stem = said.split('/').next().unwrap_or("");
+    if stem.is_empty() {
+        return None;
+    }
+    PLUGIN_LIST.iter().find(|one| one.item.file_format.split('/').next() == Some(stem)).map(|one| (one.id, one.item.what))
+}
 
 pub fn plugin_find(plugin_id: &str) -> Option<&'static PluginDeclare> {
     PLUGIN_LIST.iter().find(|one| one.id == plugin_id)

@@ -97,7 +97,7 @@ const CheckPlanCompose = observer(function CheckPlanCompose({ planList: planIdLi
     return out;
   }, (out) => t('Made {name}, with {count} actions', { name: out?.name ?? '', count: chosenList.length }));
   const stepList = [
-    { id: 'actions', label: t('Actions'), title: t('Which check actions, and in what order?'), isReady: chosenList.length > 0 && !(isFresh && preview.error),
+    { id: 'actions', label: t('Check actions'), title: t('Which check actions, and in what order?'), isReady: chosenList.length > 0 && !(isFresh && preview.error),
       why: chosenList.length ? preview?.error : t('Tick one action at least.'),
       lead: t('Every action is copied into the new plan with all it needs; the plans they come from stay as they are. The ⓘ of an action shows what it checks. On the right they stand in the order they will run: drag them, and rename one with its pencil.'),
       body: (
@@ -107,7 +107,7 @@ const CheckPlanCompose = observer(function CheckPlanCompose({ planList: planIdLi
             emptySource={source ? 'There is no migration check plan to take actions from yet.' : 'Reading…'} emptyChosen="No action yet: tick some on the left." searchPlaceholder="Find an action: a name, a table"
             foldedIdListStart={itemList.filter((one) => one.isFolder && itemList.length > 24 && !planIdList.includes(one.id.slice('plan:'.length))).map((one) => one.id)}
             iconOf={iconOf} badgeOf={(item) => (item.isFolder && item.isExample ? <ExampleMark /> : null)}
-            textOf={(item) => (item.isFolder ? t('{count} actions', { count: item.count }) : item.isDisabled ? t('switched off') : item.isNamed ? item.tableText : '')}
+            textOf={(item) => (item.isFolder ? t('{count} check actions', { count: item.count }) : item.isDisabled ? t('switched off') : item.isNamed ? item.tableText : '')}
             chosenTextOf={(item) => itemById.get(item.parentId)?.name ?? ''}
             whyNotOf={(item) => (item.isFolder ? '' : composeFolderWhy(item.partition, folder, t))}
             onLook={(item) => setLook({ plan: item.plan, action: item.action, name: nameOf(chosenList.find((one) => one.id === item.id) ?? item) })} />

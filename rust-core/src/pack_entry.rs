@@ -185,15 +185,29 @@ pub fn resource_file_build(store: &Store, kind: &str, key: &str, name: &str, too
 
 /// resource_file_build, and with include_secret the secrets of a connection in its file (file_pack.rs)
 pub fn resource_file_build_with_secret(store: &Store, kind: &str, key: &str, name: &str, tools: Option<&[String]>, is_read_only_taken: bool, include_secret: bool) -> Result<ResourceFile> {
+    resource_file_build_in(store, kind, key, name, tools, is_read_only_taken, include_secret, None)
+}
+
+/// resource_file_build_with_secret, in the container given, else its kind's own (yaml: one file, every item inline,
+/// whatever the kind: a file of its own instead of a pack, pack_yaml.rs; one carrying the files of its run is
+/// refused, a YAML file holding none)
+#[allow(clippy::too_many_arguments)]
+pub fn resource_file_build_in(store: &Store, kind: &str, key: &str, name: &str, tools: Option<&[String]>, is_read_only_taken: bool, include_secret: bool, container: Option<&str>) -> Result<ResourceFile> {
     resource_kind_check(kind, tools, is_read_only_taken)?;
     let declared = kind_declared(kind)?;
     if store.workspace.record(key).is_none_or(|record| record.kind != kind) {
         return Err(not_found(format!("no {} {key} here", declared.label.to_lowercase())));
     }
     let pack = pack_named(&crate::file_pack::pack_build_with_secret(store, key, false, include_secret)?, name.trim());
-    let container = resource_file_container(kind);
-    let (data, _kept) = pack_bytes_over(&pack, container, None)?;
+    let container = container.unwrap_or_else(|| resource_file_container(kind));
     let name = Some(pack.name()).filter(|one| !one.is_empty()).unwrap_or_else(|| key.to_string());
+    if container == "yaml" && !pack.file_list().is_empty() {
+        return Err(invalid(format!(
+            "{name} carries the files of its run ({}): a YAML file holds none. Export it in a pack, or export the report without the execution",
+            pack.file_list().len()
+        )));
+    }
+    let (data, _kept) = pack_bytes_over(&pack, container, None)?;
     Ok(ResourceFile { kind: kind.into(), key: key.into(), name, file: resource_file_name(kind, key, container), data })
 }
 
@@ -462,12 +476,12 @@ pub fn resource_entry_sort(list: &mut [Carried]) {
     list.sort_by_key(|one| order_of(&one.kind()));
 }
 
-/// a resource of the tools read as a pack of one (a resource file of a version before packs): its entry the file
-/// itself. Refused, in words, when it is no such file either
+/// a resource file of the tools on its own (what Export writes as YAML files, and what a version before packs
+/// wrote) read as a pack of one: its entry the file itself. Refused, in words, when it is no such file either
 pub fn pack_of_resource_file(data: &[u8], file_name: &str) -> Result<(Value, Carried)> {
     let what = if file_name.is_empty() { "the file" } else { file_name };
     let (pack, container) = pack_from_bytes(data, what).map_err(|error| {
-        invalid(format!("{what} is no pack (a zip holding {}), nor a resource file of an earlier version: {}", dmt_pack::MANIFEST_NAME, error.message))
+        invalid(format!("{what} is no pack (a zip holding {}), nor a resource file on its own: {}", dmt_pack::MANIFEST_NAME, error.message))
     })?;
     let (kind, key) = (pack.kind(), pack.key());
     let file = resource_file_name(&kind, &key, container);
@@ -484,7 +498,7 @@ pub fn pack_of_resource_file(data: &[u8], file_name: &str) -> Result<(Value, Car
     let read = json!({
         "fileName": file_name, "manifest": { "format": format, "name": pack.name(), "description": "", "written": written_said },
         "integrity": { "isLocked": false, "packHash": dmt_pack::sha256_hex(data) }, "isLegacy": true, "isResourceFile": true, "resourceList": [], "refusedList": [],
-        "noteList": [format!("{what} is a resource file of a version before packs: read as a pack of one")], "entryOrder": [carried.id()],
+        "noteList": [format!("{what} is a resource file on its own, not in a pack: read as a pack of one")], "entryOrder": [carried.id()],
     });
     Ok((read, carried))
 }

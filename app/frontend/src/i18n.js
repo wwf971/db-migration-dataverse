@@ -7,18 +7,35 @@
 //
 // A language is a dictionary from the English wording (i18n-ja.js); a text it does not hold is
 // drawn in English, so a new text never breaks a language, and tMissingList() says which are
-// missing. What the backend words itself (the texts of the resource graph, the labels of what a
-// form asks) goes through the same dictionary, with patterns for the texts that carry a number.
+// missing. English has a small dictionary too (i18n-en-check.js): the few texts a person reads in
+// other words than the code's (a check action is shown as a check item). What the backend words
+// itself (the texts of the resource graph, the labels of what a form asks) goes through the same
+// dictionary, with patterns for the texts that carry a number.
 import { makeAutoObservable } from 'mobx';
+import { EN_CHECK, EN_CHECK_PATTERN_LIST } from './i18n-en-check.js';
 import { JA, JA_PATTERN_LIST } from './i18n-ja.js';
 
 export const LANGUAGE_LIST = [{ code: 'en', label: 'English', short: 'EN' }, { code: 'ja', label: '日本語', short: '日本語' }];
-const DICTIONARY = { ja: JA };
-const PATTERN_LIST = { ja: JA_PATTERN_LIST };
+const DICTIONARY = { en: EN_CHECK, ja: JA };
+const PATTERN_LIST = { en: EN_CHECK_PATTERN_LIST, ja: JA_PATTERN_LIST };
 
-// the code's own language: what is shown before the config of the workspace has said its default
-const CODE_FALLBACK = 'en';
+// the code's own language: its texts are the keys of every dictionary
+const CODE_LANGUAGE = 'en';
+// what the config key language.default may say besides a language: the language of the system
+export const LANGUAGE_SYSTEM = 'system';
+// the language shown when the system's is not one of the app's, or cannot be told: Japanese
+const LANGUAGE_FALLBACK = 'ja';
 const isLanguage = (code) => LANGUAGE_LIST.some((one) => one.code === code);
+
+// The language of the system as the window says it (navigator.language: en-US, ja, zh-CN…), when the app
+// has it; any other, and none said: Japanese
+export function systemLanguageOf(said) {
+  const head = String(said ?? '').toLowerCase().split(/[-_]/)[0];
+  return isLanguage(head) ? head : LANGUAGE_FALLBACK;
+}
+const systemLanguage = () => systemLanguageOf(typeof navigator !== 'undefined' ? navigator.language : '');
+// what the config says as its default, as a language: system is the system's
+const languageOfDefault = (said) => (said === LANGUAGE_SYSTEM ? systemLanguage() : isLanguage(said) ? said : null);
 
 function stored(key) {
   try {
@@ -29,12 +46,11 @@ function stored(key) {
 }
 
 // what a person chose in the header line, else the default the config said last (language.default,
-// kept for the next start, which draws before the backend answers), else the code's own
+// kept for the next start, which draws before the backend answers), else the language of the system
 function codeInitial() {
   const chosen = stored('dmt.language');
   if (isLanguage(chosen)) return chosen;
-  const configured = stored('dmt.languageDefault');
-  return isLanguage(configured) ? configured : CODE_FALLBACK;
+  return languageOfDefault(stored('dmt.languageDefault')) ?? systemLanguage();
 }
 
 class Language {
@@ -56,11 +72,13 @@ class Language {
     }
   }
 
-  // the default of the config of the workspace (language.default): shown while nobody has chosen one
-  defaultSet(code) {
-    if (!isLanguage(code)) return;
+  // the default of the config of the workspace (language.default: a language, or system): shown while
+  // nobody has chosen one
+  defaultSet(said) {
+    const code = languageOfDefault(said);
+    if (!code) return;
     try {
-      window.localStorage.setItem('dmt.languageDefault', code);
+      window.localStorage.setItem('dmt.languageDefault', said);
     } catch {
       // for this run only
     }
@@ -98,7 +116,8 @@ export function t(text, param) {
     const match = text.match(pattern);
     if (match) return template.replace(/\$(\d)/g, (whole, index) => t(match[Number(index)]));
   }
-  if (/[A-Za-z]{2}/.test(text)) missing.add(text);
+  // English is what the code is written in: its dictionary only words a few texts otherwise (i18n-en-check.js)
+  if (code !== CODE_LANGUAGE && /[A-Za-z]{2}/.test(text)) missing.add(text);
   return fill(text, param);
 }
 

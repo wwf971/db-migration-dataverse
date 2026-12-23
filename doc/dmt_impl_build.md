@@ -204,9 +204,10 @@ The app is tried on a Windows machine other than the one it is built on. A build
                                the Rust version        python3 ../copy_to_dest-rust.py      (after node rust-app/script-build/run-build.js win)
     MigrationCheckExec.exe     the Migration check execution tool, one file   python3 ../copy_to_dest-check-exec.py
                                (after node script-build/run-build.js win in rust-check-exec/app); it finds no data folder,
-                               and never a config/ beside it (it would open fixed by it)
-  check-exec-config-sample/    the same tool beside the sample of a config folder, sent by the same script
-    MigrationCheckExec.exe, config/   (chk_impl_exec_tool.md#the-config-folder); the runs written into config/ there stay
+                               and no config.yaml beside it (every file is chosen by hand there)
+  check-exec-folder-sample/    the same tool in the sample of a folder for it, sent by the same script
+    MigrationCheckExec.exe, config.yaml, 01.コネクション/, 02.検証計画/, 03.アウトプット/
+                               (chk_impl_exec_tool.md#a-folder-prepared); what is written there on the machine stays
   data/                        the data folder of every executable there: written on that machine
     project/example/           with --example: an example project, when none is there
   data-input/                  the input workspace of Migration check input, made by the tool the first time

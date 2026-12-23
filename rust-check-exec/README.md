@@ -4,11 +4,11 @@ Runs a migration check plan where the check is run (production), one action at a
 
 A person sets three things and starts:
 
-1. **the check plan file**: a pack (zip, `dmt.pack/1`; a pack of Migration check input written before, `dmt.check-input-pack/1`, is read the same) or a versioned plan file written by Migration check input (`dmt.check-input/1`). A locked pack is checked against its lock as it is read: intact, its lock and its hash are said quietly; changed since it was locked, a red warning, which the run keeps among its problems (a warning, never a refusal);
-2. **the database connections**: a connection file of each side, as the other tools export it (`dmt.resource/1`; it holds no secret, the secret is typed and kept nowhere);
-3. **the output folder**: empty, or not there yet.
+1. **the check plan**: chosen from the list of the plan files (YAML, `dmt.check-input/1`: a plan kept in versions, written by the app's *Export › For the execution tool…* or by Migration check input; or a check plan exported from the app as it is, *Export… › YAML files*: `dmt.resource/1`, what its file alone cannot say left out and said), or a file from elsewhere (a pack is still read; a locked one is checked against its lock);
+2. **the database connections**: the connection files listed (YAML, `dmt.resource/1`), those of each side ticked; several of a side are accounts of one environment, a pool made for the run. A connection is also made in the tool and saved as such a file;
+3. **the output folder**: each run is a new folder under it, `{folder of the plan}/{time of the run}`. As each check item ends, an Excel workbook of its rows with problems is written by itself (the window locked meanwhile), into the folder the check item names in the plan file, else into `export/` of the run; unticked on the first page, or `autoExcel: false` in `config.yaml`, none is.
 
-**Beside a config folder** (`config/` in the folder of the exe: `config.yaml` naming a plan file and the connection file of each side), it starts with all three fixed: filled in, not editable, and each *Start* written into a new folder of `config/` named by its time ([The config folder](../doc/chk_impl_exec_tool.md#the-config-folder)). `chkexec config-sample DIR` writes one that runs anywhere (its databases the demonstration's), with an example of real connections to copy from.
+**What there is to choose from is what the folders of `config.yaml` hold**, a file beside the exe naming a folder of connections, a folder of plans and a folder of results ([The config file](../doc/chk_impl_exec_tool.md#the-config-file)): plain YAML files under any names, told by what they hold, changed by hand when needed. *Prepare a folder for the tool…* (the menu of the head) makes such a folder step by step; `chkexec folder-sample DIR` writes one with examples in it. With no `config.yaml`, every file is chosen through the system's dialogs.
 
 Then one press an action (件数比較, データ比較), the bar at the top showing where the run stands; what is done stays to be looked at. Without a plan file at hand, *Try the demonstration* sets up an example plan and two databases simulated inside the tool: only the output folder is chosen ([`doc/chk_impl_exec_tool_demo.md`](../doc/chk_impl_exec_tool_demo.md)). *Examine an output folder…* (in the menu ⋯ of the head) reads a folder written earlier, says whether its results came from its plan, and exports it as one file (xlsx, json).
 
@@ -44,18 +44,19 @@ Without the window:
 
 ```sh
 cargo build -p chkexec --bin chkexec
-../target/debug/chkexec run --plan pack.zip --source legacy.yaml --target cloud.yaml --out out/ --export out/export/result.xlsx
+../target/debug/chkexec run --plan plan.yaml --source legacy.yaml --target cloud.yaml --out out/ --export out/result.xlsx
 ../target/debug/chkexec examine out/
 ../target/debug/chkexec pack-check pack.zip       # a pack held against its lock, as JSON (ends 1: locked and changed since)
-../target/debug/chkexec config-sample out/config  # a sample config folder (the demonstration's databases)
-cargo run -p chkexec --features dev-server --bin chkexec -- serve --port 45410 --config out/config   # the page fixed by it
+../target/debug/chkexec export out/               # the results as a workbook, into out/export/ under the time
+../target/debug/chkexec folder-sample sample/     # a folder for the tool, with examples (a plan file, two connection files)
+cargo run -p chkexec --features dev-server --bin chkexec -- serve --port 45410 --config sample/   # the page working in it
 ```
 
 ## Building it
 
 ```sh
 cd app
-node script-build/run-build.js win     # build/win/MigrationCheckExec.exe: one file, cross-built on macOS; and build/config-sample/config/
+node script-build/run-build.js win     # build/win/MigrationCheckExec.exe: one file, cross-built on macOS; and build/folder-sample/
 node script-build/run-build.js mac     # build/mac/MigrationCheckExec.app
 ```
 

@@ -410,11 +410,13 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument('--log', action='store_true', help='the log of what its runs did, too')
 
     p = sub.add_parser('pack', help='packs: whatever is handed on as a file, of one resource or many, locked or not (doc/dmt_impl_pack.md)').add_subparsers(dest='command')
-    one = p.add_parser('export', help='resources written as one pack (a zip), in the order given')
-    one.add_argument('path')
-    one.add_argument('ref', nargs='+', help='each resource as {kind}:{id} (connection:c1 check-plan:hoa1…)')
+    one = p.add_parser('export', help='resources written as one pack (a zip), in the order given; --yaml: each as a YAML file of its own in a folder, no pack')
+    one.add_argument('path', help='the pack; with --yaml, the folder the files are written into')
+    one.add_argument('ref', nargs='+', help='each resource as {kind}:{id} (connection:c1 check-plan:hoa1…); with --yaml, {kind}:{id}={file name} names its file')
     one.add_argument('--name', default='', help='the name of the pack')
     one.add_argument('--lock', action='store_true', help='the pack locked: the hash of every file kept in it, never changed again')
+    one.add_argument('--yaml', action='store_true', help='no pack: each resource written as a YAML file of its own (its resource file) into the folder at path')
+    one.add_argument('--overwrite', action='store_true', help='with --yaml: a file of the same name in the folder is written over (refused without)')
     one = p.add_parser('inspect', help='what a pack holds, each thing against the workspace, and whether a locked pack holds; nothing written')
     one.add_argument('path')
     one = p.add_parser('import', help='what a pack holds taken in (a resource here is never replaced: one different is taken in beside it)')
@@ -492,7 +494,12 @@ def _pack_command(cli: Cli, command: str) -> int:
         entry_list = []
         for ref in a.ref:
             kind, _, rid = ref.partition(':')
-            entry_list.append({'type': 'resource', 'kind': kind, 'id': rid})
+            rid, _, file_name = rid.partition('=') if a.yaml else (rid, '', '')
+            entry_list.append({'type': 'resource', 'kind': kind, 'id': rid, **({'fileName': file_name} if file_name else {})})
+        if a.yaml:
+            cli.out(cli.call('pack/export', entryList=entry_list, isYaml=True, isLocked=a.lock, isOverwrite=a.overwrite, path=os.path.abspath(a.path)),
+                    lambda d: print(f'{d["entryCount"]} written into {d["path"]}: {", ".join(one["fileName"] for one in d["fileList"])}'))
+            return 0
         cli.out(cli.call('pack/export', entryList=entry_list, name=a.name, isLocked=a.lock, path=os.path.abspath(a.path)),
                 lambda d: (print(f'{d["entryCount"]} written to {d["path"]}' + (f'; the file before kept as {d["backPath"]}' if d.get('backPath') else '')), _integrity_print(d['integrity'])))
     elif command == 'inspect':

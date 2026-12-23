@@ -2,7 +2,7 @@
 way, copied unlocked, never locked again); the main mode's packs through the apis (one exported locked is said
 intact, one changed after it was locked is still read and taken in with the warning, pack/lock and
 pack/unlocked-copy); a locked pack opened as External (read only: Save refused, Save As an unlocked copy saying
-what it was copied from), file/lock locking an open pack; and a resource file of a version before packs, read
+what it was copied from), file/lock locking an open pack; a resource file of a version before packs, read
 as a pack of one, opened as External, and saved only as a pack. Every kind as a pack, and External packs
 otherwise: tests/test_file.py."""
 from __future__ import annotations
@@ -340,7 +340,7 @@ class TestResourceFileBefore(PackCase):
                 seen = self.call('pack/inspect', path=path)
                 self.assertEqual((seen['isResourceFile'], seen['isLegacy'], seen['integrity']['isLocked']), (True, True, False))
                 self.assertEqual([(one['kind'], one['key'], one['state']) for one in seen['entryList']], [(kind, key, 'same')])
-                self.assertIn('a version before packs', seen['noteList'][0])
+                self.assertIn('a resource file on its own', seen['noteList'][0])
                 made = self.call('pack/import', root=self.other(), path=path)
                 self.assertEqual([(one['kind'], one['id'], one['state']) for one in made['importedList']], [(kind, key, 'added')])
         scope = self.call('scope/create', holder='d1', type='table', name='Of concern', itemList=['account', 'contact'])['scope']
@@ -360,8 +360,8 @@ class TestResourceFileBefore(PackCase):
         self.assertEqual((opened['format'], opened['isResourceFile'], opened['isLocked'], key), ('resource-file', True, False, self.plan))
         self.call('check/plan/update', id=key, name='Changed here')
         self.assertTrue(os.path.isfile(os.path.join(self.out, f'{self.plan}-temp.yaml')))
-        self.assertIn('version before packs', self.refused('file/save', key=key))
-        self.assertIn('version before packs', self.refused('file/lock', key=key))
+        self.assertIn('a resource file on its own', self.refused('file/save', key=key))
+        self.assertIn('a resource file on its own', self.refused('file/lock', key=key))
         saved = self.call('file/save', key=key, path=os.path.join(self.out, 'plan-pack'))
         self.assertEqual((saved['path'], saved['format'], saved['isResourceFile']), (os.path.realpath(os.path.join(self.out, 'plan-pack.zip')), 'pack', False))
         self.assertTrue(is_pack(self.read(saved['path'])))
@@ -434,3 +434,120 @@ class TestConnectionSecret(PackCase):
         from dmt.file.file_import import secret_carried
         self.assertEqual(secret_carried({'secret': {'password': 'x', 'other': 'y', 'token': ''}}), {'password': 'x'})
         self.assertEqual(secret_carried({'secret': 'text'}), {})
+
+
+class TestYamlFiles(PackCase):
+    """Export as YAML files instead of a pack (pack/export isYaml): each resource its resource file, alone, in a
+    folder, under a file name a person gives; no zip written; each file read again as a pack of one"""
+
+    def entry_list(self, **file_name_by):
+        return [{'type': 'resource', 'kind': kind, 'id': key, **({'fileName': file_name_by[key]} if key in file_name_by else {})}
+                for kind, key in [('check-plan', self.plan), ('database', 'd1'), ('connection', 'c1')]]
+
+    def folder(self, name: str = 'yaml') -> str:
+        return os.path.join(self.out, name)
+
+    def test_each_resource_a_yaml_file_under_the_name_given_and_no_zip(self):
+        """the files are named as asked (.yaml added), else after their things; every one is a resource file with its
+        items inline, a database too; nothing else is written: no zip, no pack.yaml"""
+        from dmt.file.file_pack import pack_from_bytes, pack_hash
+        out = self.call('pack/export', entryList=self.entry_list(**{self.plan: 'the plan', 'c1': 'source-legacy.yaml'}), isYaml=True, path=self.folder(), name='not used')
+        folder = os.path.realpath(self.folder())
+        self.assertEqual((out['isYaml'], out['path'], out['entryCount'], out['overwrittenList']), (True, folder, 3, []))
+        self.assertNotIn('manifest', out)
+        self.assertNotIn('integrity', out)
+        self.assertEqual([(one['kind'], one['id'], one['fileName']) for one in out['fileList']],
+                         [('check-plan', self.plan, 'the plan.yaml'), ('database', 'd1', 'Legacy.yaml'), ('connection', 'c1', 'source-legacy.yaml')])
+        self.assertEqual(sorted(os.listdir(folder)), ['Legacy.yaml', 'source-legacy.yaml', 'the plan.yaml'])
+        self.assertEqual(os.listdir(self.root + '/export') if os.path.isdir(self.root + '/export') else [], [], 'nothing for a browser to download either')
+        for one in out['fileList']:
+            data = self.read(one['path'])
+            self.assertEqual((one['path'], one['size']), (os.path.join(folder, one['fileName']), len(data)))
+            self.assertFalse(is_pack(data))
+            self.assertNotEqual(data[:2], b'PK', 'no zip, whatever the kind')
+            resource, container = pack_from_bytes(data, one['fileName'])
+            self.assertEqual((container, resource['format'], resource['kind'], resource['key']), ('yaml', 'dmt.resource/1', one['kind'], one['id']))
+            # what an entry of a pack holds: the resource as it is here
+            self.assertEqual(pack_hash(resource), pack_hash(pack_build(self.project, one['id'])))
+        self.assertEqual([one['name'] for one in out['missingList']], ['Cloud'], 'what the plan names and was not written is said')
+
+    def test_each_file_is_read_again_alone(self):
+        """a file written so is inspected and imported as a pack of one, and opened as External"""
+        out = self.call('pack/export', entryList=self.entry_list(), isYaml=True, path=self.folder())
+        other = self.other()
+        for one in out['fileList']:
+            with self.subTest(kind=one['kind']):
+                seen = self.call('pack/inspect', path=one['path'])
+                self.assertEqual((seen['isResourceFile'], seen['integrity']['isLocked']), (True, False))
+                self.assertEqual([(each['kind'], each['key'], each['state']) for each in seen['entryList']], [(one['kind'], one['id'], 'same')])
+                self.assertIn('a resource file on its own', seen['noteList'][0])
+                made = self.call('pack/import', root=other, path=one['path'])
+                self.assertEqual([(each['kind'], each['id'], each['state']) for each in made['importedList']], [(one['kind'], one['id'], 'added')])
+        plan_path = out['fileList'][0]['path']
+        self.call('check/plan/remove', id=self.plan)
+        opened = self.call('file/open', path=plan_path, tool='check')
+        self.assertEqual((opened['format'], opened['isResourceFile'], opened['key']), ('resource-file', True, self.plan))
+
+    def test_a_name_given_goes_into_the_file_and_names_follow_it(self):
+        """the name given for the export is the name the file says (as an entry of a pack does), and the file not
+        named is named after it; two things of one name get a number"""
+        entry_list = [{'type': 'resource', 'kind': 'database', 'id': 'd1', 'name': 'Legacy: as read'}, {'type': 'resource', 'kind': 'database', 'id': 'd2', 'name': 'Legacy: as read'},
+                      {'type': 'resource', 'kind': 'connection', 'id': 'c1', 'name': 'CON'}]
+        out = self.call('pack/export', entryList=entry_list, isYaml=True, path=self.folder())
+        self.assertEqual([one['fileName'] for one in out['fileList']], ['Legacy- as read.yaml', 'Legacy- as read (2).yaml', 'connection-c1.yaml'])
+        self.assertEqual(yaml_parse(self.read(out['fileList'][0]['path']).decode('utf-8'))['name'], 'Legacy: as read')
+        self.assertEqual(DatabaseStore(self.project).get('d1')['name'], 'Legacy', 'the workspace keeps its own')
+
+    def test_a_name_no_file_has_or_given_twice_is_refused_and_nothing_written(self):
+        for name, file_name_by, said in [('forbidden', {'c1': 'a/b'}, 'cannot contain'), ('reserved', {'c1': 'nul.yaml'}, 'reserved Windows name'), ('empty', {'c1': '  '}, None),
+                                         ('twice', {'c1': 'Same.yaml', 'd1': 'same'}, 'two things would be written as Same.yaml')]:
+            with self.subTest(name):
+                if said is None:
+                    # a name left empty is one not given: the file is named after its thing
+                    out = self.call('pack/export', entryList=self.entry_list(**file_name_by), isYaml=True, path=self.folder('empty'))
+                    self.assertEqual(out['fileList'][2]['fileName'], 'Legacy account.yaml')
+                    continue
+                self.assertIn(said, self.refused('pack/export', entryList=self.entry_list(**file_name_by), isYaml=True, path=self.folder(name)))
+                self.assertFalse(os.path.exists(self.folder(name)))
+
+    def test_a_file_there_already_is_never_written_over_unless_asked(self):
+        """refused with the names and nothing written; asked, written over, saying which, nothing kept beside"""
+        folder = self.folder()
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'Legacy.yaml'), 'wb') as stream:
+            stream.write(b'mine: kept\n')
+        said = self.refused('pack/export', entryList=self.entry_list(), isYaml=True, path=folder)
+        self.assertIn('holds Legacy.yaml already: nothing was written', said)
+        self.assertEqual((os.listdir(folder), self.read(os.path.join(folder, 'Legacy.yaml'))), (['Legacy.yaml'], b'mine: kept\n'))
+        out = self.call('pack/export', entryList=self.entry_list(), isYaml=True, path=folder, isOverwrite=True)
+        self.assertEqual(out['overwrittenList'], ['Legacy.yaml'])
+        self.assertEqual(sorted(os.listdir(folder)), ['Legacy account.yaml', 'Legacy against Cloud.yaml', 'Legacy.yaml'], 'no -back file: the folder is read whole by what takes it')
+        self.assertIn(b'dmt.resource/1', self.read(os.path.join(folder, 'Legacy.yaml')))
+        # a folder of that name, a file where the folder should be, a file open here as External
+        os.makedirs(os.path.join(folder, 'taken.yaml'))
+        self.assertIn('is a folder', self.refused('pack/export', entryList=self.entry_list(c1='taken'), isYaml=True, path=folder, isOverwrite=True))
+        self.assertIn('is a file', self.refused('pack/export', entryList=self.entry_list(), isYaml=True, path=os.path.join(folder, 'Legacy.yaml')))
+        self.call('check/plan/remove', id=self.plan)
+        self.call('file/open', path=os.path.join(folder, 'Legacy against Cloud.yaml'), tool='check')
+        self.assertIn('is open here', self.refused('pack/export', entryList=[{'type': 'resource', 'kind': 'connection', 'id': 'c1', 'fileName': 'Legacy against Cloud'}], isYaml=True, path=folder, isOverwrite=True))
+
+    def test_what_the_mode_does_not_take(self):
+        """no folder (a browser has none), a lock (of a pack alone), nothing chosen: refused in words"""
+        self.assertIn('written into a folder', self.refused('pack/export', entryList=self.entry_list(), isYaml=True))
+        self.assertIn('written into a folder', self.refused('pack/export', entryList=self.entry_list(), isYaml=True, fileName='x.zip'))
+        self.assertIn('YAML files are not locked', self.refused('pack/export', entryList=self.entry_list(), isYaml=True, isLocked=True, path=self.folder()))
+        self.assertIn('at least one thing', self.refused('pack/export', entryList=[], isYaml=True, path=self.folder()))
+        self.assertFalse(os.path.exists(self.folder()))
+
+    def test_the_secrets_of_a_connection_go_with_it_when_said(self):
+        """the rule of a pack: with them unless the call says no; restored where the file is imported"""
+        from dmt.core.project import Project
+        ConnectionStore(Project(self.root)).secret_set('c1', {'password': 'pw-1'})
+        entry = [{'type': 'resource', 'kind': 'connection', 'id': 'c1'}]
+        with_them = self.call('pack/export', entryList=entry, isYaml=True, path=self.folder('with'))['fileList'][0]['path']
+        without = self.call('pack/export', entryList=entry, isYaml=True, includeSecret=False, path=self.folder('without'))['fileList'][0]['path']
+        self.assertEqual(yaml_parse(self.read(with_them).decode('utf-8'))['secret'], {'password': 'pw-1'})
+        self.assertNotIn(b'pw-1', self.read(without))
+        other = self.other()
+        made = self.call('pack/import', other, path=with_them)['importedList'][0]
+        self.assertEqual(ConnectionStore(Project(other)).secret_read(made['id']), {'password': 'pw-1'})

@@ -26,11 +26,11 @@ use crate::project::Project;
 
 const FILE_NAME_MAX: usize = 150;
 
-fn is_forbidden(one: char) -> bool {
+pub(crate) fn is_forbidden(one: char) -> bool {
     "<>:\"/\\|?*".contains(one) || (one as u32) < 0x20
 }
 
-fn is_reserved(stem: &str) -> bool {
+pub(crate) fn is_reserved(stem: &str) -> bool {
     let word = stem.split('.').next().unwrap_or("").trim().to_uppercase();
     matches!(word.as_str(), "CON" | "PRN" | "AUX" | "NUL") || ((word.starts_with("COM") || word.starts_with("LPT")) && word.len() == 4 && ('1'..='9').contains(&word.chars().nth(3).unwrap_or('0')))
 }
